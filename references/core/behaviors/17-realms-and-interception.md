@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)<br>0.4 (2026-11-09): BEH-BR-145 `defineRealm` refuses a realm that isolates a host-owned key with `InvalidRealm`, Settled (3); BEH-BR-146 Settled (2) a plugin in an isolating realm may provide a base key (C-02); BEH-BR-152 the outcome of a failing `wrap` on an optional or reactive capture, Settled note (U-06) (CCR-BR-032)<br>0.3 (2026-11-08): BEH-BR-145 `RealmOptions.mandatory`, BEH-BR-151 mandatory interceptions never replaced, composed outside, and applied to `Host.use` (CCR-BR-018); BEH-BR-145 a realm may be retired while empty by `retireRealm` (CCR-BR-019)<br>0.2 (2026-10-02): A child's own `intercept` replaces the interceptions it inherits; realm interceptors are never inherited; composition order restated (prototype finding G24) (CCR-BR-010)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)<br>0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)<br>0.4 (2026-11-09): BEH-BR-145 `defineRealm` refuses a realm that isolates a host-owned key with `InvalidRealm`, Settled (3); BEH-BR-146 Settled (2) a plugin in an isolating realm may provide a base key (C-02); BEH-BR-152 the outcome of a failing `wrap` on an optional or reactive capture, Settled note (U-06) (CCR-BR-032)<br>0.3 (2026-11-08): BEH-BR-145 `RealmOptions.mandatory`, BEH-BR-151 mandatory interceptions never replaced, composed outside, and applied to `Host.use` (CCR-BR-018); BEH-BR-145 a realm may be retired while empty by `retireRealm` (CCR-BR-019)<br>0.2 (2026-10-02): A child's own `intercept` replaces the interceptions it inherits; realm interceptors are never inherited; composition order restated (prototype finding G24) (CCR-BR-010)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -44,6 +44,7 @@ interface RealmOptions {
   readonly isolate: readonly Context.Key<any, any>[]     // keys that resolve inside this realm
   readonly interceptors?: readonly Interception<any>[]   // applied to every plugin installed in the realm
   readonly mandatory?: readonly MandatoryInterception<any>[]   // cannot be replaced or removed (28, BEH-BR-260)
+  readonly provideNonIsolated?: "allow" | "refuse"       // default "allow" (BEH-BR-146)
 }
 
 interface Host {
@@ -159,6 +160,21 @@ REQUIREMENT: When R isolates a key that the base Context or base Layer also
              provides, plugins in R MUST NOT resolve that key to the base
              service; inside R only providers installed in R count.
 ```
+
+```
+REQUIREMENT: A realm defined with `provideNonIsolated: "refuse"` MUST refuse
+             the install, `enable` and `replace` of a plugin in it that
+             provides a key the realm does not isolate, with
+             `InvalidDefinition { reason: "non-isolated-provide-in-realm" }`,
+             and MUST register nothing, so the default slot is never
+             touched. The default is `"allow"`, the behaviour above. The
+             `default` realm is always `"allow"`.
+```
+
+A forgotten `isolate` entry is the classic tenant-leak mistake (the first
+tenant's data service becomes visible to everyone); `"refuse"` turns it into an
+install-time error. Realm families (33, BEH-BR-329) define every member realm
+with `"refuse"`.
 
 The resolution scope is the one concept the rest of the core uses: provider
 slots, `DuplicateProvider`, dependency-cycle detection, lease admission and
@@ -351,6 +367,7 @@ word `isolate` in `RealmOptions` names the resolution rule, nothing more.
 
 ```ts
 interface Interception<S> {
+  readonly id?: string                       // names it in `inspect` (13, BEH-BR-118); an id only
   readonly key: Context.Key<any, S>
   readonly wrap: (service: S, consumer: { readonly pluginId: string; readonly realm: string }) => S
 }
@@ -386,6 +403,14 @@ REQUIREMENT: When several interceptions apply to one key, they MUST compose
              interceptors are therefore always the innermost. Mandatory
              interceptions and the capability layers compose outside these,
              in the order of BEH-BR-261.
+```
+
+```
+REQUIREMENT: Ordinary interception is an adaptation seam, not an access
+             control: a caller that goes through `Host.use`, `useAll` or
+             `lease` is never intercepted by it. A restriction that must
+             hold for every caller MUST be written as a mandatory
+             interception (28, BEH-BR-262), which also covers those calls.
 ```
 
 ```

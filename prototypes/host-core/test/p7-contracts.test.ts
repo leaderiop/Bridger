@@ -62,7 +62,8 @@ describe("P7 core 26: contracts", () => {
   it("check 59/102: descriptor is plain data with sorted methods and timeouts; timeouts never enforced", async () => {
     class Pay extends Context.Service<Pay, { readonly authorize: Effect.Effect<string>; readonly status: Effect.Effect<string> }>()("example/Payments@1") {}
     const Payments = Contract.make(Pay, { version: "1.2.0", methods: { status: Contract.method({ timeout: "2 seconds" }), authorize: Contract.method({ timeout: 20 }) } })
-    expect(Payments.descriptor).toEqual({ serviceId: "example/Payments@1", name: "example/Payments", version: "1.2.0", methods: ["authorize", "status"], timeouts: [{ method: "authorize", millis: 20 }, { method: "status", millis: 2000 }] })
+    expect(Payments.descriptor).toEqual({ serviceId: "example/Payments@1", name: "example/Payments", version: "1.2.0", methods: ["authorize", "status"], timeouts: [{ method: "authorize", millis: 20 }, { method: "status", millis: 2000 }],
+      schemas: [{ method: "authorize", digest: expect.any(String) }, { method: "status", digest: expect.any(String) }] })
     expect(JSON.parse(JSON.stringify(Payments.descriptor))).toEqual(Payments.descriptor)
     // A provider whose method takes far longer than the declared 20 ms is not bounded in-process.
     const slow = define({ id: "pay", requires: [] as const, provides: [Payments] as const,
@@ -166,11 +167,11 @@ describe("P7 core 26: contracts", () => {
       expect(errorOf(yield* Effect.exit(r.add("old", impl, { implements: "2.0.0" })))).toMatchObject({ provided: "2.0.0" })
       expect(errorOf(yield* Effect.exit(r.add("thin", impl, { implements: { version: "2.3.0", methods: ["append"] } })))).toMatchObject({ missingMethods: ["query", "tail"] })
       expect((yield* r.view).entries.map((e) => [e.id, e.version])).toEqual([["acme", "2.3.0"], ["beta", "2.1.4"]])
-      const w = r.within("^2.3")
+      const w = yield* r.within("^2.3")
       expect((yield* w.view).entries.map((e) => e.id)).toEqual(["acme"])
       expect(Option.isNone(yield* w.get("beta"))).toBe(true)
       expect(failedWith(yield* Effect.exit(w.use("beta", () => Effect.void)), "ContributionUnavailable")).toBe(true)
-      expect(() => r.within("^3")).toThrow()
+      expect(Exit.isFailure(yield* Effect.exit(r.within("^3")))).toBe(true)
       const plain = yield* Registry.make<AuditShape>({ name: "plain" })
       const d = yield* Effect.exit(plain.add("x", impl, { implements: "2.3.0" }))
       expect(Exit.isFailure(d) && !failedWith(d, "IncompatibleContract")).toBe(true)

@@ -62,7 +62,7 @@ export const HostLink = {
 }
 /** A captured provider: its id and the activation captured ("base" services have none), report 01 R3. */
 export type ProviderRef = { readonly id: string; readonly realm?: string; readonly activation?: number }
-export type PluginSnapshot = { readonly id: string; readonly realm: string; readonly parentId?: string; readonly meta?: AnyPlugin["meta"]; readonly lazy?: { readonly loaded: boolean } } & (
+export type PluginSnapshot = { readonly id: string; readonly realm: string; readonly parentId?: { readonly id: string; readonly realm: string }; readonly meta?: AnyPlugin["meta"]; readonly lazy?: { readonly loaded: boolean } } & (
   | { readonly state: "dormant"; readonly triggers: ReadonlyArray<LazyTrigger> }
   | { readonly state: "waiting"; readonly missingServiceIds: ReadonlyArray<string>; readonly flapping?: { readonly discardedFailures: number } }
   | { readonly state: "starting"; readonly activation: number; readonly providerIds: ReadonlyArray<ProviderRef>; readonly loading?: boolean }
@@ -118,6 +118,8 @@ export interface PluginInspection {
   readonly provides: ReadonlyArray<string>
   readonly background: ReadonlyArray<{ readonly name: string; readonly policy: FailurePolicy; readonly restarts: number; readonly running: boolean }>
   readonly leases: number
+  /** BEH-BR-232, 261: the interceptions a capture of this plugin passes through, in composition order; ids only. */
+  readonly interceptions: ReadonlyArray<{ readonly key: string; readonly source: "realm" | "install" | "inherited" | "mandatory"; readonly id?: string }>
   readonly lastBuildMs?: number
   readonly parked: boolean
   readonly pending?: { readonly operation: string; readonly correlationId: string; readonly requestedRecordId?: string }
@@ -164,7 +166,11 @@ export interface ReconcileReport {
   readonly unchanged: ReadonlyArray<string>
   readonly rejected: ReadonlyArray<{ readonly id: string; readonly reason: { readonly _tag: string } }>
 }
-export interface RealmOptions { readonly isolate: ReadonlyArray<Context.Key<any, any>>; readonly interceptors?: ReadonlyArray<Interception>; readonly mandatory?: ReadonlyArray<MandatoryInterception> }
+export interface RealmOptions {
+  readonly isolate: ReadonlyArray<Context.Key<any, any>>
+  /** BEH-BR-146 (report 02 R6): "refuse" fails the install of a plugin in the realm that provides a key the realm does not isolate; default "allow". */
+  readonly provideNonIsolated?: "allow" | "refuse"
+  readonly interceptors?: ReadonlyArray<Interception>; readonly mandatory?: ReadonlyArray<MandatoryInterception> }
 export interface Options {
   readonly base?: ReadonlyArray<readonly [Context.Key<any, any>, unknown]>
   readonly concurrency?: number
@@ -252,6 +258,7 @@ interface Entry {
   registeredAt?: number                       // revision of the last change to definition, override, disabled flag or ownership (BEH-BR-318)
   regFp?: readonly [unknown, unknown, boolean, string | undefined]
   readonly intercept: { readonly inherited: ReadonlyArray<Interception>; readonly own: ReadonlyArray<Interception> }
+  unmounting?: boolean                        // the parent's children are being removed because its activation ended without a stop (BEH-BR-121)
   removing?: boolean                          // a child whose stop ends in removal (`next` "gone", BEH-BR-125)
   owner?: string                              // the reconcile scope that installed it (BEH-BR-155)
   reactive: Set<Fiber.Fiber<unknown, unknown>> // whenAvailable runs holding a lease on this plugin (BEH-BR-133)
@@ -352,8 +359,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     if (!base.has(sid(k))) return yield* Effect.die(new Error(`baseContracts: ${sid(k)} is not provided by the base`))
   }
   // Realms (BEH-BR-145): "default" always exists and isolates nothing; definitions never change.
-  const realms = new Map<string, { readonly isolate: ReadonlyMap<string, Context.Key<any, any>>; readonly interceptors: ReadonlyArray<Interception>; readonly mandatory?: ReadonlyArray<MandatoryInterception> }>(
-    [["default", { isolate: new Map(), interceptors: [] }]])
+  const realms = new Map<string, { readonly provideNonIsolated: "allow" | "refuse"; readonly isolate: ReadonlyMap<string, Context.Key<any, any>>; readonly interceptors: ReadonlyArray<Interception>; readonly mandatory?: ReadonlyArray<MandatoryInterception> }>(
+    [["default", { provideNonIsolated: "allow", isolate: new Map(), interceptors: [] }]])
   /** scopeOf(R, K): the realm's own slot when it isolates K, the default realm's otherwise (BEH-BR-146). */
   const slotOf = (realm: string, serviceId: string) => realms.get(realm)?.isolate.has(serviceId) ? realm : "default"
   let order = 0
@@ -622,7 +629,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
             if (policy === "refuse" && !reserved) { logState.refused++; return yield* Effect.die(new CallLogUnavailable({ serviceId, member, why: "queue-full" })) }
             const callId = yield* ids.next
             const consumer: CallEntry["consumer"] = a.consumer.kind === "plugin" ? { kind: "plugin", principal: a.consumer.principal } : { kind: "application", realm: a.consumer.realm }
-            const info = CurrentCall.make({ callId, consumer, serviceId, member, grant: h?.grant.members ?? "all" })
+            let chosen: string | undefined
+            const info = CurrentCall.make({ callId, consumer, serviceId, member, grant: h?.grant.members ?? "all", contributed: (id) => { chosen = id } })
             const started = yield* Clock.currentTimeMillis
             const exit = yield* Effect.exit(Effect.suspend(() => run() as Effect.Effect<unknown, unknown>).pipe(Effect.provideService(CurrentCall.reference, Option.some(info))))
             const ended = yield* Clock.currentTimeMillis
@@ -630,7 +638,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
             const err = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
             const outcome: CallEntry["outcome"] = Exit.isSuccess(exit) ? "success" : err instanceof CapabilityDenied ? "denied" : Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : Cause.hasFails(exit.cause) ? "failure" : "defect"
             const enc = Ann.encode(Ann.filter(isBag(ann) ? ann : Ann.empty, "callLog")).entries
-            const entry: CallEntry = { kind: "call", callId, consumer, actor, serviceId, provider, member, outcome, ...(outcome === "failure" && (err as { _tag?: string })?._tag ? { errorTag: (err as { _tag: string })._tag } : {}),
+            const entry: CallEntry = { kind: "call", callId, consumer, actor, serviceId, provider, member, ...(chosen !== undefined ? { contribution: chosen } : {}), outcome, ...(outcome === "failure" && (err as { _tag?: string })?._tag ? { errorTag: (err as { _tag: string })._tag } : {}),
               startedAt: new Date(started).toISOString(), durationMs: ended - started, ...(Option.isSome(corr) ? { correlationId: corr.value } : {}), ...(enc.length ? { annotations: enc } : {}), origin: "core" }
             // A denied call keeps its outcome; its entry follows "drop" (BEH-BR-279).
             if (reserved && outcome !== "denied") {
@@ -683,7 +691,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     revision,
     plugins: [...entries.values()].sort((a, b) => a.order - b.order).map((e): PluginSnapshot => {
       const parent = e.parentKey !== undefined ? entries.get(e.parentKey) : undefined
-      const common = { id: e.pluginId, realm: e.realm, ...(parent ? { parentId: parent.pluginId } : {}), ...(e.def.meta ? { meta: e.def.meta } : {}), ...(e.lazy ? { lazy: { loaded: e.lazy.loaded } } : {}) }
+      const common = { id: e.pluginId, realm: e.realm, ...(parent ? { parentId: { id: parent.pluginId, realm: parent.realm } } : {}), ...(e.def.meta ? { meta: e.def.meta } : {}), ...(e.lazy ? { lazy: { loaded: e.lazy.loaded } } : {}) }
       switch (e.state) {
         case "dormant": return { ...common, state: "dormant", triggers: triggersOf(e.lazy!.def.manifest) }
         case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(e), ...((e.discardedFailures ?? 0) >= staleFailureLimit ? { flapping: { discardedFailures: e.discardedFailures! } } : {}) }
@@ -930,6 +938,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     // One provider per slot scopeOf(R, K) (BEH-BR-146, 148); the base occupies the default realm's slots.
     for (const p of prov) {
       const slot = slotOf(ident.realm, p)
+      if (slot === "default" && ident.realm !== "default" && realms.get(ident.realm)?.provideNonIsolated === "refuse")
+        return Effect.fail(new InvalidDefinition({ id: def.id, reason: "non-isolated-provide-in-realm" }))   // BEH-BR-146: never a silent publish into the default slot
       if (slot === "default" && base.has(p)) return Effect.fail(new DuplicateProvider({ serviceId: p, providerId: "base" }))
       const owner = others.find((e) => slotOf(e.realm, p) === slot && e.def.provides.some((k) => sid(k) === p))
       if (owner) return Effect.fail(new DuplicateProvider({ serviceId: p, providerId: owner.pluginId }))
@@ -954,7 +964,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       return undefined
     }
     const cycle = visit(ident.key)
-    if (cycle) return Effect.fail(new DependencyCycle({ path: cycle }))
+    if (cycle) return Effect.fail(new DependencyCycle({ path: cycle.map((k) => { const n = nodes.find((x) => x.ident.key === k)!.ident; return { id: n.id, realm: n.realm } }) }))
     // A registration that lands disabled forms no registered pair (BEH-BR-228).
     const incompatible = landsDisabled ? undefined : contractCheck(def, ident, others)
     return incompatible ? Effect.fail(incompatible) : Effect.void
@@ -1212,12 +1222,23 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     principal: e.principal!,
     asSelf: (effect) => Effect.provideService(effect, PrincipalReference, e.principal ? Option.some(e.principal) : Option.none()),
     entitled: entitledFor(e, activationScope),
+    // BEH-BR-126: removes a child of this activation as a sub-scope close does, and completes when the removal has settled.
     unmount: (child, o) => Effect.gen(function* () {
-      const c = entries.get(keyOf(child.id, child.realm))
-      if (!c || c.parentKey !== e.id) return
-      // BEH-BR-126: one unmount-requested record naming who asked, causing the removal's records.
+      if (closed) return yield* Effect.fail(new HostClosed())
+      const key = keyOf(child.id, child.realm)
+      const c = entries.get(key)
+      if (!c || c.parentKey !== e.id) return yield* Effect.fail(new UnknownPlugin({ id: child.id }))
+      yield* deadlockCheck(c.id)                           // before any wait, no record, nothing changed
+      // A removal already begun — by the parent's stop, shutdown, the sub-scope close or an earlier unmount — is joined, never repeated, with no record of its own.
+      const joined = c.removing || closing || e.state === "stopping" || e.failing || !!e.unmounting
+      if (joined) {
+        yield* SubscriptionRef.changes(feed).pipe(Stream.filter(() => childSettled(c)), Stream.take(1), Stream.runDrain)
+        return
+      }
       const rid = yield* systemRecord("unmount-requested", c, e.cause, undefined, { requestedBy: o.context.actor } as never)
-      yield* Effect.exit(stopDependent(c, e.id, { mode: "no-caller" }, e.id)).pipe(Effect.provideService(CurrentCause, rid))
+      let leak: string | undefined
+      yield* Effect.exit(stopDependent(c, e.id, { mode: "no-caller", resumedBy: "unmount", hooks: { cleanupFailed: (_id, message) => { leak = message } } }, e.id)).pipe(Effect.provideService(CurrentCause, rid))
+      if (leak !== undefined) return yield* Effect.fail(new CleanupError({ id: c.pluginId, realm: c.realm, message: leak }))
     }),
     background: (name, effect, o = {}) => Effect.gen(function* () {
       const scope = yield* Effect.scope                      // the activation scope, inside the build layer
@@ -1257,7 +1278,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         if (e.epoch !== epoch || entries.get(e.id) !== e || (e.state !== "starting" && e.state !== "active") || e.failing)
           return yield* Effect.fail(new Conflict({ id: e.pluginId, pending: e.stopReason ?? "stopping" }))
         // allowChildren, the AccessPolicy and the RefusalList, before anything is registered (BEH-BR-263, 264, 267).
-        const refuseChild = (reason: string) => emit({ type: "child-refused", childId: id, reason } as never, e.id).pipe(Effect.andThen(Effect.fail(new ChildNotAllowed({ parentId: e.pluginId, childId: id, reason }))))
+        const refuseChild = (reason: string) => emit({ type: "child-refused", childId: { id, realm }, reason } as never, e.id).pipe(Effect.andThen(Effect.fail(new ChildNotAllowed({ parentId: { id: e.pluginId, realm: e.realm }, childId: { id, realm }, reason }))))
         if (!e.allowChildren) return yield* refuseChild("allowChildren: false")
         if (Option.isSome(accessOpt) && e.principal) {
           const d = decideSafely(accessOpt.value, { kind: "child", principal: refOf(e.principal), childId: id, definition: defRef(child) })
@@ -1270,7 +1291,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
           if (Option.isSome(r)) {
             const ghost = newEntry(child, ident, {})
             yield* systemRecord("start-refused", ghost, e.cause, { _tag: "DigestRefused", message: "refused-digest" })
-            return yield* Effect.fail(new ChildNotAllowed({ parentId: e.pluginId, childId: id, reason: `refused-digest: ${r.value}` }))
+            return yield* Effect.fail(new ChildNotAllowed({ parentId: { id: e.pluginId, realm: e.realm }, childId: { id, realm }, reason: `refused-digest: ${r.value}` }))
           }
         }
         const c = newEntry(child, ident, { ...(o.disabled ? { disabled: true } : {}), ...(o.config !== undefined ? { config: o.config } : {}), intercept,
@@ -1282,9 +1303,22 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         const rid = yield* systemRecord("system-start", c, e.cause)
         yield* settle.pipe(Effect.provideService(CurrentCause, rid ?? e.cause))
         // Mounted under a sub-scope of the activation: removed when that scope closes, never parked, ungated (BEH-BR-121, 126).
-        if (callerScope !== activationScope) yield* Scope.addFinalizer(callerScope, Effect.suspend(() => {
-          const now = entries.get(c.id)
-          return now === c ? Effect.exit(stopDependent(c, e.id, { mode: "no-caller" }, e.id)).pipe(Effect.provideService(CurrentCause, rid), Effect.asVoid) : Effect.void
+        if (callerScope !== activationScope) yield* Scope.addFinalizer(callerScope, Effect.gen(function* () {
+          if (entries.get(c.id) !== c) return
+          // BEH-BR-121: never fails, and never waits on a lease the closing fiber holds in the child's removal set.
+          const held = yield* HeldPlugins
+          const set = new Set([c.id, ...transitiveDependents(c.id)])
+          const heldInSet = [...held].some((h) => set.has(h))
+          const parentBegun = e.state === "stopping" || e.failing || !!e.unmounting || e.epoch !== epoch || closing || closed || entries.get(e.id) !== e
+          const remove = Effect.exit(stopDependent(c, e.id, { mode: "no-caller", resumedBy: "sub-scope" }, e.id)).pipe(Effect.provideService(CurrentCause, rid), Effect.asVoid)
+          const settled = SubscriptionRef.changes(feed).pipe(Stream.filter(() => childSettled(c)), Stream.take(1), Stream.runDrain)
+          const doNotWait = Effect.logWarning(`sub-scope of ${e.pluginId} closed with child ${c.pluginId} (realm ${c.realm}) still registered: its removal is not awaited`)
+          if (!parentBegun && !c.removing) {                       // the finalizer begins the removal, or takes over a stop begun outside the parent's
+            if (heldInSet) { yield* doNotWait; yield* Effect.forkIn(remove, hostScope); return }
+            return yield* remove
+          }
+          if (heldInSet) return yield* doNotWait                    // the parent's stop, shutdown or an unmount owns the removal
+          yield* settled                                            // joined: no second removal, the parent's limits apply
         }))
         return handleOf(c.id)
       }))
@@ -1437,6 +1471,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
    */
   interface StopOpts extends RemoveOptions {
     readonly mode?: "operator" | "no-caller" | "shutdown"
+    readonly resumedBy?: "sub-scope" | "unmount"           // a parked stop taken over by a sub-scope close or `unmount` (BEH-BR-121)
     readonly correlationId?: string                       // the operator call that owns the stop (StepItem)
     readonly seq?: number                                 // arrival of the stop's root (StepItem)
     readonly land?: (e: Entry) => void                     // final state, set in the revision the scope closes
@@ -1455,9 +1490,9 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     yield* systemRecord("lease-revoked", e, yield* CurrentCause)
   })
   /** Ends a parked operator intent (BEH-BR-080, 105): its own record, reservations released, overrides reverted. */
-  const endIntent = (d: Entry, f: Flight, by: "cascade" | "shutdown" | "abort") => Effect.gen(function* () {
+  const endIntent = (d: Entry, f: Flight, by: "cascade" | "shutdown" | "abort" | "sub-scope" | "unmount") => Effect.gen(function* () {
     flights.delete(d.id)
-    if (by !== "abort") d.stopReason = by === "shutdown" ? "shutdown" : "dependency-loss"
+    if (by !== "abort") d.stopReason = by === "shutdown" ? "shutdown" : "dependency-loss"   // a sub-scope close or unmount removes as a cascade does
     let paths: Array<string> = []
     let restored: ReadonlyArray<Fingerprint> = []
     if (f.overrideBefore) {
@@ -1517,8 +1552,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     // A cascade that meets a parked operation resumes it and ends its intent, with its own record (BEH-BR-080, T1).
     yield* locked(Effect.gen(function* () {
       const pf = flights.get(d.id)
-      if (pf?.parked) yield* endIntent(d, pf, "cascade")
-      else if (d.parkedSystem) yield* emit({ type: "stop-resumed", by: "cascade" }, d.id)
+      if (pf?.parked) yield* endIntent(d, pf, opts.resumedBy ?? "cascade")
+      else if (d.parkedSystem) yield* emit({ type: "stop-resumed", by: opts.resumedBy ?? "cascade" }, d.id)
       d.stopCause = id
       if (isChild && !d.removing) { d.removing = true; const parent = entries.get(id); if (parent) parent.childRemoved = true; yield* commit }
     }))
@@ -1528,8 +1563,10 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       if (err instanceof CleanupError) {
         // A dependent's cleanup failure is its own (failed, phase cleanup); the provider's stop continues (BEH-BR-046).
         opts.hooks?.cleanupFailed?.(d.id, err.message)
-        if (isChild) return yield* unregister(d, { _tag: "CleanupError", message: err.message })
-        yield* locked(Effect.gen(function* () { yield* commit; yield* systemRecord("system-stop", d, yield* CurrentCause, { _tag: "CleanupError", message: err.message }) }))
+        const error = { _tag: "CleanupError", message: err.message }
+        const stopRecord = yield* locked(Effect.gen(function* () { yield* commit; return yield* systemRecord("system-stop", d, yield* CurrentCause, error) }))
+        // A child outside shutdown is unregistered by the system acknowledgement; under shutdown it stays `failed` (BEH-BR-121, 047).
+        if (isChild && !closing && !closed) yield* acknowledgeLeak(d, error, stopRecord)
         return
       }
       // Every dependency-loss stop this call started that has not settled parks with it (BEH-BR-079, R9);
@@ -1541,8 +1578,19 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         }))
       return yield* Effect.failCause(r.cause)
     }
+    if (isChild && d.state === "failed" && d.cleanupFailed) {
+      // Met already failed (cleanup): no stop of its own. Shutdown leaves it registered; otherwise the system acknowledges it (BEH-BR-047, 121).
+      if (!closing && !closed) yield* acknowledgeLeak(d, { _tag: "CleanupError", message: d.failure?.message ?? "" }, yield* CurrentCause)
+      return
+    }
     if (isChild) { yield* unregister(d); opts.hooks?.stopped?.(d.id); return }
-    if (!r.value) return
+    if (!r.value) {
+      // A parked stop whose abandoned build has since settled has no scope left to close: it lands as a finished stop does (ADR-BR-038 item 4).
+      yield* locked(Effect.gen(function* () {
+        if (d.state === "stopping" && !d.scope && !d.stepRunning && !flights.has(d.id)) { d.state = restState(d); d.parkedSystem = false; yield* commit; yield* settle }
+      }))
+      return
+    }
     yield* locked(Effect.gen(function* () {
       if (d.state === "stopping") d.state = "waiting"
       d.parkedSystem = false
@@ -1551,6 +1599,22 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     }))
     opts.hooks?.stopped?.(d.id)
   })
+  /**
+   * The system acknowledgement (BEH-BR-047, CCR-BR-041): a plugin left `failed` (cleanup) that must not outlive what owned it
+   * is unregistered at once, its cleanup not run again, with a `leak-acknowledged` record caused by `causationId`.
+   */
+  const acknowledgeLeak = (d: Entry, error: { readonly _tag: string; readonly message: string }, causationId: string | undefined) => locked(Effect.gen(function* () {
+    if (entries.get(d.id) !== d) return
+    const before = { state: "failed", revision, ...defRef(d.def) }
+    entries.delete(d.id); flights.delete(d.id)
+    yield* Effect.logWarning(`leak recorded for ${d.pluginId} (realm ${d.realm}) acknowledged by the system: ${error.message}`)
+    yield* emit({ type: "plugin-removed" }, d.id)
+    yield* commit
+    if (writer) yield* writer.enqueue({ actor: Actor.system, correlationId: causationId ?? (yield* ids.next), operation: "leak-acknowledged", phase: "system",
+      target: { id: d.pluginId, realm: d.realm }, before, error, ...(causationId ? { causationId } : {}) } as Draft)
+  }))
+  /** A removal has settled when the child is gone, or left `failed` (cleanup) by a shutdown that does not acknowledge it (BEH-BR-121). */
+  const childSettled = (c: Entry) => entries.get(c.id) !== c || (c.state === "failed" && !!c.cleanupFailed)
   /** Unregisters a removed child: its `system-stop` record is caused by the cascade root (BEH-BR-126, 190). */
   const unregister = (d: Entry, error?: { readonly _tag: string; readonly message: string }) => locked(Effect.gen(function* () {
     if (entries.get(d.id) !== d) return                       // removed directly meanwhile: nothing to do (BEH-BR-125)
@@ -1561,8 +1625,10 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   }))
   /** Children of an activation that ended without a stop (a failed or discarded build) (BEH-BR-121, 128). */
   const unmountChildren = (e: Entry) => Effect.gen(function* () {
+    e.unmounting = true                                       // from here the parent's stop has begun: a sub-scope close starts no second removal (BEH-BR-121)
     for (const c of [...entries.values()].filter((x) => x.parentKey === e.id).sort((a, b) => b.order - a.order))
       yield* Effect.exit(stopDependent(c, e.id, { mode: "no-caller" }, e.id))
+    e.unmounting = false                                      // this activation is over; a later one starts fresh
   })
 
   /** A stop step that has work to do is a transition step of the scheduler (BEH-BR-178). */
@@ -1590,7 +1656,16 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       const begun = yield* locked(Effect.sync(() => { e.epoch++; e.state = "stopping"; e.stopReason = reason; e.stepRunning = true; return !!e.buildBegun }))
       // A begun build settles uninterrupted (BEH-BR-039); one still waiting for a slot is cancelled (BEH-BR-034).
       if (begun && e.heldEvent) e.heldUntilSettled = true
-      if (b) yield* (begun ? Fiber.await(b) : Fiber.interrupt(b)).pipe(Effect.ensuring(Effect.sync(() => { e.stepRunning = false })))
+      // A cascade waits for the dependent's running build under its own drain limit: an operator call without `force`
+      // then fails with DrainTimeout (leases 0) and the build goes on; any other root keeps waiting (ADR-BR-038 items 3, 4).
+      const dl = opts.drain ?? defaultDrain
+      const wait = begun && cascadeFrom !== undefined && dl !== "forever"
+        ? Fiber.await(b!).pipe(Effect.timeoutOption(dl), Effect.flatMap((got) => Option.isSome(got) ? Effect.void
+            : !opts.force && (opts.mode ?? "operator") === "operator" && !closing
+              ? emit({ type: "drain-timeout", leases: 0, ...(root !== id ? { target: root } : {}) }, id).pipe(Effect.andThen(Effect.fail(new DrainTimeout({ id, leases: 0, ...(root !== id ? { target: root } : {}) }))))
+              : Fiber.await(b!)))
+        : begun ? Fiber.await(b!) : Fiber.interrupt(b!)
+      if (b) yield* wait.pipe(Effect.ensuring(Effect.sync(() => { e.stepRunning = false })))
       else e.stepRunning = false
       if (e.heldUntilSettled) { e.heldUntilSettled = false; yield* dropHeld(e, "ended") }
       return true
@@ -1671,7 +1746,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       } else opts.land?.(e)
       yield* commit
     }))
-    if (Exit.isFailure(closeExit)) return yield* Effect.fail(new CleanupError({ id, message: msg(Cause.squash(closeExit.cause)) }))
+    if (Exit.isFailure(closeExit)) return yield* Effect.fail(new CleanupError({ id: e.pluginId, realm: e.realm, message: msg(Cause.squash(closeExit.cause)) }))
     if (cascadeFrom === undefined) opts.hooks?.stopped?.(id)
     return true
     }).pipe(Effect.ensuring(Effect.sync(() => { e.stepRunning = false })))
@@ -1800,6 +1875,10 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       } else {
         flights.delete(id)
         if (closing) { result = Exit.fail(new HostClosed()); yield* locked(commit) }   // shutdown took over (BEH-BR-075)
+        else if (f.op !== "remove" && (!entries.get(id) || entries.get(id)!.removing)) {
+          // A child's removal took the stop over: the owning operation is decided against it (BEH-BR-073, 121; ADR-BR-038 item 5).
+          result = Exit.fail(new UnknownPlugin({ id })); yield* locked(commit)
+        }
         else { f.deferredOverride?.(); yield* locked(apply(id, f.target)) }
       }
       const callers = f.callers
@@ -2350,7 +2429,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     validate: Effect.suspend(() => realms.has(id) ? Effect.fail(new DuplicateRealm({ id })) : Effect.void),
     linearize: (call) => immediate(call, Effect.gen(function* () {
       if (realms.has(id)) return yield* Effect.fail(new DuplicateRealm({ id }))
-      realms.set(id, { isolate: new Map(o.isolate.map((k) => [sid(k), k])), interceptors: [...(o.interceptors ?? [])], mandatory: [...(o.mandatory ?? [])] })   // fixed once defined
+      realms.set(id, { provideNonIsolated: o.provideNonIsolated ?? "allow", isolate: new Map(o.isolate.map((k) => [sid(k), k])), interceptors: [...(o.interceptors ?? [])], mandatory: [...(o.mandatory ?? [])] })   // fixed once defined
       yield* locked(commit)
       return { value: undefined }
     }))
@@ -2918,6 +2997,14 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   })
 
   /** BEH-BR-118: names and counts only. */
+  /** BEH-BR-261 order: realm, inherited, own (ordinary), then the mandatory layers as `deliver` applies them. */
+  const interceptionsOf = (e: Entry): PluginInspection["interceptions"] => {
+    const one = (source: PluginInspection["interceptions"][number]["source"]) => (i: { readonly key: Context.Key<any, any>; readonly id?: string }) => ({ key: sid(i.key), source, ...(i.id !== undefined ? { id: i.id } : {}) })
+    return [
+      ...(realms.get(e.realm)?.interceptors ?? []).map(one("realm")), ...e.intercept.inherited.map(one("inherited")), ...e.intercept.own.map(one("install")),
+      ...[...e.mandatoryChain, ...(realms.get(e.realm)?.mandatory ?? []), ...(options.mandatory ?? [])].map(one("mandatory"))
+    ]
+  }
   const inspect = (ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed> => Effect.gen(function* () {
     const id = refKey(ref)
     if (closing || closed) return yield* Effect.fail(new HostClosed())
@@ -2929,6 +3016,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       optional: (e.def.optional ?? []).map(sid), whenAvailable: (e.whenAvailable ?? []).map((w) => ({ ...w })),   // BEH-BR-135
       contributions: e.contributions.map((c) => ({ ...c })),                                                       // BEH-BR-168
       background: (e.background ?? []).map((b) => ({ ...b })), leases: e.leases,
+      interceptions: interceptionsOf(e),
       ...(e.lastBuildMs !== undefined ? { lastBuildMs: e.lastBuildMs } : {}),
       parked: e.state === "stopping" && (e.parkedSystem || !!f?.parked),
       ...(f ? { pending: { operation: f.op, correlationId: f.correlationId, ...(writer && f.causeId ? { requestedRecordId: f.causeId } : {}) } } : {})

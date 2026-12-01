@@ -196,3 +196,36 @@ describe("interception (BEH-BR-151, 152)", () => {
     }))
   })
 })
+
+describe("report 02 R6: provideNonIsolated (BEH-BR-146)", () => {
+  it("\"refuse\" fails the install of a non-isolated provide in a realm, leaves the default slot alone, and allows isolated keys", async () => {
+    await run((host) => Effect.gen(function* () {
+      yield* host.defineRealm("strict", { isolate: [Database], provideNonIsolated: "refuse" }, as())
+      yield* host.defineRealm("lax", { isolate: [Database] }, as())
+      const refused = yield* Effect.exit(host.install(repoPlugin as AnyPlugin, { ...as(), realm: "strict" }))   // Repo is not isolated
+      expect(failed(refused, "non-isolated-provide-in-realm")).toBe(true)
+      expect(failed(refused, "InvalidDefinition")).toBe(true)
+      yield* host.install(dbPlugin("s") as AnyPlugin, { ...as(), realm: "strict" })                            // isolated: fine
+      yield* host.install(repoPlugin as AnyPlugin, { ...as(), realm: "lax" })                                  // default "allow": takes the default slot as before
+      expect((yield* host.snapshot).plugins.map((p) => `${p.realm}/${p.id}`).sort()).toEqual(["lax/repo", "strict/db"])
+    }))
+  })
+})
+
+describe("report 02 R4: inspect lists the interceptions (BEH-BR-232, 261)", () => {
+  it("realm, inherited, install, then mandatory, in composition order, ids only; the plugin without any lists none", async () => {
+    const j = journal()
+    await run((host) => Effect.gen(function* () {
+      const named = (id: string): Interception<Logger["Service"]> => ({ ...tag(id), id })
+      yield* host.defineRealm("r", { isolate: [], interceptors: [named("R")], mandatory: [{ id: "M", key: Logger, wrap: (s: Logger["Service"]) => s }] }, as())
+      yield* host.install(loggerPlugin(j), as())
+      yield* host.install(writer(j, "parent", { children: [{ def: writer(j, "kid") }, { def: writer(j, "own-kid"), intercept: [named("O")] }] }), { ...as(), realm: "r", intercept: [named("P")] })
+      yield* idle(host)
+      const list = (id: string) => host.inspect({ id, realm: "r" }).pipe(Effect.map((i) => i.interceptions.map((x) => `${x.source}:${x.id}`)))
+      expect(yield* list("parent")).toEqual(["realm:R", "install:P", "mandatory:M"])
+      expect(yield* list("parent/kid")).toEqual(["realm:R", "inherited:P", "mandatory:M"])
+      expect(yield* list("parent/own-kid")).toEqual(["realm:R", "install:O", "mandatory:M"])
+      expect((yield* host.inspect("example/logger")).interceptions).toEqual([])
+    }))
+  })
+})

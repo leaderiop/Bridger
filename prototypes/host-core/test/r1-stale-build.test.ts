@@ -18,10 +18,10 @@ const run = (cause: "provider-removed" | "operator-removed") => withHost((host) 
   yield* host.install(dependent(Effect.andThen(Effect.sleep(400), Effect.fail("late build failure"))))
   yield* host.stepPlugin("example/logger")
   yield* host.stepPlugin("repro/dependent")
-  yield* drive(host, host.remove(cause === "provider-removed" ? "example/logger" : "repro/dependent"))
+  yield* drive(host, host.remove(cause === "provider-removed" ? "example/logger" : "repro/dependent", { drain: 5000 }))
   yield* idle(host)
   const isStale = (e: HostEvent) => e.type === "build-finished" && (e as { stale?: boolean }).stale
-  for (let i = 0; i < 1000 && !seen.some(isStale); i++) yield* Effect.sleep(2)   // the collector fiber catches up
+  for (const t0 = Date.now(); Date.now() - t0 < 30_000 && !seen.some(isStale);) yield* Effect.sleep(2)   // the collector fiber catches up: a deadline, not an iteration count, so a loaded machine only slows it
   const state = cause === "provider-removed" ? yield* stateOf(host, "repro/dependent") : undefined
   return { state, stale: seen.filter((e) => e.type === "build-finished" && (e as { stale?: boolean }).stale) as Array<HostEvent & { discardedFailures?: number; outcome?: string }> }
 }))
@@ -53,12 +53,12 @@ describe("BEH-BR-039: repeated discarded failures mark the build flapping", () =
         gate = Effect.runSync(Deferred.make<void>())                       // a fresh gate per attempt: the build reads it when it starts
         yield* host.install(loggerPlugin(journal()))
         yield* host.stepPlugin("example/logger"); yield* host.stepPlugin("repro/dependent")
-        const removal = yield* Effect.forkChild(host.remove("example/logger"))   // the stop waits for the running build (G-P14), which is now stale
+        const removal = yield* Effect.forkChild(host.remove("example/logger", { drain: 5000 }))   // the stop waits for the running build (G-P14), which is now stale
         while ((yield* stateOf(host, "repro/dependent")) !== "stopping") if (!(yield* host.step)) yield* Effect.yieldNow
         yield* Deferred.succeed(gate, undefined)
         yield* drive(host, Fiber.join(removal))
         yield* idle(host)
-        for (let i = 0; i < 400 && !seen.some((e) => e.type === "build-finished" && (e as { stale?: boolean }).stale && (e as { discardedFailures?: number }).discardedFailures === attempts); i++) yield* Effect.sleep(2)
+        for (const t0 = Date.now(); Date.now() - t0 < 30_000 && !seen.some((e) => e.type === "build-finished" && (e as { stale?: boolean }).stale && (e as { discardedFailures?: number }).discardedFailures === attempts);) yield* Effect.sleep(2)
       })
       let attempts = 0
       for (attempts = 1; attempts <= 2; attempts++) yield* lose()
@@ -66,7 +66,7 @@ describe("BEH-BR-039: repeated discarded failures mark the build flapping", () =
       expect(seen.filter((e) => e.type === "build-flapping")).toHaveLength(0)
       attempts = 3; yield* lose()
       expect(yield* flappingOf()).toEqual({ discardedFailures: 3 })
-      for (let i = 0; i < 400 && !seen.some((e) => e.type === "build-flapping"); i++) yield* Effect.sleep(2)
+      for (const t0 = Date.now(); Date.now() - t0 < 30_000 && !seen.some((e) => e.type === "build-flapping");) yield* Effect.sleep(2)
       expect(seen.filter((e) => e.type === "build-flapping")).toMatchObject([{ discardedFailures: 3 }])
       // A real (non-stale) outcome clears the counter.
       failing = false

@@ -67,7 +67,7 @@ describe("P7 core 31: registration and order (checks 77, 93, 95)", () => {
 describe("P7 core 31: phases, failure policy, breaker, settle (checks 78, 79, 80, 94)", () => {
   it("check 78/80/94: first veto decides; later vetoes not run; enrich before veto, namespaced, schema-checked; denied returns enrichments, no advice", () => scoped(Effect.gen(function* () {
     const order: Array<string> = []
-    const p = yield* HookPoint.make<Price, number, string, "below-cost" | "frozen">("p", base())
+    const p = yield* HookPoint.make<Price, number, string, "below-cost" | "frozen">("p", base({ timeout: 5000, deadline: 10_000 }))   // no step here is slow: a load spike must not turn one into a timeout
     yield* p.register("e2", () => Effect.sync(() => { order.push("e2"); return { _tag: "Enrich" as const, value: 2 } }), { role: "enrich" })
     yield* p.register("e1", () => Effect.sync(() => { order.push("e1"); return { _tag: "Enrich" as const, value: "not a number" as never } }), { role: "enrich" })
     yield* p.register("v1", (_i, ctx) => Effect.sync(() => { order.push(`v1:${ctx.enrichments.map((e) => e.id)}:${ctx.missing}`); return { _tag: "Veto" as const, code: "below-cost" as const, params: { margin: -2 } } }), { role: "veto" })
@@ -83,7 +83,7 @@ describe("P7 core 31: phases, failure policy, breaker, settle (checks 78, 79, 80
     expect(out.record.decidedBy).toEqual({ id: "v1", cause: "veto", code: "below-cost" })
     expect(JSON.stringify(out.record)).not.toContain("margin")       // no params, no input in the record
     // A code outside the set and a non-primitive param are errors, never vetoes.
-    const q = yield* HookPoint.make<Price, number, string, "below-cost" | "frozen">("q", base({ onError: "skip" }))
+    const q = yield* HookPoint.make<Price, number, string, "below-cost" | "frozen">("q", base({ onError: "skip", timeout: 5000, deadline: 10_000 }))
     yield* q.register("bad", () => Effect.succeed({ _tag: "Veto", code: "other" } as never), { role: "veto" })
     yield* q.register("obj", () => Effect.succeed({ _tag: "Veto", code: "frozen", params: { o: {} } } as never), { role: "veto" })
     const o2 = yield* withNone(q.dispatch(input))

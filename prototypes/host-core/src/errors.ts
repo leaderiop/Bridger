@@ -3,7 +3,8 @@ import { Schema } from "effect"
 
 export class DuplicatePlugin extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", { id: Schema.String }) {}
 export class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("DuplicateProvider", { serviceId: Schema.String, providerId: Schema.String }) {}
-export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(Schema.String) }) {}
+// BEH-BR-020: `path` lists `{ id, realm }` records, beginning with the plugin being installed.
+export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(Schema.Struct({ id: Schema.String, realm: Schema.String })) }) {}
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}
 export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRealm", { id: Schema.String }) {}
 export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("DuplicateRealm", { id: Schema.String }) {}
@@ -15,7 +16,7 @@ export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", { id: Schema.String }) {}
 export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", { id: Schema.String, pending: Schema.String }) {}
 export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {}
-export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupError", { id: Schema.String, message: Schema.String }) {}
+export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupError", { id: Schema.String, realm: Schema.String, message: Schema.String }) {}
 /** `id`: the plugin whose leases did not drain; `target`: the plugin the call named, when different (BEH-BR-085). */
 export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { id: Schema.String, leases: Schema.Number, target: Schema.optional(Schema.String) }) {}
 export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDeadlock", { id: Schema.String }) {}
@@ -36,7 +37,7 @@ export class AdmissionClosed extends Schema.TaggedError<AdmissionClosed>()("Admi
 // ---- round 2 (behaviours 26–34; prototype P7)
 export class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("IncompatibleContract", {
   serviceId: Schema.String, dependentId: Schema.String, providerId: Schema.String, required: Schema.String,
-  provided: Schema.optional(Schema.String), missingMethods: Schema.Array(Schema.String)
+  provided: Schema.optional(Schema.String), missingMethods: Schema.Array(Schema.String), mismatchedMethods: Schema.Array(Schema.String)
 }) {}
 export class IncompatibleEngine extends Schema.TaggedError<IncompatibleEngine>()("IncompatibleEngine", { id: Schema.String, engine: Schema.String, range: Schema.String, actual: Schema.String }) {}
 export class LoadFailed extends Schema.TaggedError<LoadFailed>()("LoadFailed", { id: Schema.String, message: Schema.String }) {}
