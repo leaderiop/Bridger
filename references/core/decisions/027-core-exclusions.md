@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-027                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-040, ADR-BR-041 and ADR-BR-042 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-08): No-loader bullet amended for contract versions and lazy loading; codecs, wire formats, negotiation and enforcement of manifest labels excluded (CCR-BR-017); policy seams are not enforcement against hostile in-process code; no per-call tokens or call-log storage (CCR-BR-018); no tenant option, plugin-state persistence, gate or approval store (CCR-BR-019); pointers to the companions for out-of-process code, federation, the outbox-based bus, the loader, hash chaining, agent-facing use and developer tooling (CCR-BR-021)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.3 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.2 (2026-11-08): No-loader bullet amended for contract versions and lazy loading; codecs, wire formats, negotiation and enforcement of manifest labels excluded (CCR-BR-017); policy seams are not enforcement against hostile in-process code; no per-call tokens or call-log storage (CCR-BR-018); no tenant option, plugin-state persistence, gate or approval store (CCR-BR-019); pointers to the companions for out-of-process code, federation, the outbox-based bus, the loader, hash chaining, agent-facing use and developer tooling (CCR-BR-021)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -29,7 +29,7 @@ The core contains none of the following. Adapters and companions may add them wi
 **From SPEC.md:**
 
 - No domain model, database, tenant or migration interface.
-- No built-in FoldKit, React, HTTP, CLI or server integration.
+- No built-in UI framework (the Effect UI adapter is outside core, kit ADR-KT-006), HTTP, CLI or server integration.
 - No filesystem watcher or hot-module-replacement policy.
   (The CLI, watcher and development reload are specified in the [kit companion](../../kit/README.md), which drives the host only through its public operations.)
 - No automatic compensation for external emissions (sent messages, committed transactions); scope cleanup covers tracked resources only.

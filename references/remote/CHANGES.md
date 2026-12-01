@@ -86,3 +86,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 - 0.3 (2026-11-08): round 2: recheck items 20, 23 and 25 — checks 34–42 (CCR-RM-003)
 - 0.2 (2026-11-08): resolutions of the agent review of 2026-11-08 — re-run checks assert the core records plus the session child's mount records; check 1 exempted under partition; checks 27–33 for the epoch echo, callback deduplication, per-call sessions, `Remote.serve`, the multiplexer, persistent revocation and wire annotations (R3-01, R3-04, R3-05, R3-06, R3-07, R3-09, R3-10, R3-13, R3-17) (CCR-RM-002)
 - 0.1 (2026-11-08): Initial draft (CCR-RM-001)                
+
+## BRIDGER-RM-BEH-09
+
+`remote/behaviors/09-placement-budgets-and-adapters.md`
+
+- 0.1 (2026-11-08): Initial draft — round 2: recheck items 20 and 23 (organisation claim, per-principal budgets, `DedupeStore`, residency placement, `Transport.postMessage`, Workers for Platforms adapter) (CCR-RM-003)

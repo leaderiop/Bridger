@@ -133,7 +133,7 @@ The catalog filters visible modules and views with `check(hasPermission(...))` f
 
 ## 9. Version policy
 
-All Bridger packages target the latest stable Effect 4.x (4.1 at the time of the 2026-11-08 revision; this replaces the earlier 4.0 target). `@qadi/core@0.8.0` and awthaq currently pin `effect@4.0.0-rc.116` exactly; the browser shell's FoldKit copy of Effect is separate and talks to the server only over HTTP ([ERP-BROWSER.md](ERP-BROWSER.md) §1), so it does not need to match. See [knowledge/README.md](knowledge/README.md).
+All Bridger packages target the latest stable Effect 4.x (4.1 at the time of the 2026-11-08 revision; this replaces the earlier 4.0 target). `@qadi/core@0.8.0` and awthaq currently pin `effect@4.0.0-rc.116` exactly; the browser shell's Effect UI copy of Effect is separate and talks to the server only over HTTP ([ERP-BROWSER.md](ERP-BROWSER.md) §1), so it does not need to match. See [knowledge/README.md](knowledge/README.md).
 
 Decision D13 ([ERP-APOTHEKA-DECISIONS.md](ERP-APOTHEKA-DECISIONS.md), 2026-11-11): one exact Effect pin for a deployment, the stable 4.x this policy targets. `@qadi/core`, awthaq and the core prototype move to it in their own repositories before the ERP storage and module work starts; until then no workspace may resolve two copies of Effect.
 
@@ -153,3 +153,5 @@ Change log: 2026-11-08, round-2 agent review fixes — status banner links the e
 Change log: 2026-11-09, audit fixes — §5 `list` row: filters, sorts, searches and aggregates over a field the caller may not read give `InvalidQuery`, as in ERP-RECORDS §5, so list and aggregate agree; `Forbidden` stays for a requested projection (E-11). §6: the gate's refusal reason `access-denied` is what the gateway maps to `Forbidden` (review fix).
 
 Change log: 2026-11-11, extension tables — §5 open point 1: an extension field in a row policy maps to an expression with the field's absent value, not to a bare column.
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — §9: the browser shell's Effect copy is the Effect UI shell's.

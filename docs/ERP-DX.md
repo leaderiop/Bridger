@@ -1,6 +1,6 @@
 # Bridger ERP: developer experience, test kit and CI
 
-Status: **proposal for review, not implemented or type-checked**. Date: 2026-10-02. CLI commands, packages, helpers and file layouts are proposed. Effect testing facts (`effect/testing`, `TestClock`, `Arbitrary` which is unstable) and Alchemy/FoldKit test facilities are cited from the [knowledge catalog](knowledge/README.md) entries E44, A18–A20, F11–F12, R30; awthaq's `TestAuth.layer`, `CookieAssertions`, BDD suite and repository scripts were read in `/Users/mohammadalmechkor/Projects/Perso/effect-auth` (README and file names; not executed). Policy: all packages target the latest stable Effect 4.x (4.1 at the time of the 2026-11-08 revision; this replaces the earlier 4.0 target). This document turns the acceptance sections of the other specs into a testable structure.
+Status: **proposal for review, not implemented or type-checked**. Date: 2026-10-02. CLI commands, packages, helpers and file layouts are proposed. Effect testing facts (`effect/testing`, `TestClock`, `Arbitrary` which is unstable) and Alchemy test facilities are cited from the [knowledge catalog](knowledge/README.md) entries E44, A18–A20, R30; Effect UI test facilities (Story, Scene, Play on `TestHost`) from [EFFECT-UI-API.md](EFFECT-UI-API.md) (2026-12-01; the UI layer targets Effect UI, [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)); awthaq's `TestAuth.layer`, `CookieAssertions`, BDD suite and repository scripts were read in `/Users/mohammadalmechkor/Projects/Perso/effect-auth` (README and file names; not executed). Policy: all packages target the latest stable Effect 4.x (4.1 at the time of the 2026-11-08 revision; this replaces the earlier 4.0 target). This document turns the acceptance sections of the other specs into a testable structure.
 
 > **Status banner (2026-11-08): example application, not normative.** This document describes an example ERP application built on Bridger with a server CRUD design: a database row is the source of truth and one server transaction commits each write. It is **not normative** for `@bridger/core` or any companion package, and it is **not the domain layer for local-first or event-sourced systems**; its row-as-truth write path conflicts with event-sourced, offline-first write paths. Such systems build on the [core specification](../references/core/README.md) and the companion specs ([command](../references/command/README.md), [durable-bus](../references/durable-bus/README.md), [federation](../references/federation/README.md), [loader](../references/loader/README.md), [audit-chain](../references/audit-chain/README.md)), and on the event-sourcing companions ([event-store](../references/event-store/README.md), [sequence](../references/sequence/README.md), [keyring](../references/keyring/README.md); Drafts like the others). Where this document and a spec disagree, the spec governs; the [supersession table](ERP-INDEX.md#supersession-table) maps each ERP concept to the spec that now governs it. Nothing here is implemented.
 
@@ -28,7 +28,7 @@ There is one CLI, the kit's ([kit BEH-KT-025 to 032](../references/kit/behaviors
 bridger add model <id>             model contract + served binding + initial migration
 bridger add migration <module>     frozen snapshot migration from the current model diff
 bridger add view|command|query|event|subscriber|job|workflow|approval|report
-bridger add widget <id> --framework foldkit|react|neutral   scaffold a UI plugin (custom field widget or view renderer)
+bridger add widget <id> --framework effect-ui|neutral   scaffold a UI plugin (custom field widget or view renderer)
 bridger db plan|apply|status       show or run the DDL plan against a database
 bridger contract diff <a> <b>      contract differences between two builds
 bridger build                      bundle server, contracts, UI and browser entries ([ERP-DISTRIBUTION.md](ERP-DISTRIBUTION.md) §4); `pack` and `publish` are the kit's
@@ -101,7 +101,7 @@ Grants are written through the real `Grants` service, so grant resolution is exe
 
 ### UI tests
 
-UI logic is tested once as pure machines, then through each renderer with the same recorded event sequences: FoldKit Story/Scene tests and React Testing Library ([ERP-BROWSER.md](ERP-BROWSER.md) §11). A `FakeWidget` implements the Port contract to test the teardown handshake including timeout.
+UI logic is tested once with Effect UI Story tests on recorded Message sequences, then the views with Scene tests and Play tests on `TestHost` ([ERP-BROWSER.md](ERP-BROWSER.md) §11). A `FakeWidget` implements the widget contract (props with `closing`, `Changed` and `Closed` events, [EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) §5) to test the teardown handshake including timeout.
 
 ## 4. Acceptance traceability
 
@@ -141,7 +141,7 @@ Every acceptance check in the specs gets a stable ID and a test.
 
 1. Starts (or connects to) the configured database (PostgreSQL by default, or SQLite in Tier 2 mode) via a compose file the CLI writes; waits for readiness.
 2. Runs platform migrations, creates a demo tenant, company and development identity (`Identity.development`, loopback only).
-3. Loads the plugin's inline module in dev mode, serves `/auth`, `/erp` and the FoldKit shell with Vite hot reload.
+3. Loads the plugin's inline module in dev mode, serves `/auth`, `/erp` and the Effect UI shell with Vite hot reload.
 4. On server-side plugin change: rebuilds, then performs `ensure({ dev: { replace: true } })`, which goes through the normal upgrade path (close admission, drain, publish new generation). The CLI shows phase progress and failures. Local hot reload is a development aid, not production install semantics.
 5. `bridger dev seed` loads fixtures; `bridger dev reset` drops and recreates the dev database.
 
@@ -189,7 +189,7 @@ Checked against npm and project documentation on 2026-10-02; none of it has been
 | --- | --- | --- |
 | Database drivers for storage adapters | `@effect/sql-pg`, `-mysql2`, `-mssql`, `-sqlite-node`, `-libsql` (also `-d1`, `-clickhouse`) | One per adapter ([ERP-STORAGE.md](ERP-STORAGE.md) §3.5). |
 | Server hosting, file system, HTTP | `@effect/platform-node` (or `-bun`) | Gateway and loader runtime. |
-| Browser runtime for the shell | `@effect/platform-browser`, FoldKit | FoldKit pins its own Effect version ([ERP-BROWSER.md](ERP-BROWSER.md) §1). |
+| Browser runtime for the shell | `@effect/ui` (`BrowserHost`), `@bridger/effect-ui` | Not on npm: pinned pkg.pr.new snapshot of commit `9a74c82`, peer effect `^4.1.4` ([ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)). The browser's Effect copy talks to the server only over HTTP ([ERP-BROWSER.md](ERP-BROWSER.md) §1). |
 | Public and internal HTTP API | `effect/httpapi` (OpenAPI), `effect/rpc` | [ERP-BUSINESS.md](ERP-BUSINESS.md) §9. |
 | Workflows, durable queues, multi-node coordination | `effect/workflow`, `effect/persistence`, `effect/eventlog`, `effect/cluster` | [ERP-BUSINESS.md](ERP-BUSINESS.md) §4; cluster only if LISTEN/NOTIFY polling proves insufficient. |
 | Observability | `@effect/opentelemetry` | [ERP-OPERATIONS.md](ERP-OPERATIONS.md) §4. |
@@ -198,7 +198,7 @@ Checked against npm and project documentation on 2026-10-02; none of it has been
 | Tests | `@effect/vitest`, `vitest`, `@vitest/coverage-v8`, fast-check, `effect-cucumber` (optional) | Gherkin could back the acceptance-check traceability (§4). |
 | Linting, API docs, packaging | `@effect/eslint-plugin` or oxlint, `@effect/docgen`, `@effect/build-utils`, `@effect/dtslint` | `@effect/dtslint` checks published declaration files. |
 | Repository hygiene | oxfmt, knip, madge, publint, `@arethetypeswrong/cli`, changesets | Already used by awthaq; mirrors the CI checks in §7. |
-| Browser app tooling | `create-foldkit-app`, FoldKit DevTools, Story and Scene tests, Vite plugin, MCP server for agents (FoldKit renderer); React with `@testing-library/react`, happy-dom and the React DevTools (React renderer) | [ERP-BROWSER.md](ERP-BROWSER.md) §11. |
+| Browser app tooling | Effect UI Story, Scene and Play tests (`TestHost` with happy-dom, no browser), Vite | [ERP-BROWSER.md](ERP-BROWSER.md) §11, [EFFECT-UI-API.md](EFFECT-UI-API.md) ("Testing"). |
 | Infrastructure | Alchemy (providers for Cloudflare, AWS, Neon, PlanetScale, Docker; custom providers are Layers) | [ERP-OPERATIONS.md](ERP-OPERATIONS.md) §2; Alchemy is a 2.0 beta. |
 | Auth and authorization | awthaq, qadi (`@qadi/core`, `predicate-sql`, `audit`, `devtools`) | [ERP-IDENTITY.md](ERP-IDENTITY.md), [ERP-ACCESS.md](ERP-ACCESS.md). |
 | State machines (candidate) | `effect-machine` | Possible fit for approval and lifecycle flows; not evaluated. |
@@ -239,3 +239,5 @@ These are design acceptance scenarios, not tests already executed.
 Change log: 2026-11-08, round-2 agent review fixes — status banner links the event-store, sequence and keyring companions instead of calling event-store "planned, not yet drafted" (R5-20).
 
 Change log: 2026-11-09, audit fixes — §4: the core row cites the core reference's required acceptance checks (BEH-BR-183, BEH-BR-184) and their `REQ-BR-` IDs instead of the superseded SPEC.md and a `COR-` prefix (E-04).
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — `bridger add widget` takes `--framework effect-ui|neutral`; UI tests are Effect UI Story, Scene and Play tests; `bridger dev` serves the Effect UI shell; the tooling table lists `@effect/ui` and drops the FoldKit and React tools.

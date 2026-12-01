@@ -29,7 +29,7 @@ export class ManifestStore {
 
 // ---------------------------------------------------------------- BEH-FD-007: kill entries
 export interface KillEntry { readonly digest?: string; readonly id?: string; readonly realm?: string }
-export interface Listed { readonly id: string; readonly realm?: string; readonly digest?: string }
+export interface Listed { readonly id: string; readonly realm?: string | undefined; readonly digest?: string | undefined }
 export type KillEvent = { readonly _tag: "kill-unowned"; readonly id: string; readonly realm: string; readonly reason: string }
 /**
  * Removes every entry a kill matches, by digest or by (id, realm ?? "default"). Applied last and not overridable. A kill that matches
@@ -121,7 +121,7 @@ export type StaleReason = "expired" | "offline-capped" | "clock-skew"
 export interface FreshnessInput {
   readonly now: number                                  // the host's Clock; never a peer's
   readonly issuedAt: number; readonly validUntil?: number
-  readonly lastContact?: number; readonly firstActivation: number
+  readonly lastContact?: number | undefined; readonly firstActivation: number
   readonly maxOffline: number | "forever"; readonly skewTolerance: number
 }
 export const DEFAULT_MAX_OFFLINE = 72 * 3_600_000
@@ -136,7 +136,7 @@ export const freshness = (i: FreshnessInput): { readonly fresh: boolean; readonl
 /** The first activation time is stored once and never overwritten, so restarting a host that never reached the authority does not restart the cap. */
 export const firstActivationOf = (stored: number | undefined, now: number): number => stored ?? now
 
-export interface FreshnessEntry { readonly id: string; readonly requiresFresh?: boolean; readonly disabled?: boolean }
+export interface FreshnessEntry { readonly id: string; readonly requiresFresh?: boolean | undefined; readonly disabled?: boolean | undefined }
 /** A stale host disables exactly the entries marked `requiresFresh`; it removes, replaces and reconfigures nothing, and touches no other entry. */
 export const applyFreshness = <T extends FreshnessEntry>(desired: ReadonlyArray<T>, fresh: boolean): ReadonlyArray<T> =>
   fresh ? desired : desired.map((e) => e.requiresFresh ? { ...e, disabled: true } : e)

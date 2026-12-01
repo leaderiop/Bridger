@@ -154,7 +154,7 @@ export interface LinkStatus { readonly state: "active" | "partitioned" | "stoppe
  * A link that keeps one session open: after a session ends it dials again and handshakes with a new epoch, never reusing one
  * (BEH-RM-010, 029). `dial` yields a connection to a guest that has already been started on its end.
  */
-export const startLink = (dial: Effect.Effect<Connection>, o: Omit<SessionOptions, "epoch"> & { readonly backoff: number; readonly stableFor?: number; readonly flapWarning?: number; readonly flapWindow?: number; readonly onSession?: (s: Session) => Effect.Effect<void>; readonly onEnd?: (s: Session, why: EndReason) => Effect.Effect<void> }) => Effect.gen(function* () {
+export const startLink = (dial: Effect.Effect<Connection>, o: Omit<SessionOptions, "epoch"> & { readonly backoff: number; readonly stableFor?: number | undefined; readonly flapWarning?: number; readonly flapWindow?: number; readonly onSession?: (s: Session) => Effect.Effect<void>; readonly onEnd?: (s: Session, why: EndReason) => Effect.Effect<void> }) => Effect.gen(function* () {
   const status = yield* Ref.make<LinkStatus>({ state: "partitioned", sessions: [], withdrawals: 0 })
   const withdrawn: Array<number> = []
   const current = yield* Ref.make<Option.Option<Session>>(Option.none())

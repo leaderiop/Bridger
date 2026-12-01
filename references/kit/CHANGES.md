@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.6 (2026-11-09): Register row CCR-KT-004 (audit of 2026-11-09: F-06, F-07, C-16, C-19, M-03, U-12 catalog row); CCR-KT-004 row extended with the catalog follow-ups (core CCR-BR-032, CCR-BR-033 and the data-plane records) and local contracts (BEH-KT-017, 020, 033); Promise SDK bullet and ADR-KT-004 title: never evaluated in the host's runtime (independent review); CCR-KT-004 row: resolutions of the independent review (guest and first-party wording, `CommandRefused` reasons) (CCR-KT-004)
 - 0.5 (2026-11-08): CCR-KT-003 extended (round-2 integration: catalog rows for durable-bus and federation tags) (CCR-KT-003)
 - 0.4 (2026-11-08): CCR-KT-003 extended with revision 2, resolutions of the round-2 agent review (R3-10–R3-13) (CCR-KT-003)
 - 0.3 (2026-11-08): Register row CCR-KT-003; commands `countersign` and `verify-chain`; appendix B (round 2: recheck items 11, 14, 17; core alignment) (CCR-KT-003)

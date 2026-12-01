@@ -66,7 +66,7 @@ flowchart TD
     Registry --> Domain[Domain schemas]
     Registry --> SQL[SQL select and write codecs]
     Registry --> Public[Authorized create, patch and row projections]
-    Public --> Catalog[Portable catalog and FoldKit forms]
+    Public --> Catalog[Portable catalog and Effect UI forms]
     SQL --> Storage[(Base table and extension tables)]
 ```
 
@@ -100,7 +100,7 @@ A base-model caller still triggers all active contributed invariants. Schema dec
 - **Generated/read-only variants:** useful for IDs and computed outputs. Keep actor/company/revision derivation server-owned; omission from a JSON schema alone is insufficient protection.
 - **Sensitive fields:** schema variants can exclude fields from public representations. Role-dependent permissions still require authorized projections and checks across filters, ordering and export.
 - **Annotations:** reuse standard descriptions and labels where appropriate. Permission policy, storage ownership and migration identity remain explicit metadata.
-- **Structured schema errors:** preserve paths through `extensions[extensionId][field]` so FoldKit can target the corresponding input. Sanitize failures that might disclose inaccessible data.
+- **Structured schema errors:** preserve paths through `extensions[extensionId][field]` so the Effect UI form can target the corresponding input. Sanitize failures that might disclose inaccessible data.
 - **Schema representation / JSON Schema:** useful for catalog delivery, but executable checks and transformations need a known codec/renderer contract. Do not serialize arbitrary closures.
 - **Generated test values and codec checks:** useful for checking valid values and encode/decode behavior. They do not prove SQL constraint equivalence or row authorization.
 
@@ -137,3 +137,5 @@ Change log: 2026-11-08, round-2 agent review fixes — status banner links the e
 Change log: 2026-11-09, audit fixes — a migration snapshot's `default` is not a backfill value; backfill comes from the migration's explicit `backfill` entry (E-10).
 
 Change log: 2026-11-11, extension tables — §3 and §7: the stored row is the base row plus left-joined extension rows, and an omitted patch never deletes or nulls an extension row.
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — the §3 diagram and the §6 error-path note name Effect UI forms.

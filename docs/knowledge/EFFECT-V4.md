@@ -2,6 +2,8 @@
 
 Research date: 2026-10-02. Scope: API and architecture research, with 45 discoverable capabilities. This is a broad inventory, not a claim to enumerate every API. ERP uses below are design proposals, not capabilities supplied automatically by Effect.
 
+> **2026-12-01:** Bridger's UI layer now targets Effect UI (`@bridger/effect-ui`, [ADR-KT-006](../../references/kit/decisions/006-ui-adapters-target-effect-ui.md); see [EFFECT-UI-API.md](../EFFECT-UI-API.md)). The FoldKit and React mentions below are the 2026-10-02 research record.
+
 ## Version and evidence baseline
 
 The canonical repository is now **Effect-TS/effect, branch main**. Its package metadata reports **4.0.0**; the v4 documentation announces 4.0. The former effect-smol repository explicitly says it is archived and v4 moved to the canonical repository; v3 lives on the `v3` branch. Therefore the old effect-smol `4.0.0-beta.98` metadata is historical, not the current baseline. [Current package](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/package.json), [v4 documentation](https://effect.website/docs/v4/onboarding), [repository move](https://github.com/Effect-TS/effect-smol).

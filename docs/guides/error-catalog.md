@@ -2191,11 +2191,11 @@ Tags of adapters documented in `docs/`, not in a companion tree; proposed, not s
 
 ### InvalidContribution
 
-*error* · origin: @bridger/react (proposed; docs/REACT-UI-PLUGINS.md) · raised by: `Ui.messages`, `Ui.theme`
+*error* · origin: @bridger/effect-ui (proposed; docs/EFFECT-UI-PLUGINS.md) · raised by: `Ui.slot`, `Ui.messages`, `Ui.theme`
 
-- **Cause.** A message catalog or theme token set did not decode (non-string values, malformed locale tag); nothing was registered.
+- **Cause.** A contributed component's props Schema did not match the slot's, or a message catalog or theme token set did not decode (non-string values, malformed locale tag); nothing was registered.
 - **Example.** `ui.messages({ id: "sales/fr", locale: "fr", messages: { "sales/orders": 3 } })`
-- **Fix.** Contribute string values and a BCP 47 locale tag.
+- **Fix.** Match the slot's props Schema; contribute string values and a BCP 47 locale tag.
 
 Missing a tag? The kit treats an uncatalogued tag as a failure of its own catalog test ([BEH-KT-051](../../references/kit/behaviors/07-error-catalog.md#beh-kt-051-the-catalog-is-checked-against-the-specifications)).
 

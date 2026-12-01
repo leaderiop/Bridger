@@ -1,4 +1,4 @@
-// A framework-neutral client over a host: the part of the UI adapters (docs/REACT-API.md, docs/FOLDKIT-API.md) that does not
+// A framework-neutral client over a host: the part of a UI adapter (docs/EFFECT-UI-API.md) that does not
 // depend on a framework (improvement report 05 R9, DX-08). One subscription per client, the latest snapshot cached, pure
 // selectors, calls under a lease, an idempotent dispose. A prototype for the shared scenarios in
 // references/kit/appendices/c-ui-adapter-scenarios.md; real adapters implement the same interface and run the same list.

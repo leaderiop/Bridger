@@ -2,6 +2,8 @@
 
 Research date: 2026-10-02. Status: design research, not implemented requirements or a claim of vendor parity. Stable requirement identifiers: **R01–R32**.
 
+> **2026-12-01:** Bridger's UI layer now targets Effect UI (`@bridger/effect-ui`, [ADR-KT-006](../../references/kit/decisions/006-ui-adapters-target-effect-ui.md); see [EFFECT-UI-API.md](../EFFECT-UI-API.md)). The FoldKit and React mentions below are the 2026-10-02 research record.
+
 The target is an extensible business platform. Bridger remains a domain-neutral plugin host. ERP models, permissions, accounting rules and UI metadata belong in packages above that host. The evidence column records vendor capabilities; the proposal column records our design inference and the knowledge we still need to turn into contracts.
 
 ## Scope and evidence quality

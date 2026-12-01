@@ -4,7 +4,7 @@ Status: **proposed developer experience, not executable library code**. All `@br
 
 > **Status banner (2026-11-08): example application, not normative.** This document describes an example ERP application built on Bridger with a server CRUD design: a database row is the source of truth and one server transaction commits each write. It is **not normative** for `@bridger/core` or any companion package, and it is **not the domain layer for local-first or event-sourced systems**; its row-as-truth write path conflicts with event-sourced, offline-first write paths. Such systems build on the [core specification](../references/core/README.md) and the companion specs ([command](../references/command/README.md), [durable-bus](../references/durable-bus/README.md), [federation](../references/federation/README.md), [loader](../references/loader/README.md), [audit-chain](../references/audit-chain/README.md)), and on the event-sourcing companions ([event-store](../references/event-store/README.md), [sequence](../references/sequence/README.md), [keyring](../references/keyring/README.md); Drafts like the others). Where this document and a spec disagree, the spec governs; the [supersession table](ERP-INDEX.md#supersession-table) maps each ERP concept to the spec that now governs it. Nothing here is implemented.
 
-The complete small use case is: Alice opens the ERP, creates a task, lists her tasks, marks one done, edits its title, and deletes it. The module can be disabled and enabled again without deleting remaining tasks. The database stores the records (PostgreSQL in the examples, through its storage adapter); FoldKit renders a metadata-driven screen.
+The complete small use case is: Alice opens the ERP, creates a task, lists her tasks, marks one done, edits its title, and deletes it. The module can be disabled and enabled again without deleting remaining tasks. The database stores the records (PostgreSQL in the examples, through its storage adapter); an Effect UI application (`@bridger/erp-ui`) renders a metadata-driven screen.
 
 ## 1. What the user sees
 
@@ -41,7 +41,7 @@ plugins/todo/
 server/
   main.ts                  database, demo provisioning and HTTP hosting
 client/
-  main.ts                  the generic FoldKit ERP shell
+  main.ts                  the generic Effect UI ERP shell
 ```
 
 The snippets in sections 3–8 form the base example. They assume a browser build emits `dist/client` containing an HTML page with `<div id="app"></div>` and the compiled client entry. Build tooling and dependency versions will be specified when implementation begins. Sections 9 onward show optional consumers and extensions.
@@ -254,42 +254,30 @@ This demo reasserts its module installation and role grant on every startup, so 
 
 `ErpNode.serve` is a long-lived Effect; it does not return immediately after binding the socket. `runMain` owns process signals, stops admission and drains/interrupts server work before closing the surrounding scope. Both are specified, with `ErpNode.moduleLoader`, in [ERP-SPEC.md](ERP-SPEC.md) §5 ("HTTP hosting, the gateway wire format and the typed client"); they are proposed and do not exist as packages yet.
 
-## 8. Start the FoldKit shell
+## 8. Start the Effect UI shell
 
 `client/main.ts`:
 
 ```ts
-import { Runtime } from "foldkit"
-import { ErpFoldkit } from "@bridger/erp-foldkit"
+import { BrowserHost } from "@effect/ui/html"
+import { Effect, Layer } from "effect"
+import { BridgerEffectUi } from "@bridger/effect-ui"
+import { ErpApp, ErpUi } from "@bridger/erp-ui"
 
 const container = document.getElementById("app")
 if (container === null) throw new Error("Missing app container")
 
-const application = ErpFoldkit.application({
-  container,
-  baseUrl: "/erp",
-  credentials: "include",
-})
-
-Runtime.run(application)
-```
-
-The adapter constructs a normal FoldKit application. Its internal Model tracks session, catalog revision, route, list/form state and pending commands. Its update function handles explicit Messages. Commands call the ERP gateway; a Subscription follows catalog changes. The shell authenticates the session before requesting its authorized catalog.
-
-The same ERP can be rendered with React instead (a deployment picks one renderer; both use the same server contract and UI core):
-
-```tsx
-import { createBridgerClient, BridgerProvider } from "@bridger/react"
-import { ErpApp } from "@bridger/erp-react"
-
-createRoot(container).render(
-  <BridgerProvider client={await createBridgerClient({ plugins: [] })}>
-    <ErpApp baseUrl="/erp" credentials="include" />
-  </BridgerProvider>
+const Main = Layer.suspend(() => BrowserHost.mount(ErpApp, {}, container)).pipe(
+  Layer.provide(ErpUi.layer({ baseUrl: "/erp", credentials: "include" })),
+  Layer.provide(BridgerEffectUi.provide(BridgerEffectUi.layer({ plugins: [] })))
 )
+
+Layer.launch(Main).pipe(Effect.runFork)
 ```
 
-Proposed HTTP mapping used by these adapters and `ErpClient`. Request and response bodies, headers (including `Idempotency-Key`) and status codes are specified in [ERP-SPEC.md](ERP-SPEC.md) §5 ("HTTP hosting, the gateway wire format and the typed client"):
+`ErpApp` is an ordinary Effect UI component ([EFFECT-UI-API.md](EFFECT-UI-API.md)). Its Model tracks session, catalog revision, route, list/form state and pending commands. Its pure `update` handles explicit Messages. `Command.Service`s call the ERP gateway; a Subscription follows catalog changes. The browser Bridger host starts with no UI plugins; approved widgets are installed into it later ([ERP-BROWSER.md](ERP-BROWSER.md) §8). The shell authenticates the session before requesting its authorized catalog.
+
+Proposed HTTP mapping used by the shell and `ErpClient`. Request and response bodies, headers (including `Idempotency-Key`) and status codes are specified in [ERP-SPEC.md](ERP-SPEC.md) §5 ("HTTP hosting, the gateway wire format and the typed client"):
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -305,7 +293,7 @@ Administrative `ensure`, role grants and migrations are not exposed through thes
 
 ```mermaid
 sequenceDiagram
-    participant Browser as FoldKit ERP shell
+    participant Browser as Effect UI ERP shell
     participant API as ERP gateway
     participant Registry as Active registry
     participant DB as PostgreSQL
@@ -440,14 +428,14 @@ yield* erp.modules.ensure({ tenantId: "demo", artifact: approvedArtifact })
 
 `installed` includes tenant ID, module ID, version, artifact digest and active generation. `ErpNode.moduleLoader()` owns verified loading, shared dependency resolution and runtime descriptor validation. A URL alone is not identity. The source-defined `{ module: TodoModule }` path in the small demo records local provenance with a null artifact digest; a metadata fingerprint cannot prove the identity of JavaScript closures. Distributed installation uses the approved artifact path.
 
-Because Todo's UI is declarative, hot installation publishes metadata that the running FoldKit shell already knows how to render. A permission-authorized user sees Tasks appear after catalog refresh. A custom new widget with executable browser code would additionally need the approved UI artifact loading contract from [ERP-BROWSER.md](ERP-BROWSER.md) §8.
+Because Todo's UI is declarative, hot installation publishes metadata that the running Effect UI shell already knows how to render. A permission-authorized user sees Tasks appear after catalog refresh. A custom new widget with executable browser code would additionally need the approved UI artifact loading contract from [ERP-BROWSER.md](ERP-BROWSER.md) §8.
 
 ```mermaid
 sequenceDiagram
     participant Admin as Module Manager
     participant Host as Process Bridger Host (tenant generation)
     participant Calls as In-flight server calls
-    participant UI as Connected FoldKit clients
+    participant UI as Connected Effect UI clients
     participant DB as PostgreSQL
 
     Admin->>DB: persist disable intent
@@ -471,7 +459,7 @@ The coordinator records disable intent durably before changing admission; the fi
 | Two business fields | Input/row schemas and a standard record envelope. |
 | Permission tokens, an owner policy and a role (`@bridger/qadi`) | Server-side operation gate, SQL-compiled row rules and field projection, with failures kept distinct from denials. |
 | One initial migration | Table/system fields/indexes and a migration checksum entry. |
-| A collection descriptor | FoldKit navigation, list, form, pending/errors and revision-aware CRUD. |
+| A collection descriptor | Effect UI navigation, list, form, pending/errors and revision-aware CRUD. |
 | A Module definition | Typed operation registration, schema validation and activation publication. |
 | `modules.ensure` / `disable` | Durable installation state plus scoped runtime lifecycle. |
 
@@ -502,3 +490,5 @@ The [Planning extension example](ERP-MODELS.md) adds priority to the same Task t
 Change log: 2026-11-08, round-2 agent review fixes — status banner links the event-store, sequence and keyring companions instead of calling event-store "planned, not yet drafted" (R5-20).
 
 Change log: 2026-11-09, audit fixes — §7 passes every required company field to `companies.ensure`; §7–§9 cite ERP-SPEC §5 for `ErpNode`, `ErpClient` and the HTTP wire format (E-07). §11 and §13: disable drains the tenant's generation and leaves the shared activation to the coordinator (E-02); §13 adds the in-flight duplicate case (E-01).
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — §8 starts the shell as an Effect UI application on `@bridger/erp-ui` and `@bridger/effect-ui`; the FoldKit and React start-ups are removed; the introduction, §2, §11 and §12 name the Effect UI shell.

@@ -11,16 +11,10 @@
     "effect": "4.1.5"
   },
   "devDependencies": {
-    "@effect/platform-browser": "4.1.5",
-    "@types/jsdom": "^30.0.0",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
     "@types/node": "^22.0.0",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
     "fast-check": "^4.11.0",
-    "foldkit": "0.171.0",
-    "jsdom": "^31.0.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
+    "happy-dom": "21.0.4",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
   }

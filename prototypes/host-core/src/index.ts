@@ -3,7 +3,7 @@
 import { Event, Events } from "./bus.js"
 import * as Host from "./host.js"
 export { Event }
-export const Bridger = { Events, Event, make: Host.make } as const
+export const Bridger = { Events, Event, make: Host.make, layer: Host.layer } as const
 export type { Actor } from "./gxp.js"
 export { define as Plugin_define, type PluginDefinition } from "./plugin.js"
 export { Contract } from "./contract.js"

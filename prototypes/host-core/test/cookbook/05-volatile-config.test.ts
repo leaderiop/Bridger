@@ -1,7 +1,6 @@
 // Cookbook 5: add a configuration field that may change without a restart (`volatile`).
 import { Context, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { PluginConfig } from "../../src/config.js"
 import { definePlugin } from "../../src/kit.js"
 import type { AnyPlugin } from "../../src/plugin.js"
 import { drive, idle } from "../fixtures.js"
@@ -15,10 +14,8 @@ export const mailer = definePlugin({
   provides: Mailer,
   config: Schema.Struct({ host: Schema.String, retries: Schema.Number }),
   volatile: ["retries"],                                   // a change to `retries` is applied in place; `host` restarts
-  make: ({ config }) => Effect.gen(function* () {
-    const cfg = yield* PluginConfig                        // `current` follows volatile changes, `value` is the build's
-    return { host: config.host, retries: Effect.map(cfg.current, (c) => (c as { retries: number }).retries) }
-  })
+  // `config` is this activation's value; `current` follows volatile changes, typed as `config`
+  make: ({ config, current }) => Effect.succeed({ host: config.host, retries: Effect.map(current, (c) => c.retries) })
 })
 // #endregion
 

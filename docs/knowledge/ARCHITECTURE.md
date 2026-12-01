@@ -2,6 +2,8 @@
 
 Status: proposals and unresolved decisions, 2026-10-02. This document maps research to future specifications. It does not expand Bridger core into an ERP framework or claim that any proposed capability is implemented.
 
+> **2026-12-01:** Bridger's UI layer now targets Effect UI (`@bridger/effect-ui`, [ADR-KT-006](../../references/kit/decisions/006-ui-adapters-target-effect-ui.md); see [EFFECT-UI-API.md](../EFFECT-UI-API.md)). The FoldKit and React mentions below are the 2026-10-02 research record.
+
 Accepted constraint: all Effect v4 unstable features are permitted. The decisions below should select features by their fit and semantics; unstable status does not require another approval or a stable alternative. Pinning versions and validating upgrades remain part of the design.
 
 ## Separate four lifetimes

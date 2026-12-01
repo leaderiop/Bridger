@@ -22,3 +22,7 @@ entries:
     file: "005-devtools-are-read-only.md"
     title: "Devtools are read-only views over core observation"
     status: "Proposed"
+  - id: "ADR-KT-006"
+    file: "006-ui-adapters-target-effect-ui.md"
+    title: "Bridger's UI adapter targets Effect UI, not React or FoldKit"
+    status: "Proposed"

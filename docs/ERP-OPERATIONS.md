@@ -1,6 +1,6 @@
 # Bridger ERP: operations, deployment and administration
 
-Status: **proposal for review, not implemented or type-checked**. Date: 2026-10-02. Resource names, tables, endpoints and screens are proposed. Alchemy and Effect facts (stacks and stages, `Cloudflare.Website.Foldkit`, `RemovalPolicy.retain()`, drift, `Config.Redacted`, `Logger`/`Metric`/`Tracer`, `ManagedRuntime`) are cited from the [knowledge catalog](knowledge/README.md) entries A01–A21, A26–A30, E11, E15, E43, R29–R31, B03, B15, B18; they were not executed. Alchemy is at a 2.0 beta in the observed source. Policy: all packages target the latest stable Effect 4.x (4.1 at the time of the 2026-11-08 revision; this replaces the earlier 4.0 target). This document refines [ERP-SPEC.md](ERP-SPEC.md) §5–6.
+Status: **proposal for review, not implemented or type-checked**. Date: 2026-10-02. Resource names, tables, endpoints and screens are proposed. Alchemy and Effect facts (stacks and stages, `RemovalPolicy.retain()`, drift, `Config.Redacted`, `Logger`/`Metric`/`Tracer`, `ManagedRuntime`) are cited from the [knowledge catalog](knowledge/README.md) entries A01–A21, A26–A30, E11, E15, E43, R29–R31, B03, B15, B18; they were not executed. Alchemy is at a 2.0 beta in the observed source. Policy: all packages target the latest stable Effect 4.x (4.1 at the time of the 2026-11-08 revision; this replaces the earlier 4.0 target). This document refines [ERP-SPEC.md](ERP-SPEC.md) §5–6.
 
 > **Status banner (2026-11-08): example application, not normative.** This document describes an example ERP application built on Bridger with a server CRUD design: a database row is the source of truth and one server transaction commits each write. It is **not normative** for `@bridger/core` or any companion package, and it is **not the domain layer for local-first or event-sourced systems**; its row-as-truth write path conflicts with event-sourced, offline-first write paths. Such systems build on the [core specification](../references/core/README.md) and the companion specs ([command](../references/command/README.md), [durable-bus](../references/durable-bus/README.md), [federation](../references/federation/README.md), [loader](../references/loader/README.md), [audit-chain](../references/audit-chain/README.md)), and on the event-sourcing companions ([event-store](../references/event-store/README.md), [sequence](../references/sequence/README.md), [keyring](../references/keyring/README.md); Drafts like the others). Where this document and a spec disagree, the spec governs; the [supersession table](ERP-INDEX.md#supersession-table) maps each ERP concept to the spec that now governs it. Nothing here is implemented.
 
@@ -8,7 +8,7 @@ Status: **proposal for review, not implemented or type-checked**. Date: 2026-10-
 
 | Concern | Decision |
 | --- | --- |
-| First hosting target | One or more **long-lived Node processes** + **a relational database through a certified storage adapter** (PostgreSQL is the reference), behind a reverse proxy that serves the built FoldKit site, `/auth` (awthaq) and `/erp`. |
+| First hosting target | One or more **long-lived Node processes** + **a relational database through a certified storage adapter** (PostgreSQL is the reference), behind a reverse proxy that serves the built Effect UI site (a static Vite build of `@bridger/erp-ui`), `/auth` (awthaq) and `/erp`. |
 | Provisioning | Alchemy declares the infrastructure (database, compute, object storage, DNS/proxy, secrets). Application state (module state, artifacts, tenants) is **not** Alchemy state. |
 | Trust | In-process plugins are trusted code with process privileges. Signing and approval authorize code; they are not a sandbox (§5). |
 | Replicas | Several identical processes may serve one database. Module rollout is coordinated through durable state (§3). |
@@ -21,7 +21,7 @@ Four lifetimes stay separate ([knowledge/ARCHITECTURE.md](knowledge/ARCHITECTURE
 ```mermaid
 flowchart LR
     User[Browser / API client] --> Proxy[Reverse proxy / CDN]
-    Proxy -->|static| Site[FoldKit site]
+    Proxy -->|static| Site[Effect UI site]
     Proxy -->|/auth, /erp, /api| N1[Node process 1]
     Proxy --> N2[Node process N]
     N1 --> PG[(Database)]
@@ -46,7 +46,7 @@ export default Alchemy.Stack("bridger-erp", {
   const blobs = yield* ObjectStore("erp-blobs", { removal: RemovalPolicy.retain() })
   const secrets = yield* SecretSet("erp-secrets") // session secret, CSRF secret, signing public keys, DB URL
   const api = yield* NodeService("erp-api", { entry: "server/main.ts", env: { DATABASE_URL: db.url, /* … */ }, replicas: 2 })
-  const site = yield* Website.Foldkit("erp-site", { build: "client" }) // or any static host
+  const site = yield* StaticSite("erp-site", { build: "client" }) // Vite build of the Effect UI shell; any static host with SPA fallback
   return { api, site }
 }))
 ```
@@ -132,7 +132,7 @@ Post-restore procedure: stop admission; run schema drift check ([ERP-STORAGE.md]
 
 ## 8. Administration surface
 
-Administration uses the same operation pipeline (authorized management commands, ERP-SPEC §5), with an admin FoldKit area in the shell for users holding platform or tenant admin permissions. Screens:
+Administration uses the same operation pipeline (authorized management commands, ERP-SPEC §5), with an admin area in the Effect UI shell for users holding platform or tenant admin permissions. Screens:
 
 | Screen | Content | Commands |
 | --- | --- | --- |
@@ -198,3 +198,5 @@ Change log: 2026-11-08, round-2 agent review fixes — §6 post-restore procedur
 Change log: 2026-11-08, round-2 integration (CCR-BR-029) — §6 post-restore procedure names the durable-bus `IncarnationSource` (BEH-DB-004), which keeps the incarnation number outside the database's backups, as an alternative to raising it by hand.
 
 Change log: 2026-11-09, audit fixes — §6, §9, §10 and §11: after a restore the raised durable-bus incarnation, the only restore epoch (sequence CCR-SQ-003), closes open sequence series so a restore does not reissue invoice numbers; one deployment-wide `IncarnationSource`; `IncarnationBehind` (E-06). §8 splits the withdrawn "outbox dead items with replay" row into durable-bus operations (resume, unpark, release a stream) and the ERP job queue's `dead` jobs, and adds `receipts.clearInFlight`; §11 describes a killed node in durable-bus terms (E-05, E-01). §9 names `workflowDisableGrace` (E-09). The error for a node on an older incarnation is `IncarnationBehind`, so it does not share a name with the sequence companion's `SeriesSuperseded` event (E-06).
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — the hosted site is the static build of the Effect UI shell; the stack sketch uses a generic static site instead of Alchemy's `Cloudflare.Website.Foldkit` (knowledge A30, which targets FoldKit); §8 names the Effect UI admin area.
