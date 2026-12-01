@@ -36,7 +36,7 @@ export interface SyncOptions {
   readonly policy: SignaturePolicy; readonly store: ManifestStore
   readonly syncEvery: number; readonly syncTimeout: number
   readonly apply: (m: ManifestBody, envelope: Envelope, acceptedAt: number) => Effect.Effect<void>
-  readonly now?: Effect.Effect<number>; readonly onResync?: Effect.Effect<void>; readonly rebootstrapPending?: () => boolean
+  readonly now?: Effect.Effect<number>; readonly onResync?: Effect.Effect<void> | undefined; readonly rebootstrapPending?: () => boolean
 }
 /** The sync attempt. Two concurrent `sync` calls share one attempt; the interval backs off on consecutive failures and resets on success. */
 export const makeSync = (o: SyncOptions) => Effect.gen(function* () {

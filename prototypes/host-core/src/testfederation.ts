@@ -31,8 +31,8 @@ export const make = (names: ReadonlyArray<string>, options: Parameters<typeof Te
 })
 
 export interface ImportRequest {
-  readonly peer: string; readonly key: string; readonly major: number; readonly digest?: string
-  readonly fence?: Fence; readonly residency?: ReadonlyArray<string>; readonly peerResidency?: ReadonlyArray<string>
+  readonly peer: string; readonly key: string; readonly major: number; readonly digest?: string | undefined
+  readonly fence?: Fence | undefined; readonly residency?: ReadonlyArray<string> | undefined; readonly peerResidency?: ReadonlyArray<string> | undefined
 }
 export type ImportOutcome = { readonly installed: string } | { readonly refused: "killed" | "peer-residency-missing" | "placement-refused" | OfferVerdict }
 

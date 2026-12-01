@@ -38,7 +38,7 @@ export interface AdmissionRequest<Sel> { readonly onError?: "deny" | "skip"; rea
 export type AdmissionRule<Sel> = (contributor: HookOwner & { readonly labels: Labels }, role: HookRole, hookPoint: string, request: AdmissionRequest<Sel>) => boolean
 export interface HookPointOptions<In, En, Ad, Code extends string, Target, Sel> {
   readonly codes: ReadonlyArray<Code>
-  readonly enrichment?: Schema.Schema<En>
+  readonly enrichment?: Schema.Schema<En> | undefined
   readonly advice?: Schema.Schema<Ad>
   readonly who: AdmissionRule<Sel>
   readonly labelsOf?: (owner: HookOwner) => Labels
@@ -478,7 +478,7 @@ export interface HookPoint<In, En, Ad, Code extends string, Target, Sel> {
   readonly register: (id: string, hook: Hook<In, En, Ad, Code, Target>, options: { readonly role: HookRole; readonly priority?: number; readonly onError?: "deny" | "skip"; readonly target?: unknown }) =>
     Effect.Effect<void, HookRegistrationRefused | import("./errors.js").DuplicateContribution | import("./errors.js").IncompatibleContract, Scope.Scope>
   readonly dispatch: (input: In, options?: { readonly deadline?: number }) => Effect.Effect<HookOutcome<En, Ad, Code>>
-  readonly view: Effect.Effect<{ readonly revision: number; readonly entries: ReadonlyArray<{ readonly id: string; readonly priority: number; readonly role: HookRole; readonly owner?: HookOwner; readonly onError: "deny" | "skip" }> }>
+  readonly view: Effect.Effect<{ readonly revision: number; readonly entries: ReadonlyArray<{ readonly id: string; readonly priority: number; readonly role: HookRole; readonly owner?: HookOwner | undefined; readonly onError: "deny" | "skip" }> }>
   readonly decisions: Stream.Stream<HookDecisionRecord | HookBreakerRecord>
 }
 export const HookPoint = { make }

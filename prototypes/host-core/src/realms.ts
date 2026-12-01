@@ -11,7 +11,7 @@ export class FamilyMemberUnavailable extends Schema.TaggedError<FamilyMemberUnav
   family: Schema.String, key: Schema.String, reason: Schema.Literals(["rejected", "failed", "activation-timeout", "options-changed", "invalid-key", "closed"])
 }) {}
 export interface FamilyEvent { readonly type: "family-eviction"; readonly family: string; readonly key: string; readonly outcome: "completed" | "incomplete" | "realm-kept" | "forced" }
-interface Member { readonly realm: string; status: "creating" | "ready" | "failed" | "evicting"; holders: number; lastUse: number; readonly options: RealmOptions; created: Deferred.Deferred<boolean>; evicted?: Deferred.Deferred<void> }
+interface Member { readonly realm: string; status: "creating" | "ready" | "failed" | "evicting"; holders: number; lastUse: number; readonly options: RealmOptions; created: Deferred.Deferred<boolean>; evicted?: Deferred.Deferred<void> | undefined }
 
 /** BEH-BR-330: the same isolated ServiceIds and the same interceptor and mandatory-interception objects, in the same order. */
 const sameOptions = (a: RealmOptions, b: RealmOptions) => {

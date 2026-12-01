@@ -271,29 +271,29 @@ interface Entry {
   readonly pluginId: string
   readonly realm: string
   readonly parentKey?: string                 // a child: the internal key of its parent (BEH-BR-121)
-  lazy?: { readonly def: LazyPluginDefinition; loaded: boolean; loading: boolean }   // a registration made from Plugin.lazy (BEH-BR-244)
-  principal?: PluginPrincipal                 // the current activation's principal (BEH-BR-257)
+  lazy?: { readonly def: LazyPluginDefinition; loaded: boolean; loading: boolean } | undefined   // a registration made from Plugin.lazy (BEH-BR-244)
+  principal?: PluginPrincipal | undefined                 // the current activation's principal (BEH-BR-257)
   mandatoryChain: ReadonlyArray<MandatoryInterception>   // installation-mandatory: root ancestor first, own last (BEH-BR-261)
   allowChildren: boolean                      // BEH-BR-263
-  catalogIds?: ReadonlyArray<string>          // the mandatory catalog ids a reconcile entry named (BEH-BR-153)
+  catalogIds?: ReadonlyArray<string> | undefined          // the mandatory catalog ids a reconcile entry named (BEH-BR-153)
   captures: Array<{ readonly request: ResolutionRequest; readonly holder: { grant: Grant } }>   // live grants (BEH-BR-281)
-  held?: { readonly version: string; readonly encoded: unknown; readonly causeId: string | undefined }   // a handoff in flight (BEH-BR-348)
-  handoffLoss?: { readonly tag: string; readonly causeId: string | undefined }
-  heldEvent?: { readonly eventId: string; readonly args: ReadonlyArray<unknown>; readonly ann: import("./annotations.js").Annotations; readonly until: number }   // BEH-BR-251
-  disabledReason?: "refused-digest"          // BEH-BR-267
+  held?: { readonly version: string; readonly encoded: unknown; readonly causeId: string | undefined } | undefined   // a handoff in flight (BEH-BR-348)
+  handoffLoss?: { readonly tag: string; readonly causeId: string | undefined } | undefined
+  heldEvent?: { readonly eventId: string; readonly args: ReadonlyArray<unknown>; readonly ann: import("./annotations.js").Annotations; readonly until: number } | undefined   // BEH-BR-251
+  disabledReason?: "refused-digest" | undefined          // BEH-BR-267
   /** BEH-BR-252: triggers that reached the plugin during an idle stop, applied once it is dormant. */
   /** BEH-BR-251 (G-P14): a held event kept while a stop waits for a running load or build to settle. */
-  heldUntilSettled?: boolean
-  pendingTriggers?: Array<{ readonly trigger: LazyTrigger; readonly root: { correlationId?: string; onBehalfOf?: ReturnType<typeof refOf> }; readonly held?: { readonly args: ReadonlyArray<unknown>; readonly ann: import("./annotations.js").Annotations } }>
-  wakeCause?: string                          // the lazy-triggered record that started this activation (BEH-BR-248)
-  registeredAt?: number                       // revision of the last change to definition, override, disabled flag or ownership (BEH-BR-318)
-  regFp?: readonly [unknown, unknown, boolean, string | undefined]
+  heldUntilSettled?: boolean | undefined
+  pendingTriggers?: Array<{ readonly trigger: LazyTrigger; readonly root: { correlationId?: string; onBehalfOf?: ReturnType<typeof refOf> }; readonly held?: { readonly args: ReadonlyArray<unknown>; readonly ann: import("./annotations.js").Annotations } }> | undefined
+  wakeCause?: string | undefined                          // the lazy-triggered record that started this activation (BEH-BR-248)
+  registeredAt?: number | undefined                       // revision of the last change to definition, override, disabled flag or ownership (BEH-BR-318)
+  regFp?: readonly [unknown, unknown, boolean, string | undefined] | undefined
   readonly intercept: { readonly inherited: ReadonlyArray<Interception>; readonly own: ReadonlyArray<Interception> }
-  unmounting?: boolean                        // the parent's children are being removed because its activation ended without a stop (BEH-BR-121)
-  removing?: boolean                          // a child whose stop ends in removal (`next` "gone", BEH-BR-125)
-  owner?: string                              // the reconcile scope that installed it (BEH-BR-155)
+  unmounting?: boolean | undefined                        // the parent's children are being removed because its activation ended without a stop (BEH-BR-121)
+  removing?: boolean | undefined                          // a child whose stop ends in removal (`next` "gone", BEH-BR-125)
+  owner?: string | undefined                              // the reconcile scope that installed it (BEH-BR-155)
   reactive: Set<Fiber.Fiber<unknown, unknown>> // whenAvailable runs holding a lease on this plugin (BEH-BR-133)
-  whenAvailable?: Array<{ name: string; keys: ReadonlyArray<string>; running: boolean }>
+  whenAvailable?: Array<{ name: string; keys: ReadonlyArray<string>; running: boolean }> | undefined
   contributions: Array<{ registry: string; id: string }>   // reported through ActivePlugin (BEH-BR-168)
   listeners: Array<{ event: string; id: string; priority: number }>    // reported by the event bus (BEH-BR-119)
   /** Resources acquired through `Runtime.acquire`: those not confirmed released stay listed (report 03 R3, R4). */
@@ -301,7 +301,7 @@ interface Entry {
   /** The releases that failed, kept so `retryCleanup` can run them again (report 03 R8). */
   /** The finalizers of the last close that failed, kept so `retryCleanup` can run them again (report 03 R8); none when the close timed out. */
   retained: Array<Retained>
-  tracked?: TrackedMemo
+  tracked?: TrackedMemo | undefined
   /** Effects queued by `Runtime.afterPublish` during the build; run once the activation is published, dropped otherwise (report 03 R5). */
   afterPublish: Array<Effect.Effect<unknown, unknown>>
   /** Completed when the build running for this entry can no longer publish (epoch bump); replaced at each build start (report 03 R6). */
@@ -309,41 +309,41 @@ interface Entry {
   def: AnyPlugin
   state: PluginState
   cleanupFailed: boolean
-  failure?: { phase: string; message: string; causes?: ReadonlyArray<CleanupCause> }
-  stopReason?: string
-  childRemoved?: boolean                      // a child of this activation was removed by its stop: the stop can no longer be aborted (BEH-BR-074)
-  heldFailure?: string                        // a runtime-failure signal swallowed by a parked stop; replayed if the stop is aborted (BEH-BR-091)
-  stopCause?: string                          // the provider whose stop started this dependency-loss stop (R7 causeSeq)
-  scope?: Scope.Closeable
-  services?: Context.Context<any>
+  failure?: { phase: string; message: string; causes?: ReadonlyArray<CleanupCause> } | undefined
+  stopReason?: string | undefined
+  childRemoved?: boolean | undefined                      // a child of this activation was removed by its stop: the stop can no longer be aborted (BEH-BR-074)
+  heldFailure?: string | undefined                        // a runtime-failure signal swallowed by a parked stop; replayed if the stop is aborted (BEH-BR-091)
+  stopCause?: string | undefined                          // the provider whose stop started this dependency-loss stop (R7 causeSeq)
+  scope?: Scope.Closeable | undefined
+  services?: Context.Context<any> | undefined
   providers: Map<string, string>              // captured serviceId → provider id ("base" for base services)
-  activation?: number                         // host-scoped, never reused; set when the entry enters `starting` (R3)
+  activation?: number | undefined                         // host-scoped, never reused; set when the entry enters `starting` (R3)
   capturedActs: Map<string, number>           // provider id → the provider activation captured at start
   leases: number
   holders: Set<Fiber.Fiber<unknown, unknown>>
-  drained?: Deferred.Deferred<void>
+  drained?: Deferred.Deferred<void> | undefined
   epoch: number                               // bumped whenever the target changes; a build of an older epoch is stale
-  build?: Fiber.Fiber<void, never>
+  build?: Fiber.Fiber<void, never> | undefined
   buildSeq: number                            // StepItem of the pending build (BEH-BR-178)
-  buildOwner?: { readonly owner: string; readonly correlationId?: string }
-  buildBegun?: boolean                        // the build holds its slot and has captured (BEH-BR-034, 035)
+  buildOwner?: { readonly owner: string; readonly correlationId?: string } | undefined
+  buildBegun?: boolean | undefined                        // the build holds its slot and has captured (BEH-BR-034, 035)
   order: number                               // registration order (FIFO among ready plugins)
-  cause?: string                              // causation of the activation in flight
+  cause?: string | undefined                              // causation of the activation in flight
   stepRunning: boolean                        // a stop step is running (BEH-BR-078)
   parkedSystem: boolean                       // a dependency-loss stop parked after DrainTimeout (BEH-BR-074)
   // P2
-  health?: "healthy" | "degraded" | "unknown"
-  healthFails?: number
-  failing?: boolean                           // a runtime failure transition is running (BEH-BR-094)
-  pendingFailure?: string                     // a runtime failure signalled while still starting (BEH-BR-091)
-  override?: { readonly raw: unknown; fingerprints?: ReadonlyArray<Fingerprint> }   // configuration override (BEH-BR-099); fingerprints from the port (CCR-BR-014)
-  configValue?: unknown                       // decoded configuration of the current activation (latest)
-  configRef?: SubscriptionRef.SubscriptionRef<unknown>
-  background?: Array<{ name: string; policy: FailurePolicy; restarts: number; running: boolean }>
-  lastBuildMs?: number
-  discardedFailures?: number                  // consecutive stale failed builds (BEH-BR-039)
-  restartHealth?: Effect.Effect<void>         // forks the health loop again for the current activation (abort of a parked stop, R5)
-  healthFiber?: Fiber.Fiber<unknown, unknown>
+  health?: "healthy" | "degraded" | "unknown" | undefined
+  healthFails?: number | undefined
+  failing?: boolean | undefined                           // a runtime failure transition is running (BEH-BR-094)
+  pendingFailure?: string | undefined                     // a runtime failure signalled while still starting (BEH-BR-091)
+  override?: { readonly raw: unknown; fingerprints?: ReadonlyArray<Fingerprint> } | undefined   // configuration override (BEH-BR-099); fingerprints from the port (CCR-BR-014)
+  configValue?: unknown | undefined                       // decoded configuration of the current activation (latest)
+  configRef?: SubscriptionRef.SubscriptionRef<unknown> | undefined
+  background?: Array<{ name: string; policy: FailurePolicy; restarts: number; running: boolean }> | undefined
+  lastBuildMs?: number | undefined
+  discardedFailures?: number | undefined                  // consecutive stale failed builds (BEH-BR-039)
+  restartHealth?: Effect.Effect<void> | undefined         // forks the health loop again for the current activation (abort of a parked stop, R5)
+  healthFiber?: Fiber.Fiber<unknown, unknown> | undefined
 }
 
 /** Marks the manifest-derived definition of a lazy registration (BEH-BR-242). */
@@ -1646,9 +1646,9 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   interface StopOpts extends RemoveOptions {
     readonly mode?: "operator" | "no-caller" | "shutdown"
     readonly resumedBy?: "sub-scope" | "unmount"           // a parked stop taken over by a sub-scope close or `unmount` (BEH-BR-121)
-    readonly correlationId?: string                       // the operator call that owns the stop (StepItem)
+    readonly correlationId?: string | undefined           // the operator call that owns the stop (StepItem)
     readonly seq?: number                                 // arrival of the stop's root (StepItem)
-    readonly land?: (e: Entry) => void                     // final state, set in the revision the scope closes
+    readonly land?: ((e: Entry) => void) | undefined       // final state, set in the revision the scope closes
     readonly hooks?: {
       readonly drainExpired?: (id: string, leases: number) => void
       readonly cleanupFailed?: (id: string, message: string) => void

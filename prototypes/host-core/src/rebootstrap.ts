@@ -16,7 +16,7 @@ export interface Settlement { readonly pushed: number; readonly kept: number; re
 export interface Ports<S> {
   readonly marker: { readonly read: Effect.Effect<Marker | undefined>; readonly write: (m: Marker) => Effect.Effect<void>; readonly clear: Effect.Effect<void> }
   /** Absent: no outbox port, which blocks unless `outbox` is "none". */
-  readonly outbox?: { readonly settle: Effect.Effect<Settlement, { readonly reason: string; readonly pending: number }> }
+  readonly outbox?: { readonly settle: Effect.Effect<Settlement, { readonly reason: string; readonly pending: number }> } | undefined
   readonly outboxMode: "required" | "none"
   readonly links: { readonly deliveryOnly: Effect.Effect<void>; readonly suspend: Effect.Effect<void>; readonly resume: Effect.Effect<void> }
   readonly fetch: Effect.Effect<S, { readonly reason: string }>

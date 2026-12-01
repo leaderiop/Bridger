@@ -223,6 +223,6 @@ Effect UI's test kinds map onto the adapter as follows. A **Story** drives `upda
 - Removal racing a running Command: **checked** in `test/effect-ui-boundary.test.ts`. A call in flight holds its lease, and the removal waits for the call to end before the plugin closes. Not checked: unmount during the run.
 - Shutdown order: **checked** in `test/effect-ui-boundary.test.ts`. The UI is released before the host closes plugin scopes, so mounted components' holds never delay the host's drain. Closing work does not run at shutdown ([EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) §5.1).
 - `Component.provide` with a host Layer that fails: the `onFailure` Message path, rather than providing under the mount.
-- `exactOptionalPropertyTypes`: Effect UI asks for it. The prototype's `tsconfig.json` does not set it, and the adapter type-checks without it. An app built on the adapter sets it.
+- `exactOptionalPropertyTypes`: **set** in the prototype's `tsconfig.json`, as Effect UI asks. Turning it on found only places that pass `undefined` to an optional field, which now say `| undefined`. No behaviour changed.
 
-Change log: 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.
+Change log: 2026-12-01: `exactOptionalPropertyTypes` set. 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.

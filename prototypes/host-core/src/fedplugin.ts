@@ -16,7 +16,7 @@ export interface HostManifest {
   readonly issuedAt: number; readonly validUntil?: number
   readonly plugins: ReadonlyArray<ManifestPlugin>; readonly kill?: ReadonlyArray<KillEntry & { readonly reason?: string }>; readonly overridable?: ReadonlyArray<OverridableField>
 }
-export interface LocalPatch { readonly id: string; readonly realm?: string; readonly config?: unknown; readonly disabled?: boolean; readonly plugin?: unknown; readonly actor: string }
+export interface LocalPatch { readonly id: string; readonly realm?: string; readonly config?: unknown; readonly disabled?: boolean | undefined; readonly plugin?: unknown; readonly actor: string }
 export type ResolveFailure = { readonly reason: "revocation-stale" | string }
 export type Resolver = (digest: string) => Effect.Effect<AnyPlugin, ResolveFailure>
 
@@ -69,7 +69,7 @@ export interface FederationOptions extends Omit<SyncOptions, "apply" | "authorit
   readonly authority: string; readonly host: string
   readonly reconcile: (desired: ReadonlyArray<DesiredPlugin>, opts: ReconcileOptions & { readonly reason?: string }) => Effect.Effect<ReconcileReport, unknown>
   readonly resolver: Resolver
-  readonly patches?: () => ReadonlyArray<LocalPatch>
+  readonly patches?: (() => ReadonlyArray<LocalPatch>) | undefined
   readonly now: Effect.Effect<number>
   readonly freshness: { readonly maxOffline: number | "forever"; readonly skewTolerance: number }
   readonly firstActivation: number
