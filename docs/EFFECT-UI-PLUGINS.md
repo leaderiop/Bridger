@@ -20,7 +20,7 @@ const Main = Layer.suspend(() => BrowserHost.mount(AppRoot, {}, document.getElem
 | Who contributes | Plugins, from their scoped `build`. Contributions disappear when the plugin's activation scope, or a narrower scope, closes. |
 | Who defines extension points | `@bridger/effect-ui` defines the generic ones (§2). Any plugin may define its own and export it. |
 | Shell | An ordinary plugin that contributes to `AppRoot`. It can be swapped with `replace`, or overridden by a higher-priority contribution. |
-| Mounted contributions | Each one renders inside a `PluginBoundary` component. The boundary holds the owning plugin and the contribution against removal, isolates failures, and runs the closing handshake (§5). |
+| Mounted contributions | Each one renders inside a `PluginBoundary`: its renderer and a per-instance hold Layer. The boundary holds the owning plugin and the contribution against removal, isolates failures, and runs the closing handshake (§5). |
 | Registries in the view | Each registry's `changes` is a `Query.StreamService` (`RegistryEntries`, args `{ registry }`), kept beside the Model like `HostSnapshots`. |
 | Data inside components | The plugin's own `Query.Service` and `Query.StreamService` over its services, plus the `use` of [EFFECT-UI-API.md](EFFECT-UI-API.md) in its `Command.Service`s (§3.4). |
 | Messages and theme | Two more extension points, `Messages` and `Theme`, read through the `I18nProvider` and `ThemeProvider` owners (`shares`) and the `Message`/`ThemeVariables` view functions (§3.5, §3.6). |
@@ -122,8 +122,8 @@ function contribute(body: (ui: Ui["Service"]) => Generator<...>, defaults?: Cont
 
 | Name | Kind | Purpose |
 | --- | --- | --- |
-| `AppRoot` | component | Renders the winning `AppRoot` entry in a `PluginBoundary`. Shows `fallback` while the slot is empty. |
-| `Slot(h, { of, props, fallback? })` | view function | Renders a slot's entries, each one a `PluginBoundary` child keyed by contribution id. |
+| `AppRoot` | component | Renders the winning `AppRoot` entry in a `PluginBoundary` (§5.1). Shows `fallback` while the slot is empty. |
+| `Slot(h, { of, props, fallback? })` | view function | Renders a slot's entries, each one keyed by contribution id, with its hold Layer, kept until it emits `Closed` (§5.1). |
 | `RouterOutlet` | component | Matches the location against `Routes`. A path served by a plugin that has since left renders `unavailable`, not `notFound`. A path declared by a lazy plugin that is not loaded yet renders `loading` and wakes it (§3.8). |
 | `MenuView` | component | The menu tree built from `parent` links, in registry order. |
 | `Palette` | component | The command palette over `Commands`. The router plugin binds keybindings with `HtmlSubscription.shortcuts`. |
@@ -256,7 +256,8 @@ const ShellLayout = Html.component({ name: "ShellLayout", props: ContributedProp
   events: Closing.events, reads: { i18n: I18nProvider } })
   .make({
     init: () => ({}),
-    update: Closing.update,                            // `closing` true: emit Closed at once (no cleanup work)
+    update: { RequestedClose: Closing.closed },        // no closing work: emit Closed at once
+    subscriptions: ({ props }) => [Closing.subscription(props.closing, ShellMessage.RequestedClose())],
     view: (h) => ThemeVariables(h).attr("lang", h.reads.i18n.locale).attr("dir", h.reads.i18n.direction).children(
       h.header(Slot(h, { of: ShellHeader, props: {} })),
       h.nav(MenuView(h, { props: { of: MainMenu } })),
@@ -276,7 +277,7 @@ export const shell = Plugin.define({
 })
 ```
 
-`ContributedProps(P)` adds the `closing: Schema.Boolean` prop of §5 to a slot's props. `Closing.events` is `UiSchema.TaggedEnum({ Closed: {} })`, and `Closing.update` is the default handler for a component with no closing work.
+`ContributedProps(P)` adds the `closing: Schema.Boolean` prop of §5 to a slot's props. `Closing.events` is `UiSchema.TaggedEnum({ Closed: {} })`. A prop change dispatches no message in Effect UI, so `Closing.subscription(closing, message)` is a Subscription keyed on the prop that sends `message` once when `closing` turns true, and `Closing.closed` is the handler of a component with no closing work: it emits `Closed`. Each component's message union includes its own `RequestedClose`.
 
 ### 4.2 A business plugin with its own extension point
 
@@ -297,7 +298,8 @@ const OrderPage = Html.component({
   }
 }).make({
   init: () => ({}),
-  update: Closing.update,
+  update: { RequestedClose: Closing.closed },
+  subscriptions: ({ props }) => [Closing.subscription(props.closing, OrderPageMessage.RequestedClose())],
   view: (h) => AsyncResult.match(h.queries.order, {
     onInitial: () => h.p("…"),
     onFailure: () => h.p.attr("role", "alert").children(Message(h, "sales/order.unavailable")),
@@ -362,21 +364,25 @@ A feature made of several plugins installs as one unit with `Plugin.group` ([beh
 
 ### 5.1 `PluginBoundary`
 
-`AppRoot`, `Slot`, `RouterOutlet`, `MenuView` and `SandboxedSlot` render each contributed component as the only child of a `PluginBoundary`. The boundary is keyed by `registry/id`, so one entry is one instance. Every contributed component takes a `closing: boolean` prop and declares a `Closed` event. The boundary works as follows.
+A `PluginBoundary` has two parts. The **renderer** (`AppRoot`, `Slot`, `RouterOutlet`, `MenuView`, `SandboxedSlot`) decides when an entry mounts, when it is asked to close and when it unmounts. The **hold** is a Layer that `Ui.slot` (and the other `Ui` methods) provide to every contributed component, built per instance from its props (`Component.provide((props) => BoundaryHold.layer(...))`), so its scope is the component's mounted life. The renderer keys each child by `registry/id`, so one entry is one instance. Every contributed component takes a `closing: boolean` prop and declares a `Closed` event.
 
-1. **It mounts an entry only when the owner is `active`.** An entry whose `owner` is not `active` in `HostSnapshots` (for example `starting`, because contributions made in `build` are in the view before activation completes) renders the boundary's `loading` placeholder. The boundary renders the component once the owner is `active`. An entry without `owner` renders at once. This avoids the `ServiceUnavailable` that BEH-BR-081 returns for a lease on a provider that is not `active`.
-2. **It holds the owner and the entry with a local Layer.** The component is wrapped in `Component.provide({ key: (props, model) => model.holdEpoch, layer: (epoch) => BoundaryHold.layer(...) })`, a keyed provide, so it builds per instance and builds again only when the key changes. That Layer's scope forks one **hold fiber**, which takes two holds:
-   - an **owner lease**, `host.lease(keys, { realm: owner.realm })` (BEH-BR-083). `keys` are the keys of `holds` that the owner itself provides (default: all of the owner's `provides`, or none when the entry has no `owner`). The lease keeps the owner's services open while the component closes (BEH-BR-081, BEH-BR-085). If it fails with `ServiceUnavailable`, the build fails, the boundary's `onFailure` Message shows the fallback, and the boundary raises `holdEpoch` to retry when `HostSnapshots` shows the owner `active` again;
-   - a **registry hold**, `registry.use(id, () => Effect.never)` on the entry (BEH-BR-166), so the entry's own removal waits for the boundary.
+1. **The renderer mounts an entry only when the owner is `active`.** An entry whose `owner` is not `active` in `HostSnapshots` (for example `starting`, because contributions made in `build` are in the view before activation completes) renders a `loading` placeholder until the owner is `active`. An entry without `owner` renders at once. This avoids the `ServiceUnavailable` that BEH-BR-081 returns for a lease on a provider that is not `active`. The same rule stops a renderer from mounting again an entry it has just released while its owner is `stopping` and the entry is still in the view.
+2. **The hold Layer holds the owner and the entry.** Its scope forks one **hold fiber**, which takes two holds:
+   - an **owner lease**, `host.lease(keys, { realm: owner.realm })` (BEH-BR-083). `keys` are the keys of `holds` that the owner itself provides (default: all of the owner's `provides`, or none when the entry has no `owner`). The lease keeps the owner's services open while the component closes (BEH-BR-081, BEH-BR-085). If it fails with `ServiceUnavailable`, the build fails and the component's `onFailure` shows the fallback (§9, item 13);
+   - a **registry hold**, `registry.use(id, () => Effect.never)` on the entry (BEH-BR-166), so the entry's own removal waits for the component.
    The same Layer provides `BoundaryCalls` and owns the call set (§3.4).
-3. **It starts closing on the first of two signals.** The signals are: the entry leaves the `RegistryEntries` view, or `HostSnapshots` shows the owner no longer `active` (for example `stopping`). The boundary sets `closing: true` on the component. If the owner becomes `active` again before the release (an `abort`, core BEH-BR-074), it sets `closing: false`. The owner signal is required. The host drains leases *before* it closes the owner's activation scope, and the registry hides the entry only when that scope closes (BEH-BR-167). So a boundary that waited for the registry would hold the owner lease until the drain limit.
-4. **The component closes itself.** On `closing`, the component runs whatever closing work it has as Commands through `BoundaryCalls`, for example saving a draft to its owner's service, and then emits `Closed`. A component with nothing to do emits `Closed` from the `update` that saw `closing` (`Closing.update`). This handshake replaces React's cleanup ordering and FoldKit's `Shutdown`/`Closed` Ports. Effect UI interrupts a component's Command runs when it unmounts, so closing work must finish *before* the boundary stops rendering the component, and the `Closed` event marks that point.
-5. **It releases the holds after `Closed`.** On `Closed` the boundary stops rendering the component, which unmounts it and interrupts anything the component left running. The boundary then emits `Released`, and its parent stops rendering the boundary. The boundary's unmount releases its local Layer. That Layer's finalizer awaits the call set, bounded by the time left until the drain limit (§5.3), closes the set to new calls, and only then interrupts the hold fiber. That releases the owner lease and the registry hold together. A call still running at the drain limit is interrupted with the forced revocation, as any lease holder is (BEH-BR-086).
-6. **It isolates failures.** A component that fails shows its per-contribution fallback through the boundary's `onFailure` and `fallback`, and is reported as a diagnostic for the owning plugin. It never unmounts siblings or the shell. A failed component is treated as `Closed`.
+3. **The renderer starts closing on the first of two signals.** The signals are: the entry leaves the registry view, or `HostSnapshots` shows the owner no longer `active` (for example `stopping`). The renderer passes `closing: true`. If the owner becomes `active` again before the release (an `abort`, core BEH-BR-074), it passes `closing: false`. The owner signal is required. The host drains leases *before* it closes the owner's activation scope, and the registry hides the entry only when that scope closes (BEH-BR-167). So a renderer that waited for the registry would hold the owner lease until the drain limit. **A renderer keeps every entry it mounted in its Model until that entry's component emits `Closed`**, because a hidden entry is already gone from the registry view while its component closes.
+4. **The component closes itself.** In Effect UI a prop change dispatches no message, so `closing` reaches `update` through a Subscription keyed on it: `subscriptions: ({ props }) => [Closing.subscription(props.closing, Message.RequestedClose())]` sends one `RequestedClose` when `closing` turns true. On it, the component runs its closing work as Commands through `BoundaryCalls`, for example saving a draft to its owner's service, and emits `Closed` when the work is done. A component with nothing to do emits `Closed` from that `update` (`Closing.closed`). This handshake replaces React's cleanup ordering and FoldKit's `Shutdown`/`Closed` Ports.
+5. **The holds are released after `Closed` and the call set.** On `Closed` the renderer drops the entry from its Model and stops rendering the component. Effect UI interrupts the component's Command runs on unmount, but a call made through `BoundaryCalls` is a fiber of the call set, not of the Command run, so it keeps running. Unmount closes the hold Layer. Its finalizer stops accepting calls into the set, awaits the set, bounded by the drain limit (§5.3), and only then interrupts the hold fiber. That releases the owner lease and the registry hold together. A component may therefore emit `Closed` before its closing call returns. A call still running at the drain limit is interrupted with the forced revocation, as any lease holder is (BEH-BR-086).
+6. **Failures stay local.** A component that fails shows its per-contribution fallback through `onFailure` and `fallback`, and is reported as a diagnostic for the owning plugin. It never unmounts siblings or the shell. A failed component is treated as `Closed`.
+
+**Prototype.** `prototypes/host-core/src/effect-ui-boundary.ts` implements the hold Layer, `BoundaryCalls` and `closing`, and `test/effect-ui-boundary.test.ts` runs them on a real host under a test renderer on Effect UI's `TestHost`: a closing call that succeeds while its owner is `stopping`, a call that outlives its component, a plugin that provides no key, a component that never emits `Closed` (with and without `force`), shutdown, and a Command whose call holds a lease. Mutations that drop the `closing` Subscription, drop a leaving entry from the renderer, bypass the owner lease, release before the call set settles or run the call in the Command's fiber each fail a test. Not prototyped: the `Slot`/`RouterOutlet` API itself, failure isolation, `abort` back to `active`, and contract or owner resolution from `RegistryView` (the test registry carries the owner in its value).
 
 **Why both holds.** Core says a renderer that mounts contributed UI holds the owning plugin with a scoped lease (BEH-BR-166). That lease is what matters during removal: `remove` and `replace` drain it before the activation scope starts to close, and a forced revocation is a `lease-revoked` host event and an audited system transition (BEH-BR-086). The lease is not enough in two cases, and the registry hold covers both: (a) a plugin that provides no key (a shell, a pure UI plugin) has nothing to lease; (b) a contribution withdrawn while its owner stays `active`, such as a `whenAvailable` scope closing, involves no host drain, only the registry's.
 
-**Why a handshake.** In React the boundary had to defer its release to a microtask after the cleanup pass, because cleanups run parent first. In Effect UI a component has no cleanup callback that can start work after it unmounts: unmount interrupts its Commands. The only correct place for closing work is therefore before unmount, and the only signal that it is done is one the component sends. Props carry the request and events carry the answer, as Effect UI prescribes for a parent and child.
+**Why a handshake.** In React the boundary had to defer its release to a microtask after the cleanup pass, because cleanups run parent first. In Effect UI a component has no cleanup callback that can start work after it unmounts: unmount interrupts its Commands. The only correct place to start closing work is therefore before unmount, and the only signal that it has started is one the component sends. Props carry the request, a keyed Subscription turns it into a message, and events carry the answer, as Effect UI prescribes for a parent and child.
+
+**Shutdown.** When the application's Layer closes, the mounted UI is released before the host it was built on (Layers close in reverse order), so the hold Layers release without delaying the host's drain. No `closing` is sent then: unmount interrupts the components' Commands, so closing work does not run at shutdown. An application that must save drafts on exit does it before it closes the Layer.
 
 ### 5.2 Removal sequence
 
@@ -385,21 +391,20 @@ sequenceDiagram
     participant App as Application
     participant Host as Bridger host
     participant Reg as Registry
-    participant B as PluginBoundary
+    participant B as Renderer and hold Layer
     participant C as Contributed component
     App->>Host: remove("invoicing", { drain, force })
     Host-->>B: HostSnapshots: invoicing stopping (new leases refused)
-    B->>C: closing = true
+    B->>C: closing = true (keyed Subscription sends RequestedClose)
     C->>C: closing Commands through BoundaryCalls (call set, owner lease)
     C-->>B: Closed
-    B->>C: stops rendering it (unmount, its runs interrupted)
-    B-->>B: Released, parent stops rendering the boundary
-    B->>B: local Layer finalizer: await call set (bounded by the drain limit)
+    B->>C: drops the entry, stops rendering it (unmount, its Command runs interrupted)
+    B->>B: hold Layer finalizer: stop accepting calls, await the call set (bounded by the drain limit)
     B->>Host: hold fiber interrupted: owner lease released
     B->>Reg: registry hold released
     Host->>Host: lease drain complete, activation scope closes
     Host->>Reg: scope close withdraws entries (hide, then drain: nothing held)
-    Note over Host,B: drain limit with force: hold fiber interrupted (lease-revoked),<br/>boundary shows its fallback. Without force: DrainTimeout, plugin stays stopping.
+    Note over Host,B: drain limit with force: hold fiber interrupted (lease-revoked);<br/>the component stays mounted (§9, item 12). Without force: DrainTimeout, plugin stays stopping.
 ```
 
 The order is always the same: new leases refused, `closing`, the closing calls settled, `Closed`, the component unmounted, the holds released, the plugin scope closed, the entries withdrawn. The component's closing work therefore runs while the plugin's services are still available. Dependents leave first (BEH-BR-043): removing `sales` closes Invoicing's entries before Sales' own. When a narrower scope closes while the owner stays active, the sequence starts at the registry: hide, `changes`, `closing`, `Closed`, registry hold released, removal complete.
@@ -411,7 +416,7 @@ The order is always the same: new leases refused, `closing`, the closing calls s
 | Owner lease | the `drain` option of `remove`, `replace`, `restart`, `disable` (BEH-BR-085) | `BridgerOptions.drainTimeout`, **30 s** | Without `force`: the call fails with `DrainTimeout`, and the plugin stays `stopping` until the stop is resumed or aborted (core BEH-BR-074). With `force`: the hold fiber is interrupted, a `lease-revoked` event is emitted and, with a sink wired, audited (BEH-BR-086). |
 | Registry hold | the `Ui` registries' `drainTimeout` (BEH-BR-167) | **30 s** | The hold is always revoked (`LeaseRevoked`). The registry publishes `HoldRevoked`, and the adapter reports it as a `ForcedTeardown` diagnostic (§7, row 5). |
 
-An application gets 30 s for both unless it says otherwise. The ERP widgets' 5 s ([ERP-BROWSER.md](ERP-BROWSER.md) §9 item 4) is a setting of `@bridger/erp-ui`, not a default. Set it with `BridgerUi.layer({ host: { drainTimeout: "5 seconds" }, ui: { drainTimeout: "5 seconds" } })`, or per call with `remove(id, { drain, force })`. `"forever"` is accepted only when written explicitly (BEH-BR-167, INV-BR-017). A component that never emits `Closed` is the usual way to reach a limit. At the limit the boundary stops rendering it anyway, and its runs are interrupted.
+An application gets 30 s for both unless it says otherwise. The ERP widgets' 5 s ([ERP-BROWSER.md](ERP-BROWSER.md) §9 item 4) is a setting of `@bridger/erp-ui`, not a default. Set it with `BridgerUi.layer({ host: { drainTimeout: "5 seconds" }, ui: { drainTimeout: "5 seconds" } })`, or per call with `remove(id, { drain, force })`. `"forever"` is accepted only when written explicitly (BEH-BR-167, INV-BR-017). A component that never emits `Closed` is the usual way to reach a limit. At the limit its holds are revoked, but nothing tells the renderer, so the component stays mounted over a plugin that has gone (§9, item 12).
 
 ### 5.4 Runtime behaviour
 
@@ -459,7 +464,7 @@ Never write a `PluginBoundary`, or a contributed component, inside `h.keepAlive`
 `@bridger/effect-ui/testing` provides the host Layer over a testing host ([behaviour 21](../references/core/behaviors/21-testing-host.md)) beneath Effect UI's `TestHost.layer()`, so each Play step settles the host's fibers as well as the tree. The step results expose `install`, `remove`, `replace`, `wake` and `awaitIdle`. A **Story** of a contributed component checks its closing logic: `closing` leads to its closing Commands and then `Closed`. `Story.explore` searches the orders of `closing`, Command results and `abort`. A **Play** checks the boundary with the real host. Acceptance scenarios:
 
 - Installing and removing a plugin adds and removes its slot entries, routes, menu items, catalogs and theme without remounting siblings or the shell.
-- A component whose closing work calls its plugin's service succeeds during removal: the call runs through `BoundaryCalls` on the owner lease. A call made after `Released` fails with `ServiceUnavailable`.
+- A component whose closing work calls its plugin's service succeeds during removal: the call runs through `BoundaryCalls` on the owner lease. A call made after the release begins fails with `ServiceUnavailable`.
 - An entry contributed while its owner is `starting` renders only after the owner is `active`. A lease that fails with `ServiceUnavailable` shows the fallback and is retried on the next `active`.
 - A UI-only plugin's entry is held by the registry hold alone, and its removal completes once the boundary releases.
 - A `whenAvailable` contribution withdrawn while its owner stays active closes before the registry removal completes.
@@ -471,7 +476,7 @@ Never write a `PluginBoundary`, or a contributed component, inside `h.keepAlive`
 - A `SandboxedSlot` frame has no `allow-same-origin`. The port is transferred once, to that frame's window only, and a reply from another `source` or without the nonce is ignored. Removing the proxy plugin removes the frame, and a silent frame shows `fallback`.
 - A key change of a boundary mounts a fresh hold and closes the old one, and no hold leaks.
 
-These are design acceptance scenarios, not tests that have run. The adapter seam they build on is tested in `prototypes/host-core/test/effect-ui.test.ts`.
+These are design acceptance scenarios. The adapter seam is tested in `prototypes/host-core/test/effect-ui.test.ts`, and the boundary scenarios on the owner lease, the call set, the registry hold, the drain limit and shutdown run in `test/effect-ui-boundary.test.ts` (§5.1, "Prototype"). The others have not run.
 
 ## 9. Decisions and open items
 
@@ -480,7 +485,7 @@ These are design acceptance scenarios, not tests that have run. The adapter seam
 | 1 | Mechanism | **Extension points over `ContributionRegistry`.** There is no separate component registry. |
 | 2 | Single-winner slots | **Resolved in the adapter** by registry order. The core stays winner-agnostic, and `Theme` uses the same rule. |
 | 3 | Route conflicts | **Fail with `DuplicateContribution`.** Overrides go through `replace` or an owner-provided `Slot.single`. |
-| 4 | Mount hold | **`Host.lease` on the owner's keys plus a registry hold, in one hold fiber owned by the boundary's local Layer, released after `Closed` and the call set** (§5.1). The React design released on a microtask after the cleanup pass, and FoldKit used `Shutdown`/`Closed` over Ports. Effect UI uses the `closing` prop and the `Closed` event. **Open:** a lease does not report which plugin provides each key, so when a realm interception (behaviour 17) makes another plugin the provider of a key the owner declares, the owner lease holds that provider instead. |
+| 4 | Mount hold | **`Host.lease` on the owner's keys plus a registry hold, in one hold fiber owned by the boundary's local Layer, released after `Closed` and the call set** (§5.1). The React design released on a microtask after the cleanup pass, and FoldKit used `Shutdown`/`Closed` over Ports. Effect UI uses the `closing` prop, a Subscription keyed on it and the `Closed` event, prototyped (§5.1). **Open:** a lease does not report which plugin provides each key, so when a realm interception (behaviour 17) makes another plugin the provider of a key the owner declares, the owner lease holds that provider instead. |
 | 5 | Framework | **Effect UI only** ([ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)). React and FoldKit parity is no longer a goal. |
 | 6 | Theme and i18n | `Messages` (many catalogs per locale, per-message priority, BCP 47 truncation then `fallbackLocales`, direction metadata) and `Theme` (single winner, per-token fallback, CSS custom properties), §3.5–3.6. Both are read through owners with `shares`. **6b open:** catalogs loaded on demand per locale. |
 | 7 | Server rendering | **Out of scope.** Effect UI supports it, but a host per request and the hydration of `HostSnapshots` are not specified. |
@@ -488,5 +493,8 @@ These are design acceptance scenarios, not tests that have run. The adapter seam
 | 9 | Partner UI | **Sandboxed iframe behind a proxy plugin**, through `SandboxedSlot` with an `OpenPartnerFrame` mount (§3.7). Same-page `blob:` evaluation is for first-party UI plugins only, and isolation is the browser's. **Open:** one frame per mounted instance (chosen), or one shared frame per proxy. |
 | 10 | Lazy UI plugins | **Routes and opt-in slot placeholders from `declaredContributions`, woken by `OnContribution`** (§3.8). Menus show loaded entries only. |
 | 11 | Router | **Open:** a catch-all `Route` with registry matching (§3.3) has to be checked against Effect UI's `Router` (history restore, `Router.props`) before implementation. |
+| 12 | Forced teardown in the view | **Open.** When the drain limit revokes a hold, nothing tells the renderer, and a component that never emitted `Closed` stays mounted over a plugin that has gone (prototype: `test/effect-ui-boundary.test.ts`). The renderer could read `HoldRevoked` and `lease-revoked` and drop the entry. |
+| 13 | A hold that fails to build | **Open.** The prototype turns a failed hold into a defect, because its renderer mounts only entries of `active` owners. A real renderer needs the `onFailure` message and a retry when the owner is `active` again. |
+| 14 | A leaving entry's component | **Open.** A renderer keeps a leaving entry in its Model until `Closed`, but a component is not Schema data, so it cannot be kept in a Model as it is. The prototype keeps a data `kind` and maps it to a component. A real `Slot` needs a component table per extension point, or a renderer-side cache outside the Model. |
 
-Change log: 2026-12-01, created from `REACT-UI-PLUGINS.md` and the widget contract of `FOLDKIT-API.md`, which it replaces (ADR-KT-006). Components replace React components and FoldKit widgets. The registries and host state are stream queries, and the closing handshake (`closing` prop, `Closed` event) replaces React's deferred release and FoldKit's Ports. The holds, drain limits, partner frames, lazy plugins, i18n and theme rules are unchanged, apart from the registry names (`@bridger/react/…` becomes `@bridger/ui/…`).
+Change log: 2026-12-01, §5 revised after the boundary prototype: a Subscription keyed on `closing`, the hold as a per-instance Layer, the renderer keeping leaving entries, calls that outlive the component, shutdown, items 12–14. 2026-12-01, created from `REACT-UI-PLUGINS.md` and the widget contract of `FOLDKIT-API.md`, which it replaces (ADR-KT-006). Components replace React components and FoldKit widgets. The registries and host state are stream queries, and the closing handshake (`closing` prop, `Closed` event) replaces React's deferred release and FoldKit's Ports. The holds, drain limits, partner frames, lazy plugins, i18n and theme rules are unchanged, apart from the registry names (`@bridger/react/…` becomes `@bridger/ui/…`).
