@@ -12,11 +12,12 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): `cold` made part of the operation (decision R5): BEH-BR-353 a join requires equal `cold`, a different one is `Conflict` (C7); BEH-BR-351 a `cold: true` call that supersedes abandons the handoff with the skip record (C7); BEH-BR-350 the skip record is the one record of such an abandoned handoff and is reported by no host event (CL5); BEH-BR-353 the exclusion names the skip record (C6) and the plan carries `cold` (C8); REQ-BR-103 row (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-350 a handoff skipped by `cold: true` writes one `handoff` record with `cold: true` and no `error`; BEH-BR-353 `cold` carried on the gate request and the call's records (and those of the actions a cold `reconcile` issues), no longer kept out of them; REQ-BR-103 row (C7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-11): BEH-BR-346 and BEH-BR-353 `replace` and `reconcile` take `cold` (`ReplaceOptions.cold`, `ReconcileOptions.cold` applied to every replace and restarting reconfigure it issues), Settled (1); REQ-BR-103 row (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-347 and BEH-BR-349 the plugin is carried in `CurrentTransition` by its canonical key (C1) (CCR-BR-036)<br>0.7 (2026-11-10): BEH-BR-347 and BEH-BR-349 export, `upgrade` and `import` carry the plugin in `CurrentTransition`, not `HeldPlugins` (H1) (CCR-BR-035)<br>0.6 (2026-11-10): BEH-BR-345 a definition without `handoff` behaves as files 01–20 and 22–33 specify (review of CCR-BR-034) (CCR-BR-034)<br>0.5 (2026-11-09): Examples use `Plugin.define` (C-15); BEH-BR-347 export as the stop's final step of any handing-off operation (C-14); export under the old activation's principal and import and upgrade under the new one's, each with an empty annotation bag and the correlation of its stop or build (U-04); BEH-BR-346 a lazy registration's old side is its loaded definition, whose `handoff` is checked at load (U-05); BEH-BR-349 the value is imported only into a build that will be published, a stale build receives nothing and a target change during the import waits for publication; BEH-BR-351 a `restart` or `reconfigure` that supersedes the new build keeps the value held for the next build (U-02); acceptance rows REQ-BR-087 and 088 (CCR-BR-033)<br>0.4 (2026-11-09): BEH-BR-353 `PluginHandle.restart` takes `HandoffCallOptions`; BEH-BR-013 named as the source of every signature (C-01) (CCR-BR-032)<br>0.3 (2026-11-08): BEH-BR-353 handoff on `restart` and on a restarting `reconfigure` when the definition lists them in `alsoOn`, `cold` call option, none on a volatile-only `reconfigure` (gap G44); BEH-BR-346 and 350 extended to those operations and to the undo `replace` of an atomic apply; BEH-BR-352 the previous definition kept for an atomic apply's undo; acceptance check 103 (CCR-BR-025)<br>0.2 (2026-11-08): handoff loss tags declared record-only (ADR-BR-008) (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-019) |
+> | Change History | 0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): `cold` made part of the operation (decision R5): BEH-BR-353 a join requires equal `cold`, a different one is `Conflict` (C7); BEH-BR-351 a `cold: true` call that supersedes abandons the handoff with the skip record (C7); BEH-BR-350 the skip record is the one record of such an abandoned handoff and is reported by no host event (CL5); BEH-BR-353 the exclusion names the skip record (C6) and the plan carries `cold` (C8); REQ-BR-103 row (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-350 a handoff skipped by `cold: true` writes one `handoff` record with `cold: true` and no `error`; BEH-BR-353 `cold` carried on the gate request and the call's records (and those of the actions a cold `reconcile` issues), no longer kept out of them; REQ-BR-103 row (C7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-11): BEH-BR-346 and BEH-BR-353 `replace` and `reconcile` take `cold` (`ReplaceOptions.cold`, `ReconcileOptions.cold` applied to every replace and restarting reconfigure it issues), Settled (1); REQ-BR-103 row (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-347 and BEH-BR-349 the plugin is carried in `CurrentTransition` by its canonical key (C1) (CCR-BR-036)<br>0.7 (2026-11-10): BEH-BR-347 and BEH-BR-349 export, `upgrade` and `import` carry the plugin in `CurrentTransition`, not `HeldPlugins` (H1) (CCR-BR-035)<br>0.6 (2026-11-10): BEH-BR-345 a definition without `handoff` behaves as files 01–20 and 22–33 specify (review of CCR-BR-034) (CCR-BR-034)<br>0.5 (2026-11-09): Examples use `Plugin.define` (C-15); BEH-BR-347 export as the stop's final step of any handing-off operation (C-14); export under the old activation's principal and import and upgrade under the new one's, each with an empty annotation bag and the correlation of its stop or build (U-04); BEH-BR-346 a lazy registration's old side is its loaded definition, whose `handoff` is checked at load (U-05); BEH-BR-349 the value is imported only into a build that will be published, a stale build receives nothing and a target change during the import waits for publication; BEH-BR-351 a `restart` or `reconfigure` that supersedes the new build keeps the value held for the next build (U-02); acceptance rows REQ-BR-087 and 088 (CCR-BR-033)<br>0.4 (2026-11-09): BEH-BR-353 `PluginHandle.restart` takes `HandoffCallOptions`; BEH-BR-013 named as the source of every signature (C-01) (CCR-BR-032)<br>0.3 (2026-11-08): BEH-BR-353 handoff on `restart` and on a restarting `reconfigure` when the definition lists them in `alsoOn`, `cold` call option, none on a volatile-only `reconfigure` (gap G44); BEH-BR-346 and 350 extended to those operations and to the undo `replace` of an atomic apply; BEH-BR-352 the previous definition kept for an atomic apply's undo; acceptance check 103 (CCR-BR-025)<br>0.2 (2026-11-08): handoff loss tags declared record-only (ADR-BR-008) (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-019) |
 
 ---
 
-`replace` is stop-then-start with no rollback
+`replace` is stop-then-start with rollback only on request
+(`onFailure`, BEH-BR-049)
 ([ADR-BR-004](../decisions/004-replace-is-stop-then-start.md)): the old
 activation's scope closes before the new build runs, so anything the plugin
 held in memory — a cache it took an hour to warm, the open positions of a
@@ -31,7 +32,10 @@ scope closes, the host holds the encoded value, and the new activation
 imports it after its build and before it is published. When the state cannot
 be carried across — the export fails, the new version cannot decode it, the
 new build fails — the new activation starts cold, and the loss is recorded.
-Stop-then-start, one provider per key and no rollback are unchanged. It has
+Stop-then-start and one provider per key are unchanged, and rollback stays
+opt-in (`onFailure`, BEH-BR-049): a rollback `replace` runs against a `failed`
+plugin, so it exports nothing, imports nothing and the held value is already
+dropped. It has
 no SPEC.md source section
 ([ADR-BR-049](../decisions/049-state-handoff-on-replace.md), complementing
 ADR-BR-004). This file owns BEH-BR-345–360 and uses BEH-BR-345–353;
@@ -233,7 +237,9 @@ Exporting after the drain means the state is quiescent: no admitted call is
 still changing it. Exporting before the scope closes means the services that
 hold it still exist. A stop that waits for a `DrainTimeout` and parks
 (BEH-BR-045) has not reached the export; the export runs when the stop
-resumes and its drain completes.
+resumes and its drain completes. An `abort` (08 — Operation Legality,
+BEH-BR-074) returns the plugin to `active` before the export, so it causes no
+export, no handoff record and no `HandoffAbandoned`; no value is held.
 
 **Settled here.** (1) An export that fails cannot hold up the stop: the old
 activation is already unavailable to new consumers, and a stop that waited
@@ -486,8 +492,7 @@ REQUIREMENT: The handoff MUST be abandoned, with tag `HandoffAbandoned`,
              that will be published: the new build fails or times out; the
              new definition's requirements are missing, so the plugin
              enters `waiting`; the plugin is removed, disabled or replaced
-             again before the new activation is published; or shutdown
-             begins — unless the superseding call passes `cold: true`, which
+             again before the new activation is published; or shutdown begins — unless the superseding call passes `cold: true`, which
              abandons it with the skip record instead (below).
 ```
 
@@ -531,7 +536,8 @@ REQUIREMENT: A `replace` whose new definition is lazy, so that the plugin
 ```
 
 ```
-REQUIREMENT: A cascade that ends a parked `replace`'s intent before the
+REQUIREMENT: A cascade, an `abort` or shutdown that ends a parked
+             `replace`'s intent before the
              export (08 — Operation Legality, BEH-BR-080) MUST cause no
              export and no handoff record.
 ```
@@ -567,8 +573,9 @@ with no bound on its lifetime (NFR-BR-007).
 
 ```
 REQUIREMENT: Core documentation MUST state that handoff is not rollback
-             (a failed new build leaves the new definition `failed`,
-             BEH-BR-053), not persistence (state does not survive a process
+             (a failed new build leaves the plugin `failed` unless the caller
+             asked for `onFailure: { rollback }`, whose rollback is a second
+             `replace` that carries no state, BEH-BR-049, BEH-BR-053), not persistence (state does not survive a process
              restart), not a transaction over external effects, and not a
              way to run two versions at once.
 ```
