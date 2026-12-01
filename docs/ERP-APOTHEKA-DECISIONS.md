@@ -15,7 +15,7 @@ Facts about `@qadi/core` and awthaq come from their READMEs and from [ERP-ACCESS
 | D5 | Two CLIs and test kits: ERP-DX and `@bridger/kit` | **One CLI: the kit's.** ERP scaffolding becomes templates of `bridger create`. `ErpTest.layer` is built as a layer over `PluginTest` and stays the ERP's contract-test entry. | [ERP-DX.md](ERP-DX.md) status |
 | D6 | Three ways to express a rule: model constraints, `Model.serve` hooks, core hook points | **Constraints** for invariants on one model's own data. **Core hook points** for rules other plugins add at the counter (dispensing, pricing, recalls). **qadi** for facts about the actor. A controlled-drug sale needs a hook and a qadi policy, kept separate. | This document |
 | D7 | Module to plugin mapping thought to be unspecified | **Already specified, and it stands**: one plugin per dependency closure, id `erp.module/<moduleId>@<closureDigest12>`, requiring the runtime keys of its `dependsOn` closure ([ERP-RUNTIME.md](ERP-RUNTIME.md) §2). The command side is added by D3. | [ERP-RUNTIME.md](ERP-RUNTIME.md) |
-| D8 | Two UI models: catalog-driven shell and React slots; FoldKit has no slots | **Apotheka's terminal shell is React.** Slots exist only there ([ERP-BROWSER.md](ERP-BROWSER.md) item 8). The first built-in slots are listed in section 3. Partner UI runs through `SandboxedSlot`. | This document |
+| D8 | Two UI models: catalog-driven shell and React slots; FoldKit has no slots | **Apotheka's terminal shell is the Effect UI ERP shell, `@bridger/erp-ui`** (revised 2026-12-01 by [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md); on 2026-11-11 the decision was React, because FoldKit had no slots). With one framework, slots work in every deployment ([EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md); [ERP-BROWSER.md](ERP-BROWSER.md) §13 item 8). The first built-in slots are listed in section 3. Partner UI runs through `SandboxedSlot`. | This document |
 | D9 | One Ed25519 signature versus N-of-M | **Already superseded by the loader's N-of-M policy** ([ERP-DISTRIBUTION.md](ERP-DISTRIBUTION.md) §4). Apotheka policies: first-party needs the publisher and a reviewer; partner needs the partner key plus an Apotheka countersignature. | [ERP-DISTRIBUTION.md](ERP-DISTRIBUTION.md) |
 | D10 | The ERP docs describe only a Todo slice; no pharmacy module is designed | **Module boundaries fixed in section 4.** Each is a proposal to confirm with a pharmacist. | This document |
 | D11 | `@bridger/gxp` is not validated and has no independent reviewer | **No compliance or validation claim in Apotheka material.** Use gxp as a set of controls only after it is implemented and independently reviewed. | This document |
@@ -35,7 +35,7 @@ Facts about `@qadi/core` and awthaq come from their READMEs and from [ERP-ACCESS
 | A contract with no active implementation | `ModuleUnavailable`, as before. |
 | Idempotency | The `Idempotency-Key` request header becomes the dispatch `idempotencyKey`; the receipt is committed with the handler's transaction (`CommandReceipts`). |
 
-## 3. D8: first React slots in the Apotheka terminal
+## 3. D8: first slots in the Apotheka terminal
 
 | Slot | Opened by | Typical filler |
 | --- | --- | --- |

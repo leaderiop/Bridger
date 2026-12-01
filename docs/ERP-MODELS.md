@@ -120,13 +120,13 @@ Two plugins can both add a `status` field without colliding: `extensions["planni
 
 ## 3. TypeScript contracts versus runtime composition
 
-`Task.Row` keeps its base shape. Installing a plugin cannot retroactively change already compiled TypeScript types. `PlannedTask.Row` includes the base fields plus the known Planning fields. Unknown hot-installed extensions are described by runtime schemas in the authorized catalog and rendered by FoldKit's metadata renderer.
+`Task.Row` keeps its base shape. Installing a plugin cannot retroactively change already compiled TypeScript types. `PlannedTask.Row` includes the base fields plus the known Planning fields. Unknown hot-installed extensions are described by runtime schemas in the authorized catalog and rendered by the Effect UI shell's metadata renderer (`@bridger/erp-ui`).
 
 | Caller | Reads | Writes and invariants |
 | --- | --- | --- |
 | Base `Task` caller | Base projection only | Base fields; **all active model restrictions still run**. |
 | `PlannedTask` caller | Base + Planning projection | Allowed base/Planning fields; every active restriction runs. |
-| Dynamic FoldKit form | Authorized catalog projection | Runtime schema-validated input and current contract reference. |
+| Dynamic Effect UI form | Authorized catalog projection | Runtime schema-validated input and current contract reference. |
 | Caller requesting a disabled extension | No silent partial result | `ExtensionUnavailable` before execution. |
 
 A read projection requesting a forbidden field fails with `Forbidden`; it does not silently omit a required property from a statically promised result. Dynamic clients can first obtain an authorized projection. Writes cannot set unrequested, unknown, disabled, computed or forbidden fields.
@@ -233,3 +233,5 @@ Change log: 2026-11-08, round-2 agent review fixes — status banner links the e
 Change log: 2026-11-09, audit fixes — §2 and §5: `Migration.extendModel` takes an explicit `backfill` entry, which alone decides the value written into existing rows; the snapshot's `default` stays the create default; `BackfillRequired` for a required field without one (E-10). §4 diagram: the command receipt is completed in the transaction, as BEH-CM-041 (E-01). Generation citation points to core 20 instead of the superseded SPEC.md (E-04). §4 drains retired generations with the bounded `drain({ timeout, force })` instead of the unbounded `drained`; §4 states that every event payload change raises the version (durable-bus C-11).
 
 Change log: 2026-11-11, extension tables — §1, §2, §5–§7: an extension's fields are stored in its own table, keyed by the base record, and never as columns of the base table; the migration's `backfill` entry is the absent value a record without a row reads as; constraints stay on the extension's tables, foreign keys into other modules and triggers are rejected; DDL locks follow the tables touched; references from an extension module default to `detach`; three acceptance checks added.
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — §3 names the Effect UI metadata renderer and form.

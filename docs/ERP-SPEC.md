@@ -8,9 +8,9 @@ Read [the complete Todo walkthrough](ERP-TODO-WALKTHROUGH.md) first to see the a
 
 ## 1. What the framework provides
 
-An ERP plugin declares its models, permissions, migrations and screens. Bridger ERP supplies tenant/company context, authorized record access, transactions, audited writes, a versioned operation gateway, and the UI catalog. Effect supplies execution and resource machinery; Bridger supplies plugin activation and service leases; FoldKit or React renders the application (a deployment picks one renderer).
+An ERP plugin declares its models, permissions, migrations and screens. Bridger ERP supplies tenant/company context, authorized record access, transactions, audited writes, a versioned operation gateway, and the UI catalog. Effect supplies execution and resource machinery; Bridger supplies plugin activation and service leases; Effect UI renders the application through `@bridger/effect-ui` ([ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)).
 
-The initial reference topology is a long-lived server process with a relational database and a browser UI rendered with FoldKit or React. The core is dialect-neutral and reaches the database through storage adapters; PostgreSQL is the reference adapter ([ERP-STORAGE.md](ERP-STORAGE.md)). This makes the proposed trusted, in-process hot-install behavior concrete. Multiple replicas and Cloudflare Worker Loader remain supported design directions with additional coordination/transport adapters. Alchemy can provision the deployment independently.
+The initial reference topology is a long-lived server process with a relational database and a browser UI rendered with Effect UI. The core is dialect-neutral and reaches the database through storage adapters; PostgreSQL is the reference adapter ([ERP-STORAGE.md](ERP-STORAGE.md)). This makes the proposed trusted, in-process hot-install behavior concrete. Multiple replicas and Cloudflare Worker Loader remain supported design directions with additional coordination/transport adapters. Alchemy can provision the deployment independently.
 
 ### Package surfaces
 
@@ -25,11 +25,9 @@ The initial reference topology is a long-lived server process with a relational 
 | `@bridger/erp-storage` | Adapter authors, application assembly | The `StorageAdapter` interface, capability model, portable statement and DDL IR, platform schema, planner, receipts, outbox and the storage conformance suite. No dialect code. |
 | `@bridger/erp-postgres` (reference), `-mysql`, `-mssql`, `-sqlite`, … | Application assembly | Dialect adapters: rendering, execution, capabilities, error classification. Any adapter passing the conformance suite can be used. |
 | `@bridger/erp-node` | Application assembly | HTTP hosting, authenticated execution context, static assets and process shutdown. |
-| `@bridger/erp-ui` | Renderer authors, application UI assembly | Framework-neutral UI core: session and catalog stores, pure state machines (list, form, settings, navigation), effect descriptors, widget descriptors, UI conformance fixtures. No FoldKit or React dependency. |
-| `@bridger/erp-foldkit` | Application UI assembly | FoldKit renderer for the ERP shell and built-in widgets, built on `@bridger/foldkit`. |
-| `@bridger/erp-react` | Application UI assembly | React renderer for the same shell and widgets, built on `@bridger/react`. A deployment uses one renderer. |
+| `@bridger/erp-ui` | Widget authors, application UI assembly | The ERP browser UI on Effect UI, built on `@bridger/effect-ui`: session and catalog stores, pure component logic (list, form, settings, navigation), effect descriptors run as `Command.Service`s, widget descriptors, the shell and built-in widgets, UI test fixtures ([ERP-BROWSER.md](ERP-BROWSER.md)). |
 
-These are conceptual package seams; the final published packaging is open. Browser exports must not pull migration execution, database drivers or server credentials into a bundle. The seam is enforced structurally: `contracts`, `ui` and `client` have no dependency edge to the server entry, `@bridger/qadi`'s policy evaluator or `@qadi/core` policies, and a package-export check in CI fails if one appears. A plugin therefore has a shared contracts module imported by both browser and server, and a server module that attaches access and storage to it (see the Todo layout). `@bridger/erp-foldkit` builds on the generic ideas in [@bridger/foldkit](FOLDKIT-API.md), adding ERP metadata and operations.
+These are conceptual package seams; the final published packaging is open. Browser exports must not pull migration execution, database drivers or server credentials into a bundle. The seam is enforced structurally: `contracts`, `ui` and `client` have no dependency edge to the server entry, `@bridger/qadi`'s policy evaluator or `@qadi/core` policies, and a package-export check in CI fails if one appears. A plugin therefore has a shared contracts module imported by both browser and server, and a server module that attaches access and storage to it (see the Todo layout). `@bridger/erp-ui` builds on the generic adapter [@bridger/effect-ui](EFFECT-UI-API.md), adding ERP metadata and operations.
 
 ## 2. Core modules and seams
 
@@ -42,7 +40,7 @@ flowchart TB
     Registry --> Models[Model metadata]
     Registry --> Operations[Command and Query descriptors]
     Registry --> Catalog[Authorized UI Catalog]
-    Browser[Browser UI: FoldKit or React] --> Gateway[Operation Gateway]
+    Browser[Browser UI: Effect UI] --> Gateway[Operation Gateway]
     Catalog --> Browser
     Gateway --> Identity[Identity and Policy]
     Identity --> Execute[Execution and service lease]
@@ -160,7 +158,7 @@ Definitions are validated before publication: duplicate IDs, incompatible fields
 
 ```mermaid
 sequenceDiagram
-    participant UI as Browser screen (FoldKit or React)
+    participant UI as Browser screen (Effect UI)
     participant API as Gateway
     participant Host as Bridger Host
     participant Policy as Policy
@@ -187,7 +185,7 @@ Each write command has one SQL commit point. The transaction wrapper, first in `
 
 Queries are read-only, permission-filtered and bounded. Their cursor is opaque and tied to scope, ordering and filter shape. The default list order is `createdAt` descending and then `id`; pagination is a live view unless the caller explicitly requests a snapshot export. `nextCursor` is null at the end.
 
-Commands issued together by the UI (FoldKit Commands or React effects) can run concurrently. Optimistic updates use `expectedRevision`, implemented as a scoped compare-and-update. Two writes against one revision produce one success and one `RevisionConflict`; no silent last-write-wins overwrite. Revision mismatch details are only available after row authorization.
+Commands issued together by the UI (Effect UI `Command.Service` runs) can run concurrently. Optimistic updates use `expectedRevision`, implemented as a scoped compare-and-update. Two writes against one revision produce one success and one `RevisionConflict`; no silent last-write-wins overwrite. Revision mismatch details are only available after row authorization.
 
 Events are published through [`@bridger/durable-bus`](../references/durable-bus/README.md) inside the command transaction and delivered at least once by its relay; leasing, retry and parking are durable-bus rules, not ERP rules ([ERP-STORAGE.md](ERP-STORAGE.md) §12). Sending mail or charging a payment provider inside a SQL transaction is not rolled back by the database; those integrations need recorded intent and their own reconciliation policy.
 
@@ -430,7 +428,7 @@ const TodoUi = UiModule.define({
 
 A generated collection supplies list loading, pagination, a create/edit form, delete confirmation, validation errors, pending state and revision-conflict refresh. It calls model operations; it never accesses storage directly. The client generates one idempotency key per user intent and preserves it across transport retries. An explicit new edit is a new intent.
 
-The generic renderers (FoldKit and React) already understand collection descriptors and the supported field catalog. A newly installed Todo plugin therefore appears through catalog data without rebuilding the browser. Only public field schemas and UI metadata cross this seam; policies, migration code and handler functions remain server-side. Unsupported custom field codecs require an explicit renderer contract rather than arbitrary function serialization. Custom executable UI artifacts use a separate approved artifact manifest and local lifecycle adapter.
+The generic Effect UI shell already understands collection descriptors and the supported field catalog. A newly installed Todo plugin therefore appears through catalog data without rebuilding the browser. Only public field schemas and UI metadata cross this seam; policies, migration code and handler functions remain server-side. Unsupported custom field codecs require an explicit renderer contract rather than arbitrary function serialization. Custom executable UI artifacts use a separate approved artifact manifest and local lifecycle adapter.
 
 The server checks the UI module's model/operation references and filters catalog visibility by grants. Visible UI is a convenience, not authorization. A session/company change clears scoped client data, cancels in-flight queries and ignores stale responses using a context generation.
 
@@ -461,9 +459,9 @@ const CompleteTaskImpl = Command.implement(CompleteTask, {
 })
 ```
 
-Register the implementation in the owning Module's `commands` array; the client calls the contract. A contract with no implementation in an active module returns `ModuleUnavailable`. ERP `Command` is a server operation descriptor, distinct from FoldKit `Command`, which describes UI work. The gateway supplies its transaction, request context and scoped `Records` interface. Nested record writes share that command transaction. `Records` still enforces model permissions and ownership; adding a command permission does not bypass model rules.
+Register the implementation in the owning Module's `commands` array; the client calls the contract. A contract with no implementation in an active module returns `ModuleUnavailable`. ERP `Command` is a server operation descriptor, distinct from Effect UI's `Command`, which describes UI work. The gateway supplies its transaction, request context and scoped `Records` interface. Nested record writes share that command transaction. `Records` still enforces model permissions and ownership; adding a command permission does not bypass model rules.
 
-Custom queries follow the same split (`Query.contract` and `Query.implement`) and may only use read interfaces. Custom screens use the UI core's machines and `ErpClient` from either renderer (ordinary FoldKit Model/Message/update/Command code, or React components); schema-typed Ports are the seam for separately loaded UI runtimes. There is no mutation of the shell's static Message union at runtime.
+Custom queries follow the same split (`Query.contract` and `Query.implement`) and may only use read interfaces. Custom screens use the UI logic and `ErpClient` of `@bridger/erp-ui` (ordinary Effect UI components: Model, Message, `update`, `view` and `Command.Service`s); separately loaded UI plugins exchange data with the shell only through Schema-typed props and events ([EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) §5). There is no mutation of the shell's static Message union at runtime.
 
 ## 9. Extending an existing ERP model
 
@@ -510,7 +508,7 @@ The inspected mechanisms are documented in [ODOO-CORE.md](knowledge/ODOO-CORE.md
 | Registry and Environment | Immutable active registry generation plus per-request Effect context. |
 | Models and fields | Typed Model/Field definitions, schemas and authorized Records operations. |
 | Access controls and record rules | `@qadi/core` permission tokens and policies (via `@bridger/qadi`), row rules compiled to SQL, plus explicit tenant/company scope. |
-| Views, actions and menus | Versioned View descriptors rendered by the ERP browser UI (FoldKit or React renderer). |
+| Views, actions and menus | Versioned View descriptors rendered by the ERP browser UI (Effect UI). |
 | Module schema/data upgrades | Migration journal separated from runtime activation and disable. |
 | Python model inheritance | Explicit field/constraint/event/action extension contracts with conflict checking. |
 
@@ -534,3 +532,5 @@ Change log: 2026-11-09, audit fixes — §2, §4 and §10: idempotency follows t
 Change log: 2026-11-11, extension tables — §9: extension fields live in the extension's own table, never in the base table; absent value, locks and disable follow.
 
 Change log: 2026-11-11, specification audit round 9 (SPEC-AUDIT-09), third pass — §4: a subscription handler passes its inbox transaction in `DispatchOptions.services`; a dispatch that passes none opens its own transaction (command CCR-CM-011; ERP-STORAGE §3.1, §10).
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — `@bridger/erp-ui` is the single ERP UI package on `@bridger/effect-ui`; `@bridger/erp-foldkit` and `@bridger/erp-react` are withdrawn; UI mentions in §1, §2, §4, §8 and §11 name Effect UI.

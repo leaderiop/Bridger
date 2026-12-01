@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-APP-01                                            |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Appendix                                                     |
-> | Change History | 0.20 (2026-11-22): §6 re-pinned core invariants (Check blocks) and traceability (generated evidence column); no behaviour the companion uses changed (improvement report 07, R8)<br>0.19 (2026-11-22): §6 re-pinned core 28 for child mounts bound to the parent's manifest (improvement report 06 S70); no behaviour the companion uses changed<br>0.18 (2026-11-22): §6 re-pinned core 22 for the shutdown gate and required ports (improvement report 06 S69); no behaviour the companion uses changed<br>0.17 (2026-11-22): §6 re-pinned core 22 for the reserved-actor rule (improvement report 06 S68); no behaviour the companion uses changed<br>0.16 (2026-11-22): §6 re-pinned audit-chain 02 for the ChainGate allow-list rule (improvement report 06 S64); no behaviour the companion uses changed<br>0.15 (2026-11-22): §6 re-pinned: RSK-BR-008 residual on plugin error text (improvement report 06, follow-up review); no behaviour the companion uses changed<br>0.14 (2026-11-22): §6 re-pinned after assessing the core and audit-chain changes of improvement report 06 (closed plugin context, declared emits and mounts, reversibility, anchor-before-irreversible, `bridger:via`): additive to the companion's reliance, no behaviour it uses changed meaning<br>0.13 (2026-11-22): row for BEH-BR-327, `reversibility` bound when present (improvement report 06, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
+> | Change History | 0.21 (2026-12-01): §6 re-pinned core URS for the URS-BR-018 example (ADR-KT-006); no requirement the companion uses changed<br>0.20 (2026-11-22): §6 re-pinned core invariants (Check blocks) and traceability (generated evidence column); no behaviour the companion uses changed (improvement report 07, R8)<br>0.19 (2026-11-22): §6 re-pinned core 28 for child mounts bound to the parent's manifest (improvement report 06 S70); no behaviour the companion uses changed<br>0.18 (2026-11-22): §6 re-pinned core 22 for the shutdown gate and required ports (improvement report 06 S69); no behaviour the companion uses changed<br>0.17 (2026-11-22): §6 re-pinned core 22 for the reserved-actor rule (improvement report 06 S68); no behaviour the companion uses changed<br>0.16 (2026-11-22): §6 re-pinned audit-chain 02 for the ChainGate allow-list rule (improvement report 06 S64); no behaviour the companion uses changed<br>0.15 (2026-11-22): §6 re-pinned: RSK-BR-008 residual on plugin error text (improvement report 06, follow-up review); no behaviour the companion uses changed<br>0.14 (2026-11-22): §6 re-pinned after assessing the core and audit-chain changes of improvement report 06 (closed plugin context, declared emits and mounts, reversibility, anchor-before-irreversible, `bridger:via`): additive to the companion's reliance, no behaviour it uses changed meaning<br>0.13 (2026-11-22): row for BEH-BR-327, `reversibility` bound when present (improvement report 06, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
 
 ---
 
@@ -181,7 +181,7 @@ current Document Control.
 | `core/behaviors/30-operation-context-annotations.md` | BRIDGER-BEH-30 | 0.7 |
 | `core/behaviors/32-generic-gate-and-plan.md` | BRIDGER-BEH-32 | 0.13 |
 | `core/invariants.md` | BRIDGER-INV | 0.24 |
-| `core/urs.md` | BRIDGER-URS | 0.26 |
+| `core/urs.md` | BRIDGER-URS | 0.27 |
 | `core/traceability.md` | BRIDGER-TRACE | 0.29 |
 | `core/gxp/01-regulatory-scope.md` | BRIDGER-GXP-01 | 0.5 |
 | `core/gxp/02-compliance-matrix.md` | BRIDGER-GXP-02 | 0.15 |

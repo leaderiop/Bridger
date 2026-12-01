@@ -12,6 +12,12 @@ behaviour and invariant of the fifteen trees as *Tested*, *Prototyped* or *Speci
 behaviour the prototype names changes with no change under `src/` or `test/` and no `prototype-exempt: <reason>` line
 in a commit message (`scripts/check-drift.mjs`).
 
+**UI adapter (2026-12-01, kit ADR-KT-006).** `src/effect-ui.ts` is the one UI adapter, on Effect UI (`@effect/ui`,
+pinned to the pkg.pr.new snapshot of commit `9a74c82`; not on npm, repository archived 2026-12-01). `test/effect-ui.test.ts`
+runs the ten scenarios of kit appendix C through it and mounts a real component on Effect UI's `TestHost` with happy-dom.
+The React and FoldKit adapters (`src/react.ts`, `src/foldkit.ts`) and their dependencies (`react`, `react-dom`,
+`foldkit`, `@effect/platform-browser`, `jsdom`) were removed.
+
 **Entry condition for `packages/core`.** The property suites of report 07 (`test/pbt/`) run through the `TestHost`
 interface; the real package runs the same suites against its own host and any difference is a finding.
 

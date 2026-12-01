@@ -33,7 +33,7 @@ const settled = (h: Harness, c: Client, id: string, state: string) => Effect.gen
 })
 
 export const scenarios: ReadonlyArray<Scenario> = [
-  { id: "A1", title: "no snapshot before the first one; an empty snapshot is a snapshot", behaviour: "core 04 BEH-BR-028; FoldKit 'Model'",
+  { id: "A1", title: "no snapshot before the first one; an empty snapshot is a snapshot", behaviour: "core 04 BEH-BR-028; EFFECT-UI §2",
     run: (h) => Effect.gen(function* () {
       const never_ = { changes: Stream.never, use: h.host.use } as unknown as Pick<Host, "changes" | "use">
       expect(Option.isNone(yield* (yield* h.make(never_)).snapshot)).toBe(true)
@@ -41,14 +41,14 @@ export const scenarios: ReadonlyArray<Scenario> = [
       const s = yield* c.snapshot
       expect(Option.isSome(s) && s.value.plugins.length === 0).toBe(true)
     }) },
-  { id: "A2", title: "pluginState is a lifecycle state, or uninstalled", behaviour: "FoldKit pluginState; REACT 'Observe plugin lifecycle'",
+  { id: "A2", title: "pluginState is a lifecycle state, or uninstalled", behaviour: "EFFECT-UI §5",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host); yield* wait(h, c, () => true)
       expect(yield* c.pluginState("example/audit")).toBe("uninstalled")
       yield* h.host.install(audit, as()); yield* settled(h, c, "example/audit", "active")
       expect(yield* c.pluginState("example/audit")).toBe("active")
     }) },
-  { id: "A3", title: "isAvailable is true only while an active provider exists", behaviour: "FoldKit isAvailable; REACT record.available",
+  { id: "A3", title: "isAvailable is true only while an active provider exists", behaviour: "EFFECT-UI §4",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host); yield* wait(h, c, () => true)
       expect(yield* c.isAvailable("example/Audit")).toBe(false)
@@ -57,7 +57,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
       yield* drive(h.host, h.host.remove("example/audit", as())); yield* settled(h, c, "example/audit", "uninstalled")
       expect(yield* c.isAvailable("example/Audit")).toBe(false)
     }) },
-  { id: "A4", title: "availability is a hint: a call after removal fails typed, not as a crash", behaviour: "FoldKit 'An availability check does not reserve'; REACT §2",
+  { id: "A4", title: "availability is a hint: a call after removal fails typed, not as a crash", behaviour: "EFFECT-UI §4 'does not reserve'",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host)
       yield* h.host.install(audit, as()); yield* settled(h, c, "example/audit", "active")
@@ -65,13 +65,13 @@ export const scenarios: ReadonlyArray<Scenario> = [
       const exit = yield* Effect.exit(c.use(Audit, (a) => a.record("x")))
       expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("ServiceUnavailable")
     }) },
-  { id: "A5", title: "a call under the client runs the service and returns its result", behaviour: "REACT §2; FoldKit 'Call a service in a named Command'",
+  { id: "A5", title: "a call under the client runs the service and returns its result", behaviour: "EFFECT-UI §3",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host)
       yield* h.host.install(audit, as()); yield* settled(h, c, "example/audit", "active")
       expect(yield* c.use(Audit, (a) => a.record("x").pipe(Effect.as(7)))).toBe(7)
     }) },
-  { id: "A6", title: "revisions only increase", behaviour: "FoldKit 'Snapshot and lifecycle contracts'",
+  { id: "A6", title: "revisions only increase", behaviour: "EFFECT-UI 'Snapshot and lifecycle contracts'",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host); const seen: Array<number> = []
       yield* Effect.forkScoped(c.changes.pipe(Stream.runForEach((s) => Effect.sync(() => { if (Option.isSome(s)) seen.push(s.value.revision) }))))
@@ -80,7 +80,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
       expect(seen.length).toBeGreaterThan(1)
       expect(seen.every((n, i) => i === 0 || n >= seen[i - 1]!)).toBe(true)
     }) },
-  { id: "A7", title: "after a burst of changes the cached snapshot is the host's latest", behaviour: "FoldKit 'intermediate snapshots can be coalesced; the latest is the state'",
+  { id: "A7", title: "after a burst of changes the cached snapshot is the host's latest", behaviour: "EFFECT-UI 'intermediate revisions may be coalesced'",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host)
       yield* h.host.install(audit, as()); yield* drive(h.host, h.host.disable("example/audit", as())); yield* drive(h.host, h.host.enable("example/audit", as()))
@@ -88,7 +88,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
       const cached = yield* c.snapshot, latest = yield* h.host.snapshot
       expect(Option.isSome(cached) && cached.value.revision).toBe(latest.revision)
     }) },
-  { id: "A8", title: "hot install and removal reach existing subscribers without recreating the client", behaviour: "REACT §4; FoldKit §6",
+  { id: "A8", title: "hot install and removal reach existing subscribers without recreating the client", behaviour: "EFFECT-UI §6",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host); let updates = 0
       yield* Effect.forkScoped(c.changes.pipe(Stream.runForEach(() => Effect.sync(() => { updates++ }))))
@@ -98,7 +98,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
       expect(updates).toBeGreaterThan(before)
       expect(yield* c.pluginState("example/audit")).toBe("active")
     }) },
-  { id: "A9", title: "dispose is idempotent and refuses later calls, without closing the host", behaviour: "REACT §1 dispose; FoldKit 'Shutdown'",
+  { id: "A9", title: "dispose is idempotent and refuses later calls, without closing the host", behaviour: "EFFECT-UI §1 borrowed host",
     run: (h) => Effect.gen(function* () {
       const c = yield* h.make(h.host)
       yield* h.host.install(audit, as()); yield* settled(h, c, "example/audit", "active")
@@ -107,7 +107,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
       expect(yield* h.host.snapshot).toBeDefined()                                  // the host is still there
       expect((yield* h.host.snapshot).plugins.map((p) => p.id)).toContain("example/audit")
     }) },
-  { id: "A10", title: "one subscription to the host per client, however many consumers read it", behaviour: "REACT 'Core observation seam'",
+  { id: "A10", title: "one subscription to the host per client, however many consumers read it", behaviour: "EFFECT-UI HostSnapshots",
     run: (h) => Effect.gen(function* () {
       let subscriptions = 0
       const counted = { changes: Stream.suspend(() => { subscriptions++; return h.host.changes }), use: h.host.use } as unknown as Pick<Host, "changes" | "use">

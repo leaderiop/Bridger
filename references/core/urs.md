@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-URS                                                  |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | User Requirements Specification                              |
-> | Change History | 0.26 (2026-11-10): URS-BR-037 rationale states that code is bound only through `meta.digest`; gap G72 for a definition without one (INV-BR-043, RSK-BR-033) (C13) (CCR-BR-036)<br>0.25 (2026-11-10): URS-BR-039 when an approval control or an unavailable trail refuses the teardown, what was left is reported (C19); URS-BR-023 narrowed to operator changes, with shutdown and the host's own changes as stated exceptions (C17); §1.1 companions row names event-store, sequence and keyring (audit round 2, Low) (CCR-BR-034)<br>0.24 (2026-11-09): Gap G35 closed: the GxP companion Draft is present and re-baselined (CCR-GX-002), links restored; G8 and the allocation table link it; gap G71 opened (request fields the companion binds but the trail does not carry) (CCR-BR-031)<br>0.23 (2026-11-08): Gap G70 opened (no `settle` for a declaration answered `Run` whose wake failed) (CCR-BR-029)<br>0.22 (2026-11-08): URS-BR-059 retitled and narrowed to holders without another key copy, no erasure claim (agent review R5-08); gap G64 row narrowed (CCR-BR-029)<br>0.21 (2026-11-08): Gap G47 row: actor half settled with the narrowing delimiter rule, realm half still open (CCR-BR-028)<br>0.20 (2026-11-08): URS-BR-056–059 (event-sourced streams, per-host number series, subject key removal, erasable event payloads); gap G56 closed; gaps G66–G68 opened and closed with core seams (call-log kind "dispatch", registry entry owner, `HoldRevoked` feed); gap G69 (no read-only marker on contract methods); G43 and G49 rows updated (CCR-BR-027)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-urs) |
+> | Change History | 0.27 (2026-12-01): URS-BR-018 example no longer names React (ADR-KT-006, CCR-KT-013)<br>0.26 (2026-11-10): URS-BR-037 rationale states that code is bound only through `meta.digest`; gap G72 for a definition without one (INV-BR-043, RSK-BR-033) (C13) (CCR-BR-036)<br>0.25 (2026-11-10): URS-BR-039 when an approval control or an unavailable trail refuses the teardown, what was left is reported (C19); URS-BR-023 narrowed to operator changes, with shutdown and the host's own changes as stated exceptions (C17); §1.1 companions row names event-store, sequence and keyring (audit round 2, Low) (CCR-BR-034)<br>0.24 (2026-11-09): Gap G35 closed: the GxP companion Draft is present and re-baselined (CCR-GX-002), links restored; G8 and the allocation table link it; gap G71 opened (request fields the companion binds but the trail does not carry) (CCR-BR-031)<br>0.23 (2026-11-08): Gap G70 opened (no `settle` for a declaration answered `Run` whose wake failed) (CCR-BR-029)<br>0.22 (2026-11-08): URS-BR-059 retitled and narrowed to holders without another key copy, no erasure claim (agent review R5-08); gap G64 row narrowed (CCR-BR-029)<br>0.21 (2026-11-08): Gap G47 row: actor half settled with the narrowing delimiter rule, realm half still open (CCR-BR-028)<br>0.20 (2026-11-08): URS-BR-056–059 (event-sourced streams, per-host number series, subject key removal, erasable event payloads); gap G56 closed; gaps G66–G68 opened and closed with core seams (call-log kind "dispatch", registry entry owner, `HoldRevoked` feed); gap G69 (no read-only marker on contract methods); G43 and G49 rows updated (CCR-BR-027)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-urs) |
 
 ---
 
@@ -159,7 +159,7 @@ A plugin must be able to start sub-plugins that are removed when it stops.
 
 ### URS-BR-018: Host plugins from code that does not use Effect
 
-An application written without Effect (a React client, a script) must be able
+An application written without Effect (a Promise-based client, a script) must be able
 to create, use and shut down a host and receive its shutdown report.
 
 ### URS-BR-019: Test plugin lifecycles deterministically with injected faults

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-07                                            |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-11-22): `AppendRefused` and `VersionConflict` rows (improvement report 06, S38-S41)<br>0.31 (2026-11-22): `KeyVersionLimit` row (improvement report 06, S23)<br>0.30 (2026-11-22): `ShredRefused` row (improvement report 06, S13)<br>0.29 (2026-11-22): `EvaluationFailed` row names the unresolved import (improvement report 06, R7)<br>0.28 (2026-11-22): BEH-KT-053 reference catalogs generated from the definitions (improvement report 05 R5, DX-06)<br>0.27 (2026-11-22): BEH-KT-051 `verify-errors.sh` is the check until the kit exists; rows `ReplaceRolledBack` and `SettleTimeout` gain their Fix, row `UndeclaredCallTimeUse` added (improvement report 05, R3, DX-03)<br>0.26 (2026-11-22): `PlainCrossBoundaryKey` row (report 02 R2)<br>0.26 (2026-11-22): `Conflict` raised by `abort` (improvement report 01)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-07) |
+> | Change History | 0.33 (2026-12-01): `InvalidContribution` row: package `@bridger/effect-ui`, also raised by `Ui.slot` (ADR-KT-006, CCR-KT-013)<br>0.32 (2026-11-22): `AppendRefused` and `VersionConflict` rows (improvement report 06, S38-S41)<br>0.31 (2026-11-22): `KeyVersionLimit` row (improvement report 06, S23)<br>0.30 (2026-11-22): `ShredRefused` row (improvement report 06, S13)<br>0.29 (2026-11-22): `EvaluationFailed` row names the unresolved import (improvement report 06, R7)<br>0.28 (2026-11-22): BEH-KT-053 reference catalogs generated from the definitions (improvement report 05 R5, DX-06)<br>0.27 (2026-11-22): BEH-KT-051 `verify-errors.sh` is the check until the kit exists; rows `ReplaceRolledBack` and `SettleTimeout` gain their Fix, row `UndeclaredCallTimeUse` added (improvement report 05, R3, DX-03)<br>0.26 (2026-11-22): `PlainCrossBoundaryKey` row (report 02 R2)<br>0.26 (2026-11-22): `Conflict` raised by `abort` (improvement report 01)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-07) |
 
 ---
 
@@ -393,7 +393,7 @@ Federation status events are not error tags and have no row: `revocation-rejecte
 
 | Tag | Origin | Kind | Raised by | Cause | Fix |
 | --- | --- | --- | --- | --- | --- |
-| `InvalidContribution` | @bridger/react (proposed; docs/REACT-UI-PLUGINS.md) | error | `Ui.messages`, `Ui.theme` | A message catalog or theme token set did not decode (non-string values, malformed locale tag); nothing was registered | Contribute string values and a BCP 47 locale tag |
+| `InvalidContribution` | @bridger/effect-ui (proposed; docs/EFFECT-UI-PLUGINS.md) | error | `Ui.slot`, `Ui.messages`, `Ui.theme` | A contributed component's props Schema did not match the slot's, or a message catalog or theme token set did not decode (non-string values, malformed locale tag); nothing was registered | Match the slot's props Schema; contribute string values and a BCP 47 locale tag |
 
 **Kit.**
 

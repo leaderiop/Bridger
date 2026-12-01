@@ -1,6 +1,8 @@
 # Bridger — Effect v4 plugin library design
 
 > **Superseded by [`references/core/`](../references/core/README.md) (CCR-BR-001); not normative.** This document is kept as design history. The normative specification of `@bridger/core` — requirements, behaviours, invariants, decisions, traceability and the GxP documents — is in `references/core/`. Where the two differ, `references/core/` governs; [the migration map](../references/core/appendices/spec-md-migration-map.md) records where each section below went. Anchors in this file are kept stable because other documents link to them.
+>
+> **2026-12-01:** the UI adapter mentions below now name the single Effect UI adapter, `@bridger/effect-ui` ([EFFECT-UI-API.md](EFFECT-UI-API.md), [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)), which replaced the React and FoldKit adapter proposals.
 
 Status: API proposal for review. Examples and signatures are illustrative and have not been type-checked. No implementation is included.
 
@@ -10,7 +12,7 @@ The ERP layer is proposed separately in [ERP core and API](ERP-SPEC.md), with a 
 
 Bridger is a reusable plugin runtime for TypeScript applications built with Effect v4. It lets an application install, remove, and replace plugin definitions while running. A plugin declares the services it needs and provides; Bridger activates it when requirements are available, tracks its Effect scope, and closes dependent plugins before a provider leaves.
 
-The host application decides what its plugins mean. Bridger contains no ERP entities, database migrations, tenants, UI framework, package manager, or deployment format. A FoldKit integration can be built as an adapter using the same runtime interface.
+The host application decides what its plugins mean. Bridger contains no ERP entities, database migrations, tenants, UI framework, package manager, or deployment format. A UI integration (Effect UI, through `@bridger/effect-ui`) is built as an adapter using the same runtime interface.
 
 Technology policy: the design targets the latest stable Effect 4.x release (4.0.0 or later). Unstable-module imports are allowed where a feature needs them; each such import is recorded with an explicit compatibility version.
 
@@ -287,7 +289,7 @@ Bridger.make(options?: BridgerOptions): Effect.Effect<Host, never, Scope.Scope> 
 `install` records a plugin immediately. It has two kinds of outcome:
 
 - **Definition errors fail the call and register nothing.** `InstallError` is `DuplicatePlugin` (ID already known), `DuplicateProvider` (a provided key is already provided by an installed plugin or the base Context), `DependencyCycle` (the new plugin closes a cycle in the requires/provides graph), `UnknownRealm` (the named realm was never defined) or `InvalidDefinition` (malformed `id`, `requires` or `provides`, a plugin that requires a key it also provides, or a key listed in both `requires` and `optional`). `HostClosed` also fails the call. Duplicate, provider and cycle checks apply within the plugin's resolution scope (its realm). These checks run against the definitions currently installed, so their result can depend on install order.
-- **Activation outcomes are state, never errors of `install`.** Missing requirements leave the plugin `waiting`; a build failure is recorded as `failed` (phase `build` or `activation`). Adapters may choose a stricter policy for the *initial* plugin set (the React and FoldKit adapters fail startup after cleanup when an initial plugin fails to activate); that policy belongs to the adapter, and later failures stay visible in snapshots.
+- **Activation outcomes are state, never errors of `install`.** Missing requirements leave the plugin `waiting`; a build failure is recorded as `failed` (phase `build` or `activation`). Adapters may choose a stricter policy for the *initial* plugin set (the Effect UI adapter fails startup after cleanup when an initial plugin fails to activate); that policy belongs to the adapter, and later failures stay visible in snapshots.
 
 `awaitIdle` (host-wide) and `awaitSettled` (scoped to named plugins or a reconcile scope, core BEH-BR-040) wait for currently runnable transitions and returns a snapshot; it does not wait indefinitely for missing providers. `remove` unregisters the definition after cleanup; dependents remain installed but wait for their requirements. `replace` removes the old activation (dependents first), changes the definition under the same ID, and starts a new one when requirements are met. If the new build fails the plugin is `failed` with the new definition and the old one is not restored. It is not a transaction over external effects.
 
@@ -301,7 +303,7 @@ Bridger.make(options?: BridgerOptions): Effect.Effect<Host, never, Scope.Scope> 
 
 `useAll` leases several services for one callback. It is all-or-nothing: if any key is unavailable it fails with `ServiceUnavailable` and holds no lease. Leases are acquired in a canonical key order so two concurrent `useAll` calls cannot deadlock each other. Removing any provider waits for every `useAll` callback leasing it. `useAll` does not extend leases to services a provider reaches internally; a layer that needs that (for example a registry generation) uses `Generation` below.
 
-`changes` is the observation stream used by the [React](./REACT-API.md) and [FoldKit](./FOLDKIT-API.md) adapters. It is `SubscriptionRef.changes` over a `SubscriptionRef<HostSnapshot>`, which already emits the current value first and then every change. Each subscription receives the current snapshot first and registers without a gap, so no later revision can be missed. Revisions within one host never regress; a slow subscriber may skip intermediate revisions and receives the latest, so this is a state feed, not an audit log. Closing the host ends the stream. `snapshot()` is the one-time read of the same value.
+`changes` is the observation stream used by the [Effect UI](./EFFECT-UI-API.md) adapter. It is `SubscriptionRef.changes` over a `SubscriptionRef<HostSnapshot>`, which already emits the current value first and then every change. Each subscription receives the current snapshot first and registers without a gap, so no later revision can be missed. Revisions within one host never regress; a slow subscriber may skip intermediate revisions and receives the latest, so this is a state feed, not an audit log. Closing the host ends the stream. `snapshot()` is the one-time read of the same value.
 
 `ServiceId` is the stable string identity of a Context key (`key.key`); snapshots hold identifiers, never keys, implementations, fibers or raw causes. Adapters map a key to its identifier with `key.key` when they answer "is this service available?". Full failure causes stay inside the core and are available through diagnostics, not the snapshot.
 
@@ -654,7 +656,7 @@ namespace ContributionRegistry {
 
 - **Registration.** IDs are unique; a collision fails with `DuplicateContribution` and registers nothing. Contributions made in one plugin's activation scope are removed in last-in-first-out order when that scope closes, and removing one leaves every other contribution intact.
 - **Ordering.** Entries are ordered by `priority` ascending (default 0), ties broken by ID. The order is stable between revisions.
-- **Removal and consumers.** When a scope closes, the contribution is first hidden from `get`, `view`, `use` and `useAll` (new consumers get `ContributionUnavailable` or an entry-free view), then removal waits for callbacks running through `use` and `useAll` that hold it, up to `drainTimeout`; on expiry those callbacks are revoked (`LeaseRevoked`) so a scope finalizer cannot block forever. A value read from `get` or `view` is a plain reference: it is not leased, and a consumer that needs the contribution to outlive a read must use `use` or `useAll`. Renderers that mount contributed UI use a scoped lease on the owning plugin instead ([REACT-API.md](./REACT-API.md)).
+- **Removal and consumers.** When a scope closes, the contribution is first hidden from `get`, `view`, `use` and `useAll` (new consumers get `ContributionUnavailable` or an entry-free view), then removal waits for callbacks running through `use` and `useAll` that hold it, up to `drainTimeout`; on expiry those callbacks are revoked (`LeaseRevoked`) so a scope finalizer cannot block forever. A value read from `get` or `view` is a plain reference: it is not leased, and a consumer that needs the contribution to outlive a read must use `use` or `useAll`. Renderers that mount contributed UI use a scoped lease on the owning plugin instead ([EFFECT-UI-PLUGINS.md](./EFFECT-UI-PLUGINS.md) §5).
 - **Scope.** A registry is a stable base service, independent of any plugin. It never reads or changes plugin state.
 
 This is a generic extension point; Bridger does not define what a route, command, menu item, or handler means.
@@ -925,7 +927,7 @@ Bridger's core is built on the same paradigm as Cordis (revertible effects for t
 
 ## Hosting from non-Effect code (ManagedRuntime)
 
-An application that is not an Effect program (a React or FoldKit client, a framework callback, a script) holds the host through `ManagedRuntime`:
+An application that is not an Effect program (a framework callback, a script) holds the host through `ManagedRuntime`:
 
 ```ts
 const runtime = ManagedRuntime.make(Bridger.layer(options))   // layer is built lazily on first use
@@ -942,16 +944,16 @@ await runtime.dispose()                                        // releases the l
 ## Core exclusions
 
 - No domain model, database, tenant, or migration interface.
-- No built-in FoldKit, React, HTTP, CLI, or server integration.
+- No built-in UI framework, HTTP, CLI, or server integration.
 - No filesystem watcher or hot module replacement policy in core.
 - No automatic compensation for external emissions.
 - No process or browser sandbox for untrusted code. Realms and interceptions change resolution only; they are not isolation boundaries.
 
-Adapters can add these features without enlarging the core host interface. For example, a FoldKit adapter can register and remove page descriptors through `ContributionRegistry`; its own code handles `Runtime.embed` and disposal.
+Adapters can add these features without enlarging the core host interface. For example, the Effect UI adapter registers and removes page components through `ContributionRegistry`; its own code mounts them and runs their teardown ([EFFECT-UI-PLUGINS.md](./EFFECT-UI-PLUGINS.md)).
 
 ## API decisions
 
-Optional adapters are explored in [REACT-API.md](./REACT-API.md) and [FOLDKIT-API.md](./FOLDKIT-API.md). Both include usage examples and consume the host observation stream (`Host.changes`) defined above. The questions earlier left open, and the design choices added since, are resolved as follows; each is a first-release decision that a later version may extend without breaking this interface.
+The optional UI adapter is explored in [EFFECT-UI-API.md](./EFFECT-UI-API.md). It includes usage examples and consumes the host observation stream (`Host.changes`) defined above. The questions earlier left open, and the design choices added since, are resolved as follows; each is a first-release decision that a later version may extend without breaking this interface.
 
 | # | Question | Decision | Why |
 | --- | --- | --- | --- |
@@ -972,5 +974,5 @@ Broader framework and ERP research is indexed in [knowledge/README.md](./knowled
 
 - Shi, Zhang, and Cui, *A Programming Paradigm for Spatiotemporal Composability*, especially Sections 3–4 and its boundary discussion in Section 6.1.
 - [Effect v4 Scope](https://effect.website/docs/v4/resource-management/scope), [services](https://effect.website/docs/v4/runtime), and [Layers](https://effect.website/docs/v4/requirements-management/layers).
-- [FoldKit embedding](https://foldkit.dev/core/embedding) informs a possible adapter, not Bridger's core interface.
+- [Effect UI](https://ui.effect.website) informs the UI adapter, not Bridger's core interface. (The 2026-10 draft cited [FoldKit embedding](https://foldkit.dev/core/embedding), the framework Effect UI succeeds.)
 - Cordis, the plugin framework of DeepSeek Harness, reviewed for feature parity: [tutorial](https://github.com/deepseek-ai/deepseek-harness/tree/master/docs/cordis-tutorial), [API reference](https://github.com/deepseek-ai/deepseek-harness/tree/master/docs/cordis-api) (context, service, fiber, registry, events) and the [primer](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cordis-primer.md). The mapping is in "Comparison with Cordis".

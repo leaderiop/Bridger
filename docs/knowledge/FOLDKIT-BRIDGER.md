@@ -1,6 +1,8 @@
 # FoldKit and Bridger integration knowledge
 
-Checked: 2026-10-02. This is research and design input, not an implemented integration. The current adapter sketch remains [FOLDKIT-API.md](../FOLDKIT-API.md).
+> **Superseded 2026-12-01.** Bridger's UI layer now targets Effect UI (`@bridger/effect-ui`, [ADR-KT-006](../../references/kit/decisions/006-ui-adapters-target-effect-ui.md)), not FoldKit. See [EFFECT-UI-API.md](../EFFECT-UI-API.md) and [EFFECT-UI-PLUGINS.md](../EFFECT-UI-PLUGINS.md). Entries F01–F16 are kept as the research record.
+
+Checked: 2026-10-02. This is research and design input, not an implemented integration. The adapter sketch it fed was `FOLDKIT-API.md`, now replaced by [EFFECT-UI-API.md](../EFFECT-UI-API.md).
 
 ## Evidence and version checkpoint
 

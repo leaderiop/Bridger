@@ -2,6 +2,8 @@
 
 Research date: 2026-10-02. Scope: infrastructure and runtime integration; design research only. No packages installed or resources deployed. **Verified** means documented in current first-party sources, not executed here. Relevance and recommendations are design inferences. This is a curated capability index, not a claim to enumerate every provider resource.
 
+> **2026-12-01:** Bridger's UI layer now targets Effect UI (`@bridger/effect-ui`, [ADR-KT-006](../../references/kit/decisions/006-ui-adapters-target-effect-ui.md); see [EFFECT-UI-API.md](../EFFECT-UI-API.md)). The FoldKit and React mentions below are the 2026-10-02 research record.
+
 ## Version and evidence baseline
 
 The current repository `main` declares **Alchemy 2.0.0-beta.79**. Its workspace catalog requires `effect >=4.0.0-rc.118 || >=4.0.0` and overrides Effect to `4.0.0-rc.118`. These are repository observations, not a verified npm `latest` resolution or a tested Bridger compatibility matrix. Pin an exact working dependency set before implementation. [Package metadata](https://raw.githubusercontent.com/alchemy-run/alchemy/main/packages/alchemy/package.json), [workspace catalog](https://raw.githubusercontent.com/alchemy-run/alchemy/main/pnpm-workspace.yaml).

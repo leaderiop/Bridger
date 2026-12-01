@@ -2,6 +2,8 @@
 
 Research date: 2026-10-02. Scope: source inspection of the official `odoo/odoo` **19.0 branch**. This is input to the full ERP specification, not an implementation. Branch links are mutable; pin a commit before implementing compatibility-sensitive behavior.
 
+> **2026-12-01:** Bridger's UI layer now targets Effect UI (`@bridger/effect-ui`, [ADR-KT-006](../../references/kit/decisions/006-ui-adapters-target-effect-ui.md); see [EFFECT-UI-API.md](../EFFECT-UI-API.md)). The FoldKit and React mentions below are the 2026-10-02 research record.
+
 Context7 was used once for resolution and once for querying `/odoo/odoo/__branch__19.0`. Its response included 20.0 source links and a misleading delegation description. Those snippets were **not accepted as 19.0 evidence**. The findings below come from directly inspected 19.0 raw source and the already indexed official documentation.
 
 ## Mechanism index

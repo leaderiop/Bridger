@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-007                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-10-03): Stale "unconfirmed" consequence removed; confirmed by CCR-BR-003 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Sliding PubSub lag confirmed per subscriber (CCR-BR-003)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.4 (2026-10-03): Stale "unconfirmed" consequence removed; confirmed by CCR-BR-003 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Sliding PubSub lag confirmed per subscriber (CCR-BR-003)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -20,7 +20,7 @@
 
 Two kinds of consumer watch a host, and they want opposite things.
 
-A **user interface or adapter** (the React and FoldKit adapters) wants the current state of every plugin. It does not care about each intermediate step; it cares that it never misses the latest state, that it gets the current state immediately on subscribing, and that a slow render does not make it fall further and further behind.
+A **user interface or adapter** (the Effect UI adapter, `docs/EFFECT-UI-API.md`) wants the current state of every plugin. It does not care about each intermediate step; it cares that it never misses the latest state, that it gets the current state immediately on subscribing, and that a slow render does not make it fall further and further behind.
 
 A **diagnostic consumer** (a log shipper, a test, an admin timeline) wants the transitions themselves, in order: `build-started`, `state-changed`, `lease-revoked`. Coalescing them would destroy the information it wants. But an unbounded log grows without limit when a subscriber stalls, and a back-pressured log would let a stalled subscriber stall the host.
 

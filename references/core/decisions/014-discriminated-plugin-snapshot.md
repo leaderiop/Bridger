@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-014                                              |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-042, ADR-BR-050 and ADR-BR-053  |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.9 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.8 (2026-11-11): a child's sub-scope close or unmount makes `reason` "remove" only for a stop it begins or a parked stop it resumes, a taken-over draining stop keeping its own (CL8); `parked` resumed by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.7 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): `providerIds` name plugins as `{ id, realm }` (C2); a child's sub-scope close or unmount shows `reason` "remove" and resumes only a stop parked outside its parent's stop (H1, CL1) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): Amended by ADR-BR-042, ADR-BR-050 and ADR-BR-053 marked; the union and `StopReason` defer to BEH-BR-027 (C22, C5) (CCR-BR-034)<br>0.4 (2026-11-08): The snapshot union gains `dormant` (ADR-BR-042) (CCR-BR-017); state handoff adds no snapshot field (CCR-BR-019)<br>0.3 (2026-10-03): `HostSnapshot.auditDropped` listed (consistency pass) (CCR-BR-013)<br>0.2 (2026-10-02): `stopping` gains `parked`; `reason` and `next` of a resumed or parked stop (CCR-BR-008)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.10 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.9 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.8 (2026-11-11): a child's sub-scope close or unmount makes `reason` "remove" only for a stop it begins or a parked stop it resumes, a taken-over draining stop keeping its own (CL8); `parked` resumed by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.7 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): `providerIds` name plugins as `{ id, realm }` (C2); a child's sub-scope close or unmount shows `reason` "remove" and resumes only a stop parked outside its parent's stop (H1, CL1) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): Amended by ADR-BR-042, ADR-BR-050 and ADR-BR-053 marked; the union and `StopReason` defer to BEH-BR-027 (C22, C5) (CCR-BR-034)<br>0.4 (2026-11-08): The snapshot union gains `dormant` (ADR-BR-042) (CCR-BR-017); state handoff adds no snapshot field (CCR-BR-019)<br>0.3 (2026-10-03): `HostSnapshot.auditDropped` listed (consistency pass) (CCR-BR-013)<br>0.2 (2026-10-02): `stopping` gains `parked`; `reason` and `next` of a resumed or parked stop (CCR-BR-008)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -66,7 +66,7 @@ What each variant encodes:
 
 **Negative**:
 
-- The shape departs from SPEC.md's flat record; adapter sketches written against it (REACT-API.md, FOLDKIT-API.md) need revising.
+- The shape departs from SPEC.md's flat record; adapter sketches written against it needed revising (the current one is `docs/EFFECT-UI-API.md`).
 - Consumers must switch on `state` rather than read fields directly.
 
 **Trade-off accepted**: a slightly more demanding consumer API, in exchange for snapshots that cannot describe an impossible plugin.

@@ -37,7 +37,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 23,
+      "line": 25,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[Effect](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Effect.ts)",
@@ -65,7 +65,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 24,
+      "line": 26,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[Context](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Context.ts)",
@@ -97,7 +97,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 25,
+      "line": 27,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[Layer](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Layer.ts)",
@@ -125,7 +125,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 26,
+      "line": 28,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[Scope](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Scope.ts)",
@@ -151,7 +151,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 27,
+      "line": 29,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[Effect](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Effect.ts)",
@@ -179,7 +179,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 28,
+      "line": 30,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[LayerRef](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/LayerRef.ts)",
@@ -206,7 +206,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 29,
+      "line": 31,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[LayerMap](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/LayerMap.ts)",
@@ -234,7 +234,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 30,
+      "line": 32,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[RcRef](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/RcRef.ts), [exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -266,7 +266,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 31,
+      "line": 33,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[ScopedCache](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/ScopedCache.ts)",
@@ -292,7 +292,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 32,
+      "line": 34,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -319,7 +319,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 33,
+      "line": 35,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -346,7 +346,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 34,
+      "line": 36,
       "section": "Runtime, ownership and plugin composition",
       "fields": {
         "Evidence": "[Graph](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Graph.ts)",
@@ -373,7 +373,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 40,
+      "line": 42,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[TxRef](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/TxRef.ts)",
@@ -399,7 +399,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 41,
+      "line": 43,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -425,7 +425,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 42,
+      "line": 44,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[PartitionedSemaphore](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/PartitionedSemaphore.ts)",
@@ -454,7 +454,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 43,
+      "line": 45,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[SubscriptionRef](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/SubscriptionRef.ts)",
@@ -481,7 +481,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 44,
+      "line": 46,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -509,7 +509,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 45,
+      "line": 47,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[RequestResolver](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/RequestResolver.ts)",
@@ -538,7 +538,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 46,
+      "line": 48,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -564,7 +564,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 47,
+      "line": 49,
       "section": "Coordination, load and observable state",
       "fields": {
         "Evidence": "[ExecutionPlan](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/ExecutionPlan.ts)",
@@ -590,7 +590,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 53,
+      "line": 55,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[Schema](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Schema.ts)",
@@ -618,7 +618,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 54,
+      "line": 56,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[Schema](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Schema.ts)",
@@ -648,7 +648,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 55,
+      "line": 57,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[SchemaRepresentation](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/SchemaRepresentation.ts)",
@@ -678,7 +678,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 56,
+      "line": 58,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[schema exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/schema/index.ts)",
@@ -708,7 +708,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 57,
+      "line": 59,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[BigDecimal](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/BigDecimal.ts)",
@@ -734,7 +734,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 58,
+      "line": 60,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[DateTime](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/DateTime.ts)",
@@ -759,7 +759,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 59,
+      "line": 61,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -789,7 +789,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 60,
+      "line": 62,
       "section": "Contracts, metadata and business data",
       "fields": {
         "Evidence": "[exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts)",
@@ -816,7 +816,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 66,
+      "line": 68,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[SqlClient](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/sql/SqlClient.ts)",
@@ -845,7 +845,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 67,
+      "line": 69,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[SQL exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/sql/index.ts)",
@@ -873,7 +873,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 68,
+      "line": 70,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[SQL exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/sql/index.ts)",
@@ -905,7 +905,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 69,
+      "line": 71,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[persistence exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/persistence/index.ts)",
@@ -935,7 +935,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 70,
+      "line": 72,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[Workflow](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/workflow/Workflow.ts)",
@@ -964,7 +964,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 71,
+      "line": 73,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[Activity](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/workflow/Activity.ts)",
@@ -991,7 +991,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 72,
+      "line": 74,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[workflow exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/workflow/index.ts), [DurableDeferred](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/workflow/DurableDeferred.ts)",
@@ -1023,7 +1023,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 73,
+      "line": 75,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[Workflow](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/workflow/Workflow.ts)",
@@ -1049,7 +1049,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 74,
+      "line": 76,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[cluster exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/cluster/index.ts), [Entity](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/cluster/Entity.ts)",
@@ -1082,7 +1082,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 75,
+      "line": 77,
       "section": "Persistence and durable business processes",
       "fields": {
         "Evidence": "[EventLog](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/eventlog/EventLog.ts), [exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/eventlog/index.ts)",
@@ -1116,7 +1116,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 81,
+      "line": 83,
       "section": "Interfaces, observability and verification",
       "fields": {
         "Evidence": "[HTTP exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/http/index.ts)",
@@ -1143,7 +1143,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 82,
+      "line": 84,
       "section": "Interfaces, observability and verification",
       "fields": {
         "Evidence": "[HTTP API exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/http-api/index.ts)",
@@ -1172,7 +1172,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 83,
+      "line": 85,
       "section": "Interfaces, observability and verification",
       "fields": {
         "Evidence": "[Rpc](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/rpc/Rpc.ts)",
@@ -1201,7 +1201,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 84,
+      "line": 86,
       "section": "Interfaces, observability and verification",
       "fields": {
         "Evidence": "[reactivity exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/reactivity/index.ts)",
@@ -1226,7 +1226,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 85,
+      "line": 87,
       "section": "Interfaces, observability and verification",
       "fields": {
         "Evidence": "[core exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/index.ts), [OTLP](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/observability/Otlp.ts)",
@@ -1259,7 +1259,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 86,
+      "line": 88,
       "section": "Interfaces, observability and verification",
       "fields": {
         "Evidence": "[testing exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/testing/index.ts), [Arbitrary](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/Arbitrary.ts)",
@@ -1293,7 +1293,7 @@
       "category": "effect",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/EFFECT-V4.md",
-      "line": 87,
+      "line": 89,
       "section": "Interfaces, observability and verification",
       "fields": {
         "Evidence": "[AI exports](https://raw.githubusercontent.com/Effect-TS/effect/main/packages/effect/src/ai/index.ts)",
@@ -1324,7 +1324,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 17,
+      "line": 19,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "`Alchemy.Stack` runs an Effect describing resources, providers, state and outputs. [Guide](https://alchemy.run/getting-started/)",
@@ -1351,7 +1351,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 18,
+      "line": 20,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Resource attributes are typed deferred Outputs; using one as another resource's input creates a graph edge. [Resources](https://alchemy.run/infrastructure-as-code/resource/)",
@@ -1377,7 +1377,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 19,
+      "line": 21,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Outputs model values available after provisioning. [Inputs and outputs](https://alchemy.run/infrastructure-as-code/outputs/)",
@@ -1405,7 +1405,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 20,
+      "line": 22,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Lifecycle plans create/update/replace/delete/no-op and invokes convergent reconciliation. [Lifecycle](https://alchemy.run/infrastructure-as-code/resource-lifecycle/)",
@@ -1433,7 +1433,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 21,
+      "line": 23,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Deletion follows reverse dependencies; `RemovalPolicy.retain()` keeps the cloud object while removing its state entry. [Lifecycle](https://alchemy.run/infrastructure-as-code/resource-lifecycle/)",
@@ -1462,7 +1462,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 22,
+      "line": 24,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "`renamedFrom` records an identity move. [Renaming](https://alchemy.run/infrastructure-as-code/renaming/)",
@@ -1488,7 +1488,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 23,
+      "line": 25,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Providers define reconciliation, diff, deletion and optional read; read can distinguish owned and unowned resources. [Providers](https://alchemy.run/infrastructure-as-code/provider/)",
@@ -1514,7 +1514,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 24,
+      "line": 26,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "CLI exposes `alchemy drift` for detection and optional repair. [Drift](https://alchemy.run/cli/drift/)",
@@ -1541,7 +1541,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 25,
+      "line": 27,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "State is scoped by stack/stage; local, Cloudflare, Postgres and memory implementations are documented. Postgres uses a session advisory lock per stack/stage. [State](https://alchemy.run/state-store/)",
@@ -1569,7 +1569,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 26,
+      "line": 28,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Separate environment stages and auth profiles are CLI concepts. [Stages](https://alchemy.run/environments/stages/), [CLI](https://alchemy.run/cli/)",
@@ -1601,7 +1601,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 27,
+      "line": 29,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "References read persisted upstream outputs at plan time; borrowers do not own referenced resources. [References](https://alchemy.run/infrastructure-as-code/references/)",
@@ -1629,7 +1629,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 28,
+      "line": 30,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Actions run Effects on changed input hashes; they have no delete/replace lifecycle. [Actions](https://alchemy.run/infrastructure-as-code/action/)",
@@ -1659,7 +1659,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 29,
+      "line": 31,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Outer constructors run during planning and cold start; returned handlers run for events. [Phases](https://alchemy.run/infrastructure-as-effects/phases/)",
@@ -1685,7 +1685,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 30,
+      "line": 32,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Bindings connect infrastructure to a runtime and provide typed clients; implementations generate native bindings or IAM/env wiring. [Bindings](https://alchemy.run/infrastructure-as-effects/binding/)",
@@ -1713,7 +1713,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 31,
+      "line": 33,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Effect Layers can encapsulate resources and bindings behind an application service. [Layers](https://alchemy.run/infrastructure-as-effects/layers/)",
@@ -1740,7 +1740,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 32,
+      "line": 34,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Tag/implementation separation is documented for mutually bound deployed runtimes. [Circular bindings](https://alchemy.run/infrastructure-as-effects/circular-bindings/)",
@@ -1767,7 +1767,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 33,
+      "line": 35,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Config resolved in Construction becomes a runtime binding; `Config.Redacted` uses the secret channel. [Secrets](https://alchemy.run/environments/secrets/)",
@@ -1795,7 +1795,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 34,
+      "line": 36,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "`ProviderLayer.dual` switches implementations, with local data-plane routing and scoped process management. [Local provider](https://alchemy.run/infrastructure-as-code/local-provider/)",
@@ -1823,7 +1823,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 35,
+      "line": 37,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "A suite deploys once, tests live resources, then destroys; local mode is also supported. [Testing](https://alchemy.run/testing/)",
@@ -1853,7 +1853,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 36,
+      "line": 38,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Official CI guidance covers stage-based deployment workflows. [CI](https://alchemy.run/environments/ci/)",
@@ -1883,7 +1883,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 37,
+      "line": 39,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Request scopes close per event; instance cleanup on Workers is unavailable and on Lambda is best effort. [Runtime scopes](https://alchemy.run/infrastructure-as-effects/runtime/#instance-scope-vs-request-scope)",
@@ -1910,7 +1910,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 38,
+      "line": 40,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Bindings expose cloud events as Effect Streams and wire source/handler infrastructure. [Event sources](https://alchemy.run/infrastructure-as-effects/event-sources/)",
@@ -1936,7 +1936,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 39,
+      "line": 41,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "SQS, SNS and Kinesis sinks expose batch APIs through Effect Sink with generated permissions. [Sinks](https://alchemy.run/infrastructure-as-effects/sinks/)",
@@ -1966,7 +1966,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 40,
+      "line": 42,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Cloudflare workflow tasks checkpoint results, support retries, rollback callbacks, sleep and event waits. [Workflows](https://alchemy.run/cloudflare/compute/workflows/)",
@@ -1998,7 +1998,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 41,
+      "line": 43,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Effect SQL, Drizzle and Prisma integration paths include existing databases, Postgres and migration guidance. [SQL](https://alchemy.run/sql/)",
@@ -2027,7 +2027,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 42,
+      "line": 44,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Cloudflare documents D1/KV/R2/Hyperdrive/Queues/DOs; AWS documents Lambda, S3, SQS, DynamoDB and other services. [Cloudflare](https://alchemy.run/cloudflare/), [AWS](https://alchemy.run/aws/)",
@@ -2059,7 +2059,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 43,
+      "line": 45,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "OTLP Layers configure signals and destinations; destinations can fan out while preserving span IDs, with stack/stage attributes. [Telemetry](https://alchemy.run/infrastructure-as-effects/telemetry/)",
@@ -2090,7 +2090,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 44,
+      "line": 46,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "`Cloudflare.WorkerLoader` supplies runtime `load`/`get` for source modules in separate isolates. [Worker Loader](https://alchemy.run/cloudflare/compute/worker-loader/)",
@@ -2119,7 +2119,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 45,
+      "line": 47,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "Dispatch namespaces are documented for executing deployed tenant Workers. [Workers for Platforms](https://alchemy.run/cloudflare/compute/workers-for-platforms/)",
@@ -2149,7 +2149,7 @@
       "category": "alchemy",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/ALCHEMY.md",
-      "line": 46,
+      "line": 48,
       "section": "Capability catalog",
       "fields": {
         "Verified behavior and source": "`Cloudflare.Website.Foldkit` supplies Vite deployment and SPA fallback; frontend Effect pinning belongs to the app. [Foldkit integration](https://alchemy.run/cloudflare/frontend/foldkit/)",
@@ -2176,7 +2176,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 17,
+      "line": 19,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Odoo manifests declare metadata and prerequisite modules. [Module manifests](https://www.odoo.com/documentation/19.0/zh_CN/developer/reference/backend/module.html)",
@@ -2203,7 +2203,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 18,
+      "line": 20,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "SAP distinguishes key-user, developer and side-by-side extensions. [SAP extensibility](https://help.sap.com/docs/SAP_S4HANA_CLOUD/0f69f8fb28ac4bf48d2b57b9637e81fa/533228e1e854433ab16d013f161ca509.html)",
@@ -2231,7 +2231,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 19,
+      "line": 21,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Odoo has module upgrade scripts and phases. [Upgrade scripts](https://www.odoo.com/documentation/19.0/nl/developer/reference/upgrades/upgrade_scripts.html)",
@@ -2262,7 +2262,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 20,
+      "line": 22,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Odoo's ORM supports model inheritance, fields and record caching. [ORM API](https://www.odoo.com/documentation/19.0/developer/reference/backend/orm.html)",
@@ -2291,7 +2291,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 21,
+      "line": 23,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Odoo interprets view definitions; SAP exposes custom fields and extension inventory. [Odoo views](https://www.odoo.com/documentation/19.0/ar/developer/reference/user_interface/view_architectures.html), [SAP key-user extensibility](https://help.sap.com/docs/SAP_S4HANA_CLOUD/0f69f8fb28ac4bf48d2b57b9637e81fa/3ccb50e724b045508fea8b2cf1774b2b.html)",
@@ -2324,7 +2324,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 22,
+      "line": 24,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Odoo Studio supports ordered steps and exclusive approval. This source is SaaS 19.3. [Approval rules](https://www.odoo.com/documentation/saas-19.3/applications/studio/approval_rules.html)",
@@ -2352,7 +2352,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 23,
+      "line": 25,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Intacct authenticates company-scoped operations and supports entity context. [Request authentication](https://developer.intacct.com/web-services/requests/)",
@@ -2380,7 +2380,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 24,
+      "line": 26,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Odoo documents model, record and field access; SAP groups application access through roles/catalogs. [Odoo security](https://www.odoo.com/documentation/19.0/th/developer/reference/backend/security.html), [SAP business roles](https://help.sap.com/docs/SAP_S4HANA_CLOUD/a630d57fc5004c6383e7a81efee7a8bb/4236eef12b8b4d4286c53aa89899a6f5.html)",
@@ -2414,7 +2414,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 25,
+      "line": 27,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Odoo checks cross-company relations and supports company-dependent values. [Multi-company guidelines](https://www.odoo.com/documentation/19.0/fr/developer/howtos/company.html)",
@@ -2445,7 +2445,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 26,
+      "line": 28,
       "section": "Platform and extension contracts",
       "fields": {
         "Vendor evidence": "Intacct exposes customers, vendors, items and units. [API domain catalog](https://developer.intacct.com/api/)",
@@ -2472,7 +2472,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 32,
+      "line": 34,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Odoo uses double-entry bookkeeping. [Accounting](https://www.odoo.com/documentation/19.0/applications/finance/accounting.html)",
@@ -2498,7 +2498,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 33,
+      "line": 35,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Odoo retains company and transaction currency values. [Multi-currency accounting overview](https://www.odoo.com/documentation/19.0/applications/finance/accounting.html)",
@@ -2527,7 +2527,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 34,
+      "line": 36,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Odoo packages fiscal rules by country and constrains switching after posting. [Fiscal localizations](https://www.odoo.com/documentation/19.0/applications/finance/fiscal_localizations.html)",
@@ -2557,7 +2557,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 35,
+      "line": 37,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Intacct exposes invoices, bills, payments and aging. [Finance API catalog](https://developer.intacct.com/api/)",
@@ -2581,7 +2581,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 36,
+      "line": 38,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Intacct includes bank feeds, accounts and transfers. [Cash management catalog](https://developer.intacct.com/api/)",
@@ -2608,7 +2608,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 37,
+      "line": 39,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Odoo finance covers assets and analytics; Intacct exposes budgets and allocations. [Odoo finance](https://www.odoo.com/documentation/19.0/applications/finance.html), [Intacct ledger catalog](https://developer.intacct.com/api/)",
@@ -2639,7 +2639,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 38,
+      "line": 40,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Intacct covers orders and price lists. [Order entry catalog](https://developer.intacct.com/api/)",
@@ -2665,7 +2665,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 39,
+      "line": 41,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Intacct covers purchasing and vendor transactions. [Purchasing catalog](https://developer.intacct.com/api/)",
@@ -2693,7 +2693,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 40,
+      "line": 42,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Odoo offers reservation timing policies; Intacct exposes warehouses and inventory transactions. [Odoo reservations, SaaS 19.4](https://www.odoo.com/documentation/saas-19.4/nl/applications/inventory_and_mrp/inventory/shipping_receiving/reservation_methods.html), [Intacct inventory catalog](https://developer.intacct.com/api/)",
@@ -2726,7 +2726,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 41,
+      "line": 43,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Odoo bills of materials describe components and production operations. [Bill of materials](https://www.odoo.com/documentation/19.0/fr/applications/inventory_and_mrp/manufacturing/basic_setup/bill_configuration.html)",
@@ -2754,7 +2754,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 42,
+      "line": 44,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Intacct exposes projects, tasks and timesheets. [Project/resource catalog](https://developer.intacct.com/api/)",
@@ -2779,7 +2779,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 43,
+      "line": 45,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Odoo payroll has locale-specific modules. [Payroll localizations](https://www.odoo.com/documentation/19.0/applications/hr/payroll/payroll_localizations.html)",
@@ -2808,7 +2808,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 44,
+      "line": 46,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Intacct exposes contract billing/revenue schedules. [Contract catalog](https://developer.intacct.com/api/)",
@@ -2834,7 +2834,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 45,
+      "line": 47,
       "section": "Business capabilities",
       "fields": {
         "Vendor evidence": "Intacct distinguishes domestic and global consolidation. [Consolidation catalog](https://developer.intacct.com/api/)",
@@ -2861,7 +2861,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 51,
+      "line": 53,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "Intacct distinguishes request correlation from duplicate suppression and offers transaction grouping. [XML request semantics](https://developer.intacct.com/web-services/requests/)",
@@ -2887,7 +2887,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 52,
+      "line": 54,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "SAP provides migration objects and staging/direct migration approaches. [SAP data migration](https://help.sap.com/docs/SAP_S4HANA_CLOUD/d5699934e7004d048c4801b552f3b013/4c4047f1989f4b9a836dbc24f82989e8.html)",
@@ -2917,7 +2917,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 53,
+      "line": 55,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "Odoo search views filter records; Intacct supports data delivery for analytics. [Odoo search architecture](https://www.odoo.com/documentation/19.0/ar/developer/reference/user_interface/view_architectures.html), [Intacct DDS catalog](https://developer.intacct.com/api/)",
@@ -2949,7 +2949,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 54,
+      "line": 56,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "Intacct has an attachment API. [Attachments](https://developer.intacct.com/api/company-console/attachments/)",
@@ -2979,7 +2979,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 55,
+      "line": 57,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "Intacct exposes advanced audit trails. [Advanced audit trails](https://developer.intacct.com/api/company-console/advanced-audit-trails/)",
@@ -3009,7 +3009,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 56,
+      "line": 58,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "Odoo documents phased upgrade scripts, unit tests and integration tours. [Upgrades](https://www.odoo.com/documentation/19.0/nl/developer/reference/upgrades/upgrade_scripts.html), [Testing](https://www.odoo.com/documentation/19.0/developer/reference/backend/testing.html)",
@@ -3046,7 +3046,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 57,
+      "line": 59,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "Odoo.sh documents backups including filestore and production import. [Odoo.sh operations](https://www.odoo.com/documentation/19.0/administration/odoo_sh/getting_started/create.html)",
@@ -3076,7 +3076,7 @@
       "category": "erp",
       "claim_kind": "vendor-evidence-with-proposed-contract",
       "file": "knowledge/ERP-CAPABILITIES.md",
-      "line": 58,
+      "line": 60,
       "section": "Integration, information and operations",
       "fields": {
         "Vendor evidence": "Odoo Community and Enterprise use different licenses; commercial apps can differ again. [Odoo licenses](https://www.odoo.com/documentation/19.0/nl/legal/licenses.html)",
@@ -3103,7 +3103,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 17,
+      "line": 19,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Supply the application host and API client once to UI Commands and Subscriptions.",
@@ -3131,7 +3131,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 18,
+      "line": 20,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Record posting, approval, and install requests as explicit UI operations.",
@@ -3161,7 +3161,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 19,
+      "line": 21,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Cancel a report fetch or superseded lookup by request ID.",
@@ -3187,7 +3187,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 20,
+      "line": 22,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Follow host state or a filtered activity feed while its screen is open.",
@@ -3214,7 +3214,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 21,
+      "line": 23,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Own a camera, scanner session, connection, or worker while a feature is mounted.",
@@ -3241,7 +3241,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 22,
+      "line": 24,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Reuse Effect setup and finalizers in feature-scoped UI resources.",
@@ -3269,7 +3269,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 23,
+      "line": 25,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Host independently loaded plugin screens in shell-owned containers.",
@@ -3296,7 +3296,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 24,
+      "line": 26,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Give dynamic screens versioned data contracts without coupling the shell to their private Model.",
@@ -3324,7 +3324,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 25,
+      "line": 27,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Compose known screens and reusable UI workflows within one build.",
@@ -3352,7 +3352,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 26,
+      "line": 28,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Attach imperative grids, charts, editors, or scanners to a rendered element.",
@@ -3379,7 +3379,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 27,
+      "line": 29,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Exercise approval forms and command outcomes independently of live ERP services.",
@@ -3408,7 +3408,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 28,
+      "line": 30,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Explain why a screen is waiting, failed, or showing a stale result.",
@@ -3436,7 +3436,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 29,
+      "line": 31,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Evaluate public portals or pre-rendered content independently of the back-office application.",
@@ -3462,7 +3462,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 30,
+      "line": 32,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Let the shell own routing and page metadata; plugin widgets own only their containers.",
@@ -3490,7 +3490,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 31,
+      "line": 33,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Support orderly shutdown of a UI runtime and its ongoing work.",
@@ -3517,7 +3517,7 @@
       "category": "foldkit",
       "claim_kind": "documented-capability-with-proposed-use",
       "file": "knowledge/FOLDKIT-BRIDGER.md",
-      "line": 32,
+      "line": 34,
       "section": "Feature index",
       "fields": {
         "ERP / Bridger use": "Define a compatible plugin build contract for the browser shell.",
@@ -3547,7 +3547,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 51,
+      "line": 53,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Keep dependency resolution, activation, leases, and scoped contribution cleanup in Bridger.",
@@ -3573,7 +3573,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 52,
+      "line": 54,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Pin a tested Effect / Alchemy / FoldKit tuple and plugin ABI version.",
@@ -3609,7 +3609,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 53,
+      "line": 55,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Compare a long-lived process with remote/isolate execution before choosing a deployment target.",
@@ -3635,7 +3635,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 54,
+      "line": 56,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Versioned manifest, dependency range, artifact digest, approved entry point, declared host capabilities.",
@@ -3663,7 +3663,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 55,
+      "line": 57,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Choose host topology separately from database isolation and company visibility.",
@@ -3690,7 +3690,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 56,
+      "line": 58,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Central application policy with tenant/company/record/field/action decisions and service identities.",
@@ -3719,7 +3719,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 57,
+      "line": 59,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Define metadata, IDs, relationships, constraints, extension precedence, and schema evolution above core.",
@@ -3745,7 +3745,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 58,
+      "line": 60,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Expand/contract schema changes, migration history, forward recovery, explicit data retention policy.",
@@ -3775,7 +3775,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 59,
+      "line": 61,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Place domain state changes and their outbox records in the same database transaction.",
@@ -3800,7 +3800,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 60,
+      "line": 62,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Record workflow definition version, module owner, execution IDs, retry and compensation decisions.",
@@ -3827,7 +3827,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 61,
+      "line": 63,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Use explicit currencies, units, decimal arithmetic, rounding policy, business dates, and time zones.",
@@ -3854,7 +3854,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 62,
+      "line": 64,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Schema-defined descriptors, versioned ports, activation generations, explicit teardown acknowledgement.",
@@ -3882,7 +3882,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 63,
+      "line": 65,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Separate host lifecycle snapshots from durable domain events and user audit records.",
@@ -3913,7 +3913,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 64,
+      "line": 66,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Build authorized read models with tenant/company filters and freshness indicators.",
@@ -3942,7 +3942,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 65,
+      "line": 67,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Treat migrations, restore drills, disaster recovery, secrets, rollout, and telemetry as product capabilities.",
@@ -3976,7 +3976,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 66,
+      "line": 68,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Pick countries, legal entities, industry, and supported business processes before promising parity.",
@@ -4004,7 +4004,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 67,
+      "line": 69,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "Prefer keyed registries and explicit extension composition over mutable global patches.",
@@ -4029,7 +4029,7 @@
       "category": "architecture",
       "claim_kind": "design-proposal",
       "file": "knowledge/ARCHITECTURE.md",
-      "line": 68,
+      "line": 70,
       "section": "Decision index",
       "fields": {
         "Suggested starting point": "ERP runtime roles receive application data permissions; infrastructure mutations use a separate deployment identity.",
@@ -4078,7 +4078,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 13,
+      "line": 15,
       "section": "Mechanism index"
     },
     {
@@ -4106,7 +4106,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 14,
+      "line": 16,
       "section": "Mechanism index"
     },
     {
@@ -4138,7 +4138,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 15,
+      "line": 17,
       "section": "Mechanism index"
     },
     {
@@ -4166,7 +4166,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 16,
+      "line": 18,
       "section": "Mechanism index"
     },
     {
@@ -4194,7 +4194,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 17,
+      "line": 19,
       "section": "Mechanism index"
     },
     {
@@ -4222,7 +4222,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 18,
+      "line": 20,
       "section": "Mechanism index"
     },
     {
@@ -4254,7 +4254,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 19,
+      "line": 21,
       "section": "Mechanism index"
     },
     {
@@ -4282,7 +4282,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 20,
+      "line": 22,
       "section": "Mechanism index"
     },
     {
@@ -4310,7 +4310,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 21,
+      "line": 23,
       "section": "Mechanism index"
     },
     {
@@ -4342,7 +4342,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 22,
+      "line": 24,
       "section": "Mechanism index"
     },
     {
@@ -4370,7 +4370,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 23,
+      "line": 25,
       "section": "Mechanism index"
     },
     {
@@ -4402,7 +4402,7 @@
         "ERP-TODO-WALKTHROUGH.md"
       ],
       "file": "knowledge/ODOO-CORE.md",
-      "line": 24,
+      "line": 26,
       "section": "Mechanism index"
     }
   ]

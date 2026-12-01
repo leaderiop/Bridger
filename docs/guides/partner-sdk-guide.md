@@ -169,7 +169,7 @@ it connects; you never negotiate in your code.
 A partner UI bundle is never loaded into the product's page. The product renders
 it in an `<iframe>` whose `sandbox` attribute omits `allow-same-origin`, behind a
 proxy plugin, and talks to it over a postMessage transport
-([REACT-UI-PLUGINS.md §3.7](../REACT-UI-PLUGINS.md)). Your bundle serves the
+([EFFECT-UI-PLUGINS.md §3.7](../EFFECT-UI-PLUGINS.md)). Your bundle serves the
 product's UI contract with the same generated SDK, receives plain JSON props,
 the locale, the text direction and theme tokens, and calls back only through
 the contracts you were granted. The browser's iframe sandbox is what confines
@@ -191,3 +191,5 @@ Change log: 2026-11-09, independent review — "How your code is reached" and §
 Change log: 2026-11-09, `ctx.claims` holds only the claims the product's link discloses, none by default; callbacks come from `requested.capabilities` and a request is not a grant; guest-shaped packages are never marked first-party (CCR-KT-004).
 
 Change log: 2026-11-10, audit round 3 — the generated `serve` signature shows its `options` (`onUnexpected`), as kit 05 declares and §2 uses (CCR-KT-006).
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — "If you ship a user interface" links the sandboxed partner UI section of EFFECT-UI-PLUGINS.md.

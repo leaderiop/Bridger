@@ -5,20 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-009                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-10-03): Forced build no longer described as unconfirmed (CCR-BR-003) (consistency pass) (CCR-BR-013)<br>0.2 (2026-10-02): Build forcing confirmed: runtime.context() (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.4 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.3 (2026-10-03): Forced build no longer described as unconfirmed (CCR-BR-003) (consistency pass) (CCR-BR-013)<br>0.2 (2026-10-02): Build forcing confirmed: runtime.context() (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
 ## Context
 
-Many hosts of Bridger are not Effect programs: a React or FoldKit client, a framework callback, a script. They need to hold a host for the life of the application, call it from Promise-based code, and shut it down with a report.
+Many hosts of Bridger are not Effect programs: a framework callback, a Promise-based client, a script. They need to hold a host for the life of the application, call it from Promise-based code, and shut it down with a report.
 
 Effect's answer for holding a layer from non-Effect code is `ManagedRuntime`. Three of its properties shape how Bridger must be hosted through it:
 

@@ -2,18 +2,20 @@
 
 Research date: **2026-10-02**. Status: **research and API-design input**. No ERP implementation, package installation, cloud deployment, or runtime compatibility test was performed.
 
+> **2026-12-01:** Bridger's UI layer now targets Effect UI (`@bridger/effect-ui`, [ADR-KT-006](../../references/kit/decisions/006-ui-adapters-target-effect-ui.md); see [EFFECT-UI-API.md](../EFFECT-UI-API.md)). The FoldKit and React mentions below are the 2026-10-02 research record.
+
 This index gathers documented features that are easy to overlook and maps them to the work needed for an extensible ERP. It is a broad, source-backed catalog, not an exhaustive enumeration of every API or proof of Odoo/Sage/SAP parity. Bridger remains a generic Effect plugin library; ERP contracts belong above it.
 
 ## Design deliverables
 
 - [ERP core and public API](../ERP-SPEC.md): module boundaries, authoring contracts, transactions and lifecycle.
-- [Complete Todo plugin](../ERP-TODO-WALKTHROUGH.md): model, migration, policy, generated FoldKit screen, server setup and hot installation.
+- [Complete Todo plugin](../ERP-TODO-WALKTHROUGH.md): model, migration, policy, generated Effect UI screen, server setup and hot installation.
 
 - [Documentation index](../ERP-INDEX.md): reading order, package map and status.
 - [ERP on the core](../ERP-RUNTIME.md) and [Records, model logic and platform data services](../ERP-RECORDS.md): shared module activations and tenant generations; constraints, hooks, relations, queries, seeds, services, sequences, settings, money, translations.
 - Area specs: [storage](../ERP-STORAGE.md), [identity](../ERP-IDENTITY.md), [distribution](../ERP-DISTRIBUTION.md), [browser](../ERP-BROWSER.md), [business platform](../ERP-BUSINESS.md), [operations](../ERP-OPERATIONS.md), [developer experience](../ERP-DX.md).
 - [Permissions and policies with `@qadi/core`](../ERP-ACCESS.md): permission tokens, role DAG, SQL-compiled row rules, error mapping and the proposed `@bridger/qadi` wrapper.
-- [Bridger core](../SPEC.md), [React adapter](../REACT-API.md) (with [UI plugins](../REACT-UI-PLUGINS.md)) and [FoldKit adapter](../FOLDKIT-API.md): the generic runtime and its UI adapter proposals.
+- [Bridger core](../SPEC.md) and the [Effect UI adapter](../EFFECT-UI-API.md) (with [UI plugins](../EFFECT-UI-PLUGINS.md)): the generic runtime and its UI adapter proposal. The React and FoldKit adapter proposals were removed on 2026-12-01 (ADR-KT-006).
 - [Shared models and database ownership](../ERP-MODELS.md): multiple plugins contributing to one table, typed projections, tenant-specific activation and migration rules.
 
 - [Effect Schema integration](../ERP-SCHEMA-DESIGN.md): schema-first fields, database and transport variants, and patch semantics.
@@ -30,7 +32,7 @@ The user explicitly permits **all Effect v4 unstable features**. SQL, workflows,
 | [Effect v4](EFFECT-V4.md) | E01–E45: 45 | Which runtime, schema, persistence, workflow, integration and testing primitives can we reuse? |
 | [Alchemy](ALCHEMY.md) | A01–A30: 30 | How can infrastructure, runtime bindings, deployment, code loading and operations support the system? |
 | [ERP capabilities](ERP-CAPABILITIES.md) | R01–R32: 32 | Which platform and business contracts are needed, with Odoo, Sage Intacct and SAP evidence? |
-| [FoldKit and Bridger](FOLDKIT-BRIDGER.md) | F01–F16: 16 | How do UI state, services, dynamic screens and cleanup connect safely? |
+| [FoldKit and Bridger](FOLDKIT-BRIDGER.md) | F01–F16: 16 | How do UI state, services, dynamic screens and cleanup connect safely? Superseded 2026-12-01 by the Effect UI adapter. |
 | [Architecture decisions](ARCHITECTURE.md) | B01–B18: 18 | Which boundaries and unresolved decisions should guide the next specifications? |
 | [Odoo core source review](ODOO-CORE.md) | O01–O12: 12 | Which addon, ORM, policy and UI mechanisms inform our design? |
 | [Machine-readable index](index.json) | 153 entries | Find entries by ID, topic, source, file or tag. |
@@ -54,7 +56,7 @@ These observations concern live source and documentation, not verified npm dist-
 ## Findings with the largest design impact
 
 - **Refreshable and keyed resources:** E06–E09 cover `LayerRef`, `LayerMap`, reference-counted resources and scoped caches. They are candidates for provider generations and tenant connectors, with different lifetime semantics.
-- **Fair sharing and observable state:** E15–E16 cover `PartitionedSemaphore` and `SubscriptionRef`. They address runtime load sharing and the snapshot seam already proposed by both UI adapters.
+- **Fair sharing and observable state:** E15–E16 cover `PartitionedSemaphore` and `SubscriptionRef`. They address runtime load sharing and the snapshot seam the UI adapter reads (now the Effect UI adapter).
 - **Three different transaction mechanisms:** E13–E14 concern process-local atomic state; E29 concerns SQL transactions; E33–E36 concern durable workflows. They cannot be treated as one atomic boundary.
 - **Metadata beyond validation:** E21–E24 cover codecs, schema-derived tooling, representations and experimental compilers. ERP field metadata, permissions and extension precedence still need their own contracts.
 - **Runtime-loaded cloud code exists:** A28 covers Alchemy's Worker Loader. Its isolated Workers require a transport/capability adapter instead of sharing an in-process Effect Context. [Documentation](https://alchemy.run/cloudflare/compute/worker-loader/)
@@ -73,7 +75,7 @@ These observations concern live source and documentation, not verified npm dist-
 | How do approvals survive upgrades and outages? | E33–E37; A24; R06, R30–R31; B10, B15 |
 | How do we serve APIs and integrate other systems? | E17–E20, E39–E41; A14, A22–A23; R25–R28 |
 | How do we observe and test the system? | E43–E44; A19–A20, A27; F11–F12; R29–R31 |
-| How do we deploy the FoldKit ERP shell? | A30; F01–F08, F13–F16; [adapter API proposal](../FOLDKIT-API.md) |
+| How do we deploy the ERP shell? | [Effect UI adapter proposal](../EFFECT-UI-API.md); historical FoldKit research: A30; F01–F08, F13–F16 |
 | What does Odoo/Sage/SAP-like breadth require? | R01–R32, especially the explicit follow-up domains and invariants at the end |
 
 Search the Markdown from the repository root:

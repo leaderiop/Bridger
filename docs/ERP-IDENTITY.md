@@ -34,7 +34,7 @@ awthaq's plugin tuple is static (`Auth.make([...])`), so the authentication feat
 | `@awthaq/client` | Browser/native HTTP client with CSRF bootstrap ([ERP-BROWSER.md](ERP-BROWSER.md)). |
 | `@awthaq/jwt`, `api-key`, `webhooks`, `scim` | Optional: machine access, outbound auth events, directory provisioning. |
 
-awthaq packages are currently private and unpublished (v0.1.0). Until they are published, Bridger consumes them through workspace or git links; this is a release-process item, not an API one. `@awthaq/react` and `@awthaq/next` are not used (FoldKit shell).
+awthaq packages are currently private and unpublished (v0.1.0). Until they are published, Bridger consumes them through workspace or git links; this is a release-process item, not an API one. `@awthaq/react` and `@awthaq/next` are not used (the shell is an Effect UI application).
 
 ## 2. Modules and seams
 
@@ -42,7 +42,7 @@ awthaq packages are currently private and unpublished (v0.1.0). Until they are p
 
 ```mermaid
 flowchart TB
-    Browser[Browser UI: FoldKit or React] -->|cookie session + CSRF| Http[Effect HttpApi server]
+    Browser[Browser UI: Effect UI] -->|cookie session + CSRF| Http[Effect HttpApi server]
     Native[API / native client] -->|bearer / API key| Http
     Http --> AuthMw[awthaq Authentication middleware]
     AuthMw --> Principal[CurrentPrincipal]
@@ -246,7 +246,7 @@ const app = HttpRouter.empty.pipe(
 // Layers: SecurityHeaders, BodyLimit, Csrf, Authentication, tenantMiddleware(resolver)
 ```
 
-- **Cookie mode**: awthaq default `Host` (`__Host-session`, `SameSite=Strict`, Secure, Path=/). The browser UI (either renderer) and the API are same-origin (a reverse proxy serves the built site and `/auth`, `/erp`). `HostLax` is allowed if an email-link flow needs top-level cross-site navigation. `SecureDomain` is only for multi-subdomain tenants.
+- **Cookie mode**: awthaq default `Host` (`__Host-session`, `SameSite=Strict`, Secure, Path=/). The browser UI (the Effect UI shell) and the API are same-origin (a reverse proxy serves the built site and `/auth`, `/erp`). `HostLax` is allowed if an email-link flow needs top-level cross-site navigation. `SecureDomain` is only for multi-subdomain tenants.
 - **CSRF**: awthaq's signed double-submit `__Host-csrf` cookie echoed in `x-csrf-token`, with a `Sec-Fetch-Site` and `Origin` check against `allowedOrigins`. All `/erp` endpoints that change state or read through POST (`/erp/command`, `/erp/query`, `/erp/session/company`) are under `CsrfProtection`. `GET /erp/session`, `/erp/catalog` and `/erp/catalog/changes` are safe methods. Bearer or API-key calls are exempt, as in awthaq.
 - **CORS**: off by default (same-origin). Native or third-party clients use bearer tokens and an explicit `AuthHttp.cors` allowlist.
 - **Tenant resolution**: Bridger supplies the awthaq `TenantResolver`: subdomain → tenant ID by default; optional custom domain table `bridger_tenant_hosts(host, tenant_id)`; a fixed tenant in single-tenant deployments. awthaq has no domain table, so this one is Bridger's. An unknown host returns 404 before authentication.
@@ -339,3 +339,5 @@ Change log: 2026-11-08, round-2 agent review fixes — status banner links the e
 Change log: 2026-11-09, audit fixes — §4, §7, §10 and §11: `companies.ensure` takes the three required company columns (time zone, default locale, functional currency), may not change the first or the last, and fails with `CompanyConflict` if asked to (E-07); `functional_currency` refers to the platform's `bridger.currency` (E-12). §4 states the tenant and company ID rule the receipt partition relies on (E-01). §8 points to ERP-SPEC §5 for `ErpNode` (E-07).
 
 Change log: 2026-11-11, extension tables — §9 column mapping and test matrix: extension fields map to an expression with the absent value.
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — §1, §2 and §8 name the Effect UI shell.

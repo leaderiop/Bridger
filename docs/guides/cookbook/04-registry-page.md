@@ -23,4 +23,4 @@ The registry is a base service. `add` ties the contribution to the plugin's scop
 The snippet is the `recipe` region of
 [`prototypes/host-core/test/cookbook/04-registry-page.test.ts`](../../../prototypes/host-core/test/cookbook/04-registry-page.test.ts),
 which runs with the prototype's suite; `doc-typecheck.sh` fails if this page and
-that region differ. See [core 19](../../../references/core/behaviors/19-contribution-registry.md) (BEH-BR-161 to 168), [REACT-UI-PLUGINS](../../REACT-UI-PLUGINS.md).
+that region differ. See [core 19](../../../references/core/behaviors/19-contribution-registry.md) (BEH-BR-161 to 168), [EFFECT-UI-PLUGINS](../../EFFECT-UI-PLUGINS.md).

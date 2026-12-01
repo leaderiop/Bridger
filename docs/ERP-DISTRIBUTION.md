@@ -68,7 +68,7 @@ interface ModuleManifest {
     readonly server: string               // path to server entry (ESM)
     readonly contracts: string            // browser-safe contract module
     readonly ui?: string                  // serialized UiModule descriptors
-    readonly browser?: readonly { id: string; entry: string; framework: "foldkit" | "react" | "neutral"; contributes: readonly string[] }[] // UI plugins ([ERP-BROWSER.md](ERP-BROWSER.md) §8)
+    readonly browser?: readonly { id: string; entry: string; framework: "effect-ui" | "neutral"; contributes: readonly string[] }[] // UI plugins ([ERP-BROWSER.md](ERP-BROWSER.md) §8)
   }
   readonly schema: {
     readonly migrations: readonly { id: string; checksum: string }[]
@@ -363,3 +363,5 @@ These are design acceptance scenarios, not tests already executed.
 Change log: 2026-11-08, round-2 agent review fixes — status banner links the event-store, sequence and keyring companions instead of calling event-store "planned, not yet drafted" (R5-20).
 
 Change log: 2026-11-09, audit fixes — §7: `disable` drains the tenant generation and releases that tenant's leases; it no longer closes activation scopes other tenants share; the state diagram, recovery table and acceptance check follow (E-02). Citations of the superseded SPEC.md point to core 20, BEH-BR-008 and ADR-BR-002 (E-04).
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — §3 browser entries declare `effect-ui` or `neutral` (ERP-BROWSER.md §8).

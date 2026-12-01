@@ -13,14 +13,14 @@ core = root / "references/core"
 report = (root / "docs/improvement-reports/05-design-api-and-dx.html").read_text()
 grounded = [  # (phrase the report shows, file that must state it)
     ("UndeclaredCallTimeUse", src / "lint.ts"), ("StubNotImplemented", src / "plugin-test.ts"), ("Duration.toMillis", src / "hooks.ts"),
-    ("serveContract", src / "sdk.ts"), ("SuiteVersionMismatch", src / "conformance.ts"), ("createBridgerClient", src / "react.ts"), ("BridgerFoldkit", src / "foldkit.ts"), ("makeCli", src / "cli.ts"), ("packageDigest", src / "loader.ts"), ("verifyBundle", src / "audit-chain.ts"), ("pack", src / "kit-release.ts"), ("local", src / "contract.ts"),
+    ("serveContract", src / "sdk.ts"), ("SuiteVersionMismatch", src / "conformance.ts"), ("BridgerEffectUi", src / "effect-ui.ts"), ("makeCli", src / "cli.ts"), ("packageDigest", src / "loader.ts"), ("verifyBundle", src / "audit-chain.ts"), ("pack", src / "kit-release.ts"), ("local", src / "contract.ts"),
     ("KitTypeError", src / "kit.ts"), ("useOptional", src / "kit.ts"), ("NoInfer", src / "plugin.ts"),
     ("makeUnchecked", src / "contract.ts"), ("ManifestSchema", src / "manifest.ts"), ("manifestJsonSchema", src / "manifest.ts"),
     ("runUntilIdleWith", src / "testing.ts"), ("satisfies Record<ErrorTag, Entry>", src / "errors.catalog.ts"),
     ("UndeclaredCallTimeUse", kit / "behaviors/07-error-catalog.md"), ("extension", kit / "behaviors/04-cli.md"),
     ("doc-typecheck.sh", core / "process/definitions-of-done.md"), ("verify-errors.sh", core / "process/definitions-of-done.md"),
     ("verify-cli.sh", core / "process/definitions-of-done.md"), ("maxSteps", core / "behaviors/21-testing-host.md"),
-    ("BRIDGER-KT-APP-C", kit / "appendices/index.yaml"), ("scenarios", test / "adapter-conformance.ts"),
+    ("BRIDGER-KT-APP-C", kit / "appendices/index.yaml"), ("ADR-KT-006", root / "docs/improvement-reports/05-design-api-and-dx.html"), ("scenarios", test / "adapter-conformance.ts"),
     ("recipe", test / "cookbook/01-service.test.ts") if (test / "cookbook/01-service.test.ts").exists() else ("recipe", next((test / "cookbook").glob("01-*.test.ts"))),
 ]
 stale = ["4 stay <code>not yet</code>", "and any CLI code", "it.plugin</code> has no code", "10 stay <code>not yet</code>", "The prototypes and their tests were not run", "Not verified whether a <code>host.use</code>"]

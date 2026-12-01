@@ -1,5 +1,7 @@
 # Spike area 04: HTTP/API, MCP, CLI, reactive UI
 
+> **2026-12-01:** the React snapshot feed assessed here is now the Effect UI `HostSnapshots` query ([EFFECT-UI-API.md](../../EFFECT-UI-API.md), [ADR-KT-006](../../../references/kit/decisions/006-ui-adapters-target-effect-ui.md)). `REACT-API.md`, cited below, was removed that day. The findings below are unchanged.
+
 ## 1. Purpose and scope
 
 This area asks whether Effect 4.1.4 can carry the Bridger HTTP surface, the MCP surface, the CLI and the React snapshot feed, and what Bridger must build itself.

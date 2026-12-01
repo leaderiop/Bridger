@@ -37,11 +37,11 @@ An event-sourced domain layer is specified by [`@bridger/event-store`](../refere
    - [ERP-STORAGE.md](ERP-STORAGE.md): storage adapters (dialect-neutral core), capabilities, catalog, DDL planner, write path, receipts, audit, outbox, conformance.
    - [ERP-IDENTITY.md](ERP-IDENTITY.md): awthaq integration, tenants, companies, grants, `@bridger/qadi`.
    - [ERP-DISTRIBUTION.md](ERP-DISTRIBUTION.md): artifacts, signing, loader, durable Module Manager.
-   - [ERP-BROWSER.md](ERP-BROWSER.md): neutral UI core with FoldKit and React renderers, catalog, UI plugins, teardown.
+   - [ERP-BROWSER.md](ERP-BROWSER.md): the Effect UI browser application (`@bridger/erp-ui`), catalog, UI plugins, teardown.
    - [ERP-BUSINESS.md](ERP-BUSINESS.md): events, jobs, workflows, integrations, attachments, search, reports, imports, API, domain contracts.
    - [ERP-OPERATIONS.md](ERP-OPERATIONS.md): deployment, replicas, observability, backup, administration.
    - [ERP-DX.md](ERP-DX.md): CLI, test kit, CI.
-7. Adapters: [REACT-API.md](REACT-API.md), [REACT-UI-PLUGINS.md](REACT-UI-PLUGINS.md), [FOLDKIT-API.md](FOLDKIT-API.md).
+7. UI adapter: [EFFECT-UI-API.md](EFFECT-UI-API.md), [EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) (Effect UI, [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)).
 8. Research: [knowledge/README.md](knowledge/README.md).
 9. Apotheka: [ERP-APOTHEKA-DECISIONS.md](ERP-APOTHEKA-DECISIONS.md), decisions on the open risks of building the Apotheka pharmacy application on this stack (proposed).
 
@@ -50,7 +50,7 @@ An event-sourced domain layer is specified by [`@bridger/event-store`](../refere
 | Package | Kind | Status | Specified in |
 | --- | --- | --- | --- |
 | `@bridger/core` | Generic plugin runtime | Draft specification | [references/core/](../references/core/README.md) |
-| `@bridger/react`, `@bridger/foldkit` | UI adapters over core | Proposed | [REACT-API.md](REACT-API.md), [REACT-UI-PLUGINS.md](REACT-UI-PLUGINS.md), [FOLDKIT-API.md](FOLDKIT-API.md) |
+| `@bridger/effect-ui` | UI adapter over core (Effect UI) | Proposed; seam prototyped | [EFFECT-UI-API.md](EFFECT-UI-API.md), [EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) |
 | `@bridger/erp/contracts` | Browser-safe model/command/permission contracts | Proposed | [ERP-SPEC.md](ERP-SPEC.md) |
 | `@bridger/erp` | Server: Module, Model.serve, Records, Erp | Proposed | [ERP-SPEC.md](ERP-SPEC.md) |
 | `@bridger/erp/ui`, `@bridger/erp/client` | Browser-safe UI descriptors and client | Proposed | [ERP-SPEC.md](ERP-SPEC.md) (`ErpClient` and the wire format in §5), [ERP-BROWSER.md](ERP-BROWSER.md) |
@@ -58,12 +58,11 @@ An event-sourced domain layer is specified by [`@bridger/event-store`](../refere
 | `@bridger/erp-storage` | Adapter interface, capabilities, statement/DDL IR, planner, conformance suite | Proposed | [ERP-STORAGE.md](ERP-STORAGE.md) |
 | `@bridger/erp-postgres` (reference), `-sqlite` (Tier 2), `-mysql`, `-mssql`, … | Dialect adapters, delivered in that order | Proposed | [ERP-STORAGE.md](ERP-STORAGE.md) |
 | `@bridger/erp-node` | HTTP hosting, identity adapter, loader | Proposed | [ERP-SPEC.md](ERP-SPEC.md) §5 (`ErpNode`, wire format), [ERP-IDENTITY.md](ERP-IDENTITY.md), [ERP-DISTRIBUTION.md](ERP-DISTRIBUTION.md) |
-| `@bridger/erp-ui` | Framework-neutral UI core (state machines, stores, conformance) | Proposed | [ERP-BROWSER.md](ERP-BROWSER.md) |
-| `@bridger/erp-foldkit`, `@bridger/erp-react` | Renderers for the ERP UI, one per deployment, on `@bridger/foldkit` / `@bridger/react` | Proposed | [ERP-BROWSER.md](ERP-BROWSER.md) |
+| `@bridger/erp-ui` | The ERP browser UI on `@bridger/effect-ui`: pure component logic, stores, shell, built-in widgets | Proposed | [ERP-BROWSER.md](ERP-BROWSER.md) |
 | `@bridger/erp-testkit`, `bridger` CLI | Developer tooling | Proposed | [ERP-DX.md](ERP-DX.md) |
 | `@qadi/core`, `@qadi/predicate-sql`, `@qadi/audit` | Authorization | Exists (0.8.0 on npm) | [ERP-ACCESS.md](ERP-ACCESS.md) |
 | `@awthaq/*` | Authentication, organizations, admin | Exists in `/Users/mohammadalmechkor/Projects/Perso/effect-auth`; private, unpublished (v0.1.0) | [ERP-IDENTITY.md](ERP-IDENTITY.md) |
-| Effect v4, FoldKit, Alchemy | Runtime, UI, provisioning | External | [knowledge/README.md](knowledge/README.md) |
+| Effect v4, Effect UI (`@effect/ui`, pinned snapshot `9a74c82`), Alchemy | Runtime, UI, provisioning | External | [knowledge/README.md](knowledge/README.md), [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md) |
 
 ## Dependency overview
 
@@ -79,8 +78,9 @@ flowchart TB
     Erp --> Node["@bridger/erp-node"]
     Awthaq["@awthaq/*"] --> Node
     Awthaq --> Shell
-    UiC --> UiCore["@bridger/erp-ui"]
-    UiCore --> Shell["@bridger/erp-foldkit or @bridger/erp-react"]
+    UiC --> Shell["@bridger/erp-ui"]
+    Adapter["@bridger/effect-ui"] --> Shell
+    Core --> Adapter
     Node -->|HTTP| Shell
     Erp --> Testkit["@bridger/erp-testkit"]
     Pg --> Testkit
@@ -118,7 +118,7 @@ flowchart TB
 | Storage | Designed (dialect-neutral) | Prototype DDL planner crash recovery and write path on the reference adapter (PostgreSQL), then certify further dialects with the conformance suite. Capability profiles were checked against vendor docs ([ERP-STORAGE.md](ERP-STORAGE.md) §3.5); per-version minimums remain. Adapter order decided: PostgreSQL, SQLite, MySQL/MariaDB, SQL Server ([ERP-STORAGE.md](ERP-STORAGE.md) §3.5). |
 | Identity | Designed | awthaq packages must be consumable (link or publish); company concept is Bridger's. |
 | Distribution | Designed | Prototype loader verification and shared-Effect resolution; import mechanism ([ERP-DISTRIBUTION.md](ERP-DISTRIBUTION.md) §12). |
-| Browser | Designed | Prototype catalog sync and the widget teardown handshake against a real FoldKit version. |
+| Browser | Designed | Prototype catalog sync and the widget `closing`/`Closed` handshake against the pinned Effect UI snapshot. |
 | Business platform | Designed at contract level | **Your decision:** target countries, industry, company scale and accounting scope for domain modules. |
 | Operations | Designed | Multi-node rollout prototype; **your decision:** hosting provider for the Alchemy stack. |
 | Developer experience | Designed | Create the monorepo and the first test kit slice. |
@@ -128,3 +128,5 @@ flowchart TB
 Change log: 2026-11-08, round-2 agent review fixes — status banner links the event-store, sequence and keyring companions; supersession table: command row cites BEH-CM-041–043 (no longer an open item), durable-bus and audit-chain rows cite the companions without stale ranges, new "Sequences (ERP-RECORDS §8)" row; closing paragraph names the three event-sourcing companions (R5-20, R5-21).
 
 Change log: 2026-11-09, audit fixes — supersession table: the command row names ERP-STORAGE §10 as the `CommandReceipts` implementation (E-01); the sequences row records series closing after a restore (E-06); the generic-runtime row, reading order, package map and status table cite the core reference and its migration map instead of SPEC.md (E-04). Package map cites ERP-SPEC §5 for `ErpNode` and `ErpClient` (E-07). Glossary: receipt (E-01).
+
+Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — reading order, package map, dependency overview and status table name `@bridger/effect-ui` and the single `@bridger/erp-ui` package; `@bridger/react`, `@bridger/foldkit`, `@bridger/erp-foldkit` and `@bridger/erp-react` are withdrawn.

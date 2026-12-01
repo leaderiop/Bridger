@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-00                                                |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Companion Specification — Master Index                       |
-> | Change History | 0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)<br>0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)<br>0.10 (2026-11-11): Register row CCR-KT-008 (round 5 findings of the specification audit of 2026-11-11: H9, PL18, PL19, PL20, PL21); `Plugin.Any` described as core's (PL18) (CCR-KT-008)<br>0.9 (2026-11-10): Register row CCR-KT-007 (round 4 findings of the specification audit of 2026-11-10: L3, A1, CL2, PL3, PL13; catalog aligned) (CCR-KT-007)<br>0.8 (2026-11-10): Register row CCR-KT-006 (audit round 3: catalog rows aligned with the round's fixes; guides) (CCR-KT-006)<br>0.7 (2026-11-10): Register row CCR-KT-005 (audit round 2: error catalog completed, H11; catalog rows aligned with the round's fixes); follow-ups added to its row; `GuestTransportError` follow-up added (CCR-KT-005)<br>0.6 (2026-11-09): Register row CCR-KT-004 (audit of 2026-11-09: F-06, F-07, C-16, C-19, M-03, U-12 catalog row); CCR-KT-004 row extended with the catalog follow-ups (core CCR-BR-032, CCR-BR-033 and the data-plane records) and local contracts (BEH-KT-017, 020, 033); Promise SDK bullet and ADR-KT-004 title: never evaluated in the host's runtime (independent review); CCR-KT-004 row: resolutions of the independent review (guest and first-party wording, `CommandRefused` reasons) (CCR-KT-004)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-kt-00) |
+> | Change History | 0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)<br>0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)<br>0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)<br>0.10 (2026-11-11): Register row CCR-KT-008 (round 5 findings of the specification audit of 2026-11-11: H9, PL18, PL19, PL20, PL21); `Plugin.Any` described as core's (PL18) (CCR-KT-008)<br>0.9 (2026-11-10): Register row CCR-KT-007 (round 4 findings of the specification audit of 2026-11-10: L3, A1, CL2, PL3, PL13; catalog aligned) (CCR-KT-007)<br>0.8 (2026-11-10): Register row CCR-KT-006 (audit round 3: catalog rows aligned with the round's fixes; guides) (CCR-KT-006)<br>0.7 (2026-11-10): Register row CCR-KT-005 (audit round 2: error catalog completed, H11; catalog rows aligned with the round's fixes); follow-ups added to its row; `GuestTransportError` follow-up added (CCR-KT-005)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-kt-00) |
 
 ---
 
@@ -128,6 +128,7 @@ block are reserved, not gaps, as in core
 | [ADR-KT-003](./decisions/003-conformance-suites-from-versioned-contracts.md) | Conformance suites are generated from versioned contracts and run cumulatively within a major |
 | [ADR-KT-004](./decisions/004-promise-sdk-for-out-of-process-partners.md) | Partners get a generated Promise SDK and run behind a transport, never in the host's runtime |
 | [ADR-KT-005](./decisions/005-devtools-are-read-only.md) | Devtools are read-only views over core observation |
+| [ADR-KT-006](./decisions/006-ui-adapters-target-effect-ui.md) | Bridger's UI adapter targets Effect UI, not React or FoldKit |
 
 ### Appendices (informative)
 
@@ -135,6 +136,7 @@ block are reserved, not gaps, as in core
 | -------- | ------- |
 | [A — Cast inventory](./appendices/a-cast-inventory.md) | Every cast in the prototype's tests and `src/plugin.ts`, classified, with the facade type that removes it |
 | [B — Partner publishing guide](./appendices/b-partner-publishing.md) | From a packed partner bundle to a package a host accepts: pack, publish, countersign, upload, refusals |
+| [C — UI adapter scenarios](./appendices/c-ui-adapter-scenarios.md) | The ten client scenarios every UI adapter runs |
 
 ## Identifier scheme
 
@@ -171,3 +173,4 @@ the infix `KT`; changes follow [core change control](../core/process/change-cont
 ---
 
 _Next: [Overview](./overview.md)_
+| CCR-KT-013 | 2026-12-01 | The UI adapter targets Effect UI (owner's decision of 2026-12-01). [ADR-KT-006](./decisions/006-ui-adapters-target-effect-ui.md) withdraws `@bridger/react` and `@bridger/foldkit` and specifies one adapter, `@bridger/effect-ui` (`docs/EFFECT-UI-API.md`, `docs/EFFECT-UI-PLUGINS.md`, replacing `docs/REACT-API.md`, `docs/FOLDKIT-API.md` and `docs/REACT-UI-PLUGINS.md`). Appendix C 0.3 names the one adapter; its ten scenarios are unchanged. The prototype's `src/react.ts` and `src/foldkit.ts` and their tests are removed; `src/effect-ui.ts` runs the ten scenarios and a component on Effect UI's `TestHost`. <br>**Impact (PROC-03 §3).** (1) Identifiers: ADR-KT-006 added; no behaviour or invariant added or withdrawn. (2) Risk: an unreleased dependency (the `@effect/ui` snapshot of commit `9a74c82`, repository archived 2026-12-01), stated in ADR-KT-006 with its exit plan; no score changed. (3) GxP impact: no, the adapter is outside the specification and holds no record. (4) Revalidation: none (implementation absent). (5) Compatibility: draft to draft; applications written against the React or FoldKit sketches move to the Effect UI API. |
