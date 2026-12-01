@@ -1,7 +1,11 @@
 # Plugin author guide
 
-Status: **prospective API — nothing here is implemented.** Every snippet is
-`type-checked: not yet (implementation absent)`. Normative text:
+Status: **partly executable.** The facade (`definePlugin`), typed configuration,
+contracts and `ctx.use` exist in the prototype (`prototypes/host-core/src/kit.ts`);
+every snippet marked `type-checked: yes` is compiled against it by
+[`doc-typecheck.sh`](../../references/kit/scripts/doc-typecheck.sh). The testing
+kit, the host entry (`Bridger.make`), hook points with duration strings and
+lazy plugins are all compiled; nothing in this guide is `not yet`. Normative text:
 [kit behaviours 01–02](../../references/kit/behaviors/01-plugin-facade.md) and
 core behaviours [01](../../references/core/behaviors/01-plugin-definition.md)–[34](../../references/core/behaviors/34-state-handoff.md).
 
@@ -11,8 +15,22 @@ process. Partner code does not belong here; see the
 
 ## The four shapes of a plugin
 
+<!-- prelude
+import { Context } from "effect"
+import { Event } from "@bridger/core"
+class Clock extends Context.Service<Clock, { readonly now: Effect.Effect<number> }>()("example/Clock") {}
+class Database extends Context.Service<Database, { readonly url: string }>()("example/Database") {}
+class Reader extends Context.Service<Reader, { readonly read: () => Effect.Effect<string> }>()("example/Reader") {}
+class Writer extends Context.Service<Writer, { readonly write: (s: string) => Effect.Effect<void> }>()("example/Writer") {}
+class Logger extends Context.Service<Logger, { readonly log: (m: string) => Effect.Effect<void> }>()("example/Logger") {}
+class Legacy extends Context.Service<Legacy, { readonly old: true }>()("example/Legacy") {}
+const makeReader = (db: Database["Service"]) => ({ read: () => Effect.succeed(db.url) })
+const makeWriter = (_db: Database["Service"]) => ({ write: (_s: string) => Effect.void })
+const makeLegacy = Effect.succeed({ old: true as const })
+const OrderPlaced = Event.make<[order: { readonly id: string }], void>()("example/order-placed", { mode: "emit" })
+-->
 ```ts
-// type-checked: not yet (implementation absent)
+// type-checked: yes
 import { Effect, Layer } from "effect"
 import { Bridger } from "@bridger/core"
 import { definePlugin } from "@bridger/kit"
@@ -57,22 +75,28 @@ const legacy = definePlugin({
 
 Rules worth remembering:
 
-- **Never write `as const`** on `requires` or `provides`; they are inferred as
-  tuples.
 - **Never cast a definition.** Every `definePlugin` value fits wherever a host
   or a list accepts a plugin (`Plugin.Any`). If you feel a cast is needed,
   read the [error catalog](./error-catalog.md) or the compiler's
   `KitTypeError` first.
-- **Declare what your methods reach at call time.** The compiler checks what
-  `make` uses while building. A service used only inside a method you return
-  is invisible to that check; list it in `requires` anyway.
+- **Reach services from your methods through `use`.** The compiler checks
+  what `make` uses while building. For a service a returned method needs, call
+  `ctx.use(Key, ...)` (or `ctx.useOptional` for an optional one): it accepts
+  only a key you declared. A bare `yield* Key` inside the returned method is
+  invisible to the compiler; `bridger check` reports it.
 - **One shape per definition.** If `provides` would depend on a run-time flag,
   write two definitions and install the one you need.
 
 ## Configuration
 
+<!-- prelude
+import { Context, Effect, Schema } from "effect"
+class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<void> }>()("example/Mailer") {}
+const connect = (c: { readonly host: string }) => Effect.succeed({ send: (_to: string) => Effect.void, host: c.host })
+-->
 ```ts
-// type-checked: not yet (implementation absent)
+// type-checked: yes
+import { definePlugin } from "@bridger/kit"
 const mailer = definePlugin({
   id: "example/mailer",
   provides: Mailer,
@@ -93,8 +117,18 @@ When a service is meant to be implemented by more than one party, or across
 versions, declare it as a versioned contract
 ([core 26](../../references/core/behaviors/26-versioned-contracts.md)):
 
+<!-- prelude
+import { Context, Effect, Schema } from "effect"
+import { Contract } from "@bridger/core"
+const GreetRequest = Schema.String
+const GreetResult = Schema.String
+const NotFound = Schema.Never
+class GreeterKey extends Context.Service<GreeterKey, { readonly greet: (name: string) => Effect.Effect<string, never> }>()("example/Greeter@1") {}
+const wireUi = Effect.void
+-->
 ```ts
-// type-checked: not yet (implementation absent)
+// type-checked: yes
+import { definePlugin } from "@bridger/kit"
 const GreeterV1 = Contract.make(GreeterKey, {
   version: "1.2.0",
   methods: { greet: Contract.method({ payload: GreetRequest, success: GreetResult, error: NotFound }) }
@@ -112,10 +146,20 @@ last release and fails on a change that breaks this rule.
 A plugin that most sessions never use can be registered from its manifest and
 loaded on first need ([core 27](../../references/core/behaviors/27-manifest-and-lazy-activation.md)):
 
+<!-- prelude
+//# file reports.manifest.json
+{ "manifestVersion": 1, "id": "example/reports", "version": "1.0.0", "provides": [{ "serviceId": "example/Reports" }], "requires": [] }
+//# file reports.ts
+import { Context, Effect } from "effect"
+import { definePlugin } from "@bridger/kit"
+class Reports extends Context.Service<Reports, { readonly run: Effect.Effect<string> }>()("example/Reports") {}
+export const plugin = definePlugin({ id: "example/reports", provides: Reports, make: Effect.succeed({ run: Effect.succeed("ok") }) })
+-->
 ```ts
-// type-checked: not yet (implementation absent)
+// type-checked: yes
+import { Effect } from "effect"
 import { Plugin } from "@bridger/core"
-import manifest from "./reports.manifest.json"   // written by `bridger pack`, with a `role` on hook contributions
+import manifest from "./reports.manifest.json" with { type: "json" }   // written by `bridger pack`, with a `role` on hook contributions
 
 export const reports = Plugin.lazy({
   manifest,                                      // data: id, version, provides, requires, contributions, listens
@@ -144,23 +188,39 @@ Whether a contribution runs at all is the point's `policy`, which returns
 `skip` in earlier drafts. `settle` runs once after each call the policy let
 run, for example to refund a budget.
 
+<!-- prelude
+import { Schema } from "effect"
+const Cart = Schema.Struct({ items: Schema.Number })
+type Cart = typeof Cart.Type
+const Discount = Schema.Struct({ percent: Schema.Number })
+type Discount = typeof Discount.Type
+const trusted = new Set<string>(["stock"])
+const licensed = (_owner: unknown) => true
+const refund = (_owner: unknown) => Effect.void
+const checkStock = (_cart: Cart) => Effect.succeed({ _tag: "Pass" as const })
+-->
 ```ts
-// type-checked: not yet (implementation absent)
-const beforeCheckout = yield* HookPoint.make<Cart, Discount, never, "out-of-stock" | "unlicensed">("shop/before-checkout", {
-  codes: ["out-of-stock", "unlicensed"],
-  enrichment: Discount,
-  who: (contributor, role, point, request) => role !== "veto" || trusted.has(contributor.pluginId ?? ""),
-  timeout: "200 millis",
-  deadline: "1 second",
-  onError: "deny",
-  policy: (step, cart) => licensed(step.owner)
-    ? Effect.succeed({ _tag: "Run" })
-    : Effect.succeed(step.role === "veto" ? { _tag: "Deny", reason: "unlicensed" } : { _tag: "Skip", reason: "unlicensed" }),
-  settle: (step, cart) => step.outcome === "failed" ? refund(step.owner) : Effect.void
-})
+// type-checked: yes
+import { Effect } from "effect"
+import { HookPoint } from "@bridger/core"
 
-// in a contributing plugin's build
-yield* beforeCheckout.register("stock/check", checkStock, { role: "veto" })
+export const program = Effect.gen(function* () {
+  const beforeCheckout = yield* HookPoint.make<Cart, Discount, never, "out-of-stock" | "unlicensed">("shop/before-checkout", {
+    codes: ["out-of-stock", "unlicensed"],
+    enrichment: Discount,
+    who: (contributor, role, point, request) => role !== "veto" || trusted.has(contributor.pluginId ?? ""),
+    timeout: "200 millis",
+    deadline: "1 second",
+    onError: "deny",
+    policy: (step, cart) => licensed(step.owner)
+      ? Effect.succeed({ _tag: "Run" })
+      : Effect.succeed(step.role === "veto" ? { _tag: "Deny", reason: "unlicensed" } : { _tag: "Skip", reason: "unlicensed" }),
+    settle: (step, cart) => step.outcome === "failed" ? refund(step.owner) : Effect.void
+  })
+
+  // in a contributing plugin's build
+  yield* beforeCheckout.register("stock/check", checkStock, { role: "veto" })
+})
 ```
 
 Phases run enrich, then veto, then advise. A `Deny` on a veto contribution ends
@@ -171,8 +231,23 @@ outside a plugin or a lease provides the host's link:
 
 ## Testing
 
+<!-- prelude
+import { Context } from "effect"
+class Database extends Context.Service<Database, { readonly execute: () => Effect.Effect<{ readonly rows: number }> }>()("example/Database") {}
+class Writer extends Context.Service<Writer, { readonly save: (row: { readonly id: string }) => Effect.Effect<void> }>()("example/Writer") {}
+const store = definePlugin({
+  id: "example/store", requires: [Database], provides: Writer,
+  make: Effect.gen(function* () {
+    const db = yield* Database
+    return { save: (_row: { readonly id: string }) => db.execute().pipe(Effect.asVoid) }
+  })
+})
+const fakeDatabase = { execute: () => Effect.succeed({ rows: 0 }) }
+-->
 ```ts
-// type-checked: not yet (implementation absent)
+// type-checked: yes
+import { Effect } from "effect"
+import { definePlugin } from "@bridger/kit"
 import { PluginTest, it } from "@bridger/kit/testing"
 import { Fault } from "@bridger/core/testing"
 
@@ -194,6 +269,7 @@ it.plugin("a failing build is reported", store, {
 - `PluginTest.stub` must implement the whole service; `PluginTest.partial`
   implements some members, and calling another one fails the test at that
   member (`StubNotImplemented`).
+- **Settlement.** On the test host a transition runs only when you step it. `runUntilIdle` steps until nothing is pending and is bounded (`runUntilIdleWith({ maxSteps })`, default 1000; past it the test dies naming the pending steps). Awaiting `awaitIdle` in your own fiber without stepping waits for ever. Work that waits on the `TestClock` is seen only after you advance it.
 - Doubles are installed as real plugins, so removing one sends your plugin to
   `waiting` exactly as in production.
 - `t.host` is the core `TestHost`: `step`, `pending`, `Fault.*` and the test
@@ -203,8 +279,27 @@ it.plugin("a failing build is reported", store, {
 
 ## Hosting plugins in an application
 
+<!-- prelude
+import { Context, Schema } from "effect"
+import { definePlugin } from "@bridger/kit"
+import type { Actor } from "@bridger/core"
+class Logger extends Context.Service<Logger, { readonly log: (message: string) => Effect.Effect<void> }>()("example/Logger") {}
+class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => Effect.Effect<string> }>()("example/Greeter") {}
+const logger = definePlugin({ id: "example/logger", provides: Logger, make: Effect.succeed({ log: (message: string) => Effect.log(message) }) })
+const greeter = definePlugin({
+  id: "example/greeter", requires: [Logger], provides: Greeter, config: Schema.Struct({ greeting: Schema.String }),
+  make: ({ config }) => Effect.gen(function* () {
+    const log = yield* Logger
+    return { greet: (name: string) => log.log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`)) }
+  })
+})
+const deployBot: Actor = { id: "deploy-bot", kind: "service" }
+-->
 ```ts
-// type-checked: not yet (implementation absent)
+// type-checked: yes
+import { Effect } from "effect"
+import { Bridger, CurrentCorrelation } from "@bridger/core"
+
 const program = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make({ attribution: { require: true } })
   const desired = [

@@ -1,11 +1,13 @@
 # Bridger guides
 
-Status: **prospective — nothing described here is implemented.** These guides
+Status: **partly executable.** These guides
 describe the API specified in [references/core/](../../references/core/README.md)
 and the developer-experience companion [references/kit/](../../references/kit/README.md).
-Every snippet is marked `type-checked: not yet (implementation absent)`: it
-follows the specified names, and no compiler has seen it. When code exists,
-`bridger check` will compile every snippet marked `type-checked: yes`
+Every snippet is marked `type-checked: yes` (compiled in CI by
+`bash references/kit/scripts/doc-typecheck.sh` against the prototype) or
+`type-checked: not yet (...)` (it follows the specified names, and no compiler
+has seen it; the count of `not yet` blocks is the guides' open work). Once the
+CLI exists, `bridger check` compiles the same snippets
 ([BEH-KT-028](../../references/kit/behaviors/04-cli.md#beh-kt-028-check-finds-a-second-copy-of-effect-and-breaking-contract-changes)).
 
 The `docs/ERP-*` files are one example application built on Bridger, not
@@ -18,6 +20,7 @@ library documentation.
 | [Bridger in 5 minutes](./bridger-in-5-minutes.md) | everyone | 5 minutes |
 | [Plugin author guide](./plugin-author-guide.md) | people writing in-process plugins with Effect | 30 minutes |
 | [Partner SDK guide](./partner-sdk-guide.md) | partners implementing a contract, without Effect | 15 minutes |
+| [Cookbook](./cookbook/README.md) | seven tasks, each a snippet from a test that runs | 5 minutes each |
 | [Error catalog](./error-catalog.md) | anyone holding an error tag | lookup |
 | [Partner publishing guide](../../references/kit/appendices/b-partner-publishing.md) | partners and publishers: pack, publish, countersign and what a host checks | 15 minutes |
 
