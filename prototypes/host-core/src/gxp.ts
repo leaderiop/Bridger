@@ -1,7 +1,7 @@
 // GxP hooks of the host core (references/core behaviours 22–25): attribution, the
 // AuditSink port and its single writer, the audit sequence, IdGenerator and the
 // OperationGate port. Phase-P3 prototype — not product code.
-import { Clock, Context, Deferred, Effect, Option, Schema } from "effect"
+import { Cause, Clock, Context, Deferred, Effect, Option, Schema } from "effect"
 
 // ---------------------------------------------------------------- attribution (behaviour 22)
 export interface Actor { readonly id: string; readonly kind: "user" | "service" | "system"; readonly display?: string }
@@ -23,7 +23,7 @@ export interface AttributionOptions { readonly require?: boolean; readonly requi
 export class Unattributed extends Schema.TaggedError<Unattributed>()("Unattributed", { operation: Schema.String }) {}
 export class ReasonRequired extends Schema.TaggedError<ReasonRequired>()("ReasonRequired", { operation: Schema.String }) {}
 export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("AuditUnavailable", { operation: Schema.String, message: Schema.String }) {}
-export class AuditWriteFailed extends Schema.TaggedError<AuditWriteFailed>()("AuditWriteFailed", { message: Schema.String }) {}
+export class AuditWriteFailed extends Schema.TaggedError<AuditWriteFailed>()("AuditWriteFailed", { message: Schema.String, permanent: Schema.optional(Schema.Boolean) }) {}
 /** A fingerprinter that failed, died, timed out or answered malformed: the call changes nothing (CCR-BR-014). */
 export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Schema.String, message: Schema.String }) {}
 export class ConfigFingerprintFailed extends Schema.TaggedError<ConfigFingerprintFailed>()("ConfigFingerprintFailed", { message: Schema.String }) {}
@@ -72,6 +72,8 @@ export class AuditSink extends Context.Service<AuditSink, {
   readonly record: (r: AuditRecord) => Effect.Effect<void, AuditWriteFailed>
 }>()("@bridger/core/AuditSink") {}
 
+/** `reversible`: undone by the undo of ADR-BR-051; `compensable`: undone by a planned compensation (a companion's, BEH-CM-050); `irreversible`: not undone by an apply. */
+export type Reversibility = "reversible" | "compensable" | "irreversible"
 export interface OperationRequest {
   readonly operation: Operation
   readonly target?: { readonly id: string; readonly realm: string }
@@ -81,6 +83,8 @@ export interface OperationRequest {
   readonly definition?: DefinitionRef
   readonly configChange?: ConfigChange
   readonly undo?: true                              // an atomic apply's undo action (BEH-BR-325)
+  /** What an apply can take back of this operation (BEH-BR-327); set by core when it knows the operation is `irreversible`, otherwise absent. */
+  readonly reversibility?: Reversibility
   readonly onBehalfOf?: AuditRecord["onBehalfOf"]   // BEH-BR-259
   readonly annotations?: unknown                    // flow "gate" (BEH-BR-292)
   readonly allowChildren?: boolean                  // BEH-BR-219, 263
@@ -132,9 +136,24 @@ export const sanitizeContext = <T extends { readonly actor: Actor; readonly reas
   const value = { ...c, actor, ...(c.reason !== undefined ? { reason: sanitizeString(c.reason) } : {}), ...(c.correlationId !== undefined ? { correlationId: sanitizeString(c.correlationId) } : {}) }
   return { value, sanitized: JSON.stringify(value) !== JSON.stringify(c) }
 }
-const sanitizeDraft = (d: Draft): Draft => {
-  const { value, sanitized } = sanitizeContext(d)
-  return sanitized ? { ...value, sanitized: true } : d
+/** BEH-BR-185: every string of the record, at any depth, is made well-formed; keys, numbers and shapes are untouched. */
+export const sanitizeDeep = <T>(x: T): T => {
+  if (typeof x === "string") return sanitizeString(x) as T
+  if (Array.isArray(x)) return x.map(sanitizeDeep) as T
+  if (x !== null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, sanitizeDeep(v)])) as T
+  return x
+}
+/** The deployment's scrub of plugin-authored error text (BEH-BR-197): the tag stays, the message and each cause message pass through `scrub`. */
+const scrubError = (d: Draft, scrub: ((m: string) => string) | undefined): Draft => {
+  const e = (d as { error?: { message?: unknown; causes?: unknown } }).error
+  if (!scrub || !e || typeof e.message !== "string") return d
+  const causes = Array.isArray(e.causes) ? e.causes.map((c: unknown) => c && typeof (c as { message?: unknown }).message === "string" ? { ...(c as object), message: scrub((c as { message: string }).message) } : c) : e.causes
+  return { ...d, error: { ...e, message: scrub(e.message), ...(causes !== undefined ? { causes } : {}) } } as Draft
+}
+const sanitizeDraft = (d0: Draft, scrub?: (m: string) => string): Draft => {
+  const d = scrubError(d0, scrub)                         // the scrub is not a sanitisation: only lone-surrogate replacement sets `sanitized`
+  const deep = sanitizeDeep(sanitizeContext(d).value)
+  return JSON.stringify(deep) !== JSON.stringify(d) ? { ...deep, sanitized: true } : d
 }
 export interface RefusalSubject { readonly id: string; readonly realm: string; readonly version?: string; readonly digest: string }
 /** `@bridger/core/RefusalList` (BEH-BR-267): synchronous and pure; Some(reason) refuses. */
@@ -158,6 +177,8 @@ export const makeWriter = (opts: {
   readonly auditTimeout: number
   readonly capacity: number
   readonly onDegraded: (why: string) => Effect.Effect<void>
+  /** BEH-BR-197: applied to `error.message` and each cause message of a record before it is written; the default keeps the plugin's text. */
+  readonly auditMessage?: (message: string) => string
 }) => Effect.gen(function* () {
   const queue: Array<Pending> = []
   const wake = { signal: yield* Deferred.make<void>() }
@@ -176,19 +197,31 @@ export const makeWriter = (opts: {
     writing = true
     // The number is assigned at the serialization point, immediately before the first attempt,
     // and kept by every retry, so a failed write never consumes a number (BEH-BR-213).
-    const record: AuditRecord = {
+    let record: AuditRecord = {
       schemaVersion: 1, recordId: p.recordId, hostId: opts.hostId, auditSeq: ++seq,
-      timestamp: new Date(yield* Clock.currentTimeMillis).toISOString(), ...sanitizeDraft(p.draft),
+      timestamp: new Date(yield* Clock.currentTimeMillis).toISOString(), ...sanitizeDraft(p.draft, opts.auditMessage),
       auditDropped: state.dropped                                    // the overflow count when numbered (BEH-BR-195)
     }
     const started = yield* Clock.currentTimeMillis
     let delay = 100
     let signalled = false
+    let swapped = false
     while (true) {
       const ok = yield* opts.sink.record(record).pipe(
         Effect.timeoutOrElse({ duration: opts.auditTimeout, orElse: () => Effect.fail(new AuditWriteFailed({ message: "timeout" })) }),
-        Effect.as(true), Effect.catchCause(() => Effect.succeed(false)))
+        Effect.as(true), Effect.catchCause((cause) => {
+          // A sink that says it will never accept this record (`permanent`) gets, once, a core-authored stub with the same recordId and auditSeq, so the
+          // sequence has no gap and the writer moves on (BEH-BR-202); a stub refused the same way is retried like any record.
+          const fail = cause.reasons.find((r) => r._tag === "Fail")
+          if (fail && (fail as { error: unknown }).error instanceof AuditWriteFailed && ((fail as { error: AuditWriteFailed }).error).permanent === true && (record as { error?: { _tag?: string } }).error?._tag !== "UnrepresentableRecord") {
+            const { reason: _r, error: _e, annotations: _a, annotationsOmitted: _o, configChange: _c, trigger: _t, ...keep } = record as AuditRecord & Record<string, unknown>
+            swapped = true
+            record = { ...keep, error: { _tag: "UnrepresentableRecord", message: "the sink refused this record as unrepresentable" }, sanitized: true } as unknown as AuditRecord
+          }
+          return Effect.succeed(false)
+        }))
       if (ok) { written.push(record); state.lastWritten = Math.max(state.lastWritten, record.auditSeq); if (!signalled) yield* Deferred.succeed(p.done, true); return }
+      if (swapped) { swapped = false; continue }                       // the stub is tried at once, in place
       const elapsed = (yield* Clock.currentTimeMillis) - started
       if (!signalled && elapsed >= opts.auditTimeout) {
         signalled = true
@@ -203,7 +236,7 @@ export const makeWriter = (opts: {
     while (true) {
       const next = queue.shift()
       if (!next) { yield* Deferred.await(wake.signal); wake.signal = yield* Deferred.make<void>(); continue }
-      yield* writeOne(next)
+      yield* writeOne(next).pipe(Effect.catchCause((c) => Cause.hasInterrupts(c) && !Cause.hasFails(c) ? Effect.failCause(c) : degrade("writer defect")))   // a defect inside one write latches the failure but never ends the writer (S73)
       writing = false
     }
   })

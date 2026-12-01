@@ -1,8 +1,9 @@
 // Audit-chain companion, offline half (references/audit-chain 01 BEH-AC-003, 03 BEH-AC-017..019/022, 04 BEH-AC-026/031, 05 BEH-AC-033..040).
-// Pure, synchronous, no Effect, no clock: `createdAt` is passed in by the caller. `bridger verify-chain` (kit BEH-KT-047) calls verifyBundle and prints renderReport.
+// The bundle half is pure, synchronous, no Effect, no clock: `createdAt` is passed in by the caller. `ChainGate` (BEH-AC-013, BEH-AC-013) is the live half. `bridger verify-chain` (kit BEH-KT-047) calls verifyBundle and prints renderReport.
 import { createHash } from "node:crypto"
-import { Schema } from "effect"
-import { verifyAuditSequence } from "./gxp.js"
+import { Clock, Effect, Schema } from "effect"
+import type { Gate } from "./gate.js"
+import { verifyAuditSequence, type OperationRequest } from "./gxp.js"
 
 export type Alg = "sha-256" | "sha-512"
 export type ChainLink = {
@@ -72,7 +73,7 @@ const D = (alg: Alg, v: 1 | 2) => `bridger-audit-chain/v${v}/${alg}\n`
 export const genesis = (alg: Alg, id: string, v: 1 | 2 = 1): string => H(alg, D(alg, v), "genesis\n", id)
 const mac = (alg: Alg, v: 1 | 2, prevHash: string, tail: Uint8Array): Uint8Array => Buffer.concat([utf8(D(alg, v)), utf8("record\n"), Buffer.from(prevHash, "hex"), tail])
 const auditTail = (r: unknown) => utf8(jcs(r))
-const genericTail = (p: ChainProfile<any>, r: unknown) => { const pos = p.position(r); return Buffer.concat([utf8(`${p.canon}\n${pos.seq}\n${pos.recordId}\n`), p.encode(r)]) }
+export const genericTail = (p: ChainProfile<any>, r: unknown) => { const pos = p.position(r); if (/[\u0000-\u001f\u007f]/.test(pos.recordId)) throw new Error("recordId holds a control character"); return Buffer.concat([utf8(`${p.canon}\n${pos.seq}\n${pos.recordId}\n`), p.encode(r)]) }
 const hashOf = (alg: Alg, input: Uint8Array, keyed?: (input: Uint8Array) => Uint8Array | undefined) => { const k = keyed?.(input); return k ? Buffer.from(k).toString("hex") : H(alg, input) }
 
 export const auditProfile: ChainProfile<any> = {
@@ -242,6 +243,8 @@ export interface VerifyOptions {
   readonly receiptVerifiers?: readonly OfflineReceiptVerifier[]
   readonly keyed?: (keyId: string, input: Uint8Array) => Uint8Array | undefined
   readonly expectKeyed?: boolean | ReadonlySet<string>
+  /** `seriesId/seq` -> reason the sink recorded a break for (its own status or retry log). A link that lacks a marker the sink recorded was stripped (improvement report 06 S60). */
+  readonly expectedBreaks?: ReadonlyMap<string, string>
 }
 
 const isObj = (x: unknown): x is Record<string, any> => typeof x === "object" && x !== null && !Array.isArray(x)
@@ -255,6 +258,7 @@ const verifySeries = (d: SeriesDescription, profile: ChainProfile<any>, entries:
   const seen = new Set<number>(); let lastDropped: number | undefined
   let firstBad = Infinity; let prevLink: ChainLink | undefined; let prevSeq: number | undefined
   const hashAt = new Map<number, string>()
+  const markedSeqs = new Set<number>(); for (const e of entries) { try { if (isObj(e.link) && e.link.break) markedSeqs.add(profile.position(e.record).seq) } catch { /* reported below */ } }
   const bad = (seq: number, kind: BreakKind, marker?: string) => { breaks.push({ seq, kind, ...(marker ? { marker } : {}) }); firstBad = Math.min(firstBad, seq) }
   entries.forEach((e) => {
     let seq = NaN
@@ -265,6 +269,7 @@ const verifySeries = (d: SeriesDescription, profile: ChainProfile<any>, entries:
       if (!isObj(l)) { bad(seq, "missing-link"); prevLink = undefined; prevSeq = seq; return }
       hashAt.set(seq, l.hash)
       if (l.break) bad(seq, "sink-marked", l.break.reason)
+      else if (opts.expectedBreaks?.has(`${d.seriesId}/${seq}`) && !markedSeqs.has(seq)) bad(seq, "sink-marked", "stripped")   // the hash does not cover `break`, so the verifier cross-checks it; a seq with several entries needs one marker
       if (l.schema === "unsupported") bad(seq, "unsupported-version")
       if (l.canonical === "jcs-escaped") notices.push({ seq, kind: "non-canonical-encoding" })
       if ((l.v === 2) !== generic) { bad(seq, "unsupported-version"); prevLink = l; prevSeq = seq; return }
@@ -416,4 +421,52 @@ export const renderReport = (r: BundleReport): string[] => {
   for (const m of r.malformed) out.push(`malformed ${m.path}: ${m.problem}`)
   out.push("a keyed chain can be recomputed only by a holder of the key", "this report covers only the records in the bundle; records it does not contain are not checked")
   return out
+}
+
+// ---------------------------------------------------------------- ChainGate (BEH-AC-013, BEH-AC-013)
+export interface ChainStatus {
+  readonly head: { readonly auditSeq: number; readonly hash: string }
+  readonly lastAnchored?: { readonly toSeq: number; readonly statementHash: string; readonly at: string }
+  readonly unanchored: { readonly records: number; readonly oldest?: string }
+  readonly chainBreaks: number
+}
+export interface ChainStatusView { readonly current: Effect.Effect<ChainStatus> }
+export class ChainGateConfig extends Error { constructor(message: string) { super(message); this.name = "ChainGateConfig" } }
+
+/**
+ * A gate piece that refuses operator calls while the trail is too far behind its anchors (BEH-AC-013), and, with `anchorBeforeIrreversible`,
+ * refuses a call whose request carries `reversibility: "irreversible"` (core BEH-BR-327) until every record so far is anchored (BEH-AC-013).
+ * It reads only the status and the clock, never returns `Defer`, and never touches the write path (INV-AC-005): the caller retries once
+ * the next anchor has published.
+ */
+export const ChainGate = {
+  make: (status: ChainStatusView, options: {
+    readonly maxUnanchoredRecords?: number
+    readonly maxUnanchoredAgeMs?: number
+    readonly refuseOnBreak?: boolean
+    readonly anchorBeforeIrreversible?: boolean
+    readonly allow: ReadonlyArray<string>
+    /** The sink's `anchorEvery`, for the configuration check of BEH-AC-013. */
+    readonly anchorEvery?: { readonly records?: number; readonly intervalMs?: number }
+  }): Gate<OperationRequest> => {
+    const refuseOnBreak = options.refuseOnBreak ?? true
+    const limits = options.maxUnanchoredRecords !== undefined || options.maxUnanchoredAgeMs !== undefined
+    if (!limits && !refuseOnBreak && !options.anchorBeforeIrreversible) throw new ChainGateConfig("ChainGate: no limit, no chain-break refusal and no irreversible rule")
+    if (options.maxUnanchoredRecords !== undefined && options.anchorEvery?.records !== undefined && options.maxUnanchoredRecords <= options.anchorEvery.records) throw new ChainGateConfig("ChainGate: maxUnanchoredRecords must exceed anchorEvery.records")
+    if (options.maxUnanchoredAgeMs !== undefined && options.anchorEvery?.intervalMs !== undefined && options.maxUnanchoredAgeMs <= options.anchorEvery.intervalMs) throw new ChainGateConfig("ChainGate: maxUnanchoredAge must exceed anchorEvery.interval")
+    return {
+      decide: (request) => Effect.gen(function* () {
+        const irreversibleGated = options.anchorBeforeIrreversible === true && request.reversibility === "irreversible"
+        if (options.allow.includes(request.operation) && !irreversibleGated) return { _tag: "Allow" } as const      // the allow-list never skips the anchor rule for an irreversible operation (S64)
+        const s = yield* status.current
+        const now = yield* Clock.currentTimeMillis
+        const overdue = (options.maxUnanchoredRecords !== undefined && s.unanchored.records > options.maxUnanchoredRecords)
+          || (options.maxUnanchoredAgeMs !== undefined && s.unanchored.oldest !== undefined && now - Date.parse(s.unanchored.oldest) > options.maxUnanchoredAgeMs)
+        if (overdue && !options.allow.includes(request.operation)) return { _tag: "Refuse", reason: "anchor-overdue" } as const
+        if (refuseOnBreak && s.chainBreaks > 0 && !options.allow.includes(request.operation)) return { _tag: "Refuse", reason: "chain-break" } as const
+        if (options.anchorBeforeIrreversible && request.reversibility === "irreversible" && s.unanchored.records > 0) return { _tag: "Refuse", reason: "anchor-behind" } as const
+        return { _tag: "Allow" } as const
+      })
+    }
+  }
 }

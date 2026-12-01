@@ -2,6 +2,7 @@
 // verifier, the N-of-M policy and the publisher binding. Prototype: no fetch, no load pipeline, no LoadLog; this is what the kit's `pack`, `publish`
 // and `countersign` call so that the kit implements no digest of its own (BEH-KT-029).
 import { createHash, createPublicKey, verify as edVerify, X509Certificate } from "node:crypto"
+import { builtinModules } from "node:module"
 import { Effect } from "effect"
 
 export type Bytes = Uint8Array
@@ -27,6 +28,7 @@ export interface Package { readonly manifest: Bytes; readonly sbom: { readonly f
 export const checkPaths = (paths: Iterable<string>): void => {
   const seen = new Set<string>()
   for (const p of paths) {
+    if (/[\u0000-\u001f\u007f]/.test(p)) throw new PackageMalformed("path", `${JSON.stringify(p)} holds a control character`)   // a NUL or LF would make filesDigest ambiguous
     if (p === "" || p.startsWith("/") || p.includes("\\") || p.split("/").some((s) => s === "" || s === "." || s === "..")) throw new PackageMalformed("path", `${JSON.stringify(p)} is not a relative, normalised path`)
     const n = p.normalize("NFC"); if (seen.has(n)) throw new PackageMalformed("path", `${JSON.stringify(p)} collides with another path after normalisation`); seen.add(n)
   }
@@ -70,11 +72,15 @@ export interface StatementSigner { readonly scheme: string; readonly sign: (sign
 
 // ---------------------------------------------------------------------------------------------- policy (BEH-LD-018..021, 053)
 /** `key` is the scheme's pin: a base64 raw public key for ed25519, `{ issuer, subject, roots, logKey }` for sigstore (BEH-LD-018, 019). */
-export interface TrustedSigner { readonly id: string; readonly scheme: string; readonly key: string | SigstorePin; readonly roles: ReadonlyArray<string>; readonly publishers?: ReadonlyArray<string> }
+export interface TrustedSigner { readonly id: string; readonly scheme: string; readonly key: string | SigstorePin; readonly roles: ReadonlyArray<string>; readonly publishers?: ReadonlyArray<string>
+  /** BEH-LD-019: epoch ms; a signature whose `signedAt` (or the verifier's `now`) falls outside [validFrom, validUntil] does not count. */
+  readonly validFrom?: number; readonly validUntil?: number }
 export type Requirement = { readonly threshold: number } | { readonly role: string; readonly threshold: number } | { readonly allOf: ReadonlyArray<Requirement> }
 export interface SignaturePolicy { readonly id: string; readonly signers: ReadonlyArray<TrustedSigner>; readonly require: Requirement }
 export interface VerifiedSigner { readonly signerId: string; readonly identity: string; readonly scheme: string; readonly roles: ReadonlyArray<string>; readonly signedAt?: string }
-export interface Revocations { readonly issuedAt?: string; readonly digests?: ReadonlyArray<string>; readonly identities?: ReadonlyArray<string> }
+export interface Revocations { readonly issuedAt?: string; readonly digests?: ReadonlyArray<string>; readonly identities?: ReadonlyArray<string>
+  /** Digests of the signed statements themselves (sha256 of the signing input), so one signed statement can be revoked without revoking its subject (INV-LD-004, S70). */
+  readonly statementDigests?: ReadonlyArray<string> }
 
 const SPKI = Buffer.from("302a300506032b6570032100", "hex")
 /** The scheme-defined identity of an Ed25519 key: "ed25519:sha256:<hex of the raw public key>" (BEH-LD-019). */
@@ -85,7 +91,9 @@ const ed25519Verifies = (input: Bytes, sig: Signature, t: TrustedSigner): boolea
 
 // ---------------------------------------------------------------------------------------------- the Sigstore adapter (BEH-LD-018), offline
 /** `roots` pins the Fulcio chain: its intermediates and self-signed root; `logKey` pins the Rekor log's public key (PEM). */
-export interface SigstorePin { readonly issuer: string; readonly subject: string; readonly roots: ReadonlyArray<string>; readonly logKey: string }
+export interface SigstorePin { readonly issuer: string; readonly subject: string; readonly roots: ReadonlyArray<string>; readonly logKey: string
+  /** The inclusion-proof path signs no time (a checkpoint carries a size and a root only), so its `integratedTime` is the bundle's word; accepted only when the pin says so (S61). */
+  readonly allowUnsignedTime?: boolean }
 /** The fields of a Sigstore bundle (protobuf JSON, `application/vnd.dev.sigstore.bundle`) this adapter reads: a leaf certificate, a message signature and a Rekor entry
  *  with a signed entry timestamp (SET), or an inclusion proof whose checkpoint the log key signed. */
 export interface SigstoreBundle {
@@ -173,15 +181,15 @@ const sigstoreVerifies = (input: Bytes, sig: Signature, t: TrustedSigner): { rea
     if (!entryBinds(JSON.parse(body.toString("utf8")), sigB64, input, env?.payload)) return undefined          // the entry is about this signature of this input
     const integrated = Number(entry.integratedTime)
     const set = entry.inclusionPromise?.signedEntryTimestamp
-    let proven = false
-    if (set) proven = edVerify(hashAlg(logKey), utf8(jcs({ body: entry.canonicalizedBody, integratedTime: integrated, logID: logHex, logIndex: Number(entry.logIndex) })), logKey, Buffer.from(set, "base64"))
+    let proven = false, timeSigned = false
+    if (set) proven = timeSigned = edVerify(hashAlg(logKey), utf8(jcs({ body: entry.canonicalizedBody, integratedTime: integrated, logID: logHex, logIndex: Number(entry.logIndex) })), logKey, Buffer.from(set, "base64"))
     const ip = entry.inclusionProof
     if (!proven && ip) {                                                                                       // an inclusion proof counts only with a verified checkpoint
       const cp = checkpointOf(ip.checkpoint.envelope, logKey)
       proven = cp !== undefined && cp.size === Number(ip.treeSize) && Buffer.compare(cp.root, Buffer.from(ip.rootHash, "base64")) === 0
         && verifyInclusion(sha(Uint8Array.of(0), body), Number(ip.logIndex), Number(ip.treeSize), ip.hashes.map((h) => Buffer.from(h, "base64")), cp.root)
     }
-    if (!proven) return undefined
+    if (!proven || (!timeSigned && pin.allowUnsignedTime !== true)) return undefined
     const atMs = integrated * 1000
     const anchored = (c: X509Certificate, depth: number): boolean => {                                         // up through pinned certificates to a pinned self-signed root
       if (depth > 4 || atMs < Date.parse(c.validFrom) || atMs > Date.parse(c.validTo)) return false
@@ -202,6 +210,8 @@ export const checkPolicy = (policy: SignaturePolicy): void => {
     if (ids.has(s.id) || keys.has(keyOf(s))) throw new SignatureRejected("", policy.id, "", "policy-invalid", [], 0, `signer ${s.id}: an id or a key appears twice`)
     ids.add(s.id); keys.add(keyOf(s))
   }
+  const ls = leaves(policy.require)                                                                   // no rule accepts everything: at least one leaf, each a positive integer threshold (INV-LD-006, S67)
+  if (ls.length === 0 || ls.some((l) => !Number.isInteger(l.threshold) || l.threshold < 1)) throw new SignatureRejected("", policy.id, "", "policy-invalid", [], 0, "every threshold must be a positive integer and the rule needs a leaf")
 }
 
 const leaves = (r: Requirement): ReadonlyArray<{ readonly role?: string; readonly threshold: number }> => "allOf" in r ? r.allOf.flatMap(leaves) : [r]
@@ -221,7 +231,7 @@ const placed = (ls: ReturnType<typeof leaves>, signers: ReadonlyArray<VerifiedSi
 export interface Verification { readonly digest: string; readonly statementDigest: string; readonly policyId: string; readonly verified: ReadonlyArray<VerifiedSigner>; readonly ignored: number; readonly satisfied: boolean; readonly missing: string; readonly publisherBound?: boolean }
 
 /** BEH-LD-050 in the order the spec gives: build the statement, verify each signature, evaluate the rule, bind the publisher, check revocation. A pure function. */
-export const verifyStatement = (request: { readonly statement: Statement; readonly signatures: ReadonlyArray<Signature>; readonly policy: SignaturePolicy; readonly publisher?: string; readonly revocations?: Revocations }): Verification => {
+export const verifyStatement = (request: { readonly statement: Statement; readonly signatures: ReadonlyArray<Signature>; readonly policy: SignaturePolicy; readonly publisher?: string; readonly revocations?: Revocations; readonly now?: number }): Verification => {
   const { statement: s, policy } = request
   checkPolicy(policy)
   const input = Statement.signingInput(s)
@@ -236,9 +246,15 @@ export const verifyStatement = (request: { readonly statement: Statement; readon
     })
     if (matches.length !== 1) { ignored++; continue }                  // a scheme with no wired verifier, or a signature no signer matches, counts for nothing
     const { t, signedAt } = matches[0]!
+    if (t.validFrom !== undefined || t.validUntil !== undefined) {                                   // fail closed: a windowed signer with no time to test against counts for nothing
+      const at = signedAt !== undefined ? Date.parse(signedAt) : request.now
+      if (at === undefined || Number.isNaN(at) || (t.validFrom !== undefined && at < t.validFrom) || (t.validUntil !== undefined && at > t.validUntil)) { ignored++; continue }
+    }
     verified.set(t.id, { signerId: t.id, identity: t.scheme === "ed25519" ? ed25519Identity(t.key as string) : sigstoreIdentity(t.key as SigstorePin), scheme: t.scheme, roles: t.roles, ...(signedAt ? { signedAt } : {}) })   // two signatures by one signer entry count once
   }
   if (request.revocations?.digests?.includes(s.subject.digest)) throw new StatementRevoked(s.subject.digest)
+  const statementDigest = "sha256:" + createHash("sha256").update(input).digest("hex")
+  if (request.revocations?.statementDigests?.includes(statementDigest)) throw new StatementRevoked(statementDigest)
   const live = [...verified.values()].filter((v) => !request.revocations?.identities?.includes(v.identity))
   const ls = leaves(policy.require)
   const n = placed(ls, live)
@@ -296,4 +312,66 @@ export const verifyRevocationList = (env: SignedRevocationList, o: { readonly is
   if (list.issuer !== env.id || String(list.revision) !== env.version) throw new RevocationRejected("envelope-mismatch", "the decoded issuer or revision differs from the envelope's")
   if (o.heldRevision !== undefined && list.revision <= o.heldRevision) throw new RevocationRejected("not-newer", `revision ${list.revision} is not greater than ${o.heldRevision}`)
   return list
+}
+
+// ---------------------------------------------------------------- resident revoked code (BEH-LD-031)
+/** The revoked digests whose code is still resident in this process, installed or not (BEH-LD-031): they stay until the process restarts. */
+export const residentRevoked = (resident: Iterable<string>, revoked: ReadonlySet<string>): ReadonlyArray<string> =>
+  [...new Set(resident)].filter((d) => revoked.has(d)).sort()
+
+/**
+ * A gate piece that refuses operator calls while a revoked module is still resident (BEH-LD-031, `restartRequired`). Under `strict` the
+ * condition lasts until a new process incarnation, as the code does; it is opt-in per deployment and never returns `Defer`. A federation
+ * kill frame reaches it through the same revocation set (federation BEH-FD-041), so it needs no second path.
+ * The piece reports "resident-revoked"; `Gate.all` prefixes its name, so the approval gate's closed list of eleven reasons is untouched.
+ */
+export const restartGate = (
+  status: { readonly current: Effect.Effect<{ readonly residentRevoked: ReadonlyArray<string> }> },
+  options: { readonly policy: "strict" | "off"; readonly allow: ReadonlyArray<string> }
+): import("./gate.js").Gate<import("./gxp.js").OperationRequest> => ({
+  decide: (request) => Effect.map(status.current, (s) =>
+    options.policy === "strict" && s.residentRevoked.length > 0 && !options.allow.includes(request.operation)
+      ? { _tag: "Refuse", reason: "resident-revoked" } as const
+      : { _tag: "Allow" } as const)
+})
+
+// ---------------------------------------------------------------- import resolution (BEH-LD-011)
+export class EvaluationFailed extends Error { readonly _tag = "EvaluationFailed"; constructor(readonly digest: string, readonly reason: "unresolved-import" | "threw" | "timeout" | "no-entry", message: string) { super(message) } }
+export type Resolved = { readonly kind: "file"; readonly path: string } | { readonly kind: "external"; readonly name: string }
+
+const posixJoin = (from: string, specifier: string): string | undefined => {
+  const out = from.split("/").slice(0, -1)
+  for (const part of specifier.split("/")) {
+    if (part === "" || part === ".") continue
+    if (part === "..") { if (out.length === 0) return undefined; out.pop() } else out.push(part)
+  }
+  return out.join("/")
+}
+/**
+ * BEH-LD-011: the one place a specifier becomes code. A relative specifier resolves to a file of the verified package (and may not climb
+ * out of its root); a bare one resolves only through the application's `externals`; anything else, a URL and a `node:` specifier the
+ * application did not put in `externals` included, fails with `EvaluationFailed("unresolved-import")`. Nothing is read from disk.
+ */
+export const resolveSpecifier = (digest: string, files: ReadonlyMap<string, Bytes>, from: string, specifier: string, externals: ReadonlyMap<string, unknown>): Resolved => {
+  const fail = (why: string) => new EvaluationFailed(digest, "unresolved-import", `${from}: import of "${specifier}" ${why}`)
+  if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    const base = posixJoin(from, specifier)
+    if (base === undefined) throw fail("leaves the package")
+    for (const candidate of [base, `${base}.js`, `${base}.mjs`, `${base}/index.js`]) if (files.has(candidate)) return { kind: "file", path: candidate }
+    throw fail("names no file of the package")
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\/\/)/.test(specifier) || specifier.includes("://") || specifier.startsWith("/")) {
+    if (externals.has(specifier)) return { kind: "external", name: specifier }
+    throw fail("is a URL, a path or a protocol specifier outside `externals`")
+  }
+  if (externals.has(specifier)) return { kind: "external", name: specifier }
+  throw fail("is not in `externals`")
+}
+
+/** The keys of `externals` naming a Node built-in that the application has not allowed explicitly (BEH-LD-011): admitting one hands every package filesystem or network access. */
+export const unallowedBuiltins = (externals: ReadonlyMap<string, unknown>, allow: ReadonlyArray<string> = []): ReadonlyArray<string> =>
+  [...externals.keys()].filter((k) => (k.startsWith("node:") || builtinModules.includes(k)) && !allow.includes(k)).sort()
+export const checkExternals = (externals: ReadonlyMap<string, unknown>, allow: ReadonlyArray<string> = []): void => {
+  const bad = unallowedBuiltins(externals, allow)
+  if (bad.length) { const e = new Error(`externals name Node built-ins that are not allowed: ${bad.join(", ")}`); e.name = "ExternalsAdmitBuiltin"; throw e }
 }

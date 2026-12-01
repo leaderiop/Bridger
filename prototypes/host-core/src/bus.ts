@@ -5,6 +5,7 @@ import { Cause, Context, Effect, Exit, Option, Scope, Semaphore } from "effect"
 import { ContributionUnavailable, LeaseRevoked } from "./errors.js"
 import { Actor, CurrentActor } from "./gxp.js"
 import { ActivePlugin } from "./active.js"
+import { closedContext } from "./closed.js"
 import { Annotations, CurrentAnnotations, isBag, type Annotations as Bag } from "./annotations.js"
 import { AccessDenied, CurrentPlugin, PolicySeam, PrincipalReference, refOf, type AccessDecision, type AccessRequest, type DeclaredAccess, type PluginPrincipal, type PrincipalRef } from "./policy.js"
 import * as Registry from "./registry.js"
@@ -112,7 +113,6 @@ export const makeBus = (opts: {
   const depthCap = opts.emitDepthCap ?? 16
   const register = (event: { readonly id: string; readonly mode: EventMode }, kind: Listener["kind"], fn: Listener["fn"], o: Partial<AroundOptions> & ListenerOptions = {}) => Effect.gen(function* () {
     const eventId = event.id
-    yield* claim(event, kind === "on" ? "an `on` listener" : "an `around` listener", kind === "on" ? ["emit", "parallel", "serial"] : ["waterfall"])
     const p = yield* CurrentPlugin.get
     const active = yield* ActivePlugin
     const owner = Option.isSome(p) ? p.value : undefined
@@ -121,6 +121,7 @@ export const makeBus = (opts: {
       const d = opts.access.decide({ kind: "listen", event: eventId, style: kind, ...(principal ? { principal } : {}), ...(principal && opts.access.declaredFor(principal) ? { declared: opts.access.declaredFor(principal)! } : {}) })
       if (d !== "allow") return yield* Effect.die(new AccessDenied("listen", eventId, d.deny))
     }
+    yield* claim(event, kind === "on" ? "an `on` listener" : "an `around` listener", kind === "on" ? ["emit", "parallel", "serial"] : ["waterfall"])
     const n = ++counter
     // Descending IDs for `prepend` sort before every ascending one of equal priority (BEH-BR-140).
     const cid = o.prepend ? `0${pad(10 ** WIDTH - 1 - n)}` : `1${pad(n)}`
@@ -149,20 +150,22 @@ export const makeBus = (opts: {
       // A listener runs under its owner's principal, with the dispatcher's "events" annotations only (BEH-BR-144, 292).
       Effect.provideService(PrincipalReference, l.owner ? Option.some(l.owner) : Option.none()),
       Effect.provideService(CurrentAnnotations, ann),
-      Effect.updateService(CurrentDispatchChain, (c) => [...c, eventId]))).pipe(
+      Effect.updateService(CurrentDispatchChain, (c) => [...c, eventId]),
+      Effect.updateContext(closedContext))).pipe(
       Effect.catchIf((e): e is ContributionUnavailable | LeaseRevoked => e instanceof ContributionUnavailable || e instanceof LeaseRevoked,
         () => Effect.die(new ListenerRemoved(eventId)))) as Effect.Effect<A, E>
   /** At every dispatch start: the emit access check, the "events" annotations, and the OnEvent trigger hook. */
   const begin = (event: { readonly id: string; readonly mode: EventMode }, mode: EventMode, args: ReadonlyArray<unknown>) => Effect.gen(function* () {
     const eventId = event.id
-    yield* claim(event, `\`${mode}\``, [mode])
     const chain = yield* CurrentDispatchChain
     if (chain.length >= depthCap) return yield* Effect.die(new EmitDepthExceeded([...chain, eventId], depthCap))
     if (opts.access) {
       const p = yield* CurrentPlugin.acting
-      const d = opts.access.decide({ kind: "emit", event: eventId, mode, ...(Option.isSome(p) ? { principal: refOf(p.value) } : {}) })
+      const principal = Option.isSome(p) ? refOf(p.value) : undefined, declared = principal ? opts.access.declaredFor(principal) : undefined
+      const d = opts.access.decide({ kind: "emit", event: eventId, mode, ...(principal ? { principal } : {}), ...(declared ? { declared } : {}) })
       if (d !== "allow") return yield* Effect.die(new AccessDenied("emit", eventId, d.deny))
     }
+    yield* claim(event, `\`${mode}\``, [mode])                          // the mode is pinned only after access is granted (S73)
     const cur = yield* CurrentAnnotations
     const ann = Annotations.filter(isBag(cur) ? cur : Annotations.empty, "events")
     if (opts.onDispatch) yield* opts.onDispatch(eventId, args, ann)
@@ -241,8 +244,9 @@ export const makeBus = (opts: {
     }),
     waterfall: (event, args, final) => Effect.gen(function* () {
       const ann = yield* begin(event, "waterfall", args)
+      const callerCtx = yield* Effect.context<never>()           // the final step runs as the dispatcher, never as the last listener (S74)
       const { r, ids } = yield* snapshot(event.id, "around")
-      const at = (i: number): Effect.Effect<any, any> => i === ids.length ? final : invoke(event.id, r!, ids[i]!, (fn, l, cid) => Effect.suspend(() => {
+      const at = (i: number): Effect.Effect<any, any> => i === ids.length ? Effect.provideContext(final, callerCtx as never) : invoke(event.id, r!, ids[i]!, (fn, l, cid) => Effect.suspend(() => {
         let calls = 0
         const next = Effect.suspend(() => ++calls > 1 ? Effect.die(new NextCalledTwice(event.id)) : at(i + 1))
         // An observer that returned without `next` has not vetoed: the bus runs the tail and reports the skip (BEH-BR-143).

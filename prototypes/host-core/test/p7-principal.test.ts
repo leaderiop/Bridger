@@ -254,7 +254,11 @@ describe("P7 core 28: allowChildren, AccessPolicy, RefusalList on mounts (checks
     expect(p.decide({ kind: "listen", event: "b", style: "on", declared: { contributions: [], events: ["a"] } })).toEqual({ deny: "undeclared" })
     expect(p.decide({ kind: "contribute", registry: "r", id: "x" })).toEqual({ deny: "undeclared: no manifest" })
     expect(declaredOnly(inner, { withoutManifest: "allow" }).decide({ kind: "contribute", registry: "r", id: "x" })).toBe("allow")
-    expect(p.decide({ kind: "emit", event: "b", mode: "emit" })).toBe("allow")
+    expect(p.decide({ kind: "emit", event: "b", mode: "emit" })).toEqual({ deny: "undeclared: no manifest" })   // emits are compared too (BEH-BR-268)
+    expect(p.decide({ kind: "emit", event: "b", mode: "emit", declared: { contributions: [], events: [], emits: ["b"] } })).toBe("allow")
+    expect(p.decide({ kind: "emit", event: "c", mode: "emit", declared: { contributions: [], events: [], emits: ["b"] } })).toEqual({ deny: "undeclared" })
+    expect(p.decide({ kind: "child", principal: { id: "p", realm: "default", revision: 1 } as never, childId: "k", definition: {}, declared: { contributions: [], events: [], mounts: ["k"] } })).toBe("allow")
+    expect(p.decide({ kind: "child", principal: { id: "p", realm: "default", revision: 1 } as never, childId: "z", definition: {}, declared: { contributions: [], events: [], mounts: ["k"] } })).toEqual({ deny: "undeclared" })
     const box: { rt?: PluginRuntime["Service"] } = {}
     await onHost((host) => Effect.gen(function* () {
       yield* host.install(storePlugin(box), as()); yield* idle(host)
@@ -268,3 +272,69 @@ describe("P7 core 28: allowChildren, AccessPolicy, RefusalList on mounts (checks
 })
 void Fiber; void alice; void memorySink
 export type { Consumer }
+
+describe("S69 shutdown past the gate and required ports", () => {
+  it("a plugin acting as itself cannot shut the host down when the gate refuses; the application's own shutdown is not gated", async () => {
+    const box: { rt?: PluginRuntime["Service"] } = {}
+    const asked: string[] = []
+    const gate = { authorize: (r: OperationRequest) => { asked.push(r.operation); return r.operation === "shutdown" ? Effect.fail({ _tag: "OperationRejected", operation: "shutdown", reason: "no" } as never) : Effect.void } } as never
+    await onHost((host) => Effect.gen(function* () {
+      yield* host.install(storePlugin(box), as()); yield* idle(host)
+      const exit = yield* Effect.exit(box.rt!.asSelf(host.shutdown()))
+      expect(Exit.isFailure(exit)).toBe(true); expect(asked).toContain("shutdown")
+    }), { gate })
+  })
+  it("with require.gate a host built without the gate does not start (S69)", async () => {
+    await expect(onHost(() => Effect.void, { options: { require: { gate: true } } })).rejects.toThrow(/PortRequired/)
+    await expect(onHost(() => Effect.void, { options: { require: { audit: true } } })).rejects.toThrow(/PortRequired/)
+  })
+  const kid = define({ id: "kid", requires: [] as const, provides: [] as const, meta: { version: "1", digest: "kid-1" }, build: Layer.empty as never }) as unknown as AnyPlugin
+  it("S70: a parent with a manifest mounts only the children it names", async () => {
+    const withManifest = (mounts: string[], out: Array<string>) => define({ id: "mounter", requires: [] as const, provides: [] as const, meta: { version: "1", digest: "m-1" }, manifest: { manifestVersion: 1, id: "mounter", version: "1", digest: "m-1", provides: [], requires: [], mounts } as never,
+      build: Layer.effectDiscard(Effect.gen(function* () { const e = yield* Effect.exit((yield* PluginRuntime).install(kid)); out.push(Exit.isFailure(e) ? (JSON.stringify(e.cause).match(/"reason":"([^"]*)"/)?.[1] ?? "failed") : "mounted") })) }) as unknown as AnyPlugin
+    const none: Array<string> = [], named: Array<string> = []
+    await onHost((host) => Effect.gen(function* () { yield* host.install(withManifest([], none), as()); yield* idle(host) }))
+    await onHost((host) => Effect.gen(function* () { yield* host.install(withManifest(["kid"], named), as()); yield* idle(host) }))
+    expect(none).toEqual(["undeclared child"]); expect(named).toEqual(["mounted"])
+  })
+  it("S70: requireDigest refuses a definition without a digest and admits one with it", async () => {
+    const bare = define({ id: "bare", requires: [] as const, provides: [] as const, build: Layer.empty as never }) as unknown as AnyPlugin
+    await onHost((host) => Effect.gen(function* () {
+      expect(JSON.stringify(yield* Effect.exit(host.install(bare, as())))).toContain("digest required")
+      yield* host.install(kid, as()); yield* idle(host); expect(yield* stateIn(host, "kid")).toBe("active")
+    }), { options: { requireDigest: true } })
+  })
+  it("S73: a denied listen does not pin the event's mode for later legitimate users", async () => {
+    const out: string[] = []
+    let deny = true
+    const policy = { decide: (r: AccessRequest) => (r.kind === "listen" && deny ? { deny: "no" } : "allow"), declaredFor: () => undefined } as never
+    const p = define({ id: "pin", requires: [Events] as const, provides: [] as const, build: Layer.effectDiscard(Effect.gen(function* () {
+      const bus = yield* Events
+      const first = yield* Effect.exit(bus.on(Event.make<[], void>()("pin/ev", { mode: "emit" }), () => Effect.void) as Effect.Effect<unknown, unknown, any>)
+      deny = false
+      const second = yield* Effect.exit(bus.on(Event.make<[], void>()("pin/ev", { mode: "serial" }), () => Effect.void) as Effect.Effect<unknown, unknown, any>)
+      out.push(`${Exit.isFailure(first) ? "denied" : "allowed"}:${Exit.isFailure(second) ? "failed" : "allowed"}`)
+    })) }) as unknown as AnyPlugin
+    await onHost((host) => Effect.gen(function* () { yield* host.install(p, as()); yield* idle(host) }), { layers: [Layer.succeed(AccessPolicy, policy)] })
+    expect(out).toEqual(["denied:allowed"])
+  })
+  it("S74: internal reconcile fields in public options are ignored, so a caller cannot mark its call an undo or forge causation", async () => {
+    const asked: OperationRequest[] = []
+    const gate = { authorize: (r: OperationRequest) => { asked.push(r); return Effect.void } } as never
+    await onHost((host) => Effect.gen(function* () {
+      yield* host.install(storePlugin(), as()); yield* idle(host)
+      yield* drive(host, host.remove("store", { ...as(), undo: true, causedBy: "forged", undoes: "forged" } as never)); yield* idle(host)
+      const r = asked.find((x) => x.operation === "remove")!
+      expect((r as { undo?: unknown }).undo).toBeUndefined()
+    }), { gate })
+  })
+  it("S75: an install cannot claim reconcile ownership through a public owner option", async () => {
+    await onHost((host) => Effect.gen(function* () {
+      yield* host.install(storePlugin(), { ...as(), owner: "some-scope" } as never); yield* idle(host)
+      const rep = yield* host.reconcile([], { scope: "some-scope", prune: true } as never)
+      expect((rep as { removed: ReadonlyArray<unknown> }).removed).toEqual([])
+      expect((yield* host.snapshot).plugins.map((p) => p.id)).toEqual(["store"])
+    }))
+  })
+})
+

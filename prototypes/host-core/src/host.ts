@@ -17,20 +17,21 @@ import {
   InvalidDefinition, LeaseRevoked, LeaseTimeout, ReplaceRolledBack, SettleTimeout, ServiceUnavailable, UnknownPlugin, WouldDeadlock,
   ActivationFailed, PluginRemoved, type InstallError, ReplaceError, Superseded, ConfigInvalid, UnknownRealm, DuplicateRealm, IncompatibleContract, IncompatibleEngine, LoadFailed, ManifestMismatch, PlanStale, RealmInUse, ApplyRolledBack, PartialApply
 } from "./errors.js"
-import { decodeProblem, disagreement, engineProblem, idleProblem, isLazy, manifestDefinition, triggersOf, BRIDGER_VERSION, type LazyPluginDefinition, type LazyTrigger } from "./manifest.js"
+import { consentDiff, decodeProblem, disagreement, engineProblem, idleProblem, isLazy, manifestDefinition, triggersOf, BRIDGER_VERSION, type ConsentDiff, type LazyPluginDefinition, type LazyTrigger, type ManifestData } from "./manifest.js"
 import { incompatibility, provisionOf, refKind, refProblem, requirementOf, underlyingKey } from "./contract.js"
 import { PluginConfig, changedPaths } from "./config.js"
 import { makeEvents, type EventExtra, type HostEvent, type HostEventBody, type StateTrigger } from "./events.js"
 import { PluginRuntime, type FailurePolicy } from "./runtime.js"
 import { inFlight, legality, type FlightOp, type Op, type Outcome, type PluginState, type Row } from "./legality.js"
 import {
-  Actor, AuditSink, AuditUnavailable, ConfigFingerprinter, ConfigFingerprintUnavailable, CurrentActor, FINGERPRINT_FORMAT, IdGenerator,
+  Actor, AuditSink, AuditUnavailable, ConfigFingerprinter, ConfigFingerprintUnavailable, CurrentActor, FINGERPRINT_FORMAT, IdGenerator, type Reversibility,
   OperationGate, OperationRejected, ReasonRequired, Unattributed,
   awaitWritten, defaultIdGenerator, makeWriter, sanitizeContext, RefusalList, type AttributionOptions, type ConfigChange, type DefinitionRef, type Draft, type Fingerprint,
   type Operation, type OperationContext, type OperationOptions, type SystemTransition
 } from "./gxp.js"
 import type { AnyPlugin, InstallOptions, Interception, Keys, PluginAny, PluginHandle, ServicesOf } from "./plugin.js"
-import { Events, makeBus } from "./bus.js"
+import { CurrentDispatchChain, Events, makeBus } from "./bus.js"
+import { closedContext, keepReferences, leaseBound, undeclaredAccessOf } from "./closed.js"
 import { ActivePlugin } from "./active.js"
 import { trackedMemo, type Retained as TrackedRetained, type TrackedMemo } from "./tracked-memo.js"
 import {
@@ -148,6 +149,10 @@ export interface PlannedEntry {
   readonly configChange?: { readonly paths: ReadonlyArray<string> }
   readonly policy?: { readonly mandatoryInterceptions: ReadonlyArray<string>; readonly allowChildren: boolean }
   readonly undo?: ReadonlyArray<PlanAction>
+  /** Whether an apply can take the entry back (BEH-BR-327): `irreversible` when the plugin it stops or replaces holds a resource acquired as irreversible (BEH-BR-119). */
+  readonly reversibility: Reversibility
+  /** Installed against incoming manifest, for an `install` or `replace` whose definitions carry one (BEH-BR-318, 243). */
+  readonly consentDiff?: ConsentDiff
 }
 export interface ReconcilePlan {
   readonly hostId: string
@@ -178,6 +183,10 @@ export interface RealmOptions {
 export interface Options {
   readonly base?: ReadonlyArray<readonly [Context.Key<any, any>, unknown]>
   readonly concurrency?: number
+  /** ADR-BR-053 (S70): refuse every definition that declares no digest, so the RefusalList and the kill switch see all code. Default false. */
+  readonly requireDigest?: boolean
+  /** INV-BR-026: opt in to refusing construction when a port is not wired, so a Layer ordering mistake is not a silently unwired host (S69). */
+  readonly require?: { readonly gate?: boolean; readonly audit?: boolean }
   readonly buildTimeout?: number     // ms
   readonly staleFailureLimit?: number // consecutive discarded stale build failures that mark a build as flapping (default 3, BEH-BR-039)
   readonly drainTimeout?: number     // ms
@@ -192,11 +201,14 @@ export interface Options {
   readonly gateTimeout?: number      // ms (default 60 s)
   readonly fingerprintTimeout?: number   // ms (default 5 s; never "forever", CCR-BR-014)
   readonly auditCapacity?: number    // writer queue bound (default 1024)
-  readonly config?: (id: string) => Effect.Effect<unknown, unknown>   // the configuration source (BEH-BR-098)
+  readonly config?: (id: string, realm?: string) => Effect.Effect<unknown, unknown>   // the configuration source (BEH-BR-098)
   readonly shutdownTimeout?: number  // ms (default 60 s)
   readonly eventBuffer?: number      // default 1024
   readonly onClose?: (report: CloseReport) => Effect.Effect<void>
   readonly handoffTimeout?: number   // ms (default 5 s; BEH-BR-347)
+  /** BEH-EN-009: called synchronously for each child mount, after the refusal list; a deny fails the mount like `allowChildren: false`. */
+  readonly mountPolicy?: (m: { readonly parent: { readonly id: string; readonly realm: string }; readonly child: { readonly id: string; readonly realm: string } }) => "allow" | { readonly deny: string }
+  readonly auditMessage?: (message: string) => string                 // BEH-BR-197: scrubs plugin-authored error text in records; default none
   readonly mandatory?: ReadonlyArray<MandatoryInterception>           // BEH-BR-260
   readonly mandatoryCatalog?: ReadonlyArray<RegisteredInterception>   // BEH-BR-153
   readonly resolutionTimeout?: number                                 // BEH-BR-274 (ms, default 5 s)
@@ -233,10 +245,13 @@ const CurrentOwner = Context.Reference<{ readonly owner: string; readonly correl
 
 /** Internal options of a reconcile entry action (BEH-BR-158, 201). */
 type Retained = TrackedRetained<CleanupCause>
+/** The reconcile-only channel: a module-private symbol, so a caller's public options can never carry `undo`, `causedBy` or `undoes` (S74). */
+const ENTRY = Symbol("bridger.entryAction")
 interface EntryAction {
   readonly causedBy?: string; readonly reached?: () => void
   readonly undoes?: string; readonly undo?: true                    // an atomic apply's undo action (BEH-BR-325)
   readonly onRequested?: (recordId: string) => void                 // the forward action's requested record, for `undoes`
+  readonly owner?: string; readonly catalogIds?: ReadonlyArray<string>   // the reconcile scope that installs, and the catalog ids it named (BEH-BR-153, 155)
 }
 
 /** Record id of the operator record that caused the work running in this fiber (for system records' causationId). */
@@ -244,6 +259,11 @@ export const CurrentCause = Context.Reference<string | undefined>("bridger/proto
 
 /** `@bridger/core/HeldPlugins`: plugin ids leased by the current fiber (BEH-BR-088). */
 export const HeldPlugins = Context.Reference<ReadonlySet<string>>("@bridger/core/HeldPlugins", { defaultValue: () => new Set<string>() })
+
+keepReferences(
+  ActivePlugin, CurrentAnnotations, CurrentDispatchChain, CurrentActor, PrincipalReference, PolicySeam, CurrentCall.reference,
+  CurrentCorrelation.reference, HostLink.reference, CurrentBuildSlot, CurrentOwner, CurrentCause, HeldPlugins
+)
 
 // ------------------------------------------------------------------ internal state
 interface Entry {
@@ -329,6 +349,10 @@ interface Entry {
 /** Marks the manifest-derived definition of a lazy registration (BEH-BR-242). */
 const LAZY = Symbol.for("bridger/prototype/lazy")
 const sid = (k: Context.Key<any, any>): string => (k as unknown as { key: string }).key
+/** A fiber may hold several leases on one entry; it stays a holder until its last lease ends, so a force revoke still interrupts it (S72). */
+const refs = new WeakMap<object, Map<unknown, number>>()
+export const holdRef = <T>(set: Set<T>, f: T) => { const m = refs.get(set) ?? new Map(); refs.set(set, m); m.set(f, (m.get(f) ?? 0) + 1); set.add(f) }
+export const unholdRef = <T>(set: Set<T>, f: T) => { const m = refs.get(set), n = (m?.get(f) ?? 1) - 1; if (n <= 0) { m?.delete(f); set.delete(f) } else m!.set(f, n) }
 const keyOf = (id: string, realm: string) => realm === "default" ? id : `${id}@${realm}`
 const refKey = (ref: PluginRef) => typeof ref === "string" ? ref : keyOf(ref.id, ref.realm)
 const msg = (u: unknown): string => {
@@ -358,6 +382,17 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   const admissions = new Map<string, Semaphore.Semaphore>()   // steps 1–7 of BEH-BR-188, in arrival order
   const opLocks = new Map<string, Semaphore.Semaphore>()      // linearization point and transition
   const steps = new Map<string, Semaphore.Semaphore>()        // one stop step at a time per plugin
+  /** A scoped permit whose semaphore leaves the map when its last user ends, so the maps do not grow with every plugin id ever seen (S77). */
+  const users = new WeakMap<Semaphore.Semaphore, number>()
+  const withSem = <A, E, R>(m: Map<string, Semaphore.Semaphore>, k: string, eff: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.suspend(() => {
+    const x = semOf(m, k)
+    users.set(x, (users.get(x) ?? 0) + 1)
+    return Semaphore.withPermit(x, eff).pipe(Effect.ensuring(Effect.sync(() => {
+      const n = (users.get(x) ?? 1) - 1
+      users.set(x, n)
+      if (n <= 0 && m.get(k) === x) m.delete(k)
+    })))
+  })
   const semOf = (m: Map<string, Semaphore.Semaphore>, k: string) => {
     let x = m.get(k)
     if (!x) { x = Semaphore.makeUnsafe(1); m.set(k, x) }
@@ -423,6 +458,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   // GxP ports, resolved once at construction (BEH-BR-015).
   const sinkOpt = yield* Effect.serviceOption(AuditSink)
   const gateOpt = yield* Effect.serviceOption(OperationGate)
+  if ((options.require?.gate && Option.isNone(gateOpt)) || (options.require?.audit && Option.isNone(sinkOpt))) return yield* Effect.die(new Error(`PortRequired: ${options.require?.gate && Option.isNone(gateOpt) ? "OperationGate" : "AuditSink"} is not wired`))
   const idOpt = yield* Effect.serviceOption(IdGenerator)
   const ids = Option.getOrElse(idOpt, () => defaultIdGenerator)
   const fpOpt = yield* Effect.serviceOption(ConfigFingerprinter)
@@ -487,7 +523,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const e = entries.get(keyOf(p.id, p.realm))
     const m = e?.lazy?.def.manifest ?? e?.def.manifest
     if (!m) return undefined
-    return { contributions: (m.contributions ?? []).map((c) => ({ registry: c.registry, id: c.id })), events: [...(m.activation ?? []).flatMap((t) => t._tag === "OnEvent" ? [t.eventId] : []), ...(m.listens ?? [])] }
+    return { contributions: (m.contributions ?? []).map((c) => ({ registry: c.registry, id: c.id })), events: [...(m.activation ?? []).flatMap((t) => t._tag === "OnEvent" ? [t.eventId] : []), ...(m.listens ?? [])], emits: m.emits ?? [], mounts: m.mounts ?? [] }
   }
   const seam = Option.isSome(accessOpt) ? Option.some({ decide: (r: AccessRequest) => decideSafely(accessOpt.value, r), declaredFor }) : Option.none()
   if (Option.isSome(seam)) busHooks.access = seam.value
@@ -584,6 +620,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   const gateTimeout = options.gateTimeout ?? 60_000
   const attribution = options.attribution ?? {}
   let activationSeq = 0
+  /** Wait for the next published snapshot instead of spinning; the revision read before the check makes a change in between wake it at once (S74). */
+  const nextChange = (since: number) => SubscriptionRef.changes(feed).pipe(Stream.filter((x) => x.revision !== since), Stream.take(1), Stream.runDrain)
   const stoppingSeq = new Map<string, number>()   // plugin id → seq of its latest `stopping` state-changed event (R7)
   let degradedHook: (why: string) => Effect.Effect<void> = () => Effect.void
   const events = yield* makeEvents(hostId, options.eventBuffer ?? 1024)
@@ -600,7 +638,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   if (!base.has(sid(Events))) base.set(sid(Events), { key: Events, service: bus })
   const closedSignal = yield* Deferred.make<void>()
   const writer = Option.isSome(sinkOpt)
-    ? yield* makeWriter({ sink: sinkOpt.value, hostId, ids, auditTimeout, capacity: options.auditCapacity ?? 1024, onDegraded: (w) => degradedHook(w) })
+    ? yield* makeWriter({ sink: sinkOpt.value, hostId, ids, auditTimeout, capacity: options.auditCapacity ?? 1024, onDegraded: (w) => degradedHook(w), ...(options.auditMessage ? { auditMessage: options.auditMessage } : {}) })
     : undefined
   const feed = yield* SubscriptionRef.make<HostSnapshot>({ revision: 0, plugins: [], availableServiceIds: [...base.keys()].sort(), realms: [{ id: "default", isolatedServiceIds: [], availableServiceIds: [...base.keys()].sort() }], audit: writer ? "wired" : "unwired", auditDegraded: false, auditDropped: 0 })
   const locked = <A, E, R>(e: Effect.Effect<A, E, R>) => Semaphore.withPermit(lock, e)
@@ -639,9 +677,26 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
    * The composition of BEH-BR-261 for one capture: ordinary interceptions (activation captures only), the mandatory
    * layers, then grant narrowing and the call recorder. `hostRoute`: Host.use/useAll/lease, wrapped by "all" layers only.
    */
+  /**
+   * BEH-BR-282 (improvement report 06 R6): core's own mandatory delivery layer. While a method of a delivered service runs, the fiber carries
+   * `bridger:via` naming the provider plugin, so a host mutation the method makes is recorded with the module it came from beside the principal
+   * it acted for. The principal is never changed (BEH-BR-258). Shallow, as grants are: a sub-object a member returns is not wrapped.
+   */
+  const viaProvider = <S>(service: S, provider: { readonly id: string; readonly realm: string; readonly version?: string; readonly digest?: string }): S => {
+    if (service === null || typeof service !== "object") return service
+    const mark = <A, E, R>(effect: Effect.Effect<A, E, R>) => Annotation.add(Annotation.Via, [provider])(effect)
+    return new Proxy(service as object, { get: (t, prop, r) => {
+      const v = Reflect.get(t, prop, r)
+      if (typeof prop !== "string") return v
+      if (typeof v === "function") return (...args: Array<unknown>) => { const out = v.apply(t, args); return Effect.isEffect(out) ? mark(out) : out }
+      return Effect.isEffect(v) ? mark(v) : v
+    } }) as S
+  }
   const deliver = (a: { consumer: Consumer; entry?: Entry; realm: string; key: Context.Key<any, any>; providerId: string; service: unknown; route: Route; hostRoute: boolean }): Effect.Effect<unknown, ResolutionRefused> => Effect.gen(function* () {
     const k = a.key, serviceId = sid(k)
-    let svc = a.service
+    const pe = a.providerId === "base" ? undefined : ((x) => x && x.def.provides.some((p) => sid(p) === serviceId) ? x : undefined)(entries.get(a.providerId))   // providerId is the internal key (id@realm outside default), never a bare plugin id (S72)
+    // BEH-BR-282: innermost, so the provider's own code runs with its principal named `via` (the caller's principal is unchanged, BEH-BR-258).
+    let svc = pe ? viaProvider(a.service, { id: pe.pluginId, realm: pe.realm, ...defRef(pe.def) }) : a.service
     if (a.entry && !a.hostRoute) svc = wrapFor(a.entry, k, svc)
     // BEH-BR-262 (G-P16 not adopted, CCR-BR-029): a plugin consumer of Host.use/useAll/lease keeps its own
     // installation set and its registration realm's set; a call `realm` naming another realm adds that realm's set
@@ -651,7 +706,6 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const layers = [...(caller ? caller.mandatoryChain : []), ...(realms.get(regRealm)?.mandatory ?? []), ...(regRealm !== a.realm ? realms.get(a.realm)?.mandatory ?? [] : []), ...(options.mandatory ?? [])]
       .filter((m) => sid(m.key) === serviceId && (a.consumer.kind === "plugin" ? true : (m.appliesTo ?? "all") === "all"))
     for (const m of layers) svc = m.wrap(svc, a.consumer)
-    const pe = a.providerId === "base" ? undefined : [...entries.values()].find((x) => x.pluginId === a.providerId && x.def.provides.some((p) => sid(p) === serviceId))
     const provider: ResolutionRequest["provider"] = pe ? { kind: "plugin", id: pe.pluginId, realm: pe.realm, ...defRef(pe.def) } : { kind: "base" }
     const label = consumerLabel(a.consumer)
     let holder: { grant: Grant } | undefined
@@ -666,9 +720,12 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         const target = svc as object, h = holder
         svc = new Proxy(target, { get: (t, prop, r) => {
           const v = Reflect.get(t, prop, r)
-          if (typeof prop !== "string" || h.grant.members === "all" || h.grant.members.includes(prop)) return v
-          const die = Effect.die(new CapabilityDenied(serviceId, prop, label))
-          return typeof v === "function" ? () => die : die
+          if (typeof prop !== "string") return v
+          const allowed = () => h.grant.members === "all" || h.grant.members.includes(prop)
+          const die = () => Effect.die(new CapabilityDenied(serviceId, prop, label))
+          // The grant is judged again at call time, so a member captured before a live narrowing is refused after it (S73).
+          if (typeof v === "function") return (...args: Array<unknown>) => allowed() ? v.apply(r, args) : die()
+          return Effect.isEffect(v) ? Effect.suspend(() => allowed() ? v : die()) : (allowed() ? v : die())
         } })
       }
     }
@@ -678,9 +735,10 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         const policy = sel === true ? logOpt.value.onFailure ?? "drop" : sel
         const target = svc as object, h = holder
         const record = (member: string, run: () => unknown): unknown => {
-          const once = Effect.gen(function* () {
+          const once = Effect.suspend(() => { const st = { reserved: false, queued: false }; return Effect.gen(function* () {   // an interrupted call gives its slot back unless it was queued (S72)
             // "refuse": the slot is reserved before the member runs, and only there is capacity judged (G-P18).
             const reserved = policy === "refuse" ? reserveSlot() : false
+            st.reserved = reserved
             if (policy === "refuse" && !reserved) { logState.refused++; return yield* Effect.die(new CallLogUnavailable({ serviceId, member, why: "queue-full" })) }
             const callId = yield* ids.next
             const consumer: CallEntry["consumer"] = a.consumer.kind === "plugin" ? { kind: "plugin", principal: a.consumer.principal } : { kind: "application", realm: a.consumer.realm }
@@ -698,15 +756,16 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
             // A denied call keeps its outcome; its entry follows "drop" (BEH-BR-279).
             if (reserved && outcome !== "denied") {
               const done = yield* Deferred.make<LogOutcome>()
+              st.queued = true
               yield* queueReserved(entry, done)
               const got = yield* Deferred.await(done)                // an interruption ends only this wait; the entry stays queued
               if (got !== "ok") { logState.refused++; return yield* Effect.die(new CallLogUnavailable({ serviceId, member, why: got })) }
               return yield* exit
             }
-            if (reserved) yield* queueReserved(entry)
+            if (reserved) { st.queued = true; yield* queueReserved(entry) }
             else if (!(yield* offerEntry(entry))) logState.dropped++
             return yield* exit
-          })
+          }).pipe(Effect.onInterrupt(() => Effect.sync(() => { if (st.reserved && !st.queued) logState.slots-- }))) })
           return once
         }
         svc = new Proxy(target, { get: (t, prop, r) => {
@@ -958,6 +1017,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   const identOf = (e: Entry): Ident => ({ key: e.id, id: e.pluginId, realm: e.realm, ...(e.parentKey !== undefined ? { parentKey: e.parentKey } : {}) })
   const validate = (def: AnyPlugin, ident: Ident, excluding?: string, landsDisabled = false): Effect.Effect<void, InstallError> => Effect.suspend((): Effect.Effect<void, InstallError> => {
     if (!realms.has(ident.realm)) return Effect.fail(new UnknownRealm({ id: ident.realm }))
+    if (options.requireDigest && defRef(def)?.digest === undefined) return Effect.fail(new InvalidDefinition({ id: ident.id, reason: "digest required" }))   // a digest-less definition would never reach the RefusalList (S70)
     // Manifest (BEH-BR-241, 242, 244, 252): first within the InvalidDefinition check.
     const lazyDef = (def as { [LAZY]?: LazyPluginDefinition })[LAZY]
     const manifest = lazyDef?.manifest ?? def.manifest
@@ -1139,7 +1199,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     // Configuration is read and decoded afresh before build (BEH-BR-097, 099); a failure publishes nothing.
     let cfg: unknown = undefined
     if (e.def.config) {
-      const raw = e.override ? Effect.succeed(e.override.raw) : options.config ? options.config(e.pluginId) : Effect.succeed(undefined)
+      const raw = e.override ? Effect.succeed(e.override.raw) : options.config ? options.config(e.pluginId, e.realm) : Effect.succeed(undefined)
       const decoded = yield* Effect.exit(raw.pipe(Effect.flatMap((r) => Schema.decodeUnknownEffect(e.def.config!)(r))))
       if (Exit.isFailure(decoded)) {
         // The message names the plugin only: decode issues can quote the offending value (BEH-BR-103).
@@ -1200,6 +1260,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         revoked: (generation: string, leases: number) => { Effect.runFork(emit({ type: "lease-revoked", leases, generation }, e.id)) }
       })),
       Effect.timeoutOrElse({ duration: buildTimeout, orElse: () => Effect.fail(new Error("build timeout")) }),
+      // The build fiber starts from an empty context, not the install caller's: finalizers and forked fibers inherit it (BEH-BR-036, ADR-BR-055).
+      Effect.updateContext(closedContext),
       Effect.exit)
     yield* releaseSlot                                         // discarding below may wait for children's builds
     // Handoff import (BEH-BR-349): after the build, before publication; each step under handoffTimeout.
@@ -1259,7 +1321,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         yield* dropHeld(e, "activation-failed"); yield* commit; return
       }
       if (Exit.isFailure(exit)) {
-        discard = true; e.state = "failed"; e.failure = { phase: "build", message: msg(Cause.squash(exit.cause)) }
+        discard = true; e.state = "failed"; const err = Cause.squash(exit.cause), undeclared = undeclaredAccessOf(err)
+        e.failure = { phase: "build", message: undeclared !== undefined ? `UndeclaredAccess ${undeclared}: ${e.id} reached a service it does not declare` : msg(err) }
         yield* commit; yield* writeHandoff; yield* systemRecord("system-start", e, e.cause, { _tag: "ActivationFailed", message: e.failure.message }); yield* dropHeld(e, "activation-failed"); return
       }
       if (handoff?.importFailed) {
@@ -1381,8 +1444,18 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         // allowChildren, the AccessPolicy and the RefusalList, before anything is registered (BEH-BR-263, 264, 267).
         const refuseChild = (reason: string) => emit({ type: "child-refused", childId: { id, realm }, reason } as never, e.id).pipe(Effect.andThen(Effect.fail(new ChildNotAllowed({ parentId: { id: e.pluginId, realm: e.realm }, childId: { id, realm }, reason }))))
         if (!e.allowChildren) return yield* refuseChild("allowChildren: false")
+        if (o.realm !== undefined && o.realm !== e.realm && !options.mountPolicy) return yield* refuseChild("realm")   // a child enters another realm only when a mount policy names it (S72)
+        const parentManifest = declaredFor({ id: e.pluginId, realm: e.realm })                 // a parent with a manifest mounts only the children it names (S70)
+        if (parentManifest && !(parentManifest.mounts ?? []).some((m) => `${e.pluginId}/${m}` === id || m === id)) return yield* refuseChild("undeclared child")
         if (Option.isSome(accessOpt) && e.principal) {
-          const d = decideSafely(accessOpt.value, { kind: "child", principal: refOf(e.principal), childId: id, definition: defRef(child) })
+          const own = declaredFor({ id: e.pluginId, realm: e.realm })
+          const declared = own ? { ...own, mounts: (own.mounts ?? []).map((m) => `${e.pluginId}/${m}`) } : undefined   // manifests name a child as the parent writes it
+          const d = decideSafely(accessOpt.value, { kind: "child", principal: refOf(e.principal), childId: id, definition: defRef(child), ...(declared ? { declared } : {}) })
+          if (d !== "allow") return yield* refuseChild(d.deny)
+        }
+        if (options.mountPolicy) {
+          let d: "allow" | { readonly deny: string }
+          try { d = options.mountPolicy({ parent: { id: e.pluginId, realm: e.realm }, child: { id, realm } }) } catch { d = { deny: "mount policy threw" } }   // fail closed
           if (d !== "allow") return yield* refuseChild(d.deny)
         }
         yield* validate(child, ident)                        // registers nothing on error (BEH-BR-121)
@@ -1539,12 +1612,12 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       yield* Effect.sleep(h.every)
       if (e.epoch !== epoch || e.state !== "active" || e.failing) return
       const self = yield* Effect.fiber
-      yield* locked(Effect.sync(() => { e.leases++; e.holders.add(self as Fiber.Fiber<unknown, unknown>) }))
+      yield* locked(Effect.sync(() => { e.leases++; holdRef(e.holders, self as Fiber.Fiber<unknown, unknown>) }))
       const r = yield* Effect.exit(h.check.pipe(
         Effect.provideContext(ctx),
         Effect.timeoutOrElse({ duration: h.timeout, orElse: () => Effect.fail("health check timed out") }),
         Effect.ensuring(locked(Effect.gen(function* () {
-          e.leases--; e.holders.delete(self as Fiber.Fiber<unknown, unknown>)
+          e.leases--; unholdRef(e.holders, self as Fiber.Fiber<unknown, unknown>)
           if (e.leases === 0 && e.drained) yield* Deferred.succeed(e.drained, undefined)
         })))))
       if (Exit.isFailure(r) && Cause.hasInterruptsOnly(r.cause)) return
@@ -1707,7 +1780,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   const acknowledgeLeak = (d: Entry, error: { readonly _tag: string; readonly message: string }, causationId: string | undefined) => locked(Effect.gen(function* () {
     if (entries.get(d.id) !== d) return
     const before = { state: "failed", revision, ...defRef(d.def) }
-    entries.delete(d.id); flights.delete(d.id)
+    entries.delete(d.id); flights.delete(d.id); stoppingSeq.delete(d.id)
     const unreleased = d.resources.map((r) => ({ label: r.label, ...(r.irreversible ? { irreversible: true as const } : {}), state: r.state }))
     yield* Effect.logWarning(`leak recorded for ${d.pluginId} (realm ${d.realm}) acknowledged by the system: ${error.message}`)
     yield* emit({ type: "plugin-removed" }, d.id)
@@ -1720,7 +1793,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   /** Unregisters a removed child: its `system-stop` record is caused by the cascade root (BEH-BR-126, 190). */
   const unregister = (d: Entry, error?: { readonly _tag: string; readonly message: string }) => locked(Effect.gen(function* () {
     if (entries.get(d.id) !== d) return                       // removed directly meanwhile: nothing to do (BEH-BR-125)
-    entries.delete(d.id); flights.delete(d.id)
+    entries.delete(d.id); flights.delete(d.id); stoppingSeq.delete(d.id)
     yield* emit({ type: "plugin-removed" }, d.id)
     yield* commit
     yield* systemRecord("system-stop", d, yield* CurrentCause, error, { after: { state: "uninstalled", revision, ...defRef(d.def) } })
@@ -1950,7 +2023,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     if (!e) return
     yield* dropHeld(e, "ended")                                 // removed, replaced or disabled before it became active
     switch (t.kind) {
-      case "gone": entries.delete(id); yield* emit({ type: "plugin-removed" }, id); break   // a cleanup-failed plugin: the leak is acknowledged, not re-run (BEH-BR-047)
+      case "gone": entries.delete(id); stoppingSeq.delete(id); yield* emit({ type: "plugin-removed" }, id); break   // a cleanup-failed plugin: the leak is acknowledged, not re-run (BEH-BR-047)
       case "swap": e.def = t.def; e.lazy = undefined; e.failure = undefined; e.cleanupFailed = false; e.override = undefined; e.state = t.disabled ? "disabled" : "waiting"; break
       case "rebuild": e.state = restState(e); e.failure = undefined; break
       case "disabled": e.state = "disabled"; e.failure = undefined; break
@@ -1969,7 +2042,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const e = entries.get(id)
     const skipStop = !e || (e.cleanupFailed && f.target.kind === "gone")
     const stop = yield* Effect.exit(skipStop ? Effect.succeed(false) : stopTree(id, f.op, { ...f.opts, correlationId: f.correlationId }))
-    yield* Semaphore.withPermit(semOf(opLocks, id), Effect.gen(function* () {
+    yield* withSem(opLocks, id, Effect.gen(function* () {
       let result: Settlement = Exit.void
       if (Exit.isFailure(stop)) {
         result = stop
@@ -2166,9 +2239,9 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     // and still ends with a terminal record: `failed`, error `Interrupted` (BEH-BR-067, 188).
     const pending: { owed?: Call["terminal"]; intent: { value: boolean } } = { intent: { value: false } }
     // A reconcile entry action: its records are caused by the parent `requested` record (BEH-BR-201).
-    const internal = (spec.options ?? {}) as EntryAction
+    const internal = ((spec.options as { [ENTRY]?: EntryAction } | undefined)?.[ENTRY] ?? {}) as EntryAction
     return yield* Effect.onInterrupt(Effect.gen(function* () {
-    const call = yield* Semaphore.withPermit(semOf(admissions, key), Effect.gen(function* () {
+    const call = yield* withSem(admissions, key, Effect.gen(function* () {
       // 1. host closed (a shutdown joins the one in progress, BEH-BR-109)
       if ((closed || closing) && op !== "shutdown") return yield* Effect.fail(new HostClosed())
       // 2. attribution — the scope-close path is Actor.system and exempt (BEH-BR-108)
@@ -2176,7 +2249,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       const clean = sanitizeContext(rawCtx)                    // lone surrogates → U+FFFD on the request and every record (BEH-BR-185)
       const ctx: OperationContext = clean.value
       const reserved = ctx.actor.id.startsWith("bridger:")
-      if (!spec.system && (!ctx.actor.id.trim() || (attribution.require && reserved))) return yield* Effect.fail(new Unattributed({ operation: op }))
+      if (!spec.system && (!ctx.actor.id.trim() || ((attribution.require || ctx.actor.id !== Actor.unattributed.id) && reserved))) return yield* Effect.fail(new Unattributed({ operation: op }))   // a caller never borrows a reserved actor; only the default stays, and `require` refuses that too (S68)
       if (!spec.system && (attribution.requireReason ?? []).includes(op) && !ctx.reason?.trim()) return yield* Effect.fail(new ReasonRequired({ operation: op }))
       // Step 2 also resolves the principal, the correlation and the annotations (BEH-BR-259, 187, 292).
       const principal = spec.system ? Option.none<PluginPrincipal>() : yield* CurrentPlugin.acting
@@ -2224,9 +2297,9 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       // so an approval is never consumed without a record (BEH-BR-188, R1).
       internal.reached?.()                                    // counted in the reconcile parent's `children` (BEH-BR-201)
       const req = yield* Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
-        if (Option.isSome(gateOpt) && op !== "shutdown") {
+        if (Option.isSome(gateOpt) && (op !== "shutdown" || (!spec.system && onBehalfOf !== undefined))) {          // a plugin cannot shut the host down past the gate (S69); the scope close stays exempt
           const verdict = yield* restore(gateOpt.value.authorize({ operation: op, actor: ctx.actor, correlationId, ...(ctx.reason ? { reason: ctx.reason } : {}), ...(target ? { target } : {}), ...(spec.definition ? { definition: spec.definition } : {}), ...(configChange ? { configChange } : {}), ...(internal.undo ? { undo: true as const } : {}),
-            ...(onBehalfOf ? { onBehalfOf } : {}), annotations: Ann.filter(annotations, "gate"), ...policyOf(tkey, spec.options) }).pipe(
+            ...(onBehalfOf ? { onBehalfOf } : {}), annotations: Ann.filter(annotations, "gate"), ...policyOf(tkey, spec.options), ...reversibilityOf(op, tkey) }).pipe(
             Effect.timeoutOrElse({ duration: Option.isSome(deadline) ? Math.max(0, Math.min(gateTimeout, deadline.value.at - (yield* Clock.currentTimeMillis))) : gateTimeout, orElse: () => Effect.fail(new OperationRejected({ operation: op, reason: "gate-timeout" })) }),
             Effect.as(undefined), Effect.catchCause((c) => {
               if (Cause.hasInterrupts(c) && !Cause.hasFails(c)) return Effect.failCause(c)
@@ -2265,7 +2338,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       return { correlationId, causeId, terminal, intent: pending.intent } satisfies Call
     }))
     // 8. linearization point under the plugin's operation order; then await the outcome.
-    const done = yield* Semaphore.withPermit(semOf(opLocks, key), spec.linearize(call).pipe(Effect.provideService(CurrentOwner, { owner: op, correlationId: call.correlationId }), CurrentCorrelation.with(call.correlationId)))
+    const done = yield* withSem(opLocks, key, spec.linearize(call).pipe(Effect.provideService(CurrentOwner, { owner: op, correlationId: call.correlationId }), CurrentCorrelation.with(call.correlationId)))
     const exit = yield* Deferred.await(done)
     return Exit.isSuccess(exit) ? exit.value as A : yield* Effect.failCause(exit.cause)
     }), () => pending.owed && !pending.intent.value
@@ -2274,12 +2347,16 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   })
 
   /** BEH-BR-219, 263: a plugin-addressed request carries the registration's effective allowChildren and mandatory interceptions. */
+  /** BEH-BR-327: an operation that stops or replaces a plugin holding an irreversible resource is irreversible; the field is otherwise absent. */
+  const holdsIrreversible = (e: Entry | undefined) => e !== undefined && e.resources.some((r) => r.irreversible)
+  const reversibilityOf = (op: string, tkey: string | undefined): { reversibility?: Reversibility } =>
+    (op === "remove" || op === "replace") && tkey !== undefined && holdsIrreversible(entries.get(tkey)) ? { reversibility: "irreversible" } : {}
   const policyOf = (tkey: string | undefined, o: unknown): { allowChildren?: boolean; mandatoryInterceptions?: ReadonlyArray<{ serviceId: string; id?: string }> } => {
     if (tkey === undefined) return {}
     const e = entries.get(tkey)
-    const io = (o ?? {}) as InstallOptions & { catalogIds?: ReadonlyArray<string> }
+    const io = (o ?? {}) as InstallOptions & { [ENTRY]?: EntryAction }
     const chain = e ? e.mandatoryChain : io.mandatory ?? []
-    const ids = e ? e.catalogIds : io.catalogIds
+    const ids = e ? e.catalogIds : io[ENTRY]?.catalogIds
     return { allowChildren: e ? e.allowChildren : io.allowChildren ?? true, mandatoryInterceptions: chain.map((m, i) => ({ serviceId: sid(m.key), ...(ids?.[i] ? { id: ids[i] } : {}) })) }
   }
   const newEntry = (def: AnyPlugin, ident: Ident, o: { readonly disabled?: boolean; readonly config?: unknown; readonly intercept?: Entry["intercept"]; readonly owner?: string; readonly mandatoryChain?: ReadonlyArray<MandatoryInterception>; readonly allowChildren?: boolean }): Entry => ({
@@ -2294,6 +2371,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const first = entries.get(key)
     const waitActive = Effect.gen(function* () {
         while (true) {
+          const since = (yield* SubscriptionRef.get(feed)).revision
           const e = entries.get(key)
           if (!e) return yield* Effect.fail(new PluginRemoved({ id: key }))
           if (e.state === "failed") return yield* Effect.fail(new ActivationFailed({ id: e.pluginId, phase: e.failure?.phase ?? "build", message: e.failure?.message ?? "" }))
@@ -2305,7 +2383,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
             if (failed) return yield* Effect.fail(new ActivationFailed({ id: failed.pluginId, phase: failed.failure?.phase ?? "build", message: failed.failure?.message ?? "" }))
             if (members.every((m) => m.state === "active")) return
           }
-          yield* Effect.yieldNow
+          yield* nextChange(since)
         }
     })
     return {
@@ -2336,13 +2414,14 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       } : {}),
       validate: knownRealm(realm).pipe(Effect.andThen(legalEarly(ident.key, "install")), Effect.andThen(validate(def, ident, undefined, !!opts.disabled))),   // registers nothing on error (BEH-BR-018)
       linearize: (call) => immediate(call, Effect.gen(function* () {
+        const ent = (opts as { [ENTRY]?: EntryAction })[ENTRY]
         yield* legal(ident.key, "install"); yield* validate(def, ident, undefined, !!opts.disabled)
         return yield* locked(Effect.gen(function* () {
           entries.set(ident.key, newEntry(def, ident, {
-            ...(opts.disabled ? { disabled: true } : {}), ...(opts.config !== undefined ? { config: opts.config } : {}), ...(opts.owner !== undefined ? { owner: opts.owner } : {}),
+            ...(opts.disabled ? { disabled: true } : {}), ...(opts.config !== undefined ? { config: opts.config } : {}), ...(ent?.owner !== undefined ? { owner: ent.owner } : {}),   // adoption is the reconcile's alone, never a caller's option (S75)
             ...(opts.intercept ? { intercept: { inherited: [], own: opts.intercept } } : {}),
             ...(opts.mandatory ? { mandatoryChain: opts.mandatory } : {}), ...(opts.allowChildren !== undefined ? { allowChildren: opts.allowChildren } : {}) }))
-          const cids = (opts as { catalogIds?: ReadonlyArray<string> }).catalogIds
+          const cids = ent?.catalogIds
           if (cids) entries.get(ident.key)!.catalogIds = cids
           const created = entries.get(ident.key)!
           if (lazyDef) { created.lazy = { def: lazyDef, loaded: false, loading: false }; if (!opts.disabled) created.state = "dormant" }   // BEH-BR-244
@@ -2380,11 +2459,12 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   /** The first outcome of an activation after a swap: what `replace` with `onFailure` waits for. */
   const firstOutcome = (key: string) => Effect.gen(function* () {
     while (true) {
+      const since = (yield* SubscriptionRef.get(feed)).revision
       const e = entries.get(key)
       if (!e) return { kind: "removed" as const }
       if (e.state === "failed") return { kind: "failed" as const, phase: e.failure?.phase ?? "build", message: e.failure?.message ?? "" }
       if (e.state === "active" || e.state === "disabled" || e.state === "dormant" || (e.state === "waiting" && missing(e).length > 0)) return { kind: "settled" as const }
-      yield* Effect.yieldNow
+      yield* nextChange(since)
     }
   })
 
@@ -2396,11 +2476,11 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const realm = opts.realm ?? "default"
     return Effect.gen(function* () {
       let forwardId: string | undefined
-      yield* replaceBase(def, { ...rest, onRequested: (id: string) => { forwardId = id } } as never)
+      yield* replaceBase(def, { ...rest, [ENTRY]: { ...(rest as { [ENTRY]?: EntryAction })[ENTRY], onRequested: (id: string) => { forwardId = id } } } as never)
       const first = yield* firstOutcome(keyOf(def.id, realm))
       if (first.kind !== "failed") return
       // The rollback is attributed to the same call and recorded as undoing the forward replace (BEH-BR-325).
-      const back = yield* Effect.exit(replaceBase(rollback, { ...rest, ...(forwardId ? { undoes: forwardId } : {}), undo: true } as never).pipe(Effect.andThen(firstOutcome(keyOf(def.id, realm)))))
+      const back = yield* Effect.exit(replaceBase(rollback, { ...rest, [ENTRY]: { ...(rest as { [ENTRY]?: EntryAction })[ENTRY], ...(forwardId ? { undoes: forwardId } : {}), undo: true } } as never).pipe(Effect.andThen(firstOutcome(keyOf(def.id, realm)))))
       const restored = Exit.isSuccess(back) && back.value.kind !== "failed"
       return yield* Effect.fail(new ReplaceRolledBack({ id: def.id, phase: first.phase, message: first.message, rollback: restored ? "restored" : "failed",
         ...(restored ? {} : { rollbackMessage: Exit.isSuccess(back) && back.value.kind === "failed" ? back.value.message : errorOf((back as Exit.Failure<unknown, unknown>).cause)._tag }) }))
@@ -2518,7 +2598,11 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
           if (done !== undefined && Exit.isSuccess(done)) { if (k.cause.label !== undefined) { const i = e.resources.findIndex((r) => r.label === k.cause.label); if (i >= 0) e.resources.splice(i, 1) } }
           else again.push({ run: k.run, cause: done === undefined ? { ...k.cause, message: `finalizer still running after ${closeTimeout} ms` } : causesOf(done.cause)[0]! })
         }
-        const remaining: ReadonlyArray<CleanupCause> = e.retained.length === 0 ? causes : again.map((x) => x.cause)
+        // Causes no finalizer was kept for (a bare finalizer failure, a close timeout) stay until a person acknowledges them; only retained ones can retry away (S74).
+        const keptKey = (c: CleanupCause) => `${c.label ?? ""}\0${c.message}`
+        const keptKeys = new Set(e.retained.map((k) => keptKey(k.cause)))
+        const unretained = e.retained.length === 0 ? causes : causes.filter((c) => !keptKeys.has(keptKey(c)))
+        const remaining: ReadonlyArray<CleanupCause> = e.retained.length === 0 ? causes : [...unretained, ...again.map((x) => x.cause)]
         e.retained = again
         if (remaining.length === 0) {
           yield* locked(Effect.gen(function* () { e.cleanupFailed = false; e.failure = undefined; e.disabledReason = undefined; e.state = "disabled"; yield* commit }))
@@ -2655,18 +2739,24 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         if (!p || closed) return yield* Effect.fail(new ServiceUnavailable({ serviceId: sid(k) }))   // all or nothing
         found.push({ ...p, key: k })
       }
-      for (const f of found) { const e = entries.get(f.id); if (e) { e.leases++; e.holders.add(holder); if (reactive) e.reactive.add(holder) } }
+      for (const f of found) { const e = entries.get(f.id); if (e) { e.leases++; holdRef(e.holders, holder); if (reactive) holdRef(e.reactive, holder) } }
       return found
     }))
+    let ended = false
     yield* Effect.addFinalizer(() => locked(Effect.gen(function* () {
+      ended = true
       for (const f of claimed) {
         const e = entries.get(f.id); if (!e) continue
-        e.leases--; e.holders.delete(holder); e.reactive.delete(holder)
+        e.leases--; unholdRef(e.holders, holder); if (e.reactive.has(holder)) unholdRef(e.reactive, holder)
         if (e.leases === 0 && e.drained) yield* Deferred.succeed(e.drained, undefined)
       }
     })))
     const byId = new Map(claimed.map((c) => [sid(c.key), c]))
-    return { services: keys.map((k) => byId.get(sid(k))!.service) as unknown as ServicesOf<K>, ids: claimed.map((c) => c.id).filter((i) => i !== "base"), providerIds: keys.map((k) => byId.get(sid(k))!.id as string) }
+    return { services: keys.map((k) => { const c = byId.get(sid(k))!; if (c.id === "base") return c.service
+        // The reference is inactive once its lease has ended and the activation it was taken from is gone (BEH-BR-036, INACTIVE_ACCESS).
+        const act = entries.get(c.id)?.activation
+        return leaseBound(c.service, sid(k), c.id, () => { if (!ended) return false; const e = entries.get(c.id); return e === undefined || e.activation !== act || e.state !== "active" })
+      }) as unknown as ServicesOf<K>, ids: claimed.map((c) => c.id).filter((i) => i !== "base"), providerIds: keys.map((k) => byId.get(sid(k))!.id as string) }
   })
   const knownRealm = (realm: string) => realms.has(realm) ? Effect.void : Effect.fail(new UnknownRealm({ id: realm }))
 
@@ -2810,7 +2900,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     }
     return out
   }
-  const orderOf = (plan: Plan): Array<Step> => {
+  const orderOf = (plan: Plan, atomic = false): Array<Step> => {
     const provides = (def: AnyPlugin, realm: string, serviceId: string, consumerRealm: string) =>
       def.provides.some((k) => sid(k) === serviceId) && slotOf(realm, serviceId) === slotOf(consumerRealm, serviceId)
     const requiresOf = (def: AnyPlugin) => def.requires.map(sid)                       // `optional` excluded
@@ -2820,16 +2910,27 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       ...plan.entries.filter((x) => x.actions[0] === "disable").map((x) => ({ kind: "entry" as const, x }))
     ]
     const current = (s: Step) => s.kind === "prune" ? s.e : entries.get(s.x.key)!
-    const rankR = new Map(removal.map((s, i) => [s, i]))
+    // Output commit (BEH-BR-327): among steps free to go either way, those that cannot be taken back run last.
+    const late = (s: Step) => holdsIrreversible(current(s)) ? removal.length : 0
+    const rankR = new Map(removal.map((s, i) => [s, i + late(s)]))
     const dependsOn = (d: Entry, p: Entry) => requiresOf(d.def).some((k) => provides(p.def, p.realm, k, d.realm))
     const removalOrdered = topo(removal, (a, b) => dependsOn(current(a), current(b)), (s) => rankR.get(s)!)
     // Change phase: providers first, in the state the list describes.
     const change = plan.entries.filter((x) => x.actions.length > 0 && x.actions[0] !== "disable")
-    const rankC = new Map(change.map((x, i) => [x, i]))
+    const rankC = new Map(change.map((x, i) => [x, i + (x.actions.includes("replace") && holdsIrreversible(entries.get(x.key)) ? change.length : 0)]))
     const realmOf = (x: Plan["entries"][number]) => x.d.realm ?? "default"
     const declared = (x: Plan["entries"][number]) => asDefinition(x.d.plugin as AnyPlugin | LazyPluginDefinition)   // a lazy entry: its manifest, never `load`
     const changeOrdered = topo(change, (p, d) => requiresOf(declared(d)).some((k) => provides(declared(p), realmOf(p), k, realmOf(d))), (x) => rankC.get(x)!)
-    return [...removalOrdered, ...changeOrdered.map((x) => ({ kind: "entry" as const, x }))]
+    if (!atomic) return [...removalOrdered, ...changeOrdered.map((x) => ({ kind: "entry" as const, x }))]
+    // An atomic apply defers an irreversible removal past every change, unless a change needs it gone first (the change replaces
+    // a provider the removed plugin requires) or a removal that stays needs it gone first (dependents stop before providers).
+    const blocksChange = (r: Step) => changeOrdered.some((c) => requiresOf(current(r).def).some((k) => provides(declared(c), realmOf(c), k, current(r).realm)))
+    const deferred = new Set(removalOrdered.filter((r) => holdsIrreversible(current(r)) && !blocksChange(r)))
+    for (let changed = true; changed;) {
+      changed = false
+      for (const r of [...deferred]) if (removalOrdered.some((o) => !deferred.has(o) && dependsOn(current(r), current(o)))) { deferred.delete(r); changed = true }
+    }
+    return [...removalOrdered.filter((r) => !deferred.has(r)), ...changeOrdered.map((x) => ({ kind: "entry" as const, x })), ...removalOrdered.filter((r) => deferred.has(r))]
   }
 
   type ActionTag = "install" | "replace" | "reconfigure" | "disable" | "enable" | "remove"
@@ -2841,14 +2942,24 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     return { _tag: tag, message: `${tag}` }                    // core-written: the tag only, never the error's text (BEH-BR-324)
   }
   /** The plain, value-free plan (BEH-BR-318). */
+  /** BEH-BR-318: the consent diff of an `install` or `replace` entry, from manifests only; none unless the incoming (and, for `replace`, the installed) definition carries one. */
+  const consentOf = (actions: ReadonlyArray<PlanAction>, e: Entry | undefined, incoming: AnyPlugin | LazyPluginDefinition): { consentDiff?: ConsentDiff } => {
+    if (actions[0] !== "install" && actions[0] !== "replace") return {}
+    const next = (isLazy(incoming) ? incoming.manifest : (incoming as AnyPlugin).manifest) as ManifestData | undefined
+    if (!next) return {}
+    const installed = actions[0] === "replace" ? (e?.lazy?.def.manifest ?? e?.def.manifest) as ManifestData | undefined : undefined
+    if (actions[0] === "replace" && !installed) return {}
+    return { consentDiff: consentDiff(installed, next) }
+  }
   const planValue = (plan: Plan, opts: ReconcileOptions): ReconcilePlan => {
     const scope = opts.scope ?? "default", prune = opts.prune ?? true
-    const steps = orderOf(plan)
+    const steps = orderOf(plan, opts.atomic ?? false)
     const entryOf = (s: Step): PlannedEntry => {
       if (s.kind === "prune") return {
         target: { id: s.e.pluginId, realm: s.e.realm }, actions: ["remove"],
         expected: { installed: true, registeredAt: s.e.registeredAt ?? 0, ...defRef(s.e.def) },
-        ...(opts.atomic ? { undo: ["install"] } : {})
+        ...(opts.atomic ? { undo: ["install"] } : {}),
+        reversibility: holdsIrreversible(s.e) ? "irreversible" : "reversible"
       }
       const { d, key, actions } = s.x
       const e = entries.get(key)
@@ -2857,6 +2968,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         target: { id: d.id, realm: d.realm ?? "default" }, actions: [...actions],
         expected: e ? { installed: true, registeredAt: e.registeredAt ?? 0, ...defRef(e.def) } : { installed: false },
         incoming: defRef(d.plugin),
+        reversibility: (actions[0] === "disable" || actions.includes("replace")) && holdsIrreversible(e) ? "irreversible" : "reversible",
+        ...consentOf(actions, e, d.plugin as AnyPlugin | LazyPluginDefinition),
         ...(actions[0] === "install" ? { policy: { mandatoryInterceptions: [...(d.mandatoryInterceptions ?? [])], allowChildren: d.allowChildren ?? true } } : {}),
         ...(cfg ? { configChange: { paths: changedPaths(actions.includes("replace") || !e ? undefined : e.override?.raw, d.config) } } : {}),
         // `replace` is undone by `replace` and, when the entry's previous override is not none, `reconfigure` (BEH-BR-323).
@@ -2888,7 +3001,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     else if ((now.prune.enabled || now.atomic) &&
       (now.prune.drain !== expected.prune.drain || now.prune.force !== expected.prune.force)) host("prune options")
     if (now.atomic !== expected.atomic) host("atomic")
-    const strip = (p: PlannedEntry) => JSON.stringify({ t: p.target, a: p.actions, e: p.expected, c: p.configChange?.paths, p: p.policy })
+    const strip = (p: PlannedEntry) => JSON.stringify({ t: p.target, a: p.actions, e: p.expected, c: p.configChange?.paths, p: p.policy, i: p.incoming, d: p.consentDiff, r: p.reversibility })
     const n = Math.max(now.entries.length, expected.entries.length)
     for (let i = 0; i < n; i++) {
       const a = now.entries[i], b = expected.entries[i]
@@ -2910,8 +3023,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       const scope = opts.scope ?? "default", prune = opts.prune ?? true, atomic = opts.atomic ?? false
       // Steps 1–3 once for the call (BEH-BR-158).
       if (closed || closing) return yield* Effect.fail(new HostClosed())
-      const ctx: OperationContext = opts.context ?? { actor: yield* CurrentActor }
-      if (!ctx.actor.id.trim() || (attribution.require && ctx.actor.id.startsWith("bridger:"))) return yield* Effect.fail(new Unattributed({ operation: "reconcile" }))
+      const ctx: OperationContext = sanitizeContext(opts.context ?? { actor: yield* CurrentActor }).value   // lone surrogates → U+FFFD on the parent records too (BEH-BR-185, S73)
+      if (!ctx.actor.id.trim() || ((attribution.require || ctx.actor.id !== Actor.unattributed.id) && ctx.actor.id.startsWith("bridger:"))) return yield* Effect.fail(new Unattributed({ operation: "reconcile" }))
       const needReason = (ops: Set<Operation>) => !ctx.reason?.trim() && (attribution.requireReason ?? []).some((o) => o === "reconcile" || ops.has(o))
       const principal = yield* CurrentPlugin.acting
       const onBehalfOf = Option.isSome(principal) ? refOf(principal.value) : undefined
@@ -2974,7 +3087,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         const r = { installed: [] as Array<string>, replaced: [] as Array<string>, reconfigured: [] as Array<string>, enabled: [] as Array<string>, disabled: [] as Array<string>, removed: [] as Array<string>, unchanged: [] as Array<string>, rejected: [] as Array<{ id: string; reason: { _tag: string } }> }
         for (const x of [...plan.invalid, ...plan.owned]) r.rejected.push({ id: x.id, reason: x.reason })
         let children = 0
-        const entryOpts = (extra: Partial<EntryAction> = {}): OperationOptions & EntryAction => ({ context: { actor: ctx.actor, correlationId, ...(ctx.reason ? { reason: ctx.reason } : {}) }, ...(req ? { causedBy: req.recordId } : {}), reached: () => { children++ }, ...extra })
+        const entryOpts = (extra: Partial<EntryAction> = {}): OperationOptions & { [ENTRY]: EntryAction } => ({ context: { actor: ctx.actor, correlationId, ...(ctx.reason ? { reason: ctx.reason } : {}) }, [ENTRY]: { ...(req ? { causedBy: req.recordId } : {}), reached: () => { children++ }, ...extra } })
         const listOf: Record<ActionKind, Array<string>> = { install: r.installed, replace: r.replaced, reconfigure: r.reconfigured, enable: r.enabled, disable: r.disabled, remove: r.removed }
         // What an undo needs, in memory only, dropped at the end of the call (BEH-BR-323).
         type Prev = { readonly def: AnyPlugin; readonly override?: unknown; readonly disabled: boolean; readonly owner?: string; readonly catalogIds?: ReadonlyArray<string>; readonly allowChildren: boolean }
@@ -2989,7 +3102,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         const prevOf = (key: string): Prev | undefined => { const e = entries.get(key); return e ? { def: e.def, ...(e.override ? { override: e.override.raw } : {}), disabled: operatorDisabled(e), ...(e.owner !== undefined ? { owner: e.owner } : {}), ...(e.catalogIds ? { catalogIds: e.catalogIds } : {}), allowChildren: e.allowChildren } : undefined }
         const runAction = (a: ActionTag, d: { id: string; realm: string; plugin?: AnyPlugin; config?: unknown; disabled?: boolean; owner?: string; catalogIds?: ReadonlyArray<string>; allowChildren?: boolean }, o: OperationOptions & EntryAction): Effect.Effect<unknown, unknown> => {
           const ref = { id: d.id, realm: d.realm }
-          return a === "install" ? install(d.plugin!, { ...o, realm: d.realm, owner: d.owner ?? scope, ...(d.config !== undefined ? { config: d.config } : {}), ...(d.disabled ? { disabled: true } : {}), ...policyInstall(d.catalogIds, d.allowChildren) }) :
+          return a === "install" ? install(d.plugin!, ((pi) => ({ ...o, realm: d.realm, [ENTRY]: { ...(o as { [ENTRY]?: EntryAction })[ENTRY], owner: d.owner ?? scope, ...(pi.catalogIds ? { catalogIds: pi.catalogIds } : {}) }, ...(d.config !== undefined ? { config: d.config } : {}), ...(d.disabled ? { disabled: true } : {}), ...(pi.mandatory ? { mandatory: pi.mandatory } : {}), ...(pi.allowChildren !== undefined ? { allowChildren: pi.allowChildren } : {}) }))(policyInstall(d.catalogIds, d.allowChildren) as { mandatory?: never; catalogIds?: ReadonlyArray<string>; allowChildren?: boolean })) :
             a === "replace" ? replaceBase(d.plugin!, { ...o, realm: d.realm }) :
             a === "reconfigure" ? reconfigure(ref, d.config, o) :
             a === "disable" ? disable(ref, o) :
@@ -3020,9 +3133,23 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
           return false
         })
         const parkedForward: Array<{ id: string; realm: string; action: string; reason: { _tag: string; message: string } }> = []
+        // R4: an atomic apply that settles treats a failed first activation as an incomplete forward action.
+        const settleCheck = Effect.gen(function* () {
+          if (!(atomic && opts.settle) || failed) return
+          for (const c of completed) {
+            if (c.action === "remove" || c.action === "disable") continue
+            const first = yield* firstOutcome(keyOf(c.id, c.realm))
+            if (first.kind !== "failed") continue
+            r.rejected.push({ id: c.id, reason: { _tag: "ActivationFailed" } })
+            failed = { id: c.id, realm: c.realm, action: c.action, reason: { _tag: "ActivationFailed", message: first.message } }
+            break
+          }
+        })
         const result = yield* Effect.exit(Effect.gen(function* () {
-          for (const s of orderOf(plan)) {
+          for (const s of orderOf(plan, atomic)) {
             if (atomic && failed) break                                          // stop at the first incomplete forward action (BEH-BR-322)
+            // Output commit (BEH-BR-327): what an apply cannot take back waits for every earlier outcome.
+            if (atomic && (s.kind === "prune" ? holdsIrreversible(s.e) : s.x.actions.length > 0 && holdsIrreversible(entries.get(s.x.key)))) { yield* settleCheck; if (failed) break }
             if (s.kind === "prune") { yield* act(s.e.pluginId, s.e.realm, "remove", { id: s.e.pluginId, realm: s.e.realm }); continue }
             const { d, actions } = s.x
             if (actions.length === 0) continue
@@ -3031,17 +3158,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
               if (!(yield* act(d.id, realm, a, { id: d.id, realm, plugin: d.plugin, config: d.config, ...(d.disabled ? { disabled: true } : {}), ...(d.mandatoryInterceptions ? { catalogIds: d.mandatoryInterceptions } : {}), ...(d.allowChildren !== undefined ? { allowChildren: d.allowChildren } : {}) }))) break   // no further actions for this entry (BEH-BR-157)
             }
           }
-          // R4: an atomic apply that settles treats a failed first activation as an incomplete forward action.
-          if (atomic && opts.settle && !failed) {
-            for (const c of completed) {
-              if (c.action === "remove" || c.action === "disable") continue
-              const first = yield* firstOutcome(keyOf(c.id, c.realm))
-              if (first.kind !== "failed") continue
-              r.rejected.push({ id: c.id, reason: { _tag: "ActivationFailed" } })
-              failed = { id: c.id, realm: c.realm, action: c.action, reason: { _tag: "ActivationFailed", message: first.message } }
-              break
-            }
-          }
+          yield* settleCheck
           for (const x of plan.entries) if (x.actions.length === 0) r.unchanged.push(x.d.id)
         }))
         if (atomic && (failed || (Exit.isFailure(result) && stopAll))) {
@@ -3129,8 +3246,9 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const chosen = (): Entry[] => "scope" in target ? [...entries.values()].filter((e) => e.owner === target.scope) : target.flatMap((r) => { const e = entries.get(refKey(r)); return e ? [e] : [] })
     const settle = Effect.gen(function* () {
       while (true) {
+        const since = (yield* SubscriptionRef.get(feed)).revision
         if (!chosen().some(unsettled)) return chosen().map((e) => ({ ref: { id: e.pluginId, realm: e.realm }, state: e.state, ...(e.state === "starting" || e.state === "active" ? { activation: e.activation! } : {}) }))
-        yield* Effect.yieldNow
+        yield* nextChange(since)
       }
     })
     return yield* opts.timeout === undefined ? settle : settle.pipe(Effect.timeoutOrElse({ duration: opts.timeout, orElse: () => Effect.fail(new SettleTimeout({ ids: chosen().filter(unsettled).map((e) => e.id) })) }))

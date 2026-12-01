@@ -922,9 +922,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: loader/02 · raised by: evaluation after verification
 
-- **Cause.** The verified module failed to evaluate.
-- **Example.** A top-level exception in the plugin module.
-- **Fix.** Fix the module.
+- **Cause.** The verified module failed to evaluate, or one of its imports names no file of the package and nothing in `externals` (`reason`).
+- **Example.** A top-level exception in the plugin module, or `import "left-pad"` in a package that does not bundle it.
+- **Fix.** Fix the module; bundle every dependency into the package or have the application supply it through `externals`.
 
 ### AnchorFailed
 
@@ -1783,6 +1783,38 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Cause.** The subject id is not 1–128 characters of `[A-Za-z0-9._:/-]` (`reason`); or a `shred` was given a blank `reason` (BEH-KR-017).
 - **Example.** A subject id containing a name with spaces.
 - **Fix.** Use an opaque id; the subject id stays readable after a shred. Give every shred a reason that carries no personal data.
+
+### KeyVersionLimit
+
+*error* · origin: keyring/01 (BEH-KR-005, BEH-KR-006) · raised by: `Keyring.rotate`
+
+- **Cause.** A subject already holds `maxKeyVersions` key versions (`subject`); no version is added.
+- **Example.** A plugin granted `rotate` calling it in a loop.
+- **Fix.** Shred the subject where the law allows, or raise `maxKeyVersions` deliberately.
+
+### AppendRefused
+
+*error* · origin: event-store/01, 05 (BEH-ES-001, BEH-ES-029) · raised by: `EventStore.append`, `read`
+
+- **Cause.** The access policy refused the stream, or `append` named a stream beginning "rx:" (`stream`); nothing was written.
+- **Example.** A plugin appending to `rx:origin:orders`, which only the receive path writes.
+- **Fix.** Use the receive path for received facts, or have the policy allow the stream.
+
+### VersionConflict
+
+*error* · origin: event-store/01 (BEH-ES-001) · raised by: `EventStore.append`
+
+- **Cause.** The stream's version is not the `expected` one (`expected`, `actual`); nothing was written.
+- **Example.** Two writers deciding from the same version.
+- **Fix.** Reload the stream, decide again and retry with the current version.
+
+### ShredRefused
+
+*error* · origin: keyring/03 (BEH-KR-017, BEH-KR-020) · raised by: `Keyring.shred`, `shredIn`; the keyring's handler of a received shred notice
+
+- **Cause.** The mandatory `shredGate` refused, deferred, timed out or failed (`reason`); nothing was written. A received notice the gate does not allow stays unapplied and unacknowledged.
+- **Example.** An approval gate with no ticket for the shred request.
+- **Fix.** Obtain the approval the gate requires, or have the application's gate allow the request.
 
 ### ShredUnattributed
 

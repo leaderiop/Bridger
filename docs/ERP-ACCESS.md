@@ -26,7 +26,7 @@ Tenant and company scope is **not** a qadi policy. Records always adds it to the
 ```ts
 import { Access } from "@bridger/qadi"
 
-// resource + action; ":" is rejected by qadi in either segment
+// resource + action; the wrapper MUST reject ":" in either segment at runtime (qadi only rejects it in types, spike 08 test 02)
 export const TodoPerms = Access.permissions("todo.task", ["read", "write"])
 //   TodoPerms.read  -> permission("todo.task", "read")   key "todo.task:read"
 
@@ -101,6 +101,8 @@ Authentication is awthaq's: its `Authentication` middleware yields `CurrentPrinc
 
 Qadi's `filter` runs over fetched data and is not used for paginated lists.
 
+**Who provides the services that decide.** `Records`, `Identity` and the `@bridger/qadi` wrapper are Bridger services that any plugin providing the same key at a compatible version satisfies (core BEH-BR-229 checks compatibility, not identity). A deployment that runs plugins it did not write allow-lists the providers of these keys in `CapabilityPolicy.resolve` by digest (core BEH-BR-273, settled 2), so a lookalike `Records` cannot receive every query. Custom predicates and obligation handlers are plugin code and run in process with the trust of any plugin (core URS assumption A1); only the policy ADT, the tenant and company scope, and the permission tokens are data.
+
 Open points that need tests before the design is accepted:
 
 1. **Column mapping.** `toPredicate` emits `column: "createdBy"`. The wrapper must map resource attribute paths to physical columns, and extension fields such as `planning.task.priority` to an expression over the extension table's left join, `COALESCE(column, absent)`, so a record with no extension row is judged on the field's absent value and never on NULL. It rejects unknown paths.
@@ -121,6 +123,8 @@ Open points that need tests before the design is accepted:
 
 ## 7. Audit and obligations
 
+Requirements on `@bridger/qadi`, each stated by the spike 08 results (`spikes/08-qadi/RESULT.md`) as something to build, not as a property of qadi today: (1) the `DecisionSink` is fail-closed: an `Allow` is returned only after its audit write committed, otherwise `Deny` (qadi's sink is fail-open); (2) the recorded `resource` is reduced to its id and classified attributes (qadi embeds the whole resource, PII included); (3) a subject is rebuilt, or its generation checked, at each decision, because a built subject is a frozen snapshot that keeps a revoked grant; (4) permission keys are `resource:action`, so `("a:b","c")` and `("a","b:c")` would alias: segments are validated at runtime.
+
 A `DecisionSink` layer records each decision trace with the command's audit entry in the same transaction. `@qadi/audit` can be composed on top for retention and e-signature needs. Obligations (`obliged(...)`) are discharged by a handler that writes outbox or audit rows inside the transaction; with no handler, qadi refuses the allow.
 
 ## 8. UI and catalog
@@ -139,9 +143,9 @@ Decision D13 ([ERP-APOTHEKA-DECISIONS.md](ERP-APOTHEKA-DECISIONS.md), 2026-11-11
 - The same actor in two companies sees only the selected company's rows.
 - A plugin policy that cannot be translated is rejected at activation or uses the row-lock fallback, and never returns denied rows.
 - A failed attribute lookup surfaces as `InternalError`, not `Forbidden`.
-- A permission segment containing `:` is rejected at declaration.
+- A permission segment containing `:` is rejected at declaration by the wrapper's runtime check (qadi rejects it in types only).
 - Extension fields appear in row predicates only while their extension is active.
-- Removing a role from an actor changes the next request's decisions; cached decisions never outlive a generation change.
+- Removing a role from an actor changes the next request's decisions; cached decisions never outlive a generation change (requirement 3 of §7; qadi's subject is a snapshot).
 - Examples remain design sketches until the pinned dependencies exist.
 
 Change log: 2026-11-08, round-2 agent review fixes — status banner links the event-store, sequence and keyring companions instead of calling event-store "planned, not yet drafted" (R5-20).

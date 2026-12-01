@@ -34,6 +34,7 @@ export const coverage = (ev: OqEvidence, rows: ReadonlyArray<TraceRow>) => {
 
 export interface PackInput {
   readonly generatedAt: string; readonly packageVersion: string; readonly coreVersion: string
+  readonly requester: { readonly id: string; readonly kind: "user" | "service" }   // who asked for the pack: recorded in the manifest, so a signature's separation of duties never rests on the signer's word
   readonly oq: unknown; readonly deviations: ReadonlyArray<{ readonly kind: string; readonly source: string; readonly subject: string; readonly detail: string; readonly state: "open" }>; readonly coverage: unknown
   readonly attachments?: ReadonlyArray<{ readonly as: string; readonly bytes: Buffer }>
 }
@@ -47,11 +48,16 @@ const readJson = <T>(dir: string, f: string, fallback: T): T => existsSync(join(
 export const writeEvidencePack = (dir: string, p: PackInput): { packDigest: string } => {
   const sorted = p.deviations.map((d) => ({ id: deviationId(d), ...d })).sort((a, b) => (a.id < b.id ? -1 : 1))
   const contents = new Map<string, Buffer | string>([["oq.json", jsonFile(p.oq)], ["deviations.json", jsonFile(sorted)], ["coverage.json", jsonFile(p.coverage)]])
+  const names = new Set<string>()
+  for (const a of p.attachments ?? []) {                                                              // one plain segment, no duplicates: an attachment never writes outside the pack (S65)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(a.as) || a.as === ".." || names.has(a.as)) throw new Error(`attachment name refused: ${a.as}`)
+    names.add(a.as)
+  }
   const inputs = (p.attachments ?? []).map((a) => ({ as: a.as, digest: sha(a.bytes) }))
   for (const a of p.attachments ?? []) contents.set(`attachments/${a.as}`, a.bytes)             // byte for byte, no decoding or conversion
   for (const [path, c] of contents) write(dir, path, c)
   const files = [...contents].map(([path, c]) => ({ path, digest: sha(Buffer.from(c)), bytes: Buffer.byteLength(c) })).sort((a, b) => (a.path < b.path ? -1 : 1))
-  const manifest = { format: "bridger-gx-evidence/1", package: { name: "@bridger/gxp", version: p.packageVersion }, core: { version: p.coreVersion }, generatedAt: p.generatedAt,
+  const manifest = { format: "bridger-gx-evidence/1", package: { name: "@bridger/gxp", version: p.packageVersion }, core: { version: p.coreVersion }, generatedAt: p.generatedAt, requester: { id: p.requester.id, kind: p.requester.kind },
     inputs: inputs.sort((a, b) => (a.as < b.as ? -1 : 1)), files, statement: STATEMENT }
   write(dir, "manifest.json", jsonFile(manifest))
   return { packDigest: sha(canonical(manifest)) }
@@ -59,10 +65,10 @@ export const writeEvidencePack = (dir: string, p: PackInput): { packDigest: stri
 
 const walk = (dir: string, base = dir): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(join(dir, e.name), base) : [join(dir, e.name).slice(base.length + 1)])
 /** Recomputes every file's digest and the pack digest; reports each difference by path. A pack without differences "matches the manifest" and is not called authentic. */
-export const verifyEvidencePack = (dir: string, expectedDigest?: string): { matches: boolean; differences: ReadonlyArray<{ path: string; kind: "changed" | "missing" | "unlisted" | "manifest" | "signature" }>; packDigest: string; statement: string } => {
+export const verifyEvidencePack = (dir: string, expectedDigest?: string, expectedHeads?: PackHeads): { matches: boolean; differences: ReadonlyArray<{ path: string; kind: "changed" | "missing" | "unlisted" | "manifest" | "signature" | "chain" }>; packDigest: string; statement: string } => {
   const text = readFileSync(join(dir, "manifest.json"), "utf8")
   const manifest = JSON.parse(text) as { files: Array<{ path: string; digest: string }> }
-  const differences: Array<{ path: string; kind: "changed" | "missing" | "unlisted" | "manifest" | "signature" }> = []
+  const differences: Array<{ path: string; kind: "changed" | "missing" | "unlisted" | "manifest" | "signature" | "chain" }> = []
   const body = text.endsWith("\n") ? text.slice(0, -1) : text
   if (canonical(manifest) !== body) differences.push({ path: "manifest.json", kind: "manifest" })        // not in canonical form: edited or re-serialised
   const listed = new Set(manifest.files.map((f) => f.path))
@@ -76,12 +82,21 @@ export const verifyEvidencePack = (dir: string, expectedDigest?: string): { matc
   // The reports are outside the manifest: they are checked by re-rendering them from the JSON files (BEH-GX-130, 134).
   for (const [f, render] of [["report.md", renderReport], ["report.html", renderHtml]] as const)
     if (existsSync(join(dir, f)) && readFileSync(join(dir, f), "utf8") !== render(dir)) differences.push({ path: f, kind: "changed" })
+  for (const f of ["assessments.json", "signatures.json"]) if (chainBroken(readJson<Array<{ prev?: string }>>(dir, f, []))) differences.push({ path: f, kind: "chain" })   // an entry inserted, removed or edited outside the appenders
   // BEH-GX-135: a signature whose binding no longer matches the pack and its assessments says so.
   for (const sg of readJson<Array<{ bindingDigest: string }>>(dir, "signatures.json", [])) if (sg.bindingDigest !== bindingDigest(dir, packDigest)) differences.push({ path: "signatures.json", kind: "signature" })
+  if (expectedHeads) { const h = packHeads(dir); for (const f of ["assessments", "signatures"] as const) if (expectedHeads[f] !== undefined && h[f] !== expectedHeads[f]) differences.push({ path: `${f}.json`, kind: "chain" }) }   // a removed tail or an edited last entry (S66)
   if (expectedDigest !== undefined && packDigest !== expectedDigest) differences.push({ path: "manifest.json", kind: "manifest" })
   return { matches: differences.length === 0, differences, packDigest, statement: differences.length === 0 ? "every file matches the manifest" : differences.every((d) => d.kind === "signature") ? "signature does not match the current pack" : `${differences.length} difference(s) from the manifest` }
 }
 
+// ---- chained appends (improvement report 06, S27): each entry of assessments.json and signatures.json carries `prev`, the digest of the entry before it
+const entryDigest = (e: unknown) => sha(canonical(e))
+/** The head of each append-only file: the digest of its last entry ("" when empty). The caller records it where the pack's owner keeps evidence (the audit chain) and passes it back to verify, because the files sit outside the manifest. */
+export interface PackHeads { readonly assessments?: string; readonly signatures?: string }
+export const packHeads = (dir: string): Required<PackHeads> => { const head = (f: string) => { const all = readJson<unknown[]>(dir, f, []); return all.length ? entryDigest(all.at(-1)) : "" }; return { assessments: head("assessments.json"), signatures: head("signatures.json") } }
+const chained = (all: ReadonlyArray<unknown>, e: Record<string, unknown>) => [...all, { ...e, prev: all.length ? entryDigest(all.at(-1)) : "" }]
+const chainBroken = (all: ReadonlyArray<{ prev?: string }>) => all.some((e, i) => e.prev !== (i === 0 ? "" : entryDigest(all[i - 1])))
 // ---- assessments (BEH-GX-133)
 export class AssessmentRefused { readonly _tag = "AssessmentRefused"; constructor(readonly deviationId: string, readonly reason: "unknown-deviation" | "reserved-actor" | "blank-assessment") {} }
 const reserved = (a: { id: string }) => a.id.trim() === "" || a.id.startsWith("bridger:")
@@ -92,7 +107,7 @@ export const assessDeviation = (dir: string, a: { deviationId: string; by: { id:
   if (reserved(a.by)) throw new AssessmentRefused(a.deviationId, "reserved-actor")
   if (a.assessment.trim() === "") throw new AssessmentRefused(a.deviationId, "blank-assessment")
   const all = readJson<unknown[]>(dir, "assessments.json", [])
-  write(dir, "assessments.json", jsonFile([...all, { deviationId: a.deviationId, actor: { id: a.by.id, kind: a.by.kind }, at: now().toISOString(), assessment: a.assessment, ...(a.reference ? { reference: a.reference } : {}) }]))
+  write(dir, "assessments.json", jsonFile(chained(all, { deviationId: a.deviationId, actor: { id: a.by.id, kind: a.by.kind }, at: now().toISOString(), assessment: a.assessment, ...(a.reference ? { reference: a.reference } : {}) })))
 }
 
 // ---- derived report (BEH-GX-134)
@@ -127,15 +142,17 @@ const bindingDigest = (dir: string, packDigest: string) => sha(canonical({ asses
 export class SignatureRefused { readonly _tag = "SignatureRefused"; constructor(readonly reason: "signer-is-requester" | "malformed-answer" | "declined") {} }
 export interface SignatureRequest { readonly ticketId: string; readonly bindingDigest: string; readonly rendered: string; readonly meaning: string }
 /** The signer comes from the port; the pack stamps `signedAt`, refuses the requester as signer and a malformed answer. Appends outside the manifest. */
-export const signEvidencePack = (dir: string, q: { meaning: string; requester: { id: string; kind: string } }, capture: (r: SignatureRequest) => { signer?: { id: string; kind: string } } | undefined, now: () => Date): void => {
+export const signEvidencePack = (dir: string, q: { meaning: string }, capture: (r: SignatureRequest) => { signer?: { id: string; kind: string } } | undefined, now: () => Date): void => {
   const packDigest = verifyEvidencePack(dir).packDigest
   writeReport(dir)
   const req: SignatureRequest = { ticketId: `pack:${packDigest}`, bindingDigest: bindingDigest(dir, packDigest), rendered: readFileSync(join(dir, "report.md"), "utf8"), meaning: q.meaning }
   const ans = capture(req)
   if (!ans) throw new SignatureRefused("declined")
   if (!ans.signer || typeof ans.signer.id !== "string" || ans.signer.id.trim() === "") throw new SignatureRefused("malformed-answer")
-  if (ans.signer.id === q.requester.id) throw new SignatureRefused("signer-is-requester")
-  write(dir, "signatures.json", jsonFile([...readJson<unknown[]>(dir, "signatures.json", []), { ticketId: req.ticketId, bindingDigest: req.bindingDigest, meaning: q.meaning, signer: ans.signer, signedAt: now().toISOString() }]))
+  const requester = readJson<{ requester?: { id: string } }>(dir, "manifest.json", {}).requester   // from the manifest, never from the caller
+  if (!requester) throw new SignatureRefused("malformed-answer")
+  if (ans.signer.id === requester.id) throw new SignatureRefused("signer-is-requester")
+  write(dir, "signatures.json", jsonFile(chained(readJson<unknown[]>(dir, "signatures.json", []), { ticketId: req.ticketId, bindingDigest: req.bindingDigest, meaning: q.meaning, signer: ans.signer, signedAt: now().toISOString() })))
 }
 
 // ---- diff (BEH-GX-136)

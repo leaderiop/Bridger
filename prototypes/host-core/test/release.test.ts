@@ -226,7 +226,7 @@ describe("the Sigstore adapter (loader BEH-LD-018), offline", () => {
     const rd = (f: string) => readFileSync(join(d, f), "utf8")
     const leaf = new X509Certificate(rd("leaf.pem")), logPub = createPublicKey(rd("log.pub"))
     const logHex = createHash("sha256").update(logPub.export({ format: "der", type: "spki" })).digest("hex")
-    const pin = { issuer: "https://accounts.example", subject: "dev@acme.example", roots: [rd("root.pem")], logKey: rd("log.pub") }
+    const pin = { issuer: "https://accounts.example", subject: "dev@acme.example", roots: [rd("root.pem")], logKey: rd("log.pub"), allowUnsignedTime: true }
     const statement = L.Statement.make({ statementType: "package", subject: { digest: "sha256:" + "ab".repeat(32) }, id: "x", version: "1" })
     const input = Buffer.from(L.Statement.signingInput(statement))
     const jcs = (o: Record<string, unknown>) => "{" + Object.keys(o).sort().map((k) => JSON.stringify(k) + ":" + JSON.stringify(o[k])).join(",") + "}"
@@ -298,6 +298,16 @@ describe("the Sigstore adapter (loader BEH-LD-018), offline", () => {
     expect(count(f.bundle(), f.policy({ ...f.pin, issuer: "https://evil.example" })).satisfied).toBe(false)
     expect(count(f.bundle(), f.policy({ ...f.pin, roots: other.pin.roots })).satisfied).toBe(false)
     expect(count(f.bundle({ logKeyFile: "root.key" })).satisfied).toBe(false)                                   // the SET is not by the pinned log key
+    // S65: a signer's validity window is checked against signedAt; a windowed signer with no time to test fails closed
+    const win = (w: { validFrom?: number; validUntil?: number }, sig = f.bundle()) => { const p = f.policy(); return L.verifyStatement({ statement: f.statement, signatures: [sig], policy: { ...p, signers: [{ ...p.signers[0]!, ...w }] } }).satisfied }
+    expect(win({ validUntil: 1 })).toBe(false); expect(win({ validFrom: 32503680000000 })).toBe(false); expect(win({ validFrom: 1, validUntil: 32503680000000 })).toBe(true)
+    // S70: one signed statement can be revoked by its own digest without revoking the subject
+    const sd = "sha256:" + createHash("sha256").update(L.Statement.signingInput(f.statement)).digest("hex")
+    expect(() => L.verifyStatement({ statement: f.statement, signatures: [f.bundle()], policy: f.policy(), revocations: { statementDigests: [sd] } })).toThrow(/revoked/)
+    expect(L.verifyStatement({ statement: f.statement, signatures: [f.bundle()], policy: f.policy(), revocations: { statementDigests: ["sha256:00"] } }).satisfied).toBe(true)
+    // S61: a checkpoint signs no time, so without allowUnsignedTime the proof path is refused while the SET path still verifies
+    const strict = f.policy({ ...f.pin, allowUnsignedTime: false })
+    expect(count(f.bundle({ path: "checkpoint" }), strict).satisfied).toBe(false); expect(count(f.bundle({ path: "set" }), strict).satisfied).toBe(true)
     expect(count(f.bundle({ path: "checkpoint", logKeyFile: "root.key" })).satisfied).toBe(false)               // nor the checkpoint
     expect(count(f.bundle({ tamperBody: true })).satisfied).toBe(false)                                         // the Rekor entry does not name this signature
     expect(count(f.bundle({ path: "checkpoint", badProof: true })).satisfied).toBe(false)                       // an inclusion proof that does not reach the signed root
@@ -325,5 +335,13 @@ describe("publish targets (BEH-KT-030)", () => {
     expect(ok.code).toBe(0); expect(ok.out).toContain("registry://acme/report-export-1.4.0.bpkg"); expect(readFileSync(join(d, "uploaded.txt"), "utf8")).toMatch(/^report-export-1.4.0.bpkg sha256:[0-9a-f]{64} 1$/)
     const bad = await cli(d, ["publish", "dist/report-export-1.4.0.bpkg", "--target", "module:bad.mjs", "--signer", "pubsigner.mjs", "--partial"])
     expect(bad.code).toBe(1); expect(bad.err).toContain("PublishFailed: the registry is down")
+  })
+})
+
+describe("S67 a signature rule never accepts everything", () => {
+  it("a zero, negative, fractional or NaN threshold and an empty allOf are refused as policy-invalid", () => {
+    const st = L.Statement.make({ statementType: "package", subject: { digest: "sha256:" + "ab".repeat(32) }, id: "x", version: "1" })
+    for (const require of [{ threshold: 0 }, { threshold: -1 }, { threshold: 1.5 }, { threshold: NaN }, { allOf: [] }] as never[])
+      expect(() => L.verifyStatement({ statement: st, signatures: [], policy: { id: "p", signers: [], require } })).toThrow(/threshold|leaf/)
   })
 })
