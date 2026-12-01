@@ -13,7 +13,7 @@ Lens: Cordis / DeepSeek Harness (revertible effects, one `ctx.effect` primitive,
 ## Where Bridger is already ahead
 
 - Failure is sticky and honest: BEH-BR-046 forbids claiming a failed finalizer's resource was released; BEH-BR-047 makes the acknowledgement of a leak a named, audited act (`leak-acknowledged` record, `Actor.system`) rather than a silent retry. Cordis has `FAILED` but no leak ledger.
-- A leaked slot stays reserved (BEH-BR-046 prose): a replacement cannot reacquire the same external resource. Cordis would simply re-run.
+- A leaked slot stays reserved (BEH-BR-046 prose): a replacement cannot reacquire the same external resource. In Cordis a failure stays on the fiber and withholds re-entry (paper §4.4); the paper does not model a failed inverse.
 - Shared state has a real independence contract: `ContributionRegistry` (BEH-BR-161-168) gives keyed uniqueness (BEH-BR-163), id reservation until removal completes (BEH-BR-164), hide-then-drain-then-revoke with a bounded drain (BEH-BR-167), revisioned views, and a `revocations` feed with gap-detectable `seq`. Cordis only offers "inverse is the author's problem".
 - Honest limits: BEH-BR-161 refuses to claim arbitrary mutations commute; BEH-BR-048 says removal does not compensate emissions. This is the paper's own stated threat, written as a requirement.
 - No ambient mutation after death: activation scopes are fresh per activation (BEH-BR-036, INV-BR-014), `ActivePlugin.report` "does nothing once the activation has ended" (BEH-BR-119), and a failed activation publishes nothing (BEH-BR-037). This approximates INACTIVE_EFFECT without a throwing primitive.
@@ -111,10 +111,28 @@ Cost/risk: Medium-high: partial finalizer state must be kept after the scope has
 
 Verification: fault injects a one-shot failure; retry succeeds and the plugin leaves `failed(cleanup)` without a `leak-acknowledged` record.
 
+## Resolution status (2026-11-22)
+
+Branch `spec/cleanup-report-03`; prototype suite 649/649 (622 when the work started), `verify-traceability.sh` 0 failures. Every finding is resolved; the cards above are the proposals, and this table is what was built.
+
+| Finding | Rec. | Status | As built |
+|---|---|---|---|
+| T1 | R1 | Resolved | `closeTimeout` (default 30 s). Effect cannot interrupt a finalizer (probed), so the close runs detached and only the wait is bounded; expiry ends the stop `failed(cleanup)` and claims no release. BEH-BR-107 amended: the overall shutdown limit still never interrupts, the per-scope limit records a failure. A plugin definition may override the bound (`closeTimeout`); the manifest override was replaced by it, since a manifest is data. |
+| T2 | R1 | Resolved | `Registry.revokeTimeout` (default 30 s) and `HoldRevoked.stuck`. The prototype had no `revocations` feed at all; BEH-BR-167's feed (`seq`, no notice without a revoked holder) is now implemented with it. |
+| T3 | R2 | Resolved | `causes` (LIFO, `label?`) on `CleanupError`, the failed snapshot entry and the `leak-acknowledged` error; `message` is the first. The `unmount` hook still carries one message. |
+| T4 | R3 | Resolved | `Runtime.acquire` and `PluginInspection.resources` (held, or release failed or unconfirmed). Opt-in: an empty list does not mean nothing is held. The prototype's `ActivePlugin` now has the specified scoped `report` (contribution, listener, resource); a listener is listed under `listeners` only. |
+| T5 | R4 | Resolved | `irreversible` resources appear in the leak record's `error.resources` and in inspection; BEH-BR-161 non-claim added; roadmap keeps `Plugin.compensate` as not planned. |
+| T6 | R5 | Resolved | BEH-BR-037 states emissions during build are not withheld; `Runtime.afterPublish` runs the queue in order after publication, never for a failed or stale build. |
+| T7 | R6 | Resolved | `Runtime.superseded` and `whenSuperseded`. No `Superseded` tag: any failure of a stale build is already discarded. |
+| T8 | R7 | Resolved | Rule stated in BEH-BR-164 and tested (holder drains before an earlier resource is released). |
+| T9 | — | Resolved (documented) | BEH-BR-166: plain references are not holds; no `freezeOnWithdraw` option. |
+| T10 | R8 | Resolved | `Host.retryCleanup`, the tenth operation (ledger, BEH-BR-071/072 tables, gate and audit as the others). It re-runs every finalizer of the activation's layers that failed, bare ones included; a timed-out close, or a finalizer on a hand-made scope, stays acknowledgement-only. When nothing is left the plugin becomes `disabled`, so nothing builds unattended. |
+
 ## Not checked / uncertainties
 
-- The prototype implements `ContributionRegistry` and `Scope.close`; I did not run the suite. Claims about unbounded `Scope.close` (host.ts:1620) and `Fiber.interruptAll` in registry `withdraw` come from reading, not execution. Whether Effect v4's `Scope.close` has an implicit bound is not verified.
-- I did not read 12 (shutdown) in detail; shutdown may already bound per-plugin close (BEH-BR-105 under "stays registered"). If it does, T1 narrows to non-shutdown stops.
-- Disposer idempotence and async disposers are delegated to Effect finalizers (run once, awaited); I assumed rather than verified Effect v4 semantics for finalizers added to an already closed scope.
-- BEH-BR-141/16 and 05 were searched, not fully read, for any rule withholding build-time emissions; T6 assumes none exists. The durable-bus outbox and event-store were not read beyond the grep hits.
-- Generator-style incremental registration (Cordis iterator effects) has no direct Bridger counterpart; `Layer` composition plus `ContributionRegistry.add` per scope covers it, and I judged no change needed.
+- Checked: `Scope.close` has no implicit bound and a timeout over it hangs on a hung finalizer (probe); a finalizer added to an already closed scope runs at once; several failing finalizers surface in LIFO order in the cause.
+- Checked: shutdown (12) bounded the whole shutdown only, never a single plugin's close; T1 stood as written. BEH-BR-107 was amended.
+- Checked: no rule withheld build-time emissions (05, 16); T6 stood.
+- The prototype was run: every change has a test and a mutation check (breaking the code failed the test).
+- Built as a recording `Layer.MemoMap` (a public Effect interface, no patch): `getOrElseMemoize` hands over each layer's entry scope and passes the map down, and `get` answers the lookups of child maps by building through it, so every layer's scope is recorded, nested and child-map layers included. Earlier attempts walked Effect's own memo map and found only one entry, because nested layers are built in child maps the parent does not reference; the public hooks close that gap. The memo map's own observer finalizers are excluded, since closing a closed scope does nothing. A nested scope made with `Scope.fork` on the layer scope is retried too. A finalizer on a scope made with `Scope.make` is the one case the host cannot detect: it is recorded as the closing finalizer, but running it again closes a closed scope, so the retry returns success without re-running the inner finalizer (found by test, pinned by a test, stated in BEH-BR-074 with what a plugin MUST do). A timed-out close stays unretryable. a retry also runs a release a second time, which Cordis forbids (at most once), so a kept release must be safe to repeat; `Plugin.compensate` stays unplanned; the per-plugin `closeTimeout` lives on the plugin definition, not the manifest.
+- Cordis comparisons were checked against the paper (arXiv 2608.25512): inertia (§4.4), the failure outcome that withholds re-entry (§4.4), awaiting `fiber.dispose()` with no bound (Algorithm, §5.1.3), recovery at most once (§5.1.1) and acquisition versus emission with withholding and compensation (§6.1) are stated there. `getEffects` and `INACTIVE_EFFECT` come from the Cordis fiber documentation, not the paper. One row was wrong and is corrected: Cordis does not "re-run" after a failure. The animated diagrams were re-read against the as-built behaviour: the close-timeout cards said the closing fiber is interrupted, which is wrong (a finalizer cannot be interrupted); they now say the wait ends and the close keeps running detached. `docs/improvement-reports/verify-report-03.py` now checks every phrase the cards rely on against the spec files and rejects the stale wording, so they cannot drift silently. The drawings are hand-authored by decision: generating four schematic cards from the spec would be a new tool, and the check already catches drift.

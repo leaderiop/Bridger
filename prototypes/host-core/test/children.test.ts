@@ -6,6 +6,7 @@ import { define, group, type AnyPlugin } from "../src/plugin.js"
 import { journal, type Journal } from "./fixtures.js"
 import { as, find, memorySink, run, scriptedGate, settleWriter, stateIn } from "./p4fixtures.js"
 import { drive, idle } from "./fixtures.js"
+import { errorOf } from "./p7fixtures.js"
 
 class Parent extends Context.Service<Parent, { readonly name: string }>()("example/Parent") {}
 class Feature extends Context.Service<Feature, { readonly on: boolean }>()("example/Feature") {}
@@ -284,6 +285,45 @@ describe("groups (BEH-BR-127, 128)", () => {
       expect(stop).toBeDefined()
       expect(ack).toMatchObject({ target: { id: "app/kid" }, causationId: stop!.recordId, before: { state: "failed" }, error: { _tag: "CleanupError" } })
       expect(ack!.actor).toMatchObject({ kind: "system" })
+    }), { sink })
+  })
+
+  it("report 03 R2 (BEH-BR-046, 047): every failing finalizer is reported, last acquired first, on the error, the snapshot and the leak record", async () => {
+    const { records, sink } = memorySink()
+    const bad = define({ id: "kid", requires: [] as const, provides: [] as const,
+      build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.die(new Error("first acquired"))).pipe(Effect.andThen(Effect.addFinalizer(() => Effect.die(new Error("last acquired")))))) as never }) as unknown as AnyPlugin
+    await run((host) => Effect.gen(function* () {
+      yield* host.install(bad, as()); yield* idle(host)
+      const exit = yield* Effect.exit(drive(host, host.remove("kid", as())))
+      const err = errorOf(exit)
+      expect(err._tag).toBe("CleanupError")
+      expect(err.message).toBe("last acquired")                                   // the first of causes, for older readers
+      expect(err.causes).toEqual([{ message: "last acquired" }, { message: "first acquired" }])
+      const p = (yield* host.snapshot).plugins[0]!
+      expect(p.state === "failed" && p.failure.causes).toEqual([{ message: "last acquired" }, { message: "first acquired" }])
+      void records
+    }), { sink })
+  })
+
+  it("report 03 R3, R4 (BEH-BR-119): Runtime.acquire lists a resource while held, names a failed release in causes, and carries irreversible into the leak record", async () => {
+    const { records, sink } = memorySink()
+    const kid = define({ id: "kid", requires: [] as const, provides: [] as const,
+      build: Layer.effectDiscard(Effect.gen(function* () {
+        const rt = yield* PluginRuntime
+        yield* rt.acquire("pool", Effect.succeed(1), () => Effect.void)
+        yield* rt.acquire("payment", Effect.succeed(2), () => Effect.die(new Error("refund failed")), { irreversible: true })
+      })) as never }) as unknown as AnyPlugin
+    const parent = define({ id: "app", requires: [] as const, provides: [] as const,
+      build: Layer.effectDiscard(Effect.gen(function* () { yield* (yield* PluginRuntime).install(kid) })) as never }) as unknown as AnyPlugin
+    await run((host) => Effect.gen(function* () {
+      yield* host.install(parent, as()); yield* idle(host)
+      const held = yield* host.inspect("app/kid")
+      expect(held.resources).toEqual([{ label: "pool", state: "held" }, { label: "payment", irreversible: true, state: "held" }])
+      yield* drive(host, host.remove("app", as())); yield* idle(host); yield* settleWriter
+      const stop = records.find((r) => r.operation === "system-stop" && r.target?.id === "app/kid" && r.error?._tag === "CleanupError")
+      expect((stop!.error as { causes?: unknown }).causes).toEqual([{ message: "refund failed", label: "payment" }])
+      const ack = records.find((r) => r.operation === "leak-acknowledged")
+      expect((ack!.error as { resources?: unknown }).resources).toEqual([{ label: "payment", irreversible: true, state: "release-failed" }])   // the pool was released and is not listed
     }), { sink })
   })
 

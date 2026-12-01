@@ -13,7 +13,7 @@
 //  - Children, realms, interception, optional dependencies and reconcile: phase P4 (RESULTS.md).
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import {
-  CleanupError, Conflict, DependencyCycle, DrainTimeout, DuplicatePlugin, DuplicateProvider, HostClosed,
+  CleanupError, type CleanupCause, Conflict, DependencyCycle, DrainTimeout, DuplicatePlugin, DuplicateProvider, HostClosed,
   InvalidDefinition, LeaseRevoked, LeaseTimeout, ReplaceRolledBack, SettleTimeout, ServiceUnavailable, UnknownPlugin, WouldDeadlock,
   ActivationFailed, PluginRemoved, type InstallError, ReplaceError, Superseded, ConfigInvalid, UnknownRealm, DuplicateRealm, IncompatibleContract, IncompatibleEngine, LoadFailed, ManifestMismatch, PlanStale, RealmInUse, ApplyRolledBack, PartialApply
 } from "./errors.js"
@@ -32,6 +32,7 @@ import {
 import type { AnyPlugin, InstallOptions, Interception, Keys, PluginAny, PluginHandle, ServicesOf } from "./plugin.js"
 import { Events, makeBus } from "./bus.js"
 import { ActivePlugin } from "./active.js"
+import { trackedMemo, type Retained as TrackedRetained, type TrackedMemo } from "./tracked-memo.js"
 import {
   AccessPolicy, CallLog, CallLogUnavailable, CapabilityDenied, CapabilityPolicy, ChildNotAllowed, PolicyMismatch, CurrentCall, CurrentCorrelation, CurrentPlugin,
   EntitlementView, InvalidCallEntry, PolicySeam, PrincipalReference, ResolutionRefused, consumerLabel, decideSafely, mint, refOf, retire,
@@ -68,7 +69,7 @@ export type PluginSnapshot = { readonly id: string; readonly realm: string; read
   | { readonly state: "starting"; readonly activation: number; readonly providerIds: ReadonlyArray<ProviderRef>; readonly loading?: boolean }
   | { readonly state: "active"; readonly activation: number; readonly providerIds: ReadonlyArray<ProviderRef>; readonly health: "healthy" | "degraded" | "unknown" }
   | { readonly state: "stopping"; readonly reason: string; readonly parked: boolean; readonly next?: "gone" }
-  | { readonly state: "failed"; readonly failure: { readonly phase: string; readonly message: string }; readonly missingServiceIds: ReadonlyArray<string> }
+  | { readonly state: "failed"; readonly failure: { readonly phase: string; readonly message: string; readonly causes?: ReadonlyArray<CleanupCause> }; readonly missingServiceIds: ReadonlyArray<string> }
   | { readonly state: "disabled"; readonly reason?: "refused-digest" }
 )
 export interface HostSnapshot {
@@ -114,6 +115,9 @@ export interface PluginInspection {
   readonly optional: ReadonlyArray<string>
   readonly whenAvailable: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; readonly running: boolean }>
   readonly contributions: ReadonlyArray<{ readonly registry: string; readonly id: string }>
+  readonly listeners: ReadonlyArray<{ readonly event: string; readonly priority: number }>
+  /** Report 03 R3, R4: resources acquired through `Runtime.acquire` that are held, or whose release failed or was not confirmed. Partial by design. */
+  readonly resources: ReadonlyArray<{ readonly label: string; readonly irreversible?: true; readonly state: "held" | "release-failed" }>
   readonly requires: ReadonlyArray<string>
   readonly provides: ReadonlyArray<string>
   readonly background: ReadonlyArray<{ readonly name: string; readonly policy: FailurePolicy; readonly restarts: number; readonly running: boolean }>
@@ -177,6 +181,8 @@ export interface Options {
   readonly buildTimeout?: number     // ms
   readonly staleFailureLimit?: number // consecutive discarded stale build failures that mark a build as flapping (default 3, BEH-BR-039)
   readonly drainTimeout?: number     // ms
+  /** BEH-BR-046 (report 03 R1): bound on closing one activation scope; default 30 s, "forever" only when declared. */
+  readonly closeTimeout?: number | "forever"
   readonly attribution?: AttributionOptions
   readonly auditTimeout?: number     // ms (default 10 s)
   readonly gateTimeout?: number      // ms (default 60 s)
@@ -222,6 +228,7 @@ const CurrentBuildSlot = Context.Reference<{ readonly release: Effect.Effect<unk
 const CurrentOwner = Context.Reference<{ readonly owner: string; readonly correlationId?: string } | undefined>("bridger/prototype/CurrentOwner", { defaultValue: () => undefined })
 
 /** Internal options of a reconcile entry action (BEH-BR-158, 201). */
+type Retained = TrackedRetained<CleanupCause>
 interface EntryAction {
   readonly causedBy?: string; readonly reached?: () => void
   readonly undoes?: string; readonly undo?: true                    // an atomic apply's undo action (BEH-BR-325)
@@ -264,10 +271,21 @@ interface Entry {
   reactive: Set<Fiber.Fiber<unknown, unknown>> // whenAvailable runs holding a lease on this plugin (BEH-BR-133)
   whenAvailable?: Array<{ name: string; keys: ReadonlyArray<string>; running: boolean }>
   contributions: Array<{ registry: string; id: string }>   // reported through ActivePlugin (BEH-BR-168)
+  listeners: Array<{ event: string; priority: number }>    // reported by the event bus (BEH-BR-119)
+  /** Resources acquired through `Runtime.acquire`: those not confirmed released stay listed (report 03 R3, R4). */
+  resources: Array<{ label: string; irreversible: boolean; state: "held" | "release-failed" }>
+  /** The releases that failed, kept so `retryCleanup` can run them again (report 03 R8). */
+  /** The finalizers of the last close that failed, kept so `retryCleanup` can run them again (report 03 R8); none when the close timed out. */
+  retained: Array<Retained>
+  tracked?: TrackedMemo
+  /** Effects queued by `Runtime.afterPublish` during the build; run once the activation is published, dropped otherwise (report 03 R5). */
+  afterPublish: Array<Effect.Effect<unknown, unknown>>
+  /** Completed when the build running for this entry can no longer publish (epoch bump); replaced at each build start (report 03 R6). */
+  stale: Deferred.Deferred<void>
   def: AnyPlugin
   state: PluginState
   cleanupFailed: boolean
-  failure?: { phase: string; message: string }
+  failure?: { phase: string; message: string; causes?: ReadonlyArray<CleanupCause> }
   stopReason?: string
   childRemoved?: boolean                      // a child of this activation was removed by its stop: the stop can no longer be aborted (BEH-BR-074)
   heldFailure?: string                        // a runtime-failure signal swallowed by a parked stop; replayed if the stop is aborted (BEH-BR-091)
@@ -315,6 +333,15 @@ const msg = (u: unknown): string => {
   return (m || (typeof tag === "string" ? tag : "")).split("\n")[0]!.slice(0, 200)
 }
 
+/** A release that failed, carrying the resource's label so the cause names it (report 03 R2, R3). */
+class LabelledRelease { constructor(readonly label: string, readonly cause: Cause.Cause<unknown>) {} }
+/** Every failure and defect of a closed scope's cause, in the order Effect ran the finalizers (last acquired first). */
+const causesOf = (cause: Cause.Cause<unknown>): ReadonlyArray<CleanupCause> => {
+  const out = cause.reasons.flatMap((r): ReadonlyArray<CleanupCause> => r._tag === "Fail" ? [{ message: msg(r.error) }]
+    : r._tag === "Die" ? [r.defect instanceof LabelledRelease ? { message: msg(Cause.squash(r.defect.cause)), label: r.defect.label } : { message: msg(r.defect) }] : [])
+  return out.length > 0 ? out : [{ message: msg(Cause.squash(cause)) }]
+}
+
 export const make = (options: Options = {}) => makeWith(options, immediate)
 
 export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen(function* () {
@@ -346,6 +373,28 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   const staleFailureLimit = options.staleFailureLimit ?? 3
   const handoffTimeout = options.handoffTimeout ?? 5_000
   const defaultDrain = options.drainTimeout ?? 30_000
+  const closeTimeout = options.closeTimeout ?? 30_000
+  /**
+   * Closes an activation scope under `closeTimeout` (BEH-BR-046). Effect finalizers cannot be interrupted, so the close runs
+   * detached and only the wait is bounded: on expiry the exit is a failure that claims no release (BEH-BR-107).
+   */
+  const boundedDetached = <A, E>(effect: Effect.Effect<A, E>, limit: number | "forever" = closeTimeout): Effect.Effect<Exit.Exit<A, E> | undefined> => limit === "forever"
+    ? Effect.exit(effect)
+    : Effect.gen(function* () {
+      const fiber = yield* Effect.forkDetach(effect, { startImmediately: true })
+      return yield* Fiber.await(fiber).pipe(Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.succeed(undefined) }))
+    })
+  /** The plugin's own `closeTimeout` wins over the host's (BEH-BR-046). */
+  /** With `keep`, a finalizer that fails is kept for `retryCleanup`; none are when the close timed out, since a finalizer is still running. */
+  const closeScope = (scope: Scope.Closeable, limit: number | "forever" = closeTimeout, keep?: { sink: Array<Retained>; tracked: TrackedMemo | undefined }): Effect.Effect<Exit.Exit<void, never>> => {
+    const live = { open: true }
+    keep?.tracked?.capture(keep.sink, live, (cause) => causesOf(cause)[0]!)
+    return boundedDetached(Scope.close(scope, Exit.void), limit).pipe(
+      Effect.map((done) => {
+        if (done === undefined) { live.open = false; keep?.sink.splice(0) }
+        return done ?? Exit.die(new Error(`close timed out after ${limit} ms; a finalizer is still running and no release is claimed`))
+      }))
+  }
 
   const entries = new Map<string, Entry>()
   const flights = new Map<string, Flight>()      // operator operations in flight, per plugin (BEH-BR-072)
@@ -1018,7 +1067,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       if (yield* refusedStart(e)) { changed = true; continue }
       e.providers = new Map(e.def.requires.map((k) => [sid(k), Option.getOrThrow(activeProvider(sid(k), e.realm)).id]))
       e.capturedActs = new Map([...new Set(e.providers.values())].flatMap((id) => { const a = entries.get(id)?.activation; return a === undefined ? [] : [[id, a] as [string, number]] }))
-      e.state = "starting"; e.heldFailure = undefined; e.childRemoved = false; e.epoch++; e.activation = ++activationSeq; e.buildBegun = false; changed = true
+      e.state = "starting"; e.heldFailure = undefined; e.childRemoved = false; e.epoch++; Deferred.doneUnsafe(e.stale, Exit.void); e.activation = ++activationSeq; e.buildBegun = false; changed = true
       e.cause = e.wakeCause ?? (yield* CurrentCause); e.wakeCause = undefined
       retire(e.principal)
       e.principal = mint({ id: e.pluginId, realm: e.realm, ...defRef(e.def), revision: revision + 1 })   // BEH-BR-257
@@ -1103,10 +1152,15 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     ctx = Context.add(ctx, PluginConfig, { value: cfg, current: SubscriptionRef.get(configRef), changes: SubscriptionRef.changes(configRef) })
     e.background = []; e.whenAvailable = []
     const scope = yield* Scope.fork(pluginsScope, "sequential")
+    let ended = false
+    yield* Scope.addFinalizer(scope, Effect.sync(() => { ended = true }))   // registered first, so it runs last
     ctx = Context.add(ctx, PluginRuntime, runtimeFor(e, epoch, scope))
-    const memo = yield* Layer.makeMemoMap                       // fresh per activation (BEH-BR-036)
+    const tracked = trackedMemo()                              // fresh per activation (BEH-BR-036); records the layers' scopes for retryCleanup
+    const memo = tracked.memo
+    e.tracked = tracked
     yield* emit({ type: "build-started" }, e.id)
     const startedAt = yield* Clock.currentTimeMillis
+    e.afterPublish = []; e.stale = yield* Deferred.make<void>()
     // The build slot covers the build only: discarding an activation (below) may wait for its children's builds.
     const exit = yield* Layer.buildWithMemoMap(e.def.build, memo, scope).pipe(
       Effect.provideContext(ctx),
@@ -1121,8 +1175,22 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       // Helpers called inside the activation report ownership through ActivePlugin (BEH-BR-163, 168, 174).
       Effect.provideService(ActivePlugin, Option.some({
         pluginId: e.pluginId, realm: e.realm,
-        contributed: (registry: string, id: string) => { e.contributions.push({ registry, id }) },
-        withdrawn: (registry: string, id: string) => { e.contributions = e.contributions.filter((c) => c.registry !== registry || c.id !== id) },
+        report: (r) => Effect.suspend(() => {
+          if (ended) return Effect.void                            // does nothing once the activation has ended (BEH-BR-119)
+          if (r.kind === "contribution") {
+            e.contributions.push({ registry: r.registry, id: r.id })
+            return Effect.addFinalizer(() => Effect.sync(() => { const i = e.contributions.findIndex((c) => c.registry === r.registry && c.id === r.id); if (i >= 0) e.contributions.splice(i, 1) }))
+          }
+          if (r.kind === "listener") {
+            const l = { event: r.event, priority: r.priority }
+            e.listeners.push(l)
+            return Effect.addFinalizer(() => Effect.sync(() => { const i = e.listeners.indexOf(l); if (i >= 0) e.listeners.splice(i, 1) }))
+          }
+          const res = { label: r.label, irreversible: r.irreversible === true, state: "held" as const } as Entry["resources"][number]
+          e.resources.push(res)
+          // A resource whose release failed stays listed after the scope has closed (BEH-BR-119).
+          return Effect.addFinalizer(() => Effect.sync(() => { if (res.state === "held") { const i = e.resources.indexOf(res); if (i >= 0) e.resources.splice(i, 1) } }))
+        }),
         revoked: (generation: string, leases: number) => { Effect.runFork(emit({ type: "lease-revoked", leases, generation }, e.id)) }
       })),
       Effect.timeoutOrElse({ duration: buildTimeout, orElse: () => Effect.fail(new Error("build timeout")) }),
@@ -1164,6 +1232,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const durationMs = (yield* Clock.currentTimeMillis) - startedAt
     e.lastBuildMs = durationMs
     let discard = false
+    let published = false
     yield* locked(Effect.gen(function* () {
       const outcome = Exit.isSuccess(exit) ? "success" as const : Cause.hasInterruptsOnly(exit.cause) ? "interrupted" as const : "failure" as const
       const stale = e.epoch !== epoch || e.state !== "starting"
@@ -1206,12 +1275,20 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       if (e.heldEvent) yield* deliverHeld(e)
       if (e.lazy?.def.idle !== undefined) yield* Effect.forkIn(idleLoop(e, epoch), scope)
       if (e.def.health) { e.restartHealth = Effect.suspend(() => Effect.forkIn(healthLoop(e, epoch, ctx), scope).pipe(Effect.tap((f) => Effect.sync(() => { e.healthFiber = f })), Effect.asVoid)); e.healthFiber = yield* Effect.forkIn(healthLoop(e, epoch, ctx), scope) }
+      published = true
       yield* settle
     }))
+    // Report 03 R5: queued emissions run after the revision that published, in order, outside the lock; a failure is logged, never undoes the publication.
+    const queued = e.afterPublish; e.afterPublish = []
+    if (published) for (const q of queued) {
+      if (e.epoch !== epoch || e.state !== "active") break
+      const r = yield* Effect.exit(q.pipe(Effect.timeoutOrElse({ duration: buildTimeout, orElse: () => Effect.fail(new Error("afterPublish timeout")) })))
+      if (Exit.isFailure(r)) yield* Effect.logWarning(`afterPublish of ${e.id} failed: ${msg(Cause.squash(r.cause))}`)
+    }
     if (discard) {
       // Children mounted by a discarded activation are removed before its scope closes (BEH-BR-121, 128).
       yield* unmountChildren(e)
-      yield* Scope.close(scope, Exit.void)
+      yield* closeScope(scope, e.def.closeTimeout)
       retire(e.principal); e.captures = []
     }
   })
@@ -1262,6 +1339,24 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       yield* Effect.forkIn(supervised, scope)
     }),
     reportFailure: (cause) => failRuntime(e, epoch, msg(Cause.squash(cause))),
+    // Report 03 R6 (BEH-BR-039): true once this activation's build can no longer publish; cooperative, the host interrupts nothing.
+    superseded: Effect.sync(() => e.epoch !== epoch || e.state !== "starting"),
+    whenSuperseded: Effect.suspend(() => e.epoch !== epoch ? Effect.void : Deferred.await(e.stale)),
+    // Report 03 R5 (BEH-BR-037): queued during the build, run after publication, dropped for a failed or stale build; once published, runs at once.
+    afterPublish: (effect) => Effect.suspend(() => e.state === "active" && e.epoch === epoch ? effect.pipe(Effect.exit, Effect.asVoid) : Effect.sync(() => { if (e.state === "starting" && e.epoch === epoch) e.afterPublish.push(effect) })),
+    // Report 03 R3: a thin wrapper over acquireRelease that names the resource; optional, so absence from the list is not "nothing held".
+    acquire: (label, acquire, release, o) => Effect.acquireRelease(
+      Effect.tap(acquire, () => Effect.gen(function* () {
+        const active = yield* ActivePlugin
+        if (Option.isSome(active)) yield* active.value.report({ kind: "resource", label, irreversible: o?.irreversible === true })
+      })),
+      (a) => Effect.suspend(() => release(a)).pipe(Effect.matchCauseEffect({
+        onSuccess: () => Effect.sync(() => { const i = e.resources.findIndex((r) => r.label === label); if (i >= 0) e.resources.splice(i, 1) }),
+        onFailure: (cause) => Effect.sync(() => {
+          const r = e.resources.find((x) => x.label === label); if (r) r.state = "release-failed"
+        }).pipe(Effect.andThen(Effect.die(new LabelledRelease(label, cause))))
+      }))
+    ),
 
     // ---- children (BEH-BR-121–126)
     install: (child, o = {}) => Effect.gen(function* () {
@@ -1563,7 +1658,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       if (err instanceof CleanupError) {
         // A dependent's cleanup failure is its own (failed, phase cleanup); the provider's stop continues (BEH-BR-046).
         opts.hooks?.cleanupFailed?.(d.id, err.message)
-        const error = { _tag: "CleanupError", message: err.message }
+        const error = { _tag: "CleanupError", message: err.message, ...(err.causes ? { causes: err.causes } : {}) }
         const stopRecord = yield* locked(Effect.gen(function* () { yield* commit; return yield* systemRecord("system-stop", d, yield* CurrentCause, error) }))
         // A child outside shutdown is unregistered by the system acknowledgement; under shutdown it stays `failed` (BEH-BR-121, 047).
         if (isChild && !closing && !closed) yield* acknowledgeLeak(d, error, stopRecord)
@@ -1580,7 +1675,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     }
     if (isChild && d.state === "failed" && d.cleanupFailed) {
       // Met already failed (cleanup): no stop of its own. Shutdown leaves it registered; otherwise the system acknowledges it (BEH-BR-047, 121).
-      if (!closing && !closed) yield* acknowledgeLeak(d, { _tag: "CleanupError", message: d.failure?.message ?? "" }, yield* CurrentCause)
+      if (!closing && !closed) yield* acknowledgeLeak(d, { _tag: "CleanupError", message: d.failure?.message ?? "", ...(d.failure?.causes ? { causes: d.failure.causes } : {}) }, yield* CurrentCause)
       return
     }
     if (isChild) { yield* unregister(d); opts.hooks?.stopped?.(d.id); return }
@@ -1607,11 +1702,12 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     if (entries.get(d.id) !== d) return
     const before = { state: "failed", revision, ...defRef(d.def) }
     entries.delete(d.id); flights.delete(d.id)
+    const unreleased = d.resources.map((r) => ({ label: r.label, ...(r.irreversible ? { irreversible: true as const } : {}), state: r.state }))
     yield* Effect.logWarning(`leak recorded for ${d.pluginId} (realm ${d.realm}) acknowledged by the system: ${error.message}`)
     yield* emit({ type: "plugin-removed" }, d.id)
     yield* commit
     if (writer) yield* writer.enqueue({ actor: Actor.system, correlationId: causationId ?? (yield* ids.next), operation: "leak-acknowledged", phase: "system",
-      target: { id: d.pluginId, realm: d.realm }, before, error, ...(causationId ? { causationId } : {}) } as Draft)
+      target: { id: d.pluginId, realm: d.realm }, before, error: { ...error, ...(unreleased.length ? { resources: unreleased } : {}) }, ...(causationId ? { causationId } : {}) } as Draft)
   }))
   /** A removal has settled when the child is gone, or left `failed` (cleanup) by a shutdown that does not acknowledge it (BEH-BR-121). */
   const childSettled = (c: Entry) => entries.get(c.id) !== c || (c.state === "failed" && !!c.cleanupFailed)
@@ -1653,7 +1749,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     if (e.state === "starting") {
       const b = e.build
       // Parked in "stopping" (not "waiting") so that no other settle starts a second build meanwhile.
-      const begun = yield* locked(Effect.sync(() => { e.epoch++; e.state = "stopping"; e.stopReason = reason; e.stepRunning = true; return !!e.buildBegun }))
+      const begun = yield* locked(Effect.sync(() => { e.epoch++; e.state = "stopping"; e.stopReason = reason; e.stepRunning = true; Deferred.doneUnsafe(e.stale, Exit.void); return !!e.buildBegun }))
       // A begun build settles uninterrupted (BEH-BR-039); one still waiting for a slot is cancelled (BEH-BR-034).
       if (begun && e.heldEvent) e.heldUntilSettled = true
       // A cascade waits for the dependent's running build under its own drain limit: an operator call without `force`
@@ -1734,19 +1830,23 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     }
     // Close the scope; a finalizer that fails leaves failed(cleanup) (BEH-BR-046).
     const scope = e.scope
-    const closeExit = scope ? yield* Effect.exit(Scope.close(scope, Exit.void)) : Exit.void
+    const kept: Array<Retained> = []
+    const closeExit = scope ? yield* closeScope(scope, e.def.closeTimeout, { sink: kept, tracked: e.tracked }) : Exit.void
+    e.tracked = undefined
     retire(e.principal)                                        // retirement follows the finalizers (BEH-BR-257)
     e.captures = []
     yield* locked(Effect.gen(function* () {
       e.scope = undefined; e.services = undefined; e.providers = new Map(); e.health = undefined
+      e.retained = Exit.isFailure(closeExit) ? kept : []
       if (Exit.isFailure(closeExit)) {
         e.state = "failed"; e.cleanupFailed = true
         // A runtime failure whose close fails ends in phase cleanup; the message records the stop (BEH-BR-094).
-        e.failure = { phase: "cleanup", message: (reason === "runtime-failure" ? "during runtime failure: " : "") + msg(Cause.squash(closeExit.cause)) }
+        const causes = causesOf(closeExit.cause)
+        e.failure = { phase: "cleanup", message: (reason === "runtime-failure" ? "during runtime failure: " : "") + causes[0]!.message, causes }
       } else opts.land?.(e)
       yield* commit
     }))
-    if (Exit.isFailure(closeExit)) return yield* Effect.fail(new CleanupError({ id: e.pluginId, realm: e.realm, message: msg(Cause.squash(closeExit.cause)) }))
+    if (Exit.isFailure(closeExit)) return yield* Effect.fail(new CleanupError({ id: e.pluginId, realm: e.realm, message: causesOf(closeExit.cause)[0]!.message, causes: causesOf(closeExit.cause) }))
     if (cascadeFrom === undefined) opts.hooks?.stopped?.(id)
     return true
     }).pipe(Effect.ensuring(Effect.sync(() => { e.stepRunning = false })))
@@ -2178,7 +2278,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   }
   const newEntry = (def: AnyPlugin, ident: Ident, o: { readonly disabled?: boolean; readonly config?: unknown; readonly intercept?: Entry["intercept"]; readonly owner?: string; readonly mandatoryChain?: ReadonlyArray<MandatoryInterception>; readonly allowChildren?: boolean }): Entry => ({
     id: ident.key, pluginId: ident.id, realm: ident.realm, ...(ident.parentKey !== undefined ? { parentKey: ident.parentKey } : {}),
-    intercept: o.intercept ?? { inherited: [], own: [] }, reactive: new Set(), contributions: [], ...(o.owner !== undefined ? { owner: o.owner } : {}),
+    intercept: o.intercept ?? { inherited: [], own: [] }, reactive: new Set(), contributions: [], listeners: [], resources: [], retained: [], afterPublish: [], stale: Effect.runSync(Deferred.make<void>()), ...(o.owner !== undefined ? { owner: o.owner } : {}),
     def, state: o.disabled ? "disabled" : "waiting", cleanupFailed: false, providers: new Map(), capturedActs: new Map(), leases: 0, holders: new Set(), epoch: 0, order: order++,
     stepRunning: false, parkedSystem: false, buildSeq: 0, ...(o.config !== undefined ? { override: { raw: o.config } } : {}),
     mandatoryChain: o.mandatoryChain ?? [], allowChildren: o.allowChildren ?? true, captures: []
@@ -2386,6 +2486,40 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         // A signal swallowed while the stop was parked starts its failure transition now, in a later revision (BEH-BR-091).
         for (const d of [e, ...parkedDependents]) if (d.heldFailure !== undefined) { const m = d.heldFailure; d.heldFailure = undefined; yield* failRuntime(d, d.epoch, m) }
         return { value: undefined }
+      }))
+    })
+  }
+
+  /**
+   * Report 03 R8: runs again the releases of a `failed(cleanup)` plugin that failed, each bounded by `closeTimeout`. Only releases
+   * acquired through `Runtime.acquire` are kept for it; a failure with no kept release (a bare finalizer, a close that timed out)
+   * can be acknowledged by `remove`, never retried. When nothing is left the plugin becomes `disabled`, so no build runs unattended.
+   */
+  const retryCleanup = (ref: PluginRef, opts: OperationOptions = {}) => {
+    const id = refKey(ref)
+    return mutating<void, UnknownPlugin | DuplicatePlugin | Conflict | CleanupError>({
+      operation: "retryCleanup", target: toRef(ref), options: opts, validate: legalEarly(id, "retryCleanup"),
+      linearize: (call) => immediate(call, Effect.gen(function* () {
+        const flight = flights.get(id)
+        if (flight) return yield* Effect.fail(new Conflict({ id, pending: flight.op }))              // BEH-BR-072: the operation in flight
+        yield* legal(id, "retryCleanup")
+        const e = entries.get(id)!
+        const causes = e.failure?.causes ?? [{ message: e.failure?.message ?? "" }]
+        // Each kept finalizer runs again, bounded. A failure with none kept (a close that timed out) stays acknowledgement-only.
+        const again: Array<Retained> = []
+        for (const k of e.retained) {
+          const done = yield* boundedDetached(k.run)
+          if (done !== undefined && Exit.isSuccess(done)) { if (k.cause.label !== undefined) { const i = e.resources.findIndex((r) => r.label === k.cause.label); if (i >= 0) e.resources.splice(i, 1) } }
+          else again.push({ run: k.run, cause: done === undefined ? { ...k.cause, message: `finalizer still running after ${closeTimeout} ms` } : causesOf(done.cause)[0]! })
+        }
+        const remaining: ReadonlyArray<CleanupCause> = e.retained.length === 0 ? causes : again.map((x) => x.cause)
+        e.retained = again
+        if (remaining.length === 0) {
+          yield* locked(Effect.gen(function* () { e.cleanupFailed = false; e.failure = undefined; e.disabledReason = undefined; e.state = "disabled"; yield* commit }))
+          return { value: undefined }
+        }
+        yield* locked(Effect.gen(function* () { e.failure = { phase: "cleanup", message: remaining[0]!.message, causes: remaining }; yield* commit }))
+        return yield* Effect.fail(new CleanupError({ id: e.pluginId, realm: e.realm, message: remaining[0]!.message, causes: remaining }))
       }))
     })
   }
@@ -3014,7 +3148,9 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     return {
       id: e.pluginId, realm: e.realm, state: e.state, requires: e.def.requires.map(sid), provides: e.def.provides.map(sid),
       optional: (e.def.optional ?? []).map(sid), whenAvailable: (e.whenAvailable ?? []).map((w) => ({ ...w })),   // BEH-BR-135
-      contributions: e.contributions.map((c) => ({ ...c })),                                                       // BEH-BR-168
+      contributions: e.contributions.map((c) => ({ ...c })),
+      listeners: e.listeners.map((l) => ({ ...l })),
+      resources: e.resources.map((r) => ({ label: r.label, ...(r.irreversible ? { irreversible: true as const } : {}), state: r.state })),                                                       // BEH-BR-168
       background: (e.background ?? []).map((b) => ({ ...b })), leases: e.leases,
       interceptions: interceptionsOf(e),
       ...(e.lastBuildMs !== undefined ? { lastBuildMs: e.lastBuildMs } : {}),
@@ -3111,7 +3247,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   }))
 
   return {
-    install, remove, replace, retry, reconfigure, restart, disable, enable, abort, acknowledgeAuditDegraded, defineRealm, reconcile, plan, wake, declaredContributions, link,
+    install, remove, replace, retry, reconfigure, restart, disable, enable, abort, retryCleanup, acknowledgeAuditDegraded, defineRealm, reconcile, plan, wake, declaredContributions, link,
     use, useAll, lease, awaitIdle, awaitSettled, inspect, shutdown,
     snapshot: Effect.sync(snapshotOf),
     /** Read-only; available after close, when it reports records flushed after the CloseReport (CCR-BR-014). */
