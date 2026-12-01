@@ -87,7 +87,7 @@ describe("ContributionRegistry (behaviour 19)", () => {
   })))
 
   it("BEH-BR-163, 168: contributions added inside an activation are owned by that plugin in inspect — names and ids only", async () => {
-    const Ping = Event.make<[], void>()("ops/ping")
+    const Ping = Event.make<[], void>()("ops/ping", { mode: "emit" })
     await run((host) => Effect.gen(function* () {
       const contributor: AnyPlugin = {
         id: "pages", requires: [Routes, Events], provides: [],
@@ -101,7 +101,7 @@ describe("ContributionRegistry (behaviour 19)", () => {
       yield* idle(host)
       const i = yield* host.inspect("pages")
       expect(i.contributions.map((c) => c.registry)).toEqual(["routes"])          // a listener is reported as `listener` only (BEH-BR-119)
-      expect(i.listeners).toEqual([{ event: "ops/ping", priority: 0 }])
+      expect(i.listeners).toEqual([{ event: "ops/ping", id: expect.any(String), priority: 0, dropped: 0 }])
       expect(i.contributions[0]!.id).toBe("pages/home")
       expect(JSON.stringify(i)).not.toContain("route-value-secret")             // the value is never reported
       yield* drive(host, host.restart("pages", as()))

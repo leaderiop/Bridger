@@ -115,7 +115,7 @@ export interface PluginInspection {
   readonly optional: ReadonlyArray<string>
   readonly whenAvailable: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; readonly running: boolean }>
   readonly contributions: ReadonlyArray<{ readonly registry: string; readonly id: string }>
-  readonly listeners: ReadonlyArray<{ readonly event: string; readonly priority: number }>
+  readonly listeners: ReadonlyArray<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** Report 03 R3, R4: resources acquired through `Runtime.acquire` that are held, or whose release failed or was not confirmed. Partial by design. */
   readonly resources: ReadonlyArray<{ readonly label: string; readonly irreversible?: true; readonly state: "held" | "release-failed" }>
   readonly requires: ReadonlyArray<string>
@@ -181,6 +181,10 @@ export interface Options {
   readonly buildTimeout?: number     // ms
   readonly staleFailureLimit?: number // consecutive discarded stale build failures that mark a build as flapping (default 3, BEH-BR-039)
   readonly drainTimeout?: number     // ms
+  /** BEH-BR-141, 142 (report 04 R4): default bound on one listener's invocations in flight, and on `parallel` fan-out; default 64. */
+  readonly listenerConcurrency?: number
+  /** BEH-BR-144 (report 04 R4): the deepest nest of listener re-dispatches before a defect; default 16. */
+  readonly emitDepthCap?: number
   /** BEH-BR-046 (report 03 R1): bound on closing one activation scope; default 30 s, "forever" only when declared. */
   readonly closeTimeout?: number | "forever"
   readonly attribution?: AttributionOptions
@@ -271,7 +275,7 @@ interface Entry {
   reactive: Set<Fiber.Fiber<unknown, unknown>> // whenAvailable runs holding a lease on this plugin (BEH-BR-133)
   whenAvailable?: Array<{ name: string; keys: ReadonlyArray<string>; running: boolean }>
   contributions: Array<{ registry: string; id: string }>   // reported through ActivePlugin (BEH-BR-168)
-  listeners: Array<{ event: string; priority: number }>    // reported by the event bus (BEH-BR-119)
+  listeners: Array<{ event: string; id: string; priority: number }>    // reported by the event bus (BEH-BR-119)
   /** Resources acquired through `Runtime.acquire`: those not confirmed released stay listed (report 03 R3, R4). */
   resources: Array<{ label: string; irreversible: boolean; state: "held" | "release-failed" }>
   /** The releases that failed, kept so `retryCleanup` can run them again (report 03 R8). */
@@ -588,7 +592,9 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   // Bridger.Events is a base service of the default realm (BEH-BR-137, 147); its listener fibers belong to the host.
   // The bus is made before the ports are read; access and the OnEvent hook are bound late (round 2).
   const bus = makeBus({ drainTimeout: options.drainTimeout ?? 30_000, supervisor: hostScope,
-    onListenerFailed: (event, message) => emit({ type: "listener-failed", event, message }),
+    onListenerFailed: ({ pluginId, ...o }) => emit({ type: "listener-failed", ...o }, pluginId),
+    onListenerOverflow: ({ pluginId, ...o }) => emit({ type: "listener-overflow", ...o }, pluginId),
+    ...(options.listenerConcurrency !== undefined ? { listenerConcurrency: options.listenerConcurrency } : {}), ...(options.emitDepthCap !== undefined ? { emitDepthCap: options.emitDepthCap } : {}),
     onListenerRun: (k: string, d: 1 | -1) => { const n = (listenerRuns.get(k) ?? 0) + d; if (n > 0) listenerRuns.set(k, n); else listenerRuns.delete(k) },
     get access() { return busHooks.access }, onDispatch: (id, args, ann) => busHooks.onDispatch ? busHooks.onDispatch(id, args, ann) : Effect.void } as Parameters<typeof makeBus>[0])
   if (!base.has(sid(Events))) base.set(sid(Events), { key: Events, service: bus })
@@ -1182,7 +1188,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
             return Effect.addFinalizer(() => Effect.sync(() => { const i = e.contributions.findIndex((c) => c.registry === r.registry && c.id === r.id); if (i >= 0) e.contributions.splice(i, 1) }))
           }
           if (r.kind === "listener") {
-            const l = { event: r.event, priority: r.priority }
+            const l = { event: r.event, id: r.id, priority: r.priority }
             e.listeners.push(l)
             return Effect.addFinalizer(() => Effect.sync(() => { const i = e.listeners.indexOf(l); if (i >= 0) e.listeners.splice(i, 1) }))
           }
@@ -3149,7 +3155,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       id: e.pluginId, realm: e.realm, state: e.state, requires: e.def.requires.map(sid), provides: e.def.provides.map(sid),
       optional: (e.def.optional ?? []).map(sid), whenAvailable: (e.whenAvailable ?? []).map((w) => ({ ...w })),   // BEH-BR-135
       contributions: e.contributions.map((c) => ({ ...c })),
-      listeners: e.listeners.map((l) => ({ ...l })),
+      listeners: e.listeners.map((l) => ({ ...l, dropped: bus.droppedOf(l.event, l.id) })),
       resources: e.resources.map((r) => ({ label: r.label, ...(r.irreversible ? { irreversible: true as const } : {}), state: r.state })),                                                       // BEH-BR-168
       background: (e.background ?? []).map((b) => ({ ...b })), leases: e.leases,
       interceptions: interceptionsOf(e),
