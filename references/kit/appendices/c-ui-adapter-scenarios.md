@@ -31,7 +31,7 @@ host to its client (the interface of `prototypes/host-core/src/adapter.ts`:
 `snapshot`, `changes`, `pluginState`, `isAvailable`, `use`, `dispose`). The
 prototype's framework-neutral client (`test/adapter-conformance.test.ts`) and
 the Effect UI adapter (`src/effect-ui.ts`, assembled from its exports in
-`test/effect-ui.test.ts`: the `HostSnapshots` query, `use` and the selectors)
+`test/effect-ui.test.ts`: the `HostSnapshots` query, `client.use` and the selectors)
 pass all ten. Removing the client's disposal check, or its subscription to the
 host, fails scenarios A9, A2, A3, A6, A7 and A8; closing the `HostSnapshots`
 stream after its first element fails A2, A3, A8 and the component test.

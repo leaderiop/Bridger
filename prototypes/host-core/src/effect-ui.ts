@@ -49,9 +49,8 @@ export class HostSnapshots extends Query.StreamService<HostSnapshots>()("bridger
     client.changes.pipe(Stream.filter(Option.isSome), Stream.map((o) => toSnapshot(o.value)))))
 }
 
-/** A call for a Command's body: a leased `host.use` (EFFECT-UI-API §3). The app's own `Command.Service` wraps it and maps the result to its message. */
-export const use = <S, A, E>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E>) =>
-  Effect.flatMap(Effect.service(BridgerHost), ({ client }) => client.use(key, run))
+/** The client a Command's or Query's layer reads once when it is built; its `use` is a leased `host.use` (EFFECT-UI-API §3). */
+export const client: Effect.Effect<Client, never, BridgerHost> = Effect.map(Effect.service(BridgerHost), (b) => b.client)
 
 type Observed = Option.Option<Snapshot> | AsyncResult.AsyncResult<Snapshot, never>
 const latest = (s: Observed): Option.Option<Snapshot> => Option.isOption(s) ? s : AsyncResult.value(s)
@@ -64,5 +63,5 @@ export const isAvailable = (snapshot: Observed, serviceId: string): boolean => O
 /** Everything a component needs: the host, the snapshot query and the query cache. */
 export const provide = <E>(bridger: Layer.Layer<BridgerHost, E>) => HostSnapshots.layer.pipe(Layer.provideMerge(bridger), Layer.merge(Query.layer()))
 
-export const BridgerEffectUi = { layer, layerOver, provide, HostSnapshots, use, Snapshot, Host: BridgerHost, pluginState, isAvailable } as const
+export const BridgerEffectUi = { layer, layerOver, provide, HostSnapshots, client, Snapshot, Host: BridgerHost, pluginState, isAvailable } as const
 export type { PluginStateName }

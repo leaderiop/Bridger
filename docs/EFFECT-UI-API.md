@@ -49,7 +49,7 @@ flowchart LR
 | `BridgerEffectUi.layerOver(host)` | A Layer over a host the application owns. It observes and calls that host, and never installs into it or shuts it down. |
 | `BridgerEffectUi.provide(bridger)` | Adds `HostSnapshots.layer` and the query cache (`Query.layer()`) to either Layer. |
 | `HostSnapshots` | A `Query.StreamService` over `Host.changes` that yields data-only `Snapshot`s. All watchers share one open stream. |
-| `BridgerEffectUi.use(key, run)` | Runs a leased call for the body of a `Command.Service`. |
+| `BridgerEffectUi.client` | The host's client, read once by a `Command.Service` or `Query.Service` layer when it is built. Its `use(key, run)` is a leased call for the body. |
 | `Snapshot` | The Schema of what a component reads about the host. |
 | `pluginState(result, id)`, `isAvailable(result, serviceId)` | Pure selectors that take the query's `AsyncResult` or an `Option`. |
 
@@ -104,16 +104,15 @@ const AuditPanelDef = Html.component({
 ```ts
 import { Command } from "@effect/ui"
 import { Effect } from "effect"
-import { BridgerEffectUi, BridgerHost } from "@bridger/effect-ui"
+import { BridgerEffectUi } from "@bridger/effect-ui"
 import { Audit } from "./plugins"
 
 export class RecordAudit extends Command.Service<RecordAudit>()("audit/RecordAudit", {
   args: { event: Schema.String },
   success: AuditPanelMessage
 }) {
-  static readonly layer = this.toLayer(Effect.map(Effect.service(BridgerHost), (bridger) => ({ event }) =>
-    BridgerEffectUi.use(Audit, (audit) => audit.record(event)).pipe(
-      Effect.provideService(BridgerHost, bridger),
+  static readonly layer = this.toLayer(Effect.map(BridgerEffectUi.client, (bridger) => ({ event }) =>
+    bridger.use(Audit, (audit) => audit.record(event)).pipe(
       Effect.match({
         onSuccess: () => AuditPanelMessage.SucceededRecordAudit(),
         onFailure: (error) => AuditPanelMessage.FailedRecordAudit({ reason: error._tag })
@@ -125,9 +124,12 @@ export class RecordAudit extends Command.Service<RecordAudit>()("audit/RecordAud
 `use` has this signature:
 
 ```ts
-use<S, A, E>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E>):
-  Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout | HostClosed, BridgerHost>
+client: Effect.Effect<Client, never, BridgerHost>
+client.use<S, A, E>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E>):
+  Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout | HostClosed>
 ```
+
+The layer reads the client once. The body needs no `BridgerHost` and provides nothing again on each run.
 
 Each run leases the provider that is available at that moment. It releases the lease only after the callback and its finalizers settle, and it never captures a plugin service when the Command is defined. A typed failure becomes a Message through `Effect.match`. A body that leaves a typed error is an unmatched Command, which `$.run` rejects. Defects stay on Effect UI's failure path, where the child's `onFailure` or `fallback` takes them. Interruption is not turned into a failure Message.
 
@@ -225,4 +227,4 @@ Effect UI's test kinds map onto the adapter as follows. A **Story** drives `upda
 - `Component.provide` with a host Layer that fails: the `onFailure` Message path, rather than providing under the mount.
 - `exactOptionalPropertyTypes`: **set** in the prototype's `tsconfig.json`, as Effect UI asks. Turning it on found only places that pass `undefined` to an optional field, which now say `| undefined`. No behaviour changed.
 
-Change log: 2026-12-01: `exactOptionalPropertyTypes` set. 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.
+Change log: 2026-12-01: `BridgerEffectUi.client` replaces `BridgerEffectUi.use`, so a Command reads the client once and provides nothing per run. 2026-12-01: `exactOptionalPropertyTypes` set. 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.

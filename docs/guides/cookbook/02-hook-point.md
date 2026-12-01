@@ -15,6 +15,18 @@ const beforeCheckout = HookPoint.make<Cart, { readonly percent: number }, never,
   deadline: 1_000,
   onError: "deny"
 })
+
+// two plugins' hooks: a veto with one of the declared codes, and an enrichment
+const contribute = Effect.gen(function* () {
+  const point = yield* beforeCheckout
+  yield* point.register("stock/min-total", (cart) => Effect.succeed(cart.total < 10 ? { _tag: "Veto", code: "too-small" } : { _tag: "Pass" }), { role: "veto" })
+  yield* point.register("promo/ten-percent", () => Effect.succeed({ _tag: "Enrich", value: { percent: 10 } }), { role: "enrich" })
+  return point
+})
+
+// inside a plugin the host provides its link; a dispatch from outside a plugin provides it itself
+const fromOutside = (host: { readonly link: HostLinkShape }) => <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
 ```
 
 The point's type arguments say which roles it serves: `HookPoint.make<In, Enrich, Advice, Code>`. A veto carries one of the declared codes; an enrichment stays under its contributor's id. Dispatch from outside a plugin provides the host's link (`HostLink.reference`).

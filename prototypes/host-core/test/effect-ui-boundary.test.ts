@@ -57,7 +57,7 @@ class SaveDraft extends Command.Service<SaveDraft>()("example/SaveDraft", { succ
   static readonly layer = this.toLayer(Effect.map(Effect.service(BoundaryCalls), (calls) => () =>
     calls.use(Notes, (n) => n.save("draft")).pipe(Effect.match({
       onSuccess: () => DraftMessage.SucceededSaveDraft(),
-      onFailure: (e) => DraftMessage.FailedSaveDraft({ reason: (e as { _tag?: string })._tag ?? String(e) })
+      onFailure: (e) => DraftMessage.FailedSaveDraft({ reason: e._tag })
     }))))
 }
 
@@ -228,7 +228,7 @@ describe("PluginBoundary on Effect UI (EFFECT-UI-PLUGINS §5)", () => {
       }
       const env = yield* Layer.build(BridgerEffectUi.provide(BridgerEffectUi.layer({ plugins: [slow] })))
       const host = Context.get(env, BridgerHost).host as Host
-      const call = yield* Effect.forkChild(BridgerEffectUi.use(Notes, (n) => n.save("x")).pipe(Effect.provideContext(env)))
+      const call = yield* Effect.forkChild(Context.get(env, BridgerHost).client.use(Notes, (n) => n.save("x")))
       yield* Effect.sleep(5)
       const removal = yield* Effect.forkChild(host.remove("slow", ctx))
       yield* Effect.sleep(20)

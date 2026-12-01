@@ -1,6 +1,6 @@
 // `definePlugin`: the facade of @bridger/kit over core `define` (references/kit behaviours 01, BEH-KT-001..006).
 // Sugar only: every form returns a core definition and adds no field (INV-KT-001). Report 05 R1 (DX-01).
-import { Context, Effect, Layer, type Option, type Scope } from "effect"
+import { Context, Effect, Layer, type Option, type Scope, type Stream } from "effect"
 import type { LeaseRevoked, LeaseTimeout } from "./errors.js"
 import { PluginConfig } from "./config.js"
 import { define, type IdentifiersOf, type Keys, type PluginDefinition } from "./plugin.js"
@@ -23,6 +23,10 @@ export interface KitTypeError<Message extends string, Detail = never> {
  */
 export interface Ctx<C, R extends Keys, O extends Keys> {
   readonly config: C
+  /** The latest decoded config, typed as `config`: differs from `config` only in `volatile` fields (BEH-KT-003, core BEH-BR-100). */
+  readonly current: Effect.Effect<C>
+  /** `current` first, then every change, latest-wins. */
+  readonly changes: Stream.Stream<C>
   /** A required service, for use inside a returned method: the dependency order keeps it valid while this plugin is active (BEH-BR-085). */
   readonly use: <K extends R[number], A, E, X = never>(key: K, run: (service: ShapeOf<K>) => Effect.Effect<A, E, X>) => Effect.Effect<A, E, X>
   /** An optional service under a lease when one is available (BEH-BR-131); `None` when not. */
@@ -56,14 +60,15 @@ interface Common<Id extends string, R extends Keys, C, O extends Keys = Keys> {
 type Defined<R extends Keys, P extends Keys, E, C> = ReturnType<typeof define<R, P, E, C>>
 
 /** A `make` or `run` function receives the value core decoded for this activation, never an override (BEH-KT-001). */
-const configOf = Effect.map(Effect.service(PluginConfig), (c) => c.value)
 const run1 = <A, E, R, C>(f: MakeFn<A, E, R, C>): Effect.Effect<A, E, R | PluginConfig | PluginRuntime> =>
   typeof f !== "function" ? f : Effect.gen(function* () {
-    const config = yield* configOf
+    const config = yield* Effect.service(PluginConfig)
     const captured = yield* Effect.context<never>()
     const runtime = yield* Effect.service(PluginRuntime)
     const ctx: Ctx<C, Keys, Keys> = {
-      config: config as C,
+      config: config.value as C,
+      current: config.current as Effect.Effect<C>,
+      changes: config.changes as Stream.Stream<C>,
       use: (key, run) => run(Context.get(captured as Context.Context<any>, key as Key)),
       useOptional: (key, run) => runtime.useOptional(key as Key, run)
     }

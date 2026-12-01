@@ -32,7 +32,7 @@ const viaEffectUi = (host: Pick<Host, "changes" | "use">): Effect.Effect<Client,
     changes: client.changes,
     pluginState: (id) => Effect.sync(() => BridgerEffectUi.pluginState(latest, id)),
     isAvailable: (id) => Effect.sync(() => BridgerEffectUi.isAvailable(latest, id)),
-    use: (key, f) => BridgerEffectUi.use(key, f).pipe(Effect.provideContext(env)) as never,
+    use: client.use,
     dispose: client.dispose
   }
 })
@@ -64,10 +64,9 @@ const PanelMessage = UiSchema.TaggedEnum({ ClickedGreet: {}, SucceededGreet: { t
 
 /** The app's own Command: its body is a leased call through the adapter, its result is the Panel's message. */
 class Greet extends Command.Service<Greet>()("example/Greet", { success: PanelMessage }) {
-  static readonly layer = this.toLayer(Effect.map(Effect.service(BridgerHost), (bridger) => () =>
-    BridgerEffectUi.use(Greeter, (g) => g.greet("ui")).pipe(
-      Effect.provideService(BridgerHost, bridger),
-      Effect.match({ onSuccess: (text) => PanelMessage.SucceededGreet({ text }), onFailure: (e) => PanelMessage.FailedGreet({ reason: (e as { _tag?: string })._tag ?? String(e) }) })
+  static readonly layer = this.toLayer(Effect.map(BridgerEffectUi.client, (bridger) => () =>
+    bridger.use(Greeter, (g) => g.greet("ui")).pipe(
+      Effect.match({ onSuccess: (text) => PanelMessage.SucceededGreet({ text }), onFailure: (e) => PanelMessage.FailedGreet({ reason: e._tag }) })
     )))
 }
 

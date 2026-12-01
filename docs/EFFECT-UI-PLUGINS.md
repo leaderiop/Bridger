@@ -140,11 +140,11 @@ Routing is itself a plugin (`app/router`). Effect UI's `Router` keeps the locati
 
 A plugin component gets data the way any Effect UI component does:
 
-- **A one-shot read** is a plugin-defined `Query.Service` whose fetcher calls `BridgerEffectUi.use(Key, (svc) => svc.get(id))`. Its args hold the key's current provider (`provider: providerOf(h.queries.host, Key)`, read from a `Snapshot` widened with provider identities, BEH-BR-028). So a `replace`, seen on `Host.changes`, changes the args and refetches. The read does not react to the service's internal data.
+- **A one-shot read** is a plugin-defined `Query.Service` whose fetcher calls `client.use(Key, (svc) => svc.get(id))` on the client its layer read from `BridgerEffectUi.client`. Its args hold the key's current provider (`provider: providerOf(h.queries.host, Key)`, read from a `Snapshot` widened with provider identities, BEH-BR-028). So a `replace`, seen on `Host.changes`, changes the args and refetches. The read does not react to the service's internal data.
 - **Reactive domain data** is a `Query.StreamService` over a stream the service explicitly offers. It is the only way to make domain data reactive, because host observation alone cannot ([EFFECT-UI-API.md](EFFECT-UI-API.md), "Boundaries").
 - **Writes** are the component's own `Command.Service`s.
 
-**Calls while closing.** Inside a `PluginBoundary`, the boundary's local Layer provides `BoundaryCalls`, whose `use(key, run)` serves keys in the boundary's `holds` from the services its owner lease returned, instead of taking a new lease. Each call runs as a fiber in the boundary's **call set**, a `FiberSet` owned by that Layer and not by the Command run. So interrupting the Command, or the hold fiber, never interrupts the call. The owner lease is released only after the set has settled (§5.1, step 5). This lets a component that is closing call its owner's service while the owner is `stopping` and refusing new leases (BEH-BR-081). The set accepts calls until the boundary's release begins. A call made after that takes a new lease like any other, and while the owner is `stopping` it fails with `ServiceUnavailable`. Other keys go through `BridgerEffectUi.use`.
+**Calls while closing.** Inside a `PluginBoundary`, the boundary's local Layer provides `BoundaryCalls`, whose `use(key, run)` serves keys in the boundary's `holds` from the services its owner lease returned, instead of taking a new lease. Each call runs as a fiber in the boundary's **call set**, a `FiberSet` owned by that Layer and not by the Command run. So interrupting the Command, or the hold fiber, never interrupts the call. The owner lease is released only after the set has settled (§5.1, step 5). This lets a component that is closing call its owner's service while the owner is `stopping` and refusing new leases (BEH-BR-081). The set accepts calls until the boundary's release begins. A call made after that takes a new lease like any other, and while the owner is `stopping` it fails with `ServiceUnavailable`. Other keys go through the client from `BridgerEffectUi.client`.
 
 ### 3.5 Messages (i18n)
 
@@ -286,7 +286,7 @@ export const OrderActionsProps = Schema.Struct({ order: Order })
 export const OrderActions = Slot.many("sales/order.actions", OrderActionsProps)
 
 class GetOrder extends Query.Service<GetOrder>()("sales/GetOrder", { args: { id: Schema.String, provider: Schema.String }, success: Order }) {
-  static readonly layer = this.toLayer(Effect.succeed(({ id }) => BridgerEffectUi.use(Sales, (s) => s.get(id)).pipe(Effect.orDie)))
+  static readonly layer = this.toLayer(Effect.map(BridgerEffectUi.client, (bridger) => ({ id }) => bridger.use(Sales, (s) => s.get(id)).pipe(Effect.orDie)))
 }
 
 const OrderPage = Html.component({

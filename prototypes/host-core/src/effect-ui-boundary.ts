@@ -4,13 +4,17 @@
 // the Layer, whose finalizer waits for the calls the component started through `BoundaryCalls`, then releases both holds.
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Context, Deferred, Effect, Exit, Fiber, FiberSet, Layer, Stream } from "effect"
+import type { HostClosed, LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./errors.js"
 import type { Host } from "./host.js"
 import type { Registry } from "./registry.js"
 
 /** Calls a closing component makes to its owner's services, served from the owner lease (EFFECT-UI-PLUGINS §3.4). */
 export class BoundaryCalls extends Context.Service<BoundaryCalls, {
-  readonly use: <S, A, E>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E>) => Effect.Effect<A, unknown>
+  readonly use: <S, A, E>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E>) => Effect.Effect<A, CallError<E>>
 }>()("@bridger/effect-ui/BoundaryCalls") {}
+
+/** What a call through the boundary fails with: the service's own error, or the host's lease errors when it is not served from the hold. */
+export type CallError<E> = E | ServiceUnavailable | LeaseRevoked | LeaseTimeout | HostClosed
 
 export interface HoldTarget {
   readonly host: Pick<Host, "lease" | "use">
@@ -42,9 +46,9 @@ export const layer = (t: HoldTarget) => Layer.effect(BoundaryCalls, Effect.gen(f
   return {
     use: <S, A, E>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E>) => {
       const i = t.keys.findIndex((k) => k.key === key.key)
-      if (!accepting || i < 0) return t.host.use(key as any, run as any) as Effect.Effect<A, unknown>
+      if (!accepting || i < 0) return t.host.use(key as any, run as any) as Effect.Effect<A, CallError<E>>
       // The call is a fiber of the set, not of the Command run, so unmounting the component does not interrupt it.
-      return Effect.flatMap(FiberSet.run(calls, run(services[i] as S)), Fiber.join) as Effect.Effect<A, unknown>
+      return Effect.flatMap(FiberSet.run(calls, run(services[i] as S)), Fiber.join)
     }
   }
 }))
