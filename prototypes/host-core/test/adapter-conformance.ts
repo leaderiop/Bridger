@@ -16,7 +16,7 @@ export const audit = definePlugin({ id: "example/audit", provides: Audit, make: 
 export interface Harness {
   readonly host: Testing.TestHost
   /** Creates the adapter's client over a host; the list passes a wrapper of the host to count its subscriptions. */
-  readonly make: (host: Pick<Host, "changes" | "use">) => Effect.Effect<Client, never, Scope.Scope>
+  readonly make: (host: Host) => Effect.Effect<Client, never, Scope.Scope>
 }
 export interface Scenario { readonly id: string; readonly title: string; readonly behaviour: string; readonly run: (h: Harness) => Effect.Effect<void, unknown, Scope.Scope> }
 
@@ -35,7 +35,7 @@ const settled = (h: Harness, c: Client, id: string, state: string) => Effect.gen
 export const scenarios: ReadonlyArray<Scenario> = [
   { id: "A1", title: "no snapshot before the first one; an empty snapshot is a snapshot", behaviour: "core 04 BEH-BR-028; EFFECT-UI §2",
     run: (h) => Effect.gen(function* () {
-      const never_ = { changes: Stream.never, use: h.host.use } as unknown as Pick<Host, "changes" | "use">
+      const never_: Host = { ...h.host, changes: Stream.never }
       expect(Option.isNone(yield* (yield* h.make(never_)).snapshot)).toBe(true)
       const c = yield* h.make(h.host); yield* wait(h, c, () => true)
       const s = yield* c.snapshot
@@ -110,7 +110,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
   { id: "A10", title: "one subscription to the host per client, however many consumers read it", behaviour: "EFFECT-UI HostSnapshots",
     run: (h) => Effect.gen(function* () {
       let subscriptions = 0
-      const counted = { changes: Stream.suspend(() => { subscriptions++; return h.host.changes }), use: h.host.use } as unknown as Pick<Host, "changes" | "use">
+      const counted: Host = { ...h.host, changes: Stream.suspend(() => { subscriptions++; return h.host.changes }) }
       const c = yield* h.make(counted)
       yield* Effect.forkScoped(c.changes.pipe(Stream.runDrain)); yield* Effect.forkScoped(c.changes.pipe(Stream.runDrain))
       yield* Effect.yieldNow; yield* c.pluginState("x"); yield* c.isAvailable("y")

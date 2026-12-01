@@ -22,7 +22,7 @@ const toSnapshot = (s: HostSnapshot): Snapshot => ({
   plugins: s.plugins.map((p) => ({ id: p.id, realm: p.realm, state: p.state, ...("missingServiceIds" in p ? { missingServiceIds: p.missingServiceIds } : {}) }))
 })
 
-export class BridgerHost extends Context.Service<BridgerHost, { readonly host: Pick<Host.Host, "changes" | "use">; readonly client: Client }>()("@bridger/effect-ui/Host") {}
+export class BridgerHost extends Context.Service<BridgerHost, { readonly host: Host.Host; readonly client: Client }>()("@bridger/effect-ui/Host") {}
 const ACTOR = { id: "bridger-effect-ui", kind: "service" as const }
 
 /** Owns a host for the Layer's scope: registers the plugins, awaits runnable transitions, fails the Layer on an initial activation failure. */
@@ -37,7 +37,7 @@ export const layer = (options: { readonly plugins?: ReadonlyArray<AnyPlugin>; re
 }))
 
 /** Observes and calls a host the application owns; never installs into it or shuts it down (EFFECT-UI-API §1). */
-export const layerOver = (host: Pick<Host.Host, "changes" | "use">): Layer.Layer<BridgerHost> =>
+export const layerOver = (host: Host.Host): Layer.Layer<BridgerHost> =>
   Layer.effect(BridgerHost, Effect.map(makeClient(host), (client) => ({ host, client })))
 
 /**

@@ -166,7 +166,7 @@ An availability check does not reserve a service. A removal can land before the 
 
 ## 6. Manage plugins from Commands
 
-A management screen's Commands capture the host in `toLayer`:
+A management screen's Commands capture the host in `toLayer`. `BridgerHost` carries the whole host, so every operation is there. This Command runs in `prototypes/host-core/test/effect-ui.test.ts`, inside an `Admin` component whose view reads the new state from the snapshot query:
 
 ```ts
 export class RemoveLogger extends Command.Service<RemoveLogger>()("admin/RemoveLogger", { success: AdminMessage }) {
@@ -227,4 +227,4 @@ Effect UI's test kinds map onto the adapter as follows. A **Story** drives `upda
 - `Component.provide` with a host Layer that fails: the `onFailure` Message path, rather than providing under the mount.
 - `exactOptionalPropertyTypes`: **set** in the prototype's `tsconfig.json`, as Effect UI asks. Turning it on found only places that pass `undefined` to an optional field, which now say `| undefined`. No behaviour changed.
 
-Change log: 2026-12-01: `BridgerEffectUi.client` replaces `BridgerEffectUi.use`, so a Command reads the client once and provides nothing per run. 2026-12-01: `exactOptionalPropertyTypes` set. 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.
+Change log: 2026-12-01: `BridgerHost` carries the whole host and `layerOver` takes one, so the §6 admin Command compiles; it runs in the prototype's tests. 2026-12-01: `BridgerEffectUi.client` replaces `BridgerEffectUi.use`, so a Command reads the client once and provides nothing per run. 2026-12-01: `exactOptionalPropertyTypes` set. 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.
