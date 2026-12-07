@@ -1,0 +1,28 @@
+{
+  "name": "@bridger/spikes",
+  "private": true,
+  "type": "module",
+  "description": "Readiness spikes: Effect v4.1.4 modules, qadi and awthaq against Bridger needs. Throwaway, not product code.",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:area": "vitest run --dir"
+  },
+  "dependencies": {
+    "effect": "4.1.4",
+    "@effect/platform-node": "4.1.4",
+    "@effect/platform-node-shared": "4.1.4",
+    "@effect/sql-sqlite-node": "4.1.4",
+    "@effect/sql-pglite": "4.1.4",
+    "@effect/sql-pg": "4.1.4",
+    "@effect/opentelemetry": "4.1.4",
+    "@effect/vitest": "4.1.4",
+    "@electric-sql/pglite": "0.5.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.0.0",
+    "tsx": "^4.19.0"
+  }
+}

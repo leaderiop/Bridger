@@ -1,0 +1,18 @@
+{
+  "name": "@bridger/prototype-host-core",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway prototype of the Bridger host core (references/core behaviours 01–25; phases P1–P5). Not product code.",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "effect": "4.1.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
