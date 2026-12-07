@@ -914,7 +914,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-KT-049 | Prototyped | src/errors.catalog.ts:2 | — |
 | BEH-KT-050 | Specified | — | — |
 | BEH-KT-051 | Specified | — | — |
-| BEH-KT-052 | Tested | — | test/dx-error-catalog.test.ts:21 “a tag with no row in BEH-KT-052 fails” |
+| BEH-KT-052 | Tested | — | test/dx-error-catalog.test.ts:25 “a tag with no row in BEH-KT-052 fails” |
 | BEH-KT-053 | Specified | — | — |
 | BEH-KT-057 | Specified | — | — |
 | BEH-LD-001 | Tested | src/errors.catalog.ts:72 | test/release.test.ts:1 |
