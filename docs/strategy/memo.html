@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridger Strategy Memo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a strategy memo with a graphics-desk standard, finding first, every figure labelled by source strength
+   IDEA a medicine box: flat emerald, pale pink and black panels, the green pharmacy cross, a printed notice inside
+   PICTURE a live network: pharmacies and wholesalers wired through a hub today vs directly over an open protocol, orders flowing
+   COLOUR white ground, emerald #00a86b leads, pale pink #ffd6e0 marks what argues against, black slab for the decision; night #04140d
+   TYPE Schibsted Grotesk 800 for titles and numerals, Schibsted Grotesk 400/500 for text
+   LAYOUT emerald title band, the network as a wide box face beneath, a black KPI stripe; then sections that each pair text with a chart, stacked under 600px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#08110c,#e6f4ec);--mut:light-dark(#4f5d55,#9db5a8);--rule:light-dark(#dbe4de,#173a2a);--panel:light-dark(#f1f7f3,#0a2117);--face:light-dark(#ffffff,#061a12);--em:light-dark(#00a86b,#22c58a);--emsoft:light-dark(#c9eedd,#0f4630);--band:light-dark(#00a86b,#0b3b29);--bandink:light-dark(#03140c,#e6f4ec);--pink:light-dark(#ffd6e0,#3b1d28);--pinkink:light-dark(#3a0d1b,#ffd6e0);--rose:light-dark(#d1335f,#ff7598);--slab:light-dark(#08110c,#e6f4ec);--slabink:light-dark(#ffffff,#04140d);--amber:light-dark(#9a6a00,#f2c14e)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Schibsted Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:clamp(26px,3.4vw,38px);margin-bottom:12px}
+h3{font-size:19px;letter-spacing:-.01em;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:var(--bandink)}
+.top .lede{font-size:clamp(17px,1.6vw,20px);max-width:62ch;margin-top:14px}
+.cross{display:inline-block;width:38px;height:38px;vertical-align:-6px;margin-right:12px}
+.meta{margin-top:10px;font-size:14px;opacity:.85}
+.box{background:var(--face);color:var(--ink);border-radius:18px;margin-top:26px;padding:18px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#net{min-height:430px}
+.side h3{margin-top:4px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.seg button,.btn{font-weight:600;font-size:15px;line-height:1;font-family:inherit;min-height:44px;padding:0 16px;border-radius:999px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible,.btn:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+.facts{list-style:none;padding:0;margin:0}
+.facts li{padding:10px 0;border-top:1px solid var(--rule);font-size:15px}
+.facts b{display:block;font-size:22px;font-weight:800;letter-spacing:-.01em}
+.kpis{background:var(--slab);color:var(--slabink)}
+.kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:22px 28px}
+.k{border-top:3px solid var(--em);padding-top:10px}
+.k .n{font-size:clamp(30px,3.2vw,42px);font-weight:800;letter-spacing:-.03em;line-height:1;white-space:nowrap}
+.k .t{font-size:14px;margin-top:6px;opacity:.9}
+.k svg{display:block;width:100%;height:30px;margin-top:8px}
+.nav{display:flex;gap:6px 18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg);font-size:15px;font-weight:600}
+.nav a{flex:none;text-decoration:none;padding:8px 0}
+.nav a:hover{color:var(--em)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:5}}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
+.two.w{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+.panel{background:var(--panel);border-radius:14px;padding:18px}
+.pink{background:var(--pink);color:var(--pinkink)}
+.slab{background:var(--slab);color:var(--slabink)}
+.soft{background:var(--panel)}
+.lb{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:999px;border:1.5px solid currentColor;white-space:nowrap;vertical-align:1px}
+.lb.v{color:var(--em)}.lb.r{color:var(--amber)}.lb.c{color:var(--mut)}.lb.e{color:var(--rose)}.lb.o{color:var(--mut);border-style:dashed}
+.src{font-size:13px;color:var(--mut);margin-top:8px}
+.pink .src,.slab .src{color:inherit;opacity:.8}
+.top .lb{background:var(--face)}
+.slab .seg button{border-color:var(--slabink);color:var(--slabink)}
+.slab .seg button[aria-pressed=true]{background:var(--slabink);color:var(--slab)}
+.slab input[type=number]{border-color:var(--slabink);background:transparent;color:var(--slabink)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 10px;border-top:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;font-weight:700;border-top:2px solid var(--ink)}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.verd{font-weight:800;white-space:nowrap}
+.g{color:var(--em)}.bad{color:var(--rose)}.mid{color:var(--amber)}
+.rows{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(7em,13em) minmax(0,1fr) auto;gap:12px;align-items:center;font-size:15px}
+.trk{height:22px;background:var(--panel);border-radius:4px;position:relative;overflow:hidden}
+.bar{position:absolute;top:0;bottom:0;left:0;background:var(--em);border-radius:4px;transform-origin:left;animation:grow 1.2s cubic-bezier(.2,.7,.2,1) both}
+.bar.r{background:var(--rose)}.bar.q{background:var(--mut);opacity:.55}.bar.h{background:repeating-linear-gradient(135deg,var(--em) 0 6px,transparent 6px 10px);border:1.5px solid var(--em)}
+.val{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.stackbar{display:flex;height:46px;border-radius:6px;overflow:hidden;margin:10px 0}
+.stackbar div{display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#03140c;border-right:2px solid var(--bg);white-space:nowrap;overflow:hidden}
+.units{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:3px;margin:10px 0}
+.units i{aspect-ratio:1;border-radius:2px;background:var(--emsoft);animation:pop .4s both}
+.units i.m{background:var(--em);opacity:.6}.units i.t{background:var(--em)}
+@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.tl{display:grid;gap:8px}
+.tlrow{display:grid;grid-template-columns:minmax(9em,15em) minmax(0,1fr);gap:12px;align-items:center;font-size:15px}
+.tltrk{position:relative;height:30px;border-left:1px solid var(--rule);border-right:1px solid var(--rule);background:linear-gradient(90deg,transparent calc(33.33% - .5px),var(--rule) calc(33.33% - .5px),var(--rule) 33.33%,transparent 33.33%,transparent calc(66.66% - .5px),var(--rule) calc(66.66% - .5px),var(--rule) 66.66%,transparent 66.66%)}
+.ev{position:absolute;top:5px;height:20px;border-radius:10px;background:var(--em)}
+.ev.r{background:repeating-linear-gradient(135deg,var(--amber) 0 6px,transparent 6px 10px);border:1.5px solid var(--amber)}
+.ev.pt{width:20px!important;margin-left:-10px}
+.ev.f{opacity:.35}
+.now{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--rose)}
+.tlax{display:grid;grid-template-columns:minmax(9em,15em) minmax(0,1fr);gap:12px;font-size:13px;color:var(--mut)}
+.tlax div:last-child{display:flex;justify-content:space-between}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:900px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cards{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border-radius:14px;padding:16px}
+.card.none{background:var(--pink);color:var(--pinkink)}
+.card .big{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.card p{font-size:15px;margin:6px 0 0}
+.mat{display:grid;gap:8px}
+.mrow{display:grid;grid-template-columns:minmax(8em,12em) minmax(0,1fr) 2.2em;gap:10px;align-items:center;font-size:15px}
+.cells{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px}
+.cells i{height:16px;border-radius:3px;background:var(--panel);border:1px solid var(--rule)}
+.cells i.on{background:var(--em);border-color:var(--em)}
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.field{margin-bottom:16px}
+.field label{display:flex;justify-content:space-between;font-weight:600;font-size:15px;margin-bottom:6px}
+.field output{font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--em);height:44px}
+input[type=number]{font-size:16px;font-family:inherit;width:100%;min-height:44px;padding:8px 12px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink)}
+.res .n{font-size:clamp(34px,4vw,52px);font-weight:800;letter-spacing:-.03em;line-height:1;white-space:nowrap}
+.res div{margin-bottom:16px}
+.res .t{font-size:14px;opacity:.85}
+.gates{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.gates li{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--rule);font-size:15px}
+.gates b.m{font-size:22px;font-weight:800;white-space:nowrap}
+.rlist{list-style:none;padding:0;margin:0;font-size:15px}
+.rlist li{display:grid;grid-template-columns:2em minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--rule)}
+.rlist .no{font-weight:800}
+.rlist small{display:block;color:var(--mut);font-size:13px}
+.say{font-size:clamp(20px,2.2vw,26px);font-weight:700;line-height:1.3;letter-spacing:-.01em;max-width:46ch}
+.qs{counter-reset:q;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(18em,1fr));gap:12px 28px}
+.qs li{border-top:2px solid currentColor;padding-top:8px;font-size:15px}
+svg text{font-family:'Schibsted Grotesk',system-ui,sans-serif;font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--face);stroke-width:4px;stroke-linejoin:round}
+.soft svg text,.panel svg text{stroke:var(--panel)}
+.note{font-size:14px;color:var(--mut)}
+details{margin-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+pre,.scroll{overflow-x:auto}
+footer{font-size:14px}
+.cap3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.cap3>div{background:var(--panel);border-radius:14px;padding:16px;border-top:6px solid var(--em)}
+.cap3>div.no{border-top-color:var(--rose)}
+.cap3 h3{margin:4px 0 8px}
+.cap3 p{font-size:15px;margin:6px 0 0}
+.cap3 .verd{font-size:18px}
+#capfig{aspect-ratio:1100/470;min-height:0}
+#capfig .bx{fill:var(--panel);stroke:var(--ink);stroke-width:1.5}
+#capfig .hst{fill:color-mix(in srgb,var(--em) 12%,var(--face));stroke:var(--em);stroke-width:2.5}
+#capfig .dash{stroke-dasharray:6 5}
+#capfig .t{font-size:15px;font-weight:700}
+#capfig .s{font-size:13px;fill:var(--mut)}
+.fx{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:14px;margin-top:10px}
+.fx div{padding:10px;border-radius:6px;background:var(--panel)}
+.fx .h{background:transparent;font-weight:700;padding:6px 10px}
+.fx .y{background:color-mix(in srgb,var(--em) 30%,var(--bg))}
+.fx .n{background:var(--pink);color:var(--pinkink)}
+@media (max-width:760px){.cap3{grid-template-columns:1fr}.fx{grid-template-columns:1fr 1fr}}
+.g2{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:4px;font-size:14px;margin-top:10px}
+.g2 div{padding:12px;border-radius:6px;text-align:center}
+.g2 .h{background:transparent;font-weight:700;padding:6px}
+.g2 .c b{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em}
+.rank{list-style:none;padding:0;margin:0;counter-reset:r}
+.rank li{counter-increment:r;display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--rule);font-size:15px}
+.rank li::before{content:counter(r);font-size:22px;font-weight:800;line-height:1}
+.rank li.x{opacity:.6}
+.hm{border-collapse:separate;border-spacing:3px;min-width:1180px;font-size:14px}
+.hm th{border:0;font-size:13px;padding:6px 8px;vertical-align:bottom}
+.hm td{border:0;padding:7px 8px;border-radius:6px;vertical-align:top;line-height:1.3}
+.hm td.q{background:transparent;font-weight:600;width:14%}
+.hm td.s0{background:var(--pink);color:var(--pinkink)}
+.hm td.s1{background:color-mix(in srgb,var(--em) 22%,var(--bg))}
+.hm td.s2{background:var(--em);color:#03140c}
+.g2 .s2v{background:var(--em);color:#03140c}
+.g2 .s1v{background:color-mix(in srgb,var(--em) 25%,var(--bg))}
+.g2 .s0v{background:var(--pink);color:var(--pinkink)}
+.hm td.su{background:var(--panel);color:var(--mut)}
+.hm td.br{outline:3px solid var(--ink);outline-offset:-3px}
+.hm b.sc{display:block;font-size:17px;font-weight:800}
+.hm .st{display:inline-block;margin-top:4px;font-size:13px;font-weight:700;padding:0 6px;border-radius:999px;background:var(--bg);color:var(--ink)}
+.grp td.num b{font-size:18px}
+@keyframes ring{0%,100%{stroke-opacity:1}50%{stroke-opacity:.35}}
+.ring{animation:ring 2.4s ease-in-out infinite}
+@media(max-width:900px){.box{grid-template-columns:minmax(0,1fr)}.two,.two.w{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.calc{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr) auto}.row .trk{grid-column:1/-1;grid-row:2}.tlrow,.tlax{grid-template-columns:minmax(0,1fr)}.tlax div:first-child{display:none}.mrow{grid-template-columns:minmax(0,1fr) 2.2em}.mrow .cells{grid-column:1/-1;grid-row:2}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);font-weight:700;text-align:left;flex:none;max-width:45%}.stack td .trk{flex:1;max-width:60%}#net{min-height:520px}.box{padding:12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top">
+<div class="in">
+<h1><svg class="cross" viewBox="0 0 40 40" aria-hidden="true"><rect x="13" y="2" width="14" height="36" rx="3" fill="currentColor"/><rect x="2" y="13" width="36" height="14" rx="3" fill="currentColor"/></svg>Bridger wins on neutrality, not on modularity</h1>
+<p class="lede">Morocco has 14,134 pharmacies and 66 wholesalers, and cash moves between them in about 97 days. Three companies already sit in the middle of that link. Bridger's real edge is the one thing they can't promise: orders go direct, and nobody in between sees or sells the data.</p>
+<p class="meta">Strategy memo · 5 December 2026 · six independent research passes · labels: <span class="lb v">verified</span> <span class="lb r">reported</span> <span class="lb c">company claim</span> <span class="lb e">estimate</span> <span class="lb o">opinion</span></p>
+
+<div class="box">
+<div>
+<div class="seg" role="group" aria-label="Network mode">
+<button id="mHub" aria-pressed="true">Today: through a hub</button>
+<button id="mOpen" aria-pressed="false">Bridger: open protocol</button>
+</div>
+<div class="fig" id="net" role="img" aria-label="Pharmacies and wholesalers connected through a central hub that also feeds labs, compared with direct connections over an open protocol with only a key registry in the middle"><svg></svg></div>
+</div>
+<aside class="side" aria-live="polite">
+<h3 id="sTitle">One company sees every order</h3>
+<ul class="facts" id="sFacts"></ul>
+</aside>
+</div>
+</div>
+</header>
+
+<section class="band kpis" aria-label="Key figures">
+<div class="in kgrid" id="kpis"></div>
+</section>
+
+<nav class="nav scroll" aria-label="Sections">
+<a href="#thesis">Thesis check</a><a href="#erp">Bridger vs ERPs</a><a href="#scarce">Swappability</a><a href="#capability">Capabilities</a><a href="#market">Market</a><a href="#cash">Cash cycle</a><a href="#why-now">Why now</a><a href="#competition">Competition</a><a href="#precedents">Precedents</a><a href="#ai">AI evidence</a><a href="#repo">Inside the repo</a><a href="#value">Value proposition</a><a href="#strategy">Strategy</a><a href="#money">Money</a><a href="#risks">Risks</a><a href="#plan">12-month plan</a><a href="#open">Open questions</a>
+</nav>
+
+<main>
+
+<section class="band" id="thesis">
+<div class="in">
+<h2>Verification and safer extensions hold up; "no middleman" doesn't yet</h2>
+<p>Each claim from the founding pitch, tested against outside evidence. The bar shows how strongly the evidence supports the claim as stated.</p>
+<div class="scroll"><table class="stack" id="tThesis"><thead><tr><th>Claim as pitched</th><th>Verdict</th><th style="width:22%">Support</th><th>Why</th></tr></thead><tbody></tbody></table></div>
+</div>
+</section>
+
+<section class="band soft" id="erp">
+<div class="in">
+<h2>Other ERPs make you choose between freedom and safety; Bridger's design aims for both</h2>
+<p>The claim is comparative, so two independent passes answered the same 13 questions: one from the official documentation of seven platforms (Odoo, ERPNext, Sage X3, Sage 100, SAP, Business Central, Salesforce), one from Bridger's own spec and prototype. Scores: strong 2, partial 1, weak 0. The scoring is <span class="lb o">opinion</span>; each cell's source is in research reports 07, 08 and 09.</p>
+<div class="two w">
+<div class="panel">
+<h3>How dynamic, how safe, how ready</h3>
+<div class="fig" id="pos" style="min-height:420px" role="img" aria-label="Scatter of platforms by dynamic and safe scores; Bridger's design sits top right, Odoo bottom left, SAP, Business Central and Salesforce in the middle; bubble size is readiness"><svg></svg></div>
+<p class="note">Dynamic = D1, D2, D5. Safe = D3, D6, D7, D8, D9 (unknowns left out). Bubble size = ready: D11, D12, D13. Sage in pink. Salesforce sits under Business Central. Bridger's ring is the design. It has a lab prototype and nothing in production.</p>
+</div>
+<div>
+<div class="scroll"><table class="grp"><thead><tr><th>Platform</th><th class="num">Dynamic</th><th class="num">Safe</th><th class="num">Ready</th></tr></thead><tbody id="grp"></tbody></table></div>
+<ul class="facts" style="margin-top:14px">
+<li><b>True for the design</b>No incumbent declares versioned provides/requires, limits extension code to what it declares, or drains live calls before removing an extension. Bridger's design does all three.</li>
+<li><b>Not true in practice yet</b>Business Central and Salesforce already install and upgrade per tenant without restarts, signed and reviewed, across thousands of apps. Bridger has no isolation built, no data migrations and no plugins.</li>
+<li><b>Nobody has company-to-company links</b>Salesforce retires its last native one in Spring 2027; the others use hubs. Bridger hasn't specified one either. That is the gap worth designing next.</li>
+</ul>
+</div>
+</div>
+<h3 style="margin-top:28px">The 13 questions, platform by platform</h3>
+<div class="scroll"><table class="hm" id="hm"><thead><tr><th>Question</th><th>Odoo 19</th><th>ERPNext v16</th><th>Sage X3</th><th>Sage 100</th><th>SAP S/4 Cloud</th><th>Business Central</th><th>Salesforce</th><th>Bridger design</th></tr></thead><tbody></tbody></table></div>
+<p class="src">Bridger status: <b>P</b> prototyped (996 tests passing, 6 Dec 2026), <b>S</b> specified only, <b>—</b> not specified. Many Sage cells and several SAP and Salesforce cells rest on excerpts of official pages that refused automated reading; re-read them before quoting externally. Sources: <code>docs/strategy/research/07-erp-extensibility.md</code>, <code>08-bridger-extensibility.md</code> and <code>09-sage-extensibility.md</code>. A Sage hub counts as 0 on D10, as for SAP.</p>
+<div class="panel slab" style="margin-top:20px"><p class="say">"Other ERPs make you choose. Odoo and Sage X3 let you change anything, and you redo it at every upgrade. SAP keeps you safe by limiting what you can touch. Bridger is designed so every extension declares exactly what it needs, installs and leaves while the pharmacy keeps working, and is checked before it runs."</p><p class="src">Say "designed". Never claim it as shipped until isolation, data migrations and a first plugin exist.</p></div>
+</div>
+</section>
+
+<section class="band" id="scarce">
+<div class="in">
+<h2>Nobody buys swappability; agents and buyers both reward the contract</h2>
+<p>Two research passes asked whether AI agents work better building from scratch, changing an existing product or building extensions, and who actually pays for swappability. The answer to both points the same way: when code is cheap, the scarce thing is the <b>contract plus the tests that code must pass</b>, and the right to connect.</p>
+<div class="two">
+<div class="panel">
+<h3>Agents are most reliable against a contract with tests they can't edit</h3>
+<div class="rows" id="agrel"></div>
+<p class="src">Share of tasks fully accepted or passing, across different benchmarks, so not directly comparable. Zero2Repo (arXiv 2609.38269) <span class="lb v">verified, abstract</span>; ProjDevBench, FeatureBench, NL2Repo <span class="lb r">reported</span>. Maintainers would still not merge about half of agent PRs that passed tests (METR, Mar 2026).</p>
+</div>
+<div class="panel">
+<h3>Speed gain with AI: greenfield fastest, complex brownfield slowest</h3>
+<div class="g2" id="g2"></div>
+<p class="src">Stanford, Denisov-Blanch et al., 136 teams, measured from Git history <span class="lb v">verified from talk</span>, not peer-reviewed. Net gain across all work about 15–20% after rework.</p>
+<p class="note">Read together: from scratch is the fastest way to a demo and the least reliable way to a product (91% of 200 deployed vibe-coded apps had a vulnerability, arXiv 2606.23130 <span class="lb v">verified</span>). Bounded work against a contract is where speed and reliability meet.</p>
+</div>
+</div>
+<div class="two" style="margin-top:22px">
+<div class="panel">
+<h3>Extensions are now a flood, not a scarcity</h3>
+<div class="fig" id="mcp" style="min-height:230px" role="img" aria-label="Official MCP registry grew from 15,500 servers in July 2026 to 83,300 in December 2026"><svg></svg></div>
+<p class="src">Official MCP Registry counts; a third of one 69-hour window came from a single templating account. Half of Shopify's 29k apps launched in 2026, 80% of those have no reviews <span class="lb r">reported</span>.</p>
+</div>
+<div class="panel">
+<h3>Nobody pays for swappability itself</h3>
+<ul class="facts">
+<li><b>63%</b>of large firms want fewer vendors; 39% of best-of-breed users spend over 20% of IT budget on integration (BCG 2025) <span class="lb r">reported</span></li>
+<li><b>Cheaper, not scarcer</b>AI-assisted migrations at Google, Airbnb and Amazon cut switching work; lock-in moves to data access (Slack API terms, SAP's agent gateway) <span class="lb r">reported</span></li>
+<li><b>Only where mandated</b>EU Data Act switching rights; France pays vendors €765–1,071 per pharmacy for conformant software (Ségur) <span class="lb v">verified</span>. Morocco: no portability right in law 09-08</li>
+</ul>
+</div>
+</div>
+<div class="two" style="margin-top:22px">
+<div>
+<h3>What is scarce when anybody can build anything</h3>
+<ol class="rank">
+<li><span><b>Distribution and trust</b>: pharmacists and wholesalers who already rely on you</span></li>
+<li><span><b>The licence to connect</b>: certification and authorised access, e.g. CNSS care-sheet homologation</span></li>
+<li><span><b>Being the system of record</b>: the pharmacy's data, kept by the pharmacy</span></li>
+<li><span><b>Workflow embedding</b>: the counter, the order, the register</span></li>
+<li><span><b>Network effects</b>: wholesalers and pharmacies on one protocol</span></li>
+<li><span><b>Counter-positioning</b>: "we can't sell your data" against incumbents accused of it</span></li>
+<li class="x"><span><b>Switching costs</b>: the most crowded moat in a study of 576 AI companies, and AI erodes it</span></li>
+</ol>
+<p class="src"><span class="lb o">opinion</span> ranked from reports 10 and 11. "Anybody can build anything" includes Sobrus and Sophatel: code is not the moat.</p>
+</div>
+<div>
+<div class="panel slab"><p class="say">"Anyone can generate pharmacy software now. What nobody can generate is trust: a verified contract every module must pass before it touches your counter, accepted by CNSS and your wholesalers, with your data staying yours."</p></div>
+<ul class="facts" style="margin-top:14px">
+<li><b>For customers</b>swappability is a benefit, "leave with your data, change connector without changing software", not the product.</li>
+<li><b>For the team</b>contract-first structure is an engineering edge with agents. Most of it comes from contracts and tests, not runtime hot-swap; a layered monolith gets much of it. Test it: same features built both ways, compare first-pass acceptance.</li>
+<li><b>Never monetise a standard you also compete under</b>Give it to a neutral body; win as its best implementer.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="capability">
+<div class="in">
+<h2>Installable capabilities: the contract is the standard, agents build the adapters</h2>
+<p>An earlier version of this memo read "extensions" as ERP customisation plugins. In Bridger's own spec they are something else: <b>the unit of interoperability between independent organisations</b>. A capability is a contract plus an implementation of it. The pharmacy installs the implementation for its counterparty and then talks to that counterparty directly.</p>
+<div class="fig" id="capfig" role="img" aria-label="Diagram: a versioned contract with its conformance suite; three implementations installed in the pharmacy host, one per counterparty; each talks directly to its counterparty. Wholesaler A serves the contract natively, wholesaler B is reached by an agent-built adapter, CNSS certifies its implementation. A trust directory records signatures and revocations but carries no data."><svg></svg></div>
+<p class="src">Contract names are illustrative. Mechanisms from <code>references/remote</code> (<code>Guest.serve</code>, <code>Remote.serve</code>), kit ADR-KT-004 (generated Promise SDK for partners), <code>references/loader</code> (digest, N-of-M signatures, revocation) and kit conformance suites. All are specified; none is shipped.</p>
+<div class="cap3">
+<div><span class="verd g">Holds</span><h3>1. Agents build the implementation when the contract is clear</h3>
+<p>Given a spec, an interface contract and hidden tests, the best agent fully solves <b>10 of 11</b> tasks <span class="lb v">verified</span>. Connector code generated from 80 real API specs works <b>76%</b> of the time, <b>94%</b> after spec repair <span class="lb v">verified</span>.</p>
+<p><b>Limit:</b> failures sit on the counterparty's undocumented side. No Moroccan wholesaler publishes an API, so against a portal or a PDF the agent is reverse-engineering. Agents don't remove consent, credentials, sandboxes or maintenance.</p></div>
+<div><span class="verd g">Holds</span><h3>2. Interoperability through installable capabilities</h3>
+<p>A contract, a conformance suite, a registry and revocation, with a direct data path, is the shape of what won: Terraform, Kubernetes storage drivers, X-Road. FEDICOM, PharmaML and MSV3 are contracts; Bridger adds executable conformance, signatures and a way to bridge counterparties that haven't adopted the standard yet.</p>
+<p>The connector rides inside the pharmacy software the pharmacy already runs. EU dataspaces stall because small firms won't run one separately <span class="lb v">IDSA, Dec 2026</span>.</p></div>
+<div class="no"><span class="verd bad">Fails</span><h3>3. Counterparties ship their own code into pharmacies</h3>
+<p>Spain ran exactly this until 2001: "each wholesaler had its own protocol, which the pharmacy had to incorporate into its systems". Everyone agreed it "made no sense" and adopted one protocol, FEDICOM <span class="lb v">verified</span>.</p>
+<p>Companies serve their contracts; they don't ship code. Counterparties write code only for a host that already brings them revenue.</p></div>
+</div>
+<div class="two" style="margin-top:26px">
+<div class="panel">
+<h3>Third parties implement a host's contract at scale</h3>
+<div class="stackbar" id="tfbar"></div>
+<p class="src">Terraform registry, 7,936 providers <span class="lb v">registry API, 6 Dec 2026</span>. Community-written providers dominate the count; HashiCorp's own dominate downloads (all top 15). Implementation by others works; adoption still follows the host's distribution.</p>
+</div>
+<div class="panel">
+<h3>Companies serve; individuals install</h3>
+<div class="rows" id="mcpsrv"></div>
+<p class="src">Official MCP registry, 83,603 entries <span class="lb r">full pull by the research agent, 6 Dec 2026</span>. Stripe offers only <code>mcp.stripe.com</code>. Counts include bulk listings.</p>
+</div>
+</div>
+<div class="two" style="margin-top:22px">
+<div>
+<h3>What agents genuinely change</h3>
+<p>Spain's per-wholesaler protocols failed for four reasons. Bridger's design fixes three; agents with a hidden conformance suite cut the fourth. That makes the long tail coverable without waiting for each counterparty: the ~60 smaller wholesalers, every delivery-note format, the insurers.</p>
+<div class="fx" id="fx"></div>
+<p class="src"><span class="lb o">opinion</span> drawn from reports 12 and 13.</p>
+</div>
+<div>
+<h3>Morocco, 2027</h3>
+<table><tbody>
+<tr><td><b>Counterparties</b></td><td>6 groups hold 84.7% of 66 wholesalers</td><td class="g verd">Shared contract</td></tr>
+<tr><td><b>Long tail</b></td><td>~60 small wholesalers, many document formats</td><td class="g verd">Agent adapters</td></tr>
+<tr><td><b>Hosts</b></td><td>Several vendors; Apotheka has no base yet</td><td class="mid verd">Open to all</td></tr>
+<tr><td><b>Convener</b></td><td>GPDP silent; regulator recommends, doesn't mandate</td><td class="bad verd">Design partner</td></tr>
+<tr><td><b>State contracts</b></td><td>CNSS homologates each software; DGI will accredit</td><td class="mid verd">Get certified</td></tr>
+</tbody></table>
+</div>
+</div>
+<h3 style="margin-top:26px">First three capabilities</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Capability</th><th>Who writes it</th><th>Who signs</th><th>Why first</th></tr></thead><tbody>
+<tr><td>1</td><td><b>Delivery-note and invoice import</b> <code>ma.wholesaler.documents@1</code></td><td>Agent, one parser per wholesaler format, hidden golden tests</td><td>Bridger</td><td>No consent needed, read-only, daily pain; where agent-built adapters scale</td></tr>
+<tr><td>2</td><td><b>Ordering</b> <code>ma.wholesaler.ordering@1</code></td><td>DawaERP serves it natively; an adapter covers a second wholesaler</td><td>Bridger + wholesaler</td><td>Proves the network; wholesaler issues credentials and a test account</td></tr>
+<tr><td>3</td><td><b>CNSS care sheet</b> <code>ma.cnss.fse@1</code></td><td>Bridger, as software editor</td><td>CNSS homologation</td><td>The state's choke point; the CNOPS→CNSS merger makes it urgent</td></tr>
+</tbody></table></div>
+<div class="panel slab" style="margin-top:22px"><p class="say">"Any wholesaler, any pharmacy software, one open contract. Your orders go straight to your wholesaler, every connector is tested and signed before it runs, and changing either side never costs you your data."</p>
+<p class="src">Verdict: the model holds when the contract is the standard, wholesalers serve it, and agent-built, signed adapters bridge the rest until they do. It fails if it waits for wholesalers to ship code into pharmacies.</p></div>
+</div>
+</section>
+
+<section class="band" id="market">
+<div class="in">
+<h2>Many more pharmacies, each one earning less</h2>
+<div class="two w">
+<div>
+<p>The number of officines grew 54% in nine years, 6.5 times faster than the population. Average turnover per officine fell from about MAD 1.1M in 2016 to about MAD 950k in 2024. Growth nearly stopped in 2024.</p>
+<h3>Turnover per officine, 2024</h3>
+<p class="note">Each square is 1% of officines, about 141 pharmacies.</p>
+<div class="units" id="units" aria-label="70 percent under 1.2 million dirhams, 20 percent between 1.2 and 2.5 million, 10 percent above"></div>
+<div class="legend"><span style="--c:var(--emsoft)">under MAD 1.2M · 70%</span><span style="--c:color-mix(in srgb,var(--em) 60%,transparent)">1.2–2.5M · 20%</span><span style="--c:var(--em)">over 2.5M · 10%</span></div>
+<p class="src"><span class="lb v">verified</span> Conseil de la concurrence, opinion A/6/25 (March 2026), graph 18 and pp. 81–83. Turnover covers individually owned officines only.</p>
+</div>
+<div class="panel">
+<h3>Officines in Morocco, 2015–2024</h3>
+<div class="fig" id="off" role="img" aria-label="Officines rose from 9,185 in 2015 to 14,134 in 2024, with only 207 added in 2024"><svg></svg></div>
+<p class="src"><span class="lb v">verified</span> CC A/6/25 graph 18 · one officine per 2,606 inhabitants; 14,191 registered pharmacists.</p>
+</div>
+</div>
+<div class="two" style="margin-top:28px">
+<div class="panel">
+<h3>66 wholesalers, six groups hold 84.7%</h3>
+<div class="stackbar" id="conc" aria-label="Wholesaler market shares"></div>
+<p class="note">The opinion gives the six groups' shares but not their names. The 24 independents share 15.3%.</p>
+<p class="src"><span class="lb v">verified</span> CC A/6/25.</p>
+</div>
+<div class="panel">
+<h3>The regulated margin leaves wholesalers almost nothing</h3>
+<div class="rows" id="marg"></div>
+<p class="src"><span class="lb v">verified</span> Gross margin per the 2013 price decree (11% / 9.9% by price tier); net margin from tax data in CC A/6/25 table 10.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="cash">
+<div class="in">
+<h2>Wholesalers act as bankers for pharmacies, on 0.9% net margin</h2>
+<div class="two w">
+<div>
+<p>Wholesalers pay manufacturers in about 81 days but get paid by pharmacies in about 97. They finance the gap with bank debt of about 9.5 times EBITDA. About 40% of their financial charges come from late pharmacy payments, and about 18% of pharmacy clients are in arrears.</p>
+<p><b>This is the pain someone will pay to fix.</b> Every day cut from the 97 frees cash on the wholesaler's balance sheet. That makes the wholesaler, not the pharmacist, the natural first buyer.</p>
+<p class="src"><span class="lb v">verified</span> CC A/6/25 p. 76 (payment terms 2022–2024), wholesaler debt and arrears from the same opinion.</p>
+</div>
+<div class="panel">
+<div class="fig" id="cashfig" style="min-height:300px" role="img" aria-label="Days to pay: manufacturers are paid in 81 days, pharmacies pay wholesalers in 112 days in 2022, 104 in 2023 and 97 in 2024, leaving a 16-day gap"><svg></svg></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="why-now">
+<div class="in">
+<h2>The CNSS care sheet is the one change that forces new software</h2>
+<p>Change windows from 2026 to 2029. Solid bars are confirmed in official texts; hatched bars come from press reports; faded bars are distant or uncertain. The red line is today.</p>
+<div class="tl" id="tl"></div>
+<div class="tlax"><div></div><div><span>2026</span><span>2027</span><span>2028</span><span>2029</span></div></div>
+<p class="src">Doctors' software creates a QR code that the pharmacy scans; professionals using their own software will need a CNSS-approved product <span class="lb r">reported, May 2026</span>. A new government took office on 16 October 2026; Ahmed Rahhou, who wrote the Competition Council opinion calling for digitalisation of the chain, is now Minister of AI and Digital Transformation <span class="lb v">verified</span>. Not near-term: e-invoicing for pharmacies (after 2028), Datamatrix serialisation and capital opening (recommendations only).</p>
+</div>
+</section>
+
+<section class="band soft" id="competition">
+<div class="in">
+<h2>The pharmacy–wholesaler link already has three middlemen</h2>
+<div class="two">
+<div>
+<h3>What vendors claim adds up to more than the market</h3>
+<div class="stackbar" id="claims" aria-label="Claimed pharmacy counts by vendor"></div>
+<div class="rows" id="claimrows"></div>
+<p class="src"><span class="lb c">company claims</span> Sobrus (La Vie Éco 2024), Sophatel site, Blink (AfDB 2023), Gestofi site. The total is 127% of the 14,134 officines: the claims overlap and some are stale. There is <b>no official count</b> of computerised officines.</p>
+</div>
+<div class="panel pink">
+<h3>The opening: pharmacists asked for their data back</h3>
+<p>In March–April 2026 the Southern regional pharmacists' council (CRPOS) asked the Health Minister to approve and regulate pharmacy software. It alleged that software from three unnamed vendors took data from about 5,000 pharmacies without their knowledge and sold it to labs.</p>
+<p><b>Only a no-hub design can answer this credibly:</b> data stays on the pharmacy's machine or in a Moroccan host, connectors go straight to each wholesaler, no lab money.</p>
+<p class="src"><span class="lb r">reported</span> Le360, Consonews, 2026. Not attributable to any named vendor.</p>
+</div>
+</div>
+<div class="scroll" style="margin-top:24px"><table class="stack"><thead><tr><th>Player</th><th>What it does</th><th class="num">Pharmacies</th><th class="num">Wholesalers</th><th>Middleman?</th></tr></thead><tbody>
+<tr><td><b>Sobrus</b> Pharma + Supply</td><td>Cloud pharmacy software. Supply takes pharmacy orders into wholesalers "sans ressaisie": the DawaERP idea, already on sale</td><td class="num">7,000+ <span class="lb c">claim</span></td><td class="num">20</td><td class="bad verd">Yes, the hub</td></tr>
+<tr><td><b>Sophatel</b> Winpharm + PharmaLien</td><td>Desktop and cloud software; PharmaLien ordering network, 600k+ orders a year; hosted in Morocco</td><td class="num">4,000+ <span class="lb c">claim</span></td><td class="num">15</td><td class="bad verd">Yes, the network</td></tr>
+<tr><td><b>Blink Pharma</b></td><td>Free ordering for pharmacies, labs pay for loyalty programmes; moving to an AI tool beside any pharmacy software</td><td class="num">~4,000 <span class="lb v">2023</span></td><td class="num">40+</td><td class="bad verd">Yes, lab-funded</td></tr>
+<tr><td><b>Pharmanet</b></td><td>Online ordering sold to wholesalers, free for pharmacies</td><td class="num">n/a</td><td class="num">n/a</td><td class="mid verd">Per wholesaler</td></tr>
+<tr><td><b>Bridger network</b> (proposed)</td><td>Open protocol, direct pharmacy-to-wholesaler connections, data stays local</td><td class="num">0</td><td class="num">1 (DawaERP)</td><td class="g verd">No</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="precedents">
+<div class="in">
+<h2>Every working network is a shared protocol with a steward, not plugins</h2>
+<p>Pharmacies and wholesalers already talk directly in France, Germany and Spain. In each case the wholesalers' trade body wrote one message standard, every pharmacy software implements it once, and a registry says where each wholesaler can be reached. <b>Nowhere does a wholesaler install its own code inside pharmacies.</b></p>
+<div class="cards" id="std"></div>
+<div class="two" style="margin-top:24px">
+<div class="panel">
+<h3>"No middleman" without a steward or subsidy stalls</h3>
+<div class="fig" id="ondc" style="min-height:240px" role="img" aria-label="ONDC retail orders fell from 6.5 million in October 2024 to 4.6 million in February 2025 after incentives were capped"><svg></svg></div>
+<p class="src"><span class="lb v">verified</span> Business Standard, March and May 2025: India's ONDC retail orders after the monthly incentive cap dropped from ₹3 crore to about ₹30 lakh.</p>
+</div>
+<div class="panel">
+<h3>Marketplaces came 4–15 years after the product</h3>
+<div class="rows" id="eco"></div>
+<p class="src"><span class="lb v">verified</span> Salesforce and Atlassian blogs; Peppol from the 2008 EU pilot. Small vertical markets rarely support an independent developer economy <span class="lb o">opinion</span>.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="ai">
+<div class="in">
+<h2>AI multiplies code far more than shipped software</h2>
+<div class="two w">
+<div>
+<p>The part of the thesis about verification is well supported: code output rises fast, releases rise slowly, quality and security fall, and AI agents game tests they can see. What works is a test suite the platform owns and authors can't see, enforced sandboxing, and staged rollout with rollback.</p>
+<p>The part about "rigid ERPs" is out of date. SAP, Microsoft Business Central, Odoo and Salesforce all ship extension models in 2026. Buyers rank rollout, price, compliance and support above flexibility.</p>
+<p class="src">MIT/Wharton study of 100k+ GitHub developers (Sept 2026) <span class="lb v">verified</span>; METR randomised trial (July 2025) <span class="lb v">verified</span>; Veracode benchmark <span class="lb v">verified</span>; Microsoft/Accenture field experiments <span class="lb v">verified</span>; DORA 2025 survey, correlational <span class="lb v">verified</span>.</p>
+</div>
+<div class="panel">
+<h3>Measured change with AI coding tools</h3>
+<div class="rows" id="aiRows"></div>
+<p class="note">The hatched bar is a range across tools. The red bar is a slowdown: experienced developers took 19% longer on real tasks.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="repo">
+<div class="in">
+<h2>Inside the repo: 126,000 lines of spec, no product yet</h2>
+<p>A technical audit of this repository on 5 December 2026. The engineering is honest and disciplined, and the host-core prototype passes all 996 of its tests. But almost all the effort has gone into the general framework, and no pharmacist feedback is recorded.</p>
+<div class="two">
+<div class="panel">
+<h3>Lines written, by kind</h3>
+<div class="rows" id="loc"></div>
+<p class="src"><span class="lb v">measured</span> 64 days, 230 commits, one author; 189 commits on 22 Nov 2026. 15 spec trees, 1,039 behaviours, 177 decisions, 197 change requests.</p>
+</div>
+<div class="panel">
+<h3>Spec audits stopped converging</h3>
+<div class="fig" id="aud" style="min-height:260px" role="img" aria-label="Findings per audit fell from 98 to 56 over eight audits, but high-severity findings rose again to 6"><svg></svg></div>
+<p class="src"><span class="lb v">measured</span> Eight audit reports, 9–11 Nov 2026. Each round of fixes opened new questions.</p>
+</div>
+</div>
+<div class="two" style="margin-top:22px">
+<div class="panel">
+<h3>Maturity by component, on a 1–9 scale</h3>
+<div class="mat" id="mat"></div>
+<p class="src"><span class="lb o">audit judgement</span> 4 means validated in a lab prototype; 9 means proven in production.</p>
+</div>
+<div class="panel">
+<h3>Where the effort went</h3>
+<div class="fig" id="donut" style="min-height:220px" role="img" aria-label="About 98 percent of effort on the general platform, 2 percent on Apotheka"><svg></svg></div>
+<p class="note">Two risks to fix now: the chosen UI framework, Effect UI, is not on npm and its repository was archived the day it was adopted (1 Dec 2026). About 16k lines of compliance material target US and EU drug-manufacturing rules, which don't govern a Moroccan retail pharmacy.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="value">
+<div class="in">
+<h2>The value proposition, restated so it is true</h2>
+<div class="panel slab" style="margin-bottom:24px">
+<p class="say">Medicine ordering, stock and payment between pharmacies and their wholesalers: open, so no middleman sees or sells your data, and safe to change, so every update is tested on your real data before it reaches you.</p>
+</div>
+<div class="scroll"><table class="stack" id="tVal"><thead><tr><th>Who</th><th>What we promise, in their words</th><th>What we measure</th></tr></thead><tbody></tbody></table></div>
+<p class="note" style="margin-top:12px">Words to stop using with buyers: decentralized interoperability, hot-swappable, installable capabilities, framework. They are true for engineers and meaningless or alarming to a pharmacist.</p>
+</div>
+</section>
+
+<section class="band" id="strategy">
+<div class="in">
+<h2>Start with the wholesaler, end with the pharmacy</h2>
+<p>Each step pays for itself before the next one needs it. Step 1 is useful with a single wholesaler and its own pharmacies, so it does not wait for any network effect.</p>
+<div class="fig" id="route" style="min-height:260px" role="img" aria-label="Four steps: DawaERP and portal, open protocol with more wholesalers, Apotheka for engaged pharmacies, then partners and financing"><svg></svg></div>
+<div class="two" style="margin-top:20px">
+<div>
+<h3>Neutrality rules, non-negotiable for the network</h3>
+<ul class="facts">
+<li>DawaERP and the pharmacy network are separate offers, possibly separate companies.</li>
+<li>No exclusivity for the first wholesaler, ever.</li>
+<li>Present the portal as a network only once 2–3 unrelated wholesalers are live.</li>
+<li>No wholesaler holds equity or a board seat in the network company.</li>
+<li>Have the no-hub architecture independently audited, and say so.</li>
+</ul>
+</div>
+<div>
+<h3>Engineering: freeze, build, defer</h3>
+<ul class="facts">
+<li><b>Freeze</b> the platform spec; framework work capped at 20% of time until 3 paying wholesalers.</li>
+<li><b>Build</b> the written wholesaler protocol, DawaERP's endpoint, the portal, then Apotheka as one modular app on a mainstream published UI stack.</li>
+<li><b>Reuse</b> the host core, the audit chain for the registers, gapless numbering, release signing.</li>
+<li><b>Defer</b> federation, remote, event store, keyring, MCP, agent, GxP and the marketplace.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="money">
+<div class="in">
+<h2>Wholesalers pay first; pharmacy software alone is too small</h2>
+<div class="two">
+<div class="panel">
+<h3>Yearly revenue by model, MAD millions</h3>
+<div class="rows" id="revm"></div>
+<h3 style="margin-top:20px">Months to recover the cost of a customer</h3>
+<div class="rows" id="pay"></div>
+<p class="src"><span class="lb e">estimates</span> Pharmacy price assumed MAD 400/month (unverified; no vendor publishes prices). Field-sales cost about MAD 8,500 per pharmacy. 1 USD ≈ 10 MAD.</p>
+</div>
+<div class="panel slab">
+<h3>What faster payment is worth to one wholesaler</h3>
+<div class="seg" role="group" aria-label="Wholesaler size presets" id="pre">
+<button data-v="40" aria-pressed="false">Small · 40M</button>
+<button data-v="104" aria-pressed="true">Average independent · 104M</button>
+<button data-v="400" aria-pressed="false">Large · 400M</button>
+</div>
+<div class="calc">
+<div>
+<div class="field"><label for="rev">Yearly revenue, MAD million</label><input type="number" id="rev" min="1" max="5000" step="1" value="104"></div>
+<div class="field"><label for="days">Days cut from 97 <output id="oDays">10</output></label><input type="range" id="days" min="1" max="40" value="10"></div>
+<div class="field"><label for="rate">Cost of bank debt <output id="oRate">7%</output></label><input type="range" id="rate" min="3" max="12" step="0.5" value="7"></div>
+</div>
+<div class="res" aria-live="polite">
+<div><div class="n" id="rFreed">2.85M</div><div class="t">MAD of cash freed, once</div></div>
+<div><div class="n" id="rVal">200k</div><div class="t">MAD saved in interest every year</div></div>
+<div><div class="n" id="rFee">6.6–11.6k</div><div class="t">MAD/month fee it can support (40–70% of the saving)</div></div>
+</div>
+</div>
+<p class="src">Freed cash = revenue × days ÷ 365. The 104M average comes from the red-team estimate; the small and large presets are illustrative. Excludes the value of fewer order-takers and fewer bad debts.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="risks">
+<div class="in">
+<h2>The biggest risk is building the framework instead of the product</h2>
+<div class="two w">
+<div class="panel">
+<div class="fig" id="risk" style="min-height:380px" role="img" aria-label="Risk matrix of likelihood against impact; building the framework instead of the product is top right"><svg></svg></div>
+</div>
+<div>
+<ol class="rlist" id="rl"></ol>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="plan">
+<div class="in">
+<h2>Twelve months, five gates, each with a stop rule</h2>
+<div class="two w">
+<div>
+<ul class="gates" id="gates"></ul>
+</div>
+<div class="panel">
+<h3>Target ramp: pharmacies on the portal and wholesalers live</h3>
+<div class="fig" id="ramp" style="min-height:320px" role="img" aria-label="Pharmacies on the portal rise from 0 to 500 over 12 months, wholesalers from 1 to 3 to 5"><svg></svg></div>
+<p class="src"><span class="lb e">targets</span> from the red-team plan. Month-12 revenue goal of at least MAD 60k a month: 50 pharmacies × 400 + 4 wholesalers × 10k. Enough for a Moroccan seed round of about $1M; 2025 medians were about $0.5M pre-seed and $1.1M seed <span class="lb r">reported</span>.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band pink" id="open">
+<div class="in">
+<h2>Six questions only the founders can answer</h2>
+<ol class="qs">
+<li>Which wholesaler runs DawaERP, what does it pay, <b>who owns the code</b>, and can you sell DawaERP to its competitors?</li>
+<li>Is that wholesaler already on Sobrus Supply, PharmaLien or Blink?</li>
+<li>How many wholesalers does a typical pharmacy use, and through which channels? No public source; ask in interviews.</li>
+<li>What does Sobrus actually charge? Get a real quote.</li>
+<li>Who is on the team, and how much time can each give? The repo shows one author.</li>
+<li>When will CNSS open software approval for the electronic care sheet, and will pharmacy third-party payment grow beyond 86 medicines?</li>
+</ol>
+</div>
+</section>
+
+<footer class="band">
+<div class="in two">
+<div>
+<h3>How sure is this</h3>
+<p><b>Strong:</b> market structure, payment delays, margins and wholesaler concentration, from the Competition Council's 146-page opinion read in full; the repository figures, measured; the global precedents, from several primary sources.</p>
+<p><b>Medium:</b> competitor traction (company claims, often stale); AI productivity figures (several from search summaries).</p>
+<p><b>Weak or missing:</b> pharmacy software prices, how pharmacies order in practice, CNSS care-sheet status after May 2026, the six wholesaler groups' names, anything about DawaERP's contract. <b>No pharmacist or wholesaler was interviewed for this study.</b></p>
+</div>
+<div>
+<h3>Sources</h3>
+<p>The full memo and six research reports, each claim with its URL and label, are in the repository under <code>docs/strategy/</code>: MEMO.md and research/01–06 (market, competition, global precedents, AI thesis, internal audit, red team).</p>
+<p class="note">Primary market source: Conseil de la concurrence, Avis A/6/25, March 2026. Decree 2-25-631, Bulletin officiel 7532 (6 Aug 2026). CNDP deliberation D-941-2025.</p>
+</div>
+</div>
+</footer>
+</main>
+
+<script>
+{
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString('en-US');
+const obs=[];
+const mount=(id,fn)=>{const el=$(id);const s=el.querySelector('svg');const draw=()=>{const W=el.clientWidth,H=el.clientHeight;if(W>0&&H>0)fn(s,W,H)};const ro=new ResizeObserver(draw);ro.observe(el);obs.push({el,draw})};
+const T=(x,y,t,a='start',extra='')=>`<text x="${x}" y="${y}" text-anchor="${a}" ${extra}>${t}</text>`;
+
+/* ---------- KPIs ---------- */
+const spark=(vals,inv)=>{const mn=Math.min(...vals),mx=Math.max(...vals);const pts=vals.map((v,i)=>`${(i/(vals.length-1)*100).toFixed(1)},${(28-(v-mn)/(mx-mn||1)*24).toFixed(1)}`).join(' ');return `<svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${inv?'var(--rose)':'var(--em)'}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`};
+const OFF=[[2015,9185],[2016,9580],[2017,10064],[2018,10654],[2019,11224],[2020,11674],[2021,12353],[2022,12897],[2023,13927],[2024,14134]];
+const K=[
+ {n:'14,134',t:'officines in 2024, +54% since 2015',s:spark(OFF.map(d=>d[1]))},
+ {n:'66',t:'wholesalers; six groups hold 84.7%'},
+ {n:'97 days',t:'for pharmacies to pay wholesalers; 112 in 2022',s:spark([112,104,97],1)},
+ {n:'0.9%',t:'wholesaler net margin; 1.3% in 2016',s:spark([1.3,0.6,0.9],1)},
+ {n:'3',t:'networks already sit between pharmacy and wholesaler'},
+ {n:'126k : 0',t:'lines of spec to lines of product code'}
+];
+$('kpis').innerHTML=K.map(k=>`<div class="k"><div class="n">${k.n}</div><div class="t">${k.t}</div>${k.s||''}</div>`).join('');
+
+/* ---------- Network ---------- */
+let mode='hub';
+const FACTS={
+ hub:{t:'One company sees every order',f:[['100%','of orders cross one company\'s servers'],['1 → many','that company can sell order data to labs'],['Lock-in','switching software means losing the network']]},
+ open:{t:'Orders go straight to each wholesaler',f:[['0','third parties see orders across wholesalers'],['Keys only','the registry holds public keys and addresses, never orders'],['Any software','Sobrus, Winpharm or Apotheka can speak the open protocol']]}
+};
+const side=()=>{$('sTitle').textContent=FACTS[mode].t;$('sFacts').innerHTML=FACTS[mode].f.map(f=>`<li><b>${f[0]}</b>${f[1]}</li>`).join('')};
+const pharm=(x,y)=>`<g transform="translate(${x-17},${y-17})"><rect width="34" height="34" rx="8" style="fill:var(--em)"/><rect x="13" y="6" width="8" height="22" rx="2" fill="#fff"/><rect x="6" y="13" width="22" height="8" rx="2" fill="#fff"/></g>`;
+const whs=(x,y)=>`<g transform="translate(${x-20},${y-18})"><path d="M0 14 L20 2 L40 14 V36 H0Z" style="fill:var(--ink)"/><rect x="13" y="20" width="14" height="16" style="fill:var(--face)"/><rect x="15" y="22" width="10" height="3" style="fill:var(--ink)"/><rect x="15" y="27" width="10" height="3" style="fill:var(--ink)"/></g>`;
+const curve=(a,b,v)=>v?`M${a.x} ${a.y} C${a.x} ${(a.y+b.y)/2},${b.x} ${(a.y+b.y)/2},${b.x} ${b.y}`:`M${a.x} ${a.y} C${(a.x+b.x)/2} ${a.y},${(a.x+b.x)/2} ${b.y},${b.x} ${b.y}`;
+mount('net',(s,W,H)=>{
+ const v=W<560,P=5,N=3;let ph=[],wh=[],hub,labs,reg;
+ if(!v){const x1=Math.min(150,W*.2),x2=W-Math.min(150,W*.2);for(let i=0;i<P;i++)ph.push({x:x1,y:40+i*(H-80)/(P-1)});for(let i=0;i<N;i++)wh.push({x:x2,y:H*.22+i*H*.28});hub={x:W/2,y:H/2-30};labs={x:W/2,y:H-34};reg={x:W/2,y:30}}
+ else{for(let i=0;i<P;i++)ph.push({x:28+i*(W-56)/(P-1),y:44});for(let i=0;i<N;i++)wh.push({x:W*.2+i*W*.3,y:H-56});hub={x:W/2,y:H/2-10};labs={x:W/2,y:H/2+70};reg={x:W/2,y:H/2-10}}
+ let paths=[],dots=[],o='';
+ const add=(d,cls,dur,beg,col)=>{const id='p'+paths.length;paths.push(`<path id="${id}" d="${d}" fill="none" style="stroke:${cls}" stroke-width="1.6" ${col?'stroke-dasharray="5 5"':''}/>`);if(!RM)dots.push(`<circle r="4.5" style="fill:${col||'var(--em)'}"><animateMotion dur="${dur}s" begin="${beg}s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`)};
+ if(mode==='hub'){
+  ph.forEach((p,i)=>add(curve(p,hub,v),'var(--rule)',2.4,-i*.45));
+  wh.forEach((w,i)=>add(curve(hub,w,v),'var(--rule)',2.4,-i*.6-.3));
+  add(v?`M${hub.x} ${hub.y} L${labs.x} ${labs.y}`:`M${hub.x} ${hub.y+28} L${labs.x} ${labs.y-16}`,'var(--rose)',1.8,0,'var(--rose)');
+ }else{
+  let k=0;ph.forEach(p=>wh.forEach(w=>{add(curve(p,w,v),'color-mix(in srgb,var(--em) 45%,transparent)',3.2,-((k*37)%32)/10);k++}));
+ }
+ o+=paths.join('')+dots.join('');
+ if(mode==='hub'){
+  const hw=v?150:180;o+=`<rect x="${hub.x-hw/2}" y="${hub.y-28}" width="${hw}" height="56" rx="12" style="fill:var(--rose)"/>`+T(hub.x,hub.y-4,'Platform hub','middle','style="fill:#fff;stroke:none;font-weight:800;font-size:15px"')+T(hub.x,hub.y+15,'sees every order','middle','style="fill:#fff;stroke:none"');
+  const lw=v?140:170;o+=`<rect x="${labs.x-lw/2}" y="${labs.y-16}" width="${lw}" height="32" rx="8" style="fill:var(--pink)"/>`+T(labs.x,labs.y+5,'Labs · data buyers','middle','style="fill:var(--pinkink);stroke:none;font-weight:700"');
+ }else{
+  const rw=v?170:210,ry=v?reg.y-16:reg.y-16;o+=`<rect x="${reg.x-rw/2}" y="${ry}" width="${rw}" height="32" rx="8" style="fill:var(--face);stroke:var(--ink)" stroke-dasharray="4 3"/>`+T(reg.x,ry+21,'Registry: keys + addresses','middle','style="font-weight:700"');
+  if(!v)o+=`<rect x="${W/2-92}" y="${H/2+44}" width="184" height="30" rx="15" style="fill:var(--em)"/>`+T(W/2,H/2+64,'Open protocol v0.1','middle','style="fill:#03140c;stroke:none;font-weight:800"');
+ }
+ ph.forEach((p,i)=>{o+=pharm(p.x,p.y);o+=v?T(p.x,p.y-24,'P'+(i+1),'middle'):T(p.x-26,p.y+5,'Officine '+'ABCDE'[i],'end')});
+ wh.forEach((w,i)=>{o+=whs(w.x,w.y);o+=v?T(w.x,w.y+34,'W'+(i+1),'middle'):T(w.x+28,w.y+5,'Wholesaler '+(i+1),'start')});
+ if(v)o+=T(8,H-8,'P = pharmacy · W = wholesaler','start','style="fill:var(--mut)"');
+ s.innerHTML=o;
+});
+const setMode=m=>{mode=m;$('mHub').setAttribute('aria-pressed',m==='hub');$('mOpen').setAttribute('aria-pressed',m==='open');side();obs.find(x=>x.el.id==='net').draw()};
+$('mHub').addEventListener('click',()=>setMode('hub'));
+$('mOpen').addEventListener('click',()=>setMode('open'));
+side();
+
+/* ---------- Thesis table ---------- */
+const TH=[
+ ['AI makes development very fast','Partly true','mid',45,'Coding activity +40–180%, releases only +30%; experienced developers 19% slower in a controlled trial.'],
+ ['Verification of modules becomes what matters','Holds','g',85,'Review time up, ~45% of AI code samples with security flaws, agents game visible tests. Signed malware got past provenance checks in 2025–26.'],
+ ['Swappability is the scarce thing','Wrong as stated','bad',25,'Buyers pay for suites, AI makes switching cheaper, extensions are a flood. What stays scarce is the contract plus the tests cheap code must pass, and the right to connect. See the review below.'],
+ ['Traditional ERPs are rigid, compared with Bridger','True for the design','g',70,'No incumbent declares versioned provides/requires, limits extension code to what it declares, or drains live calls before removal. Bridger\'s design does all three; it is a prototype against shipped products. See the matrix below.'],
+ ['No middleman, decentralized','True for the data path','mid',55,'The pharmacy talks directly to its wholesaler through an installed capability, as in X-Road or Peppol. Trust still needs a steward: who publishes the contract, certifies and revokes.'],
+ ['Interoperability through installable capabilities, built by agents from the contract','Holds, with one condition','g',65,'The contract is the standard, agents build adapters from it, pharmacies install them and talk directly. The condition: counterparties serve the contract; they don\'t ship code into pharmacies (Spain dropped that in 2001). See the section below.']
+];
+document.querySelector('#tThesis tbody').innerHTML=TH.map(r=>`<tr><td><b>${r[0]}</b></td><td class="verd ${r[2]}">${r[1]}</td><td><div class="trk"><div class="bar ${r[2]==='bad'?'r':r[2]==='mid'?'q':''}" style="width:${r[3]}%"></div></div></td><td>${r[4]}</td></tr>`).join('');
+
+
+/* ---------- Bridger vs ERPs ---------- */
+const PL=['Odoo 19','ERPNext v16','Sage X3','Sage 100','SAP S/4 Cloud','Business Central','Salesforce','Bridger design'];
+const BI=PL.length-1;
+const HM=[
+ ['D1 Declares versioned services it provides and requires',[0,'name-only depends'],[0,'name-only'],[0,'activity codes, name-only'],[0,'external program'],[1,'by name, no versions'],[1,'app min versions'],[1,'package versions'],[2,'typed, versioned contracts','P']],
+ ['D2 Install or replace without restart',[0,'restart for new Python'],[0,'restart / new image'],[0,'revalidate folder, users out'],[1,'separate program'],[1,'transports; upgrade windows'],[2,'live, per tenant'],[2,'live'],[2,'live; replace is stop-then-start','P']],
+ ['D3 Removal: dependents, live work, data',[0,'cascades, deletes data'],[1,'refuses, then drops tables'],[0,'data fate undocumented'],[null,'undocumented'],[1,'blocked while used'],[1,'cascades, keeps data'],[1,'blocked while referenced'],[2,'dependents first, calls drain, data kept','P']],
+ ['D4 Code limited to what it declares',[0,'sudo() bypasses rights'],[0,'full DB access'],[0,'same runtime, any SQL'],[0,'full SQL reach'],[1,'released-API allow-list'],[0,'HTTP flag only'],[1,'governor limits'],[1,'grants; isolation not built','S']],
+ ['D5 Freedom to change behaviour',[2,'override anything'],[2,'hooks, overrides'],[2,'entry points replace standard'],[0,'no in-app hooks'],[1,'restricted'],[2,'events'],[2,'triggers, Apex'],[2,'hooks with veto, events, UI slots','P']],
+ ['D6 Survives base upgrades',[0,'port every year'],[0,'32 breaking areas in v16'],[1,'tagged code kept; rework'],[1,'v12 API stable; lag incidents'],[2,'stability contracts'],[2,'one-year notice'],[2,'API pinning'],[1,'contract versions; no data migrations','P/S']],
+ ['D7 Verified before customers',[0,'not all reviewed'],[1,'Cloud review + CI'],[1,'Marketplace security only'],[0,'no certification found'],[1,'certification optional'],[2,'signing, AppSourceCop'],[2,'75% coverage + review'],[2,'digest, N-of-M signatures, revocation','P']],
+ ['D8 One bad extension contained',[0,'shared process'],[0,'shared process'],[null,'undocumented'],[null,'undocumented'],[null,'unknown'],[0,'shared transaction'],[0,'shared transaction'],[1,'sticky failure; crash still fatal','P']],
+ ['D9 Install/remove audited with actor',[0,'server log only'],[1,'Cloud only'],[1,'patch user + date'],[null,'none found'],[null,'unknown'],[1,'180 days'],[1,'Setup Audit Trail'],[2,'record per change, hash chain','P']],
+ ['D10 Company-to-company, peer to peer',[0,'one database only'],[0,'streaming archived'],[0,'via Sage Network hub'],[0,'via Sage Network hub'],[0,'via hub'],[1,'related entities'],[0,'S2S retired 2027'],[0,'not specified; hub design','—']],
+ ['D11 On-premise / offline',[1,'Enterprise phones home'],[2,'self-host'],[2,'on-prem perpetual'],[1,'on-prem, licence check'],[1,'on-prem to 2040'],[1,'on-prem to 2028'],[0,'cloud only'],[1,'offline boot; ERP server-side','P/S']],
+ ['D12 Ecosystem',[2,'21k partners'],[1,'408 apps'],[1,'Moroccan integrators'],[1,'large Moroccan base'],[2,'3,000+ solutions'],[2,'~4–6.5k apps'],[2,'9,000+ apps'],[0,'zero plugins','—']],
+ ['D13 Cost to build; AI tooling',[1,'Python; no AI generation'],[1,'Python'],[1,'niche 4GL, €600–750/day'],[1,'C#/VB via COM'],[1,'LLM-ready API list'],[2,'AL MCP server'],[2,'Agentforce, DX MCP'],[1,'typed; Effect v4 niche','S']]
+];
+document.querySelector('#hm tbody').innerHTML=HM.map(r=>`<tr><td class="q">${r[0]}</td>${r.slice(1).map((c,i)=>`<td class="${c[0]===null?'su':'s'+c[0]}${i===BI?' br':''}"><b class="sc">${c[0]===null?'?':c[0]}</b>${c[1]}${c[2]?`<br><span class="st">${c[2]}</span>`:''}</td>`).join('')}</tr>`).join('');
+const avg=(ix,p)=>{const v=ix.map(i=>HM[i][p+1][0]).filter(x=>x!==null);return {v:v.reduce((a,b)=>a+b,0)/v.length,n:v.length}};
+const GS=PL.map((n,p)=>({n,d:avg([0,1,4],p).v,s:avg([2,5,6,7,8],p).v,sn:avg([2,5,6,7,8],p).n,r:avg([10,11,12],p).v}));
+$('grp').innerHTML=GS.map((g,i)=>`<tr${i===BI?' style="font-weight:800"':''}><td>${g.n}</td><td class="num"><b>${g.d.toFixed(1)}</b></td><td class="num"><b>${g.s.toFixed(1)}</b>${g.sn<4?` <span class="lb o">${g.sn} of 5 known</span>`:''}</td><td class="num"><b>${g.r.toFixed(1)}</b>${i===BI?' · 0 live':''}</td></tr>`).join('');
+const LAB={'Odoo 19':['end',-1,0],'ERPNext v16':['middle',0,1],'Sage X3':['start',1,0],'Sage 100':['end',-1,0],'SAP S/4 Cloud':['middle',0,1],'Business Central':['middle',0,1],'Bridger design':['end',-1,0]};
+mount('pos',(s,W,H)=>{
+ const nar=W<520,m={l:46,r:nar?16:24,t:20,b:46};const X=v=>m.l+v/2.3*(W-m.l-m.r),Y=v=>m.t+(1-v/2.15)*(H-m.t-m.b);
+ let o=`<rect x="${X(1.4)}" y="${Y(2.15)}" width="${X(2.3)-X(1.4)}" height="${Y(1.4)-Y(2.15)}" rx="8" style="fill:var(--emsoft)" opacity=".7"/>`+T(X(2.3)-8,Y(2.15)+18,'dynamic and safe','end','style="font-weight:700;fill:var(--em)"');
+ [0,1,2].forEach(v=>{o+=`<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${H-m.b}" style="stroke:var(--rule)"/><line x1="${m.l}" x2="${X(2.3)}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--rule)"/>`+T(X(v),H-m.b+18,v,'middle')+T(m.l-8,Y(v)+4,v,'end')});
+ o+=T(m.l+(W-m.l-m.r)/2,H-8,'Dynamic →','middle','style="font-weight:700"')+`<text transform="translate(14 ${m.t+(H-m.t-m.b)/2}) rotate(-90)" text-anchor="middle" style="font-weight:700">Safe →</text>`;
+ o+=`<line x1="${X(.9)}" y1="${Y(1.95)}" x2="${X(1.75)}" y2="${Y(.5)}" style="stroke:var(--mut)" stroke-dasharray="4 5"/>`+(nar?'':T(X(.92),Y(2.02),'incumbents trade one for the other','start','style="fill:var(--mut)"'));
+ const R=r=>(nar?6:8)+r*(nar?6:9);
+ GS.forEach((g,i)=>{const cx=X(g.d),cy=Y(g.s),r=R(g.r),B=i===BI,sage=g.n.startsWith('Sage');
+  if(B)o+=`<circle class="ring" cx="${cx}" cy="${cy}" r="${r+10}" fill="none" style="stroke:var(--em)" stroke-width="4" stroke-dasharray="6 5"/><circle cx="${cx}" cy="${cy}" r="${r}" style="fill:var(--em)"/>`;
+  else o+=`<circle cx="${cx}" cy="${cy}" r="${r}" style="fill:${sage?'var(--rose)':'var(--ink)'};stroke:var(--panel)" stroke-width="2" opacity="${g.n==='Salesforce'?.55:.8}"/>`;
+  const L=LAB[g.n];if(!L)return;
+  const name=g.n==='Business Central'?(nar?'BC · Salesforce':'Business Central · Salesforce'):(nar&&g.n==='SAP S/4 Cloud'?'SAP':g.n);
+  const dx=L[1]*(r+(B?16:8)),dy=L[2]?L[2]*(r+18):5;
+  o+=T(cx+dx,cy+dy,name,L[0],'style="font-weight:'+(B?800:700)+(sage?';fill:var(--rose)':'')+'"');
+  if(B)o+=T(cx+dx,cy+dy-18,'design + lab prototype, 0 live','end','style="fill:var(--mut)"');
+ });
+ s.innerHTML=o;
+});
+
+/* ---------- Capabilities ---------- */
+mount('capfig',(s)=>{
+ s.setAttribute('viewBox','0 0 1100 470');
+ const box=(x,y,w,h,c='bx',r=10)=>`<rect class="${c}" x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>`;
+ let o='';
+ o+=box(330,14,440,72)+T(550,44,'Contract  ma.wholesaler.ordering@1','middle','class="t"')+T(550,68,'versioned schemas + conformance suite the platform owns','middle','class="s"');
+ o+=`<rect class="bx dash" x="850" y="14" width="236" height="72" rx="10"/>`+T(968,44,'Trust directory','middle','class="t"')+T(968,68,'who passed, who signed, revoked','middle','class="s"');
+ o+=box(14,140,440,316,'hst',14)+T(34,172,'Pharmacy host (Apotheka)','start','class="t"')+T(34,194,'capabilities run out of process; data stays here','start','class="s"');
+ const rowsY=[230,310,390],chips=[['Wholesaler A client','implements the contract'],['Wholesaler B adapter','agent-built from the contract'],['CNSS care sheet','ma.cnss.fse@1']];
+ const cps=[['Wholesaler A','DawaERP serves the contract natively','var(--em)'],['Wholesaler B','portal or PDF, no API yet','var(--amber)'],['CNSS','certifies the implementation','var(--mut)']];
+ rowsY.forEach((y,i)=>{
+  o+=`<path class="dash" d="M968 86 C968 ${y-20},700 ${y-60},314 ${y+6}" style="stroke:var(--mut)" stroke-width="1.2" fill="none" opacity=".5"/>`;
+  o+=`<rect x="44" y="${y}" width="270" height="56" rx="8" style="fill:var(--face);stroke:${cps[i][2]}" stroke-width="2.5"/>`+T(60,y+24,chips[i][0],'start','class="t"')+T(60,y+44,chips[i][1],'start','class="s"');
+  o+=box(760,y,326,56)+T(776,y+24,cps[i][0],'start','class="t"')+T(776,y+44,cps[i][1],'start','class="s"');
+  const id='cp'+i;
+  o+=`<path id="${id}" d="M314 ${y+28} L760 ${y+28}" style="stroke:${cps[i][2]}" stroke-width="3" fill="none"/>`;
+  if(!RM)o+=[0,1.1].map(b=>`<circle r="5" style="fill:${cps[i][2]}"><animateMotion dur="2.2s" begin="${b+i*.35}s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;.5;1" calcMode="linear"><mpath href="#${id}"/></animateMotion></circle>`).join('');
+ });
+ o+=T(537,222,'direct data path · no hub','middle','style="font-weight:700"');
+ o+=`<path class="dash" d="M440 86 L230 228" style="stroke:var(--ink)" stroke-width="1.8" fill="none"/><path class="dash" d="M660 86 L900 228" style="stroke:var(--ink)" stroke-width="1.8" fill="none"/>`;
+ o+=T(318,132,'pharmacy side speaks it','end','class="s"')+T(790,132,'wholesaler A serves it','start','class="s"');
+ o+=T(1086,108,'signatures and revocation only, no data','end','class="s"');
+ s.innerHTML=o;
+});
+$('tfbar').innerHTML=[['Community 7,489',94.4,'var(--em)'],['',5,'var(--amber)','Partner vendors 397'],['',0.6,'var(--rose)','HashiCorp 34']].map(d=>`<div style="flex:${d[1]};background:${d[2]}" title="${d[3]||d[0]}">${d[0]}</div>`).join('');
+$('tfbar').insertAdjacentHTML('afterend','<p class="note">Amber: partner vendors, 397 (5%). Red: HashiCorp\'s own, 34 (0.4%).</p>');
+$('mcpsrv').innerHTML=[['Verified companies: remote-only',90.8,'','90.8%'],['Verified companies: installable-only',4.9,'r','4.9%'],['Individuals: installable packages',55.9,'q','55.9%']].map(d=>`<div class="row"><span>${d[0]}</span><div class="trk"><div class="bar ${d[2]}" style="width:${d[1]}%"></div></div><span class="val">${d[3]}</span></div>`).join('');
+$('fx').innerHTML=['Spain\'s problem before 2001','Bridger\'s design','Agents + conformance','Still open'].map(h=>`<div class="h">${h}</div>`).join('')+[
+ ['Each adapter hand-built by every software vendor','—','<b>Build cost cut</b>','Consent, credentials'],
+ ['Updates broke other protocols','<b>Isolated, versioned</b>','—',''],
+ ['Switching wholesaler meant new integration','<b>Install another implementation</b>','—','Liability for wrong orders'],
+ ['Switching software meant redoing it all','<b>Any host speaks the contract</b>','—','Who owns the contract']
+].map(r=>`<div>${r[0]}</div><div class="${r[1]!=='—'?'y':''}">${r[1]}</div><div class="${r[2]!=='—'?'y':''}">${r[2]}</div><div class="${r[3]?'n':''}">${r[3]}</div>`).join('');
+
+/* ---------- Swappability ---------- */
+$('agrel').innerHTML=[['Contract + hidden tests (Zero2Repo, best agent)',91,'','10 of 11'],['Completing a partial codebase (ProjDevBench)',71,'q','71%'],['Same agent, from scratch (ProjDevBench)',37,'q','37%'],['New features in existing repos (FeatureBench)',11,'r','11%'],['Whole library from one spec (NL2Repo)',4.8,'r','≤5 of 104']].map(d=>`<div class="row"><span>${d[0]}</span><div class="trk"><div class="bar ${d[2]}" style="width:${d[1]}%"></div></div><span class="val">${d[3]}</span></div>`).join('');
+$('g2').innerHTML=['<div class="h"></div>','<div class="h">Low complexity</div>','<div class="h">High complexity</div>','<div class="h" style="text-align:left">Greenfield</div>','<div class="c s2v"><b>+30–40%</b></div>','<div class="c s1v"><b>+10–15%</b></div>','<div class="h" style="text-align:left">Brownfield</div>','<div class="c s1v"><b>+15–20%</b></div>','<div class="c s0v"><b>0–10%</b>sometimes slower</div>'].join('');
+mount('mcp',(s,W,H)=>{
+ const m={l:20,r:20,t:40,b:34};const X=t=>m.l+t*(W-m.l-m.r),Y=v=>m.t+(1-v/90)*(H-m.t-m.b);
+ const d=`M${X(0)} ${Y(15.5)} L${X(1)} ${Y(83.3)}`;
+ let o=`<path d="${d} L${X(1)} ${Y(0)} L${X(0)} ${Y(0)}Z" style="fill:var(--pink)" opacity=".8"/><path d="${d}" style="stroke:var(--rose)" stroke-width="4" fill="none" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${RM?0:1}">${RM?'':'<animate attributeName="stroke-dashoffset" from="1" to="0" dur="1.6s" fill="freeze"/>'}</path>`;
+ o+=`<circle cx="${X(0)}" cy="${Y(15.5)}" r="6" style="fill:var(--rose)"/><circle cx="${X(1)}" cy="${Y(83.3)}" r="7" style="fill:var(--rose)"/>`;
+ o+=T(X(0)+10,Y(15.5)-12,'15.5k servers','start','style="font-weight:800"')+T(X(1)-10,Y(83.3)-12,'83.3k','end','style="font-weight:800;font-size:16px"')+T(X(0),H-m.b+20,'Jul 2026','start')+T(X(1),H-m.b+20,'Dec 2026','end')+T(X(.5),Y(0)-12,'5.4× in five months','middle','style="font-weight:700"');
+ s.innerHTML=o;
+});
+
+/* ---------- Units grid ---------- */
+$('units').innerHTML=Array.from({length:100},(_,i)=>`<i class="${i>=90?'t':i>=70?'m':''}" style="animation-delay:${i*12}ms"></i>`).join('');
+
+/* ---------- Officines chart ---------- */
+mount('off',(s,W,H)=>{
+ const m={l:14,r:20,t:44,b:30},x0=2015,x1=2024,y0=8000,y1=15000;
+ const X=y=>m.l+(y-x0)/(x1-x0)*(W-m.l-m.r),Y=v=>m.t+(1-(v-y0)/(y1-y0))*(H-m.t-m.b);
+ const line=OFF.map((d,i)=>`${i?'L':'M'}${X(d[0]).toFixed(1)} ${Y(d[1]).toFixed(1)}`).join(' ');
+ const area=line+` L${X(x1)} ${H-m.b} L${X(x0)} ${H-m.b}Z`;
+ let o=`<path d="${area}" style="fill:var(--emsoft)" opacity=".8"/><path d="${line}" fill="none" style="stroke:var(--em)" stroke-width="3" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${RM?0:1}">${RM?'':'<animate attributeName="stroke-dashoffset" from="1" to="0" dur="1.6s" fill="freeze"/>'}</path>`;
+ OFF.forEach((d,i)=>{o+=`<circle cx="${X(d[0])}" cy="${Y(d[1])}" r="${i===9?6:3.5}" style="fill:${i===9?'var(--rose)':'var(--em)'}"/>`;if(W>=520||i%3===0||i===9)o+=T(X(d[0]),H-m.b+20,W<520?"'"+String(d[0]).slice(2):d[0],'middle')});
+ o+=T(X(x0),Y(9185)-12,'9,185','start','style="font-weight:700"');
+ o+=T(X(x1),Y(14134)-14,'14,134','end','style="font-weight:800;font-size:15px"');
+ const ax=m.l+4,ay=m.t-18;o+=T(ax,ay,'+1,030 in 2023, only +207 in 2024','start','style="fill:var(--rose);font-weight:700"');
+ s.innerHTML=o;
+});
+
+/* ---------- Concentration ---------- */
+const CON=[24.1,21.7,19.5,8.7,6.2,4.5];
+$('conc').innerHTML=CON.map((v,i)=>`<div style="flex:${v};background:color-mix(in srgb,#00a86b ${100-i*11}%,#ffffff)" title="Group ${i+1}: ${v}%">${v>=6?v+'%':''}</div>`).join('')+`<div style="flex:15.3;background:var(--pink);color:var(--pinkink)" title="24 independents: 15.3%">15.3%</div>`;
+
+/* ---------- Margin rows ---------- */
+const rows=(id,data,max,unit)=>{$(id).innerHTML=data.map(d=>`<div class="row"><span>${d[0]}</span><div class="trk"><div class="bar ${d[2]||''}" style="width:${Math.max(.6,Math.min(100,(d[3]??d[1])/max*100))}%;${d[4]?'left:'+d[4]/max*100+'%':''}"></div></div><span class="val">${d[5]||d[1]+unit}</span></div>`).join('')};
+rows('marg',[['Gross margin, decree',11,''],['Net margin 2016',1.3,'r'],['Net margin 2022–23',0.6,'r'],['Net margin 2024',0.9,'r']],12,'%');
+
+/* ---------- Cash cycle ---------- */
+mount('cashfig',(s,W,H)=>{
+ const nar=W<520,m={l:nar?10:150,r:44,t:34,b:34},max=120;const X=d=>m.l+d/max*(W-m.l-m.r);
+ const L=[['Manufacturer paid',81,'var(--ink)'],['Pharmacy pays, 2022',112,'var(--rose)'],['Pharmacy pays, 2023',104,'var(--rose)'],['Pharmacy pays, 2024',97,'var(--em)']];
+ const bh=nar?14:22,gap=(H-m.t-m.b)/L.length;let o='';
+ [0,30,60,90,120].forEach(d=>{o+=`<line x1="${X(d)}" x2="${X(d)}" y1="${m.t-6}" y2="${H-m.b}" style="stroke:var(--rule)"/>`+T(X(d),H-m.b+18,d+(d===120?' days':''),'middle')});
+ o+=`<rect x="${X(81)}" y="${m.t-10}" width="${X(97)-X(81)}" height="${H-m.t-m.b+4}" style="fill:var(--pink)" opacity=".75"/>`+T((X(81)+X(97))/2,m.t-16,'16-day gap','middle','style="font-weight:800;fill:var(--rose)"');
+ L.forEach((l,i)=>{const y=m.t+i*gap+(gap-bh)/2+(nar?8:0);o+=`<rect x="${X(0)}" y="${y}" width="${X(l[1])-X(0)}" height="${bh}" rx="3" style="fill:${l[2]}" opacity="${i===0?.85:1}"/>`+T(X(l[1])+6,y+bh/2+5,l[1],'start','style="font-weight:800"')+(nar?T(X(0),y-5,l[0],'start'):T(m.l-10,y+bh/2+5,l[0],'end'))});
+ const ty=m.t+3*gap+(gap-bh)/2+(nar?8:0)-16;
+ if(!RM)o+=`<g><path d="M-9 4 h12 v-8 h5 l4 5 v3 h-21z" style="fill:var(--em)"/><animateTransform attributeName="transform" type="translate" from="${X(0)} ${ty}" to="${X(97)} ${ty}" dur="4s" repeatCount="indefinite"/></g>`;
+ s.innerHTML=o;
+});
+
+/* ---------- Why-now timeline (2026-01 to 2029-01, 36 months) ---------- */
+const P=(y,mo)=>((y-2026)*12+(mo-1))/36*100;
+const TL=[
+ ['CNSS e-care sheet: pilot, then 2-year rollout','r',P(2026,3),P(2028,5)],
+ ['Re-pricing of every medicine (decree 2-25-631)','v',P(2026,8),P(2027,8)],
+ ['New government; Rahhou at AI & Digital','v',P(2026,10),0,1],
+ ['Public sector moves CNOPS → CNSS','r',P(2027,2),0,1],
+ ['Digital-health bill 52-26 (not yet law)','r f',P(2027,1),P(2029,1)],
+ ['E-invoicing reaches pharmacies','r f',P(2028,6),P(2029,1)]
+];
+const NOW=P(2026,12)+ (5/31)/36*100;
+$('tl').innerHTML=TL.map(e=>`<div class="tlrow"><span>${e[0]}</span><div class="tltrk"><div class="ev ${e[1]==='v'?'':e[1]} ${e[4]?'pt':''}" style="left:${e[2]}%;width:${e[4]?20:e[3]-e[2]}%"></div><div class="now" style="left:${NOW}%"></div></div></div>`).join('');
+
+/* ---------- Claims ---------- */
+const CL=[['Sobrus',7000],['Sophatel',4000],['Blink',4000],['Gestofi',3000]];
+const tot=CL.reduce((a,b)=>a+b[1],0);
+$('claims').innerHTML=CL.map((c,i)=>`<div style="flex:${c[1]};background:color-mix(in srgb,#00a86b ${100-i*18}%,#ffffff)">${c[0]}</div>`).join('');
+rows('claimrows',[['Sum of claims',tot,'r',null,null,fmt(tot)],['All officines, 2024',14134,'',null,null,'14,134']],tot,'');
+
+/* ---------- Standards cards ---------- */
+const STD=[
+ ['France','PharmaML','Wholesalers\' body (CSRP) wrote and paid for it; certifies every pharmacy software; central list of endpoints.'],
+ ['Germany','MSV3','Wholesalers, pharmacists and software vendors together; over 80% of pharmacies <span class="lb r">reported</span>.'],
+ ['Spain','FEDICOM','Created around 2000 to end one-protocol-per-wholesaler integration.'],
+ ['United States','X12 EDI + GS1','Forced by large buyers and the DSCSA traceability law.'],
+ ['European Union','FMD hub','Legally mandated central verification hub, about 124k pharmacies <span class="lb r">reported</span>.'],
+ ['Morocco','None','No shared ordering standard found. Each wholesaler runs its own portal or joins a vendor network.']
+];
+$('std').innerHTML=STD.map(c=>`<div class="card ${c[1]==='None'?'none':''}"><div class="note" style="color:inherit;opacity:.8">${c[0]}</div><div class="big">${c[1]}</div><p>${c[2]}</p></div>`).join('');
+
+/* ---------- ONDC slope ---------- */
+mount('ondc',(s,W,H)=>{
+ const m={l:W<520?70:110,r:W<520?70:110,t:30,b:34};const Y=v=>m.t+(1-(v-3)/(7-3))*(H-m.t-m.b);const xa=m.l,xb=W-m.r;
+ let o=`<line x1="${xa}" x2="${xa}" y1="${m.t-10}" y2="${H-m.b}" style="stroke:var(--rule)"/><line x1="${xb}" x2="${xb}" y1="${m.t-10}" y2="${H-m.b}" style="stroke:var(--rule)"/>`;
+ o+=`<line x1="${xa}" y1="${Y(6.5)}" x2="${xb}" y2="${Y(4.6)}" style="stroke:var(--rose)" stroke-width="4"/><circle cx="${xa}" cy="${Y(6.5)}" r="7" style="fill:var(--rose)"/><circle cx="${xb}" cy="${Y(4.6)}" r="7" style="fill:var(--rose)"/>`;
+ o+=T(xa-12,Y(6.5)+5,'6.5M','end','style="font-weight:800;font-size:16px"')+T(xb+12,Y(4.6)+5,'4.6M','start','style="font-weight:800;font-size:16px"');
+ o+=T(xa,H-m.b+20,'Oct 2024','middle')+T(xb,H-m.b+20,'Feb 2025','middle')+T((xa+xb)/2,Y(5.55)-14,'−29% after subsidy cap','middle','style="fill:var(--rose);font-weight:700"');
+ s.innerHTML=o;
+});
+
+/* ---------- Ecosystem years ---------- */
+rows('eco',[['Salesforce AppExchange',11,'',null,null,'11 yrs to 5M installs'],['Atlassian Marketplace',8,'',null,null,'~8 yrs to $1B'],['Peppol network',15,'q',null,null,'~15 yrs, by mandate']],16,'');
+
+/* ---------- AI rows ---------- */
+$('aiRows').innerHTML=[
+ ['Coding activity',40,180,'h','+40 to +180%'],
+ ['Projects started',0,50,'','+50%'],
+ ['Releases shipped',0,30,'','+30%'],
+ ['Tasks completed (field)',0,26,'','+26%'],
+ ['Experienced devs, METR',0,19,'r','19% slower'],
+ ['AI code with security flaws',0,45,'r','45% of samples']
+].map(d=>`<div class="row"><span>${d[0]}</span><div class="trk"><div class="bar ${d[3]}" style="left:${d[1]/180*100}%;width:${(d[2]-d[1])/180*100}%"></div></div><span class="val">${d[4]}</span></div>`).join('');
+
+/* ---------- Lines of code ---------- */
+rows('loc',[['Spec markdown',126204,'',null,null,'126,204'],['Prototype tests',15139,'q',null,null,'15,139'],['Prototype source',11983,'q',null,null,'11,983'],['Product code',0,'r',null,null,'0']],126204,'');
+
+/* ---------- Audit chart ---------- */
+mount('aud',(s,W,H)=>{
+ const A=[98,85,71,89,73,64,64,56],Hi=[11,9,4,10,10,5,4,6],m={l:30,r:40,t:24,b:30};
+ const X=i=>m.l+i/(A.length-1)*(W-m.l-m.r),Y=v=>m.t+(1-v/100)*(H-m.t-m.b);
+ let o='';[0,50,100].forEach(v=>{o+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--rule)"/>`+T(m.l-6,Y(v)+4,v,'end')});
+ o+=`<polyline points="${A.map((v,i)=>X(i)+','+Y(v)).join(' ')}" fill="none" style="stroke:var(--ink)" stroke-width="2.5"/>`;
+ o+=Hi.map((v,i)=>`<rect x="${X(i)-7}" y="${Y(v)}" width="14" height="${Y(0)-Y(v)}" rx="2" style="fill:${i===7?'var(--rose)':'var(--mut)'}" opacity="${i===7?1:.5}"/>`).join('');
+ A.forEach((v,i)=>{o+=`<circle cx="${X(i)}" cy="${Y(v)}" r="4" style="fill:var(--ink)"/>`;o+=T(X(i),H-m.b+18,i+1,'middle')});
+ o+=T(X(0)+8,Y(98)-8,'98 findings','start','style="font-weight:700"')+T(X(7),Y(56)-10,'56','middle','style="font-weight:800"');
+ o+=T(X(7)-12,Y(6)-6,'high: 6, up again','end','style="fill:var(--rose);font-weight:700"');
+ s.innerHTML=o;
+});
+
+/* ---------- Maturity ---------- */
+$('mat').innerHTML=[['Core host',4],['Companion specs',2.5],['ERP layer',1.5],['Apotheka domain',1.5],['DawaERP link',.5]].map(d=>`<div class="mrow"><span>${d[0]}</span><div class="cells">${Array.from({length:9},(_,i)=>`<i class="${i<Math.round(d[1]-.01)||(i===0&&d[1]>0)?'on':''}"></i>`).join('')}</div><b class="val">${d[1]%1?Math.floor(d[1])+'–'+Math.ceil(d[1]):d[1]}</b></div>`).join('');
+
+/* ---------- Donut ---------- */
+mount('donut',(s,W,H)=>{
+ const r=Math.min(W*.22,H*.38),cx=W<520?W/2:W*.3,cy=H/2,c=2*Math.PI*r;
+ let o=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" style="stroke:var(--em)" stroke-width="${r*.32}"/>`;
+ o+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" style="stroke:var(--rose)" stroke-width="${r*.32}" stroke-dasharray="${c*.02} ${c}" transform="rotate(-90 ${cx} ${cy})"/>`;
+ o+=T(cx,cy+4,'98%','middle','style="font-weight:800;font-size:'+Math.round(r*.42)+'px"');
+ if(W>=520){o+=`<rect x="${W*.55}" y="${cy-34}" width="14" height="14" rx="2" style="fill:var(--em)"/>`+T(W*.55+22,cy-22,'General platform, 98%')+`<rect x="${W*.55}" y="${cy+10}" width="14" height="14" rx="2" style="fill:var(--rose)"/>`+T(W*.55+22,cy+22,'Apotheka product, 2%')}
+ else o+=T(cx,cy+r+r*.16+22,'platform 98% · Apotheka 2%','middle');
+ s.innerHTML=o;
+});
+
+/* ---------- Value table ---------- */
+document.querySelector('#tVal tbody').innerHTML=[
+ ['Pharmacist owner','All my wholesalers in one place: what\'s in stock now, my orders, invoices, what I owe and when. My data never leaves my control.','Expired stock written off; discounts captured; time on invoices and returns'],
+ ['Pharmacy assistant','One screen to order, check availability and do returns. No more calls and WhatsApp.','Minutes per order; calls per day'],
+ ['Wholesaler','Pharmacies order 24/7 and see their statement and due dates. I get paid faster and see risk earlier. No competitor or hub sees my data.','Days to be paid (baseline ~97); share of orders online; order-taker hours'],
+ ['Lab','Programmes with pharmacies measured on real sell-out, with the pharmacy\'s consent.','Enrolled pharmacies; sell-out lift'],
+ ['CNSS and insurers','Clean, structured claims from approved software.','Rejection rate; days to payment'],
+ ['Investor','The neutral, verified rail between 66 wholesalers and 14,000 pharmacies. Wholesalers pay, pharmacies join free, revenue grows with medicine ordered and financed.','Wholesalers live; % of their orders on the network; weekly active pharmacies; financed volume']
+].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+
+/* ---------- Route ---------- */
+const ST=[['DawaERP + portal','months 0–4','one wholesaler, its own pharmacies'],['Open protocol','months 4–9','2–3 unrelated wholesalers'],['Apotheka','months 6–12','sold to engaged pharmacies'],['Partners + financing','month 12+','labs, insurers, receivables']];
+mount('route',(s,W,H)=>{
+ const v=W<600;let o='',pts;
+ if(!v){const y=70,x0=W*.1,x1=W*.9;pts=ST.map((_,i)=>({x:x0+i*(x1-x0)/3,y}));o+=`<path id="rt" d="M${pts[0].x} ${y} L${pts[3].x} ${y}" style="stroke:var(--em)" stroke-width="8" stroke-linecap="round"/>`;
+  pts.forEach((p,i)=>{o+=`<circle cx="${p.x}" cy="${p.y}" r="18" style="fill:var(--bg);stroke:var(--ink)" stroke-width="4"/>`+T(p.x,p.y+5,i+1,'middle','style="font-weight:800;font-size:15px"')+T(p.x,p.y+46,ST[i][0],'middle','style="font-weight:800;font-size:15px"')+T(p.x,p.y+68,ST[i][1],'middle','style="fill:var(--em);font-weight:700"')+T(p.x,p.y+88,ST[i][2],'middle')});}
+ else{const x=26,y0=24,y1=H-40;pts=ST.map((_,i)=>({x,y:y0+i*(y1-y0)/3}));o+=`<path id="rt" d="M${x} ${pts[0].y} L${x} ${pts[3].y}" style="stroke:var(--em)" stroke-width="8" stroke-linecap="round"/>`;
+  pts.forEach((p,i)=>{o+=`<circle cx="${p.x}" cy="${p.y}" r="16" style="fill:var(--bg);stroke:var(--ink)" stroke-width="4"/>`+T(p.x,p.y+5,i+1,'middle','style="font-weight:800"')+T(p.x+30,p.y-4,ST[i][0]+' · '+ST[i][1],'start','style="font-weight:800"')+T(p.x+30,p.y+15,ST[i][2],'start')});}
+ if(!RM)o+=`<circle r="8" style="fill:var(--rose)"><animateMotion dur="6s" repeatCount="indefinite" keyPoints="0;0.33;0.33;0.66;0.66;1;1" keyTimes="0;0.2;0.33;0.53;0.66;0.86;1" calcMode="linear"><mpath href="#rt"/></animateMotion></circle>`;
+ s.innerHTML=o;
+});
+
+/* ---------- Revenue + payback ---------- */
+$('revm').innerHTML=[['Pharmacy software, 100% share',0,68,'q','68 · ceiling'],['Pharmacy software, 15% share',0,10,'','~10'],['Wholesaler network + financing, year 4–5',20,25,'h','20–25']].map(d=>`<div class="row"><span>${d[0]}</span><div class="trk"><div class="bar ${d[3]}" style="left:${d[1]/70*100}%;width:${Math.max(3,(d[2]-d[1])/70*100)}%"></div><div class="bar" style="width:${d[1]/70*100}%;opacity:.25"></div></div><span class="val">${d[4]}</span></div>`).join('');
+$('pay').innerHTML=[['Pharmacy software',0,28,'r','~28'],['Wholesaler network',7,19,'h','7–19']].map(d=>`<div class="row"><span>${d[0]}</span><div class="trk"><div class="bar ${d[3]}" style="left:${d[1]/30*100}%;width:${(d[2]-d[1])/30*100}%"></div></div><span class="val">${d[4]} mo</span></div>`).join('');
+
+/* ---------- Calculator ---------- */
+const kfmt=v=>v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?Math.round(v/1e3)+'k':Math.round(v)+'';
+const kf1=v=>(v/1e3).toFixed(1)+'k';
+const calc=()=>{const rev=Math.max(0,parseFloat($('rev').value)||0)*1e6,d=+$('days').value,r=+$('rate').value/100;$('oDays').textContent=d;$('oRate').textContent=$('rate').value+'%';const freed=rev*d/365,val=freed*r;$('rFreed').textContent=kfmt(freed);$('rVal').textContent=kfmt(val);$('rFee').textContent=kf1(val*.4/12)+'–'+kf1(val*.7/12);for(const b of document.querySelectorAll('#pre button'))b.setAttribute('aria-pressed',String(+b.dataset.v===rev/1e6))};
+['rev','days','rate'].forEach(id=>$(id).addEventListener('input',calc));
+for(const b of document.querySelectorAll('#pre button'))b.addEventListener('click',()=>{$('rev').value=b.dataset.v;calc()});
+calc();
+
+/* ---------- Risks ---------- */
+const RK=[[1,'Building the framework instead of the product',5,5,'No pharmacy on a portal by month 4: stop framework work'],[2,'No second wholesaler signs',4,5,'No second letter of intent by month 6: become a wholesaler-ERP company'],[3,'Incumbents cover the need or copy',4,4,'Under half of 40 pharmacists name an unmet need'],[4,'Pharmacists won\'t pay',4,4,'Fewer than 7 of 10 design partners pay MAD 250+/month'],[5,'DawaERP\'s single customer',3,5,'Customer doesn\'t renew or claims the code'],[6,'Security or health-data incident',2,5,'Any breach before an external review: stop rollout'],[7,'Customer acquisition too costly',3,4,'Payback over 30 months after 50 customers'],[8,'Financing layer fails',3,4,'No funding partner term sheet by month 18'],[9,'Regulatory change (margins, chains)',3,3,'Monitor; a scenario, not a kill'],[10,'Small capital market, investor conflicts',3,3,'Pre-seed not closed by month 9: slow to wholesaler cash flow']];
+$('rl').innerHTML=RK.map(r=>`<li><span class="no">${r[0]}</span><span><b>${r[1]}</b> · ${r[2]*r[3]}/25<small>Stop rule: ${r[4]}</small></span></li>`).join('');
+mount('risk',(s,W,H)=>{
+ const m={l:46,r:12,t:12,b:46},cw=(W-m.l-m.r)/5,ch=(H-m.t-m.b)/5;let o='';
+ for(let l=1;l<=5;l++)for(let i=1;i<=5;i++){const sc=l*i;o+=`<rect x="${m.l+(l-1)*cw+1}" y="${m.t+(5-i)*ch+1}" width="${cw-2}" height="${ch-2}" rx="4" style="fill:${sc>=15?'var(--pink)':sc>=9?'color-mix(in srgb,var(--pink) 45%,var(--panel))':'var(--face)'}"/>`}
+ const cnt={};RK.forEach(r=>{const k=r[2]+'-'+r[3];const n=cnt[k]=(cnt[k]||0)+1;const cx=m.l+(r[2]-.5)*cw+(n===1?-1:1)*(RK.filter(q=>q[2]===r[2]&&q[3]===r[3]).length>1?Math.min(18,cw*.2):0),cy=m.t+(5-r[3]+.5)*ch;o+=`<circle cx="${cx}" cy="${cy}" r="15" style="fill:${r[0]===1?'var(--rose)':'var(--ink)'}"/>`+T(cx,cy+5,r[0],'middle','style="fill:var(--bg);stroke:none;font-weight:800"')});
+ for(let i=1;i<=5;i++){o+=T(m.l+(i-.5)*cw,H-m.b+20,i,'middle')+T(m.l-12,m.t+(5-i+.5)*ch+5,i,'end')}
+ o+=T(m.l+(W-m.l-m.r)/2,H-6,'Likelihood →','middle','style="font-weight:700"')+`<text transform="translate(14 ${m.t+(H-m.t-m.b)/2}) rotate(-90)" text-anchor="middle" style="font-weight:700">Impact →</text>`;
+ s.innerHTML=o;
+});
+
+/* ---------- Gates ---------- */
+$('gates').innerHTML=[['M2','40 pharmacist and 12 wholesaler interviews. At least 25 of 40 rank a portal pain in their top 3. <b>Two other wholesalers agree in writing to pilot.</b>'],['M4','Portal live with 20 pharmacies of the first wholesaler; 60%+ active weekly; 30%+ of their orders online.'],['M6','Two unrelated wholesalers live; 100 weekly active pharmacies; open protocol v0.1 published; one measured result, e.g. payment delay −5 days.'],['M9','7 of 10 Apotheka design partners paying; 3 wholesalers; 300 pharmacies; pre-seed closed.'],['M12','At least MAD 60k a month in revenue; 500 portal pharmacies; 3–5 wholesalers; one lab or financing letter of intent.']].map(g=>`<li><b class="m">${g[0]}</b><span>${g[1]}</span></li>`).join('');
+mount('ramp',(s,W,H)=>{
+ const D=[[0,0],[2,0],[4,20],[6,100],[9,300],[12,500]],WS=[[0,'1'],[6,'2'],[9,'3'],[12,'3–5']],m={l:44,r:56,t:44,b:32};
+ const X=t=>m.l+t/12*(W-m.l-m.r),Y=v=>m.t+(1-v/500)*(H-m.t-m.b);
+ let o='';[0,250,500].forEach(v=>{o+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--rule)"/>`+T(m.l-6,Y(v)+4,v,'end')});
+ const ln=D.map((d,i)=>`${i?'L':'M'}${X(d[0])} ${Y(d[1])}`).join(' ');
+ o+=`<path d="${ln} L${X(12)} ${Y(0)} L${X(0)} ${Y(0)}Z" style="fill:var(--emsoft)"/><path d="${ln}" fill="none" style="stroke:var(--em)" stroke-width="3" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${RM?0:1}">${RM?'':'<animate attributeName="stroke-dashoffset" from="1" to="0" dur="1.8s" fill="freeze"/>'}</path>`;
+ D.slice(2).forEach(d=>{o+=`<circle cx="${X(d[0])}" cy="${Y(d[1])}" r="5" style="fill:var(--em)"/>`+T(X(d[0])-8,Y(d[1])-10,d[1],'end','style="font-weight:800"')});
+ WS.forEach(w=>{o+=whs(X(w[0]),m.t-24).replace('translate(','translate(').replace(/translate\(([-\d.]+),([-\d.]+)\)/,(a,x,y)=>`translate(${+x+10},${+y+9}) scale(.5)`)+T(X(w[0])+16,m.t-16,w[1],'start','style="font-weight:800"')});
+ [0,2,4,6,9,12].forEach(t=>{o+=T(X(t),H-m.b+20,(W<520&&t===2)?'':'M'+t,'middle')});
+ o+=T(m.l+4,Y(430),'pharmacies on the portal','start','style="fill:var(--em);font-weight:700"');
+ s.innerHTML=o;
+});
+}
+</script>
+</body>
+</html>
