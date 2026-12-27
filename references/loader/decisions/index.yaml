@@ -34,3 +34,7 @@ entries:
     file: "008-in-process-eligibility-is-a-signed-statement.md"
     title: "In-process eligibility is a signed statement of its own, and guests reach the host as remote links"
     status: "Proposed"
+  - id: "ADR-LD-009"
+    file: "009-a-release-changes-between-two-starts.md"
+    title: "On a person's computer, a release changes between two starts"
+    status: "Proposed"

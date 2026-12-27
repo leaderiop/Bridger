@@ -19,6 +19,44 @@ The React and FoldKit adapters (`src/react.ts`, `src/foldkit.ts`) and their depe
 `foldkit`, `@effect/platform-browser`, `jsdom`) were removed. `src/effect-ui-boundary.ts` prototypes the plugin-UI teardown
 (docs/EFFECT-UI-PLUGINS.md §5.1), and `test/effect-ui-boundary.test.ts` runs it on a real host under Effect UI's `TestHost`.
 
+**Proposals (2026-12-27, CCR-BR-042).** `src/proposals.ts` and `Contract.proposal` prototype BEH-BR-235 and 236;
+`test/proposals.test.ts` writes to a real SQLite database in memory: three plugins propose, one fails, nothing is saved.
+Removing any one of 15 safeguards from the sources makes a test fail. The refusal of a participant that can write reads
+its declarations; code in the same process is not confined.
+
+**Locked process (2026-12-27, CCR-RM-013).** `src/process-adapter.ts` and `src/outbound.ts` prototype BEH-RM-074 and 075 with
+real processes and loopback HTTP. On Node 26.13 and macOS, Node's permission model alone left three ways to harm the host: opening
+and writing any SQLite file, signalling the host, and changing its priority; the adapter closes them. One route stays open: memory
+outside the V8 heap. Windows was not run. Under `sandbox-exec` the
+operating system refused signals and priorities on its own. Removing any one of 23 safeguards makes a test fail.
+Not modelled: residency, usage reports, and a boundary other than `sandbox-exec`; an error detail a guest returns is not decoded.
+
+**Requests that wait (2026-12-27, CCR-CM-012).** `src/requests.ts` prototypes BEH-CM-057–063 with SQLite files on both sides: eight
+seeded runs of three computers, one on an older version, over a channel that loses 30% each way and repeats 20%, end with each
+request decided once and the same answer on both sides. Removing any one of 34 safeguards makes a test fail. Not modelled: the full
+dispatcher of command 02 (a small gate and handler stand in), a real network between the two sides, two authority processes, a power cut.
+
+**Restore of the authority (2026-12-27, CCR-CM-013).** `test/requests-restore.test.ts` puts the authority back to copies of its SQLite
+file: twelve seeded runs of three computers, some with several restores, end with no told order missing or renumbered without a person.
+Seeded runs found two holes in the first design: a rule could refuse an order the supplier already had, and a held request could be
+approved before its author reported it accepted. Removing any one of 37 safeguards makes a test fail. Outside this repository: 400
+more seeds, and PostgreSQL 18 databases restored with `pg_restore` while servers, computers and connections were killed.
+
+**Withdrawing a request (2026-12-27, CCR-CM-014).** `withdraw` in `src/requests.ts`; the seeded runs with restores now also take requests back
+at random. Removing any one of its 12 safeguards makes a test fail. Outside this repository: 300 more seeds, and the PostgreSQL run above.
+
+**Updates at the next start (2026-12-27, CCR-LD-013).** `src/updates.ts` prototypes BEH-LD-073–076 with real files, SQLite data and
+releases started in real processes. Every operation that changes the disk is failed in turn, with all after it, while preparing, switching
+and going back; the next start always had one whole release and all the work. Removing any one of 34 safeguards makes a test fail. Not modelled:
+a real power cut, Windows, the installer that replaces the runtime.
+
+**An attempt to break the four changes above (2026-12-27).** One independent reviewer per change wrote tests of the rules
+(`test/*-hard.test.ts`, and additions to `test/locked-process.test.ts`); about fifty failed and led to corrections, the worst being: an accessor in an answer
+that reached the caller's transaction; an order placed whose author was never told, when a handler changed its input; work lost when the
+data folder was a link; and a full disk that kept a working release from starting. `test/together.test.ts` runs all four in one small
+application. Outside this repository: two authority processes on one PostgreSQL 18, killed at random and with connections cut, and
+an application killed at random while it installs, switches and goes back. The process, update and request tests also ran on Linux with Node 26.15.
+
 **Entry condition for `packages/core`.** The property suites of report 07 (`test/pbt/`) run through the `TestHost`
 interface; the real package runs the same suites against its own host and any difference is a finding.
 

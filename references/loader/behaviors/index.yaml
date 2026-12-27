@@ -38,3 +38,7 @@ entries:
     id: "BRIDGER-LD-BEH-09"
     title: "Trust class and guest links"
     range: "BEH-LD-065..072"
+  - file: "10-updates-at-the-next-start.md"
+    id: "BRIDGER-LD-BEH-10"
+    title: "Updates at the Next Start"
+    range: "BEH-LD-073..080"

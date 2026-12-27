@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-TRACE                                             |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.12 (2026-11-11): REQ-LD-012, 014, 023 and 024 summaries follow the round's fixes (L1–L4); second pass (cleanest design): REQ-LD-023 and 024 follow the derived `current` of data packs (L4) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): REQ-LD-006, 009 and 012 summaries follow the round's fixes (L1, L2, L3, L4, PL13, PL16) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.10 (2026-11-11): REQ-LD-006, 009 and 012 summaries and the RSK-BR-044 note follow admission (c), the `anyOf` id check, the kill switch's run triggers, ownership scope, `drain`/`force` and the per-run cap (SPEC-AUDIT-07); follow-up: REQ-LD-006 and 012 summaries follow per-loader sources and outside-scope reporting, and the RSK-BR-044 note the kill switch's scope-only removals (SPEC-AUDIT-07 residual); second follow-up: REQ-LD-006 summary follows per-source acceptances and realm-keyed sources (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.9 (2026-11-11): REQ-LD-006, 010, 012 and 013 summaries follow checks 6, 10, 12 and 13 (H5, H6, L1, L2, L3, L4, PL17, PL20) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.8 (2026-11-11): REQ-LD-006, 012, 013 and 030 summaries follow checks 6, 12, 13 and 30 (H7, H8, L1, L3) (SPEC-AUDIT-05) (CCR-LD-008)<br>0.7 (2026-11-10): REQ-LD-006 summary adds the subagent and model-family installs (P23) (CCR-LD-005)<br>0.6 (2026-11-09): Rows BEH-LD-065–071 and REQ-LD-025–030; REQ-LD-005, 015 and 016 summaries; RSK-BR-013 and RSK-BR-044 notes (specification audit F-06, M-02, M-03, M-06, C-16); RSK-BR-013 row guest wording (independent review) (CCR-LD-004)<br>0.5 (2026-11-08): REQ-LD-010, 017–019, 022–024 summaries follow the round-2 agent review resolutions (CCR-LD-003)<br>0.4 (2026-11-08): Rows BEH-LD-049–064, REQ-LD-017–024; RSK-BR-043 and RSK-BR-044 notes (G60 closed); hazard (d) stale data (round 2: recheck items 11, 12, 15; core alignment) (CCR-LD-003)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ld-trace) |
+> | Change History | 0.13 (2026-12-27): BEH-LD-073–078, REQ-LD-031 (CCR-LD-013)<br>0.12 (2026-11-11): REQ-LD-012, 014, 023 and 024 summaries follow the round's fixes (L1–L4); second pass (cleanest design): REQ-LD-023 and 024 follow the derived `current` of data packs (L4) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): REQ-LD-006, 009 and 012 summaries follow the round's fixes (L1, L2, L3, L4, PL13, PL16) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.10 (2026-11-11): REQ-LD-006, 009 and 012 summaries and the RSK-BR-044 note follow admission (c), the `anyOf` id check, the kill switch's run triggers, ownership scope, `drain`/`force` and the per-run cap (SPEC-AUDIT-07); follow-up: REQ-LD-006 and 012 summaries follow per-loader sources and outside-scope reporting, and the RSK-BR-044 note the kill switch's scope-only removals (SPEC-AUDIT-07 residual); second follow-up: REQ-LD-006 summary follows per-source acceptances and realm-keyed sources (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.9 (2026-11-11): REQ-LD-006, 010, 012 and 013 summaries follow checks 6, 10, 12 and 13 (H5, H6, L1, L2, L3, L4, PL17, PL20) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.8 (2026-11-11): REQ-LD-006, 012, 013 and 030 summaries follow checks 6, 12, 13 and 30 (H7, H8, L1, L3) (SPEC-AUDIT-05) (CCR-LD-008)<br>0.7 (2026-11-10): REQ-LD-006 summary adds the subagent and model-family installs (P23) (CCR-LD-005)<br>0.6 (2026-11-09): Rows BEH-LD-065–071 and REQ-LD-025–030; REQ-LD-005, 015 and 016 summaries; RSK-BR-013 and RSK-BR-044 notes (specification audit F-06, M-02, M-03, M-06, C-16); RSK-BR-013 row guest wording (independent review) (CCR-LD-004)<br>0.5 (2026-11-08): REQ-LD-010, 017–019, 022–024 summaries follow the round-2 agent review resolutions (CCR-LD-003)<br>0.4 (2026-11-08): Rows BEH-LD-049–064, REQ-LD-017–024; RSK-BR-043 and RSK-BR-044 notes (G60 closed); hazard (d) stale data (round 2: recheck items 11, 12, 15; core alignment) (CCR-LD-003)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ld-trace) |
 
 
 ---
@@ -96,6 +96,12 @@ Core seams are core behaviour file numbers; files 26, 27 (CCR-BR-017) and 32 (CC
 | BEH-LD-069 | [09](behaviors/09-trust-class-and-guest-links.md) | — | ADR-LD-008, ADR-LD-002 | 27, 28 |
 | BEH-LD-070 | [09](behaviors/09-trust-class-and-guest-links.md) | INV-LD-004 | ADR-LD-004, ADR-LD-006 | 28; references/remote/ (RM) |
 | BEH-LD-071 | [09](behaviors/09-trust-class-and-guest-links.md) | — | ADR-BR-035 | — |
+| BEH-LD-073 | [10](behaviors/10-updates-at-the-next-start.md) | — | ADR-LD-009, ADR-LD-006 | — |
+| BEH-LD-074 | [10](behaviors/10-updates-at-the-next-start.md) | INV-LD-010 | ADR-LD-009 | — |
+| BEH-LD-075 | [10](behaviors/10-updates-at-the-next-start.md) | INV-LD-010 | ADR-LD-009 | — |
+| BEH-LD-076 | [10](behaviors/10-updates-at-the-next-start.md) | INV-LD-010 | ADR-LD-009 | — |
+| BEH-LD-077 | [10](behaviors/10-updates-at-the-next-start.md) | — | ADR-LD-009 | — |
+| BEH-LD-078 | [10](behaviors/10-updates-at-the-next-start.md) | — | ADR-LD-009, ADR-BR-035 | — |
 
 ## §2 Acceptance scenario traceability
 
@@ -133,6 +139,7 @@ Each scenario is one numbered acceptance check of [BEH-LD-048](behaviors/06-limi
 | <a id="req-ld-028"></a>REQ-LD-028 | 28 | `LoaderRemote.link`: no fetch when called, guest manifest shape, link active without a session while the bundle is refused, fresh verification per session | BEH-LD-068 |
 | <a id="req-ld-029"></a>REQ-LD-029 | 29 | Link manifest agrees with the link and keeps the guest's labels; residency reaches placement | BEH-LD-069 |
 | <a id="req-ld-030"></a>REQ-LD-030 | 30 | `RevokedDigests`, `Revocation.refusalList`, `filterDesired` and `LoaderGate` (install and restart-like calls) agree; first-party revocations excluded | BEH-LD-070 |
+| <a id="req-ld-031"></a>REQ-LD-031 | 31 | Updates at the next start: refusals, trial on a copy, approval, undoing an unconfirmed release with its data, no return once confirmed, an interruption at every disk operation | BEH-LD-073, BEH-LD-074, BEH-LD-075, BEH-LD-076 |
 
 ## §3 Risk notes
 

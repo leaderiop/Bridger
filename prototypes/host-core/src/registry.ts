@@ -1,9 +1,9 @@
 // ContributionRegistry (references/core behaviour 19, BEH-BR-161–168). Phase-P5 prototype — not product code.
-import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, PubSub, Stream, SubscriptionRef, type Scope } from "effect"
+import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, PubSub, Stream, SubscriptionRef, type Context, type Scope } from "effect"
 import { ActivePlugin } from "./active.js"
 import { ContributionUnavailable, DuplicateContribution, IncompatibleContract, LeaseRevoked, LeaseTimeout } from "./errors.js"
-import { AccessDenied, CurrentPlugin, PolicySeam, refOf } from "./policy.js"
-import { incompatibility, parseRange, parseVersion, provisionOf, rangeWithinMajor, refKind, satisfies, type Contract, type ContractDescriptor, type ContractProvision } from "./contract.js"
+import { AccessDenied, CurrentPlugin, PolicySeam, declaredKeysOf, refOf, type PluginPrincipal } from "./policy.js"
+import { incompatibility, isLocalKey, parseRange, parseVersion, provisionOf, rangeWithinMajor, refKind, satisfies, type Contract, type ContractDescriptor, type ContractProvision } from "./contract.js"
 
 export interface RegistryView<A> {
   readonly revision: number
@@ -38,7 +38,12 @@ export interface Registry<A> {
   readonly revocations: Stream.Stream<HoldRevoked>
 }
 /** `revokeTimeout` (default 30 s) bounds the wait for revoked holders' finalizers (BEH-BR-167, report 03 T2); "forever" only when declared. */
-export interface RegistryOptions { readonly drainTimeout?: number | "forever"; readonly revokeTimeout?: number | "forever"; readonly name?: string; readonly contract?: Contract; readonly range?: string; readonly report?: boolean }
+export interface RegistryOptions { readonly drainTimeout?: number | "forever"; readonly revokeTimeout?: number | "forever"; readonly name?: string; readonly contract?: Contract; readonly range?: string; readonly report?: boolean
+  /** BEH-BR-235, proposal contracts only: plain keys (a database client) a contributing plugin must not declare; local contracts are always refused. */
+  readonly withheld?: ReadonlyArray<Context.Key<any, any>> }
+
+/** For `Proposals.collect` (BEH-BR-236): the registry's contract and the principal each contribution was added under. Not part of the public surface. */
+export const internals = new WeakMap<object, { readonly contract: Contract | undefined; readonly principalOf: (id: string) => Option.Option<PluginPrincipal> }>()
 
 interface Slot<A> {
   readonly id: string
@@ -49,6 +54,7 @@ interface Slot<A> {
   hidden: boolean                                   // removal has begun: out of the view, id still reserved (BEH-BR-164)
   readonly holders: Set<Fiber.Fiber<unknown, unknown>>
   readonly owner?: { readonly pluginId: string; readonly realm: string }
+  readonly principal: Option.Option<PluginPrincipal>
   idle?: Deferred.Deferred<void>
 }
 
@@ -67,6 +73,8 @@ export const make = <A>(options: RegistryOptions = {}): Effect.Effect<Registry<A
   // BEH-BR-233: a contract registry; an invalid contract or range, or a range without a contract, is a defect.
   const contract = options.contract
   if (options.range !== undefined && !contract) return yield* Effect.die(new Error(`registry ${name}: range without a contract`))
+  if (options.withheld && !contract?.descriptor.proposal) return yield* Effect.die(new Error(`registry ${name}: withheld without a proposal contract`))
+  const withheld = new Set((options.withheld ?? []).map((k) => k.key))
   if (contract?.invalid) return yield* Effect.die(new Error(`registry ${name}: contract ${contract.key}: ${contract.invalid}`))
   const major = contract ? parseVersion(contract.version)![0] : 0
   const range = contract ? options.range ?? "^" + contract.version : undefined
@@ -126,6 +134,13 @@ export const make = <A>(options: RegistryOptions = {}): Effect.Effect<Registry<A
       const d = seam.value.decide({ kind: "contribute", registry: name, id, ...(principal ? { principal } : {}), ...(declared ? { declared } : {}) })
       if (d !== "allow") return yield* Effect.die(new AccessDenied("contribute", `${name}/${id}`, d.deny))
     }
+    const principal = yield* CurrentPlugin.get
+    if (contract?.descriptor.proposal && Option.isNone(principal) && Option.isSome(yield* ActivePlugin)) return yield* Effect.die(new AccessDenied("contribute", `${name}/${id}`, "a plugin without its principal"))
+    if (contract?.descriptor.proposal && Option.isSome(principal)) {
+      // A participant holds no way to write (BEH-BR-235): decided from declarations, which bound what the host delivers (BEH-BR-036, 130).
+      const held = declaredKeysOf(principal.value).filter((k) => withheld.has(k.key) || isLocalKey(k)).map((k) => k.key)
+      if (held.length) return yield* Effect.die(new AccessDenied("contribute", `${name}/${id}`, `a proposal participant declares ${[...new Set(held)].sort().join(", ")}`))
+    }
     if (contract) {
       // After a wired AccessPolicy and before the id is reserved (BEH-BR-233).
       const bad = incompatibility({ range: range!, version: contract.version, methods: contract.descriptor.methods, schemas: contract.descriptor.schemas }, declared)
@@ -137,7 +152,7 @@ export const make = <A>(options: RegistryOptions = {}): Effect.Effect<Registry<A
     // Check and register in one synchronous segment: two concurrent adds of one id yield one registration (BEH-BR-163).
     if (slots.has(id)) return yield* Effect.fail(new DuplicateContribution({ id }))
     const ownerRef = yield* ActivePlugin
-    const s: Slot<A> = { id, priority, value, hidden: false, holders: new Set(), ...(Option.isSome(ownerRef) ? { owner: { pluginId: ownerRef.value.pluginId, realm: ownerRef.value.realm } } : {}), ...(declared ? { version: declared.version, methods: declared.methods } : {}) }
+    const s: Slot<A> = { id, priority, value, principal, hidden: false, holders: new Set(), ...(Option.isSome(ownerRef) ? { owner: { pluginId: ownerRef.value.pluginId, realm: ownerRef.value.realm } } : {}), ...(declared ? { version: declared.version, methods: declared.methods } : {}) }
     slots.set(id, s)
     yield* bump
     // Reported first, so its removal runs after the withdrawal: listed until the removal has completed (BEH-BR-119, 164).
@@ -188,7 +203,7 @@ export const make = <A>(options: RegistryOptions = {}): Effect.Effect<Registry<A
     })
   })
   const all = reader(() => true)
-  return {
+  const self: Registry<A> = {
     ...all, add,
     revocations: Stream.fromPubSub(notices),
     changes: SubscriptionRef.changes(feed),
@@ -201,4 +216,6 @@ export const make = <A>(options: RegistryOptions = {}): Effect.Effect<Registry<A
       return Effect.succeed(reader((s) => s.version !== undefined && satisfies(s.version, r)))
     })
   }
+  internals.set(self, { contract, principalOf: (id) => slots.get(id)?.principal ?? Option.none() })
+  return self
 })

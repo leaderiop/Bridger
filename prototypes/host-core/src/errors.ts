@@ -55,4 +55,19 @@ export class PartialApply extends Schema.TaggedError<PartialApply>()("PartialApp
   notUndone: Schema.Array(Schema.Struct({ id: Schema.String, realm: Schema.String, action: Schema.String, reason: Schema.Struct({ _tag: Schema.String, message: Schema.String }) }))
 }) {}
 
+/** `Proposals.collect` (BEH-BR-236): at least one participant gave no usable proposal; the caller has nothing to write. Names, reasons and tags only, never a message or a value. */
+export const ProposalFailure = Schema.Struct({ id: Schema.String, reason: Schema.Literals(["absent", "unsupported", "failed", "defect", "timeout", "withdrawn", "invalid"]), tag: Schema.optional(Schema.String) })
+export type ProposalFailure = typeof ProposalFailure.Type
+export class ProposalsFailed extends Schema.TaggedError<ProposalsFailed>()("ProposalsFailed", { registry: Schema.String, method: Schema.String, failures: Schema.Array(ProposalFailure) }) {}
+
+/** The outbound broker (remote BEH-RM-075): nothing was sent. */
+export class OutboundRefused extends Schema.TaggedError<OutboundRefused>()("OutboundRefused", { reason: Schema.Literals(["origin", "path", "method", "header", "size"]) }) {}
+/** The outbound broker: the request may have been received; the caller asks the far end before sending it again. */
+export class OutboundUnknown extends Schema.TaggedError<OutboundUnknown>()("OutboundUnknown", {}) {}
+
+/** Updates at the next start (loader BEH-LD-074): the release was not kept, and the running one is untouched. */
+export class UpdateRefused extends Schema.TaggedError<UpdateRefused>()("UpdateRefused", { reason: Schema.Literals(["malformed", "signature", "revoked", "not-newer", "failed-before", "trial"]), detail: Schema.String }) {}
+/** Updates at the next start (loader BEH-LD-075): the launcher has nothing it may start. */
+export class StartRefused extends Schema.TaggedError<StartRefused>()("StartRefused", { reason: Schema.Literals(["already-running", "no-release", "damaged", "data-missing", "disk"]) }) {}
+
 export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.String) }) {}

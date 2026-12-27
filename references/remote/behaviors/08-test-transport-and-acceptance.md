@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-BEH-08                                            |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — check 41: the `CleanupError` case — record kept only when the unmount began or took over the removal, child unregistered with its leak logged outside shutdown (F3, PL3); check 14: a failed child cleanup still completes the withdrawal and the next session mounts; a take-over waits for the stop step only (F4, PL4) (CCR-RM-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — check 41: a failed revocation unmount's child goes by cause — `WouldDeadlock` by the removal under way or the session's sub-scope close, `HostClosed` by shutdown, `UnknownPlugin` nothing left (PL8) (CCR-RM-010)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — check 41: a failed revocation unmount is logged at warning level, keeps the boundary refusal, records no `unmount-requested`, and the child goes with the parent's stop or shutdown (PL8, R1) (CCR-RM-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — check 30: a provision whose version does not satisfy `"^" + V` is refused "unavailable", as BEH-RM-039 states (F4) (CCR-RM-008)<br>0.7 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — check 4 uses the range `"^" + V` (C9); check 36: a copy refused "placement-refused" holds no claim (PL15) (CCR-RM-007)<br>0.6 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03) — checks 38 (M13), 42 (M15, Low) and 44 (H8) restated; check 50 added: callback placement and budget after the duplicate check (M14); BEH-RM-060 note: check 3 covers a guest callback of `restart(P)` during P's build (core `CurrentTransition`) (CCR-RM-006)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-08) |
+> | Change History | 0.13 (2026-12-27): Checks 52 and 53 (`@bridger/process`, the outbound broker); check 51 listed, as traceability already does (CCR-RM-013)<br>0.12 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — check 41: the `CleanupError` case — record kept only when the unmount began or took over the removal, child unregistered with its leak logged outside shutdown (F3, PL3); check 14: a failed child cleanup still completes the withdrawal and the next session mounts; a take-over waits for the stop step only (F4, PL4) (CCR-RM-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — check 41: a failed revocation unmount's child goes by cause — `WouldDeadlock` by the removal under way or the session's sub-scope close, `HostClosed` by shutdown, `UnknownPlugin` nothing left (PL8) (CCR-RM-010)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — check 41: a failed revocation unmount is logged at warning level, keeps the boundary refusal, records no `unmount-requested`, and the child goes with the parent's stop or shutdown (PL8, R1) (CCR-RM-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — check 30: a provision whose version does not satisfy `"^" + V` is refused "unavailable", as BEH-RM-039 states (F4) (CCR-RM-008)<br>0.7 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — check 4 uses the range `"^" + V` (C9); check 36: a copy refused "placement-refused" holds no claim (PL15) (CCR-RM-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-08) |
 
 ---
 
@@ -456,6 +456,25 @@ REQUIREMENT: The remote package's test suite MUST contain at least one test,
                  duplicate of a callback that succeeded is answered with the
                  stored result without calling `admit` or the policy again
                  (BEH-RM-043, BEH-RM-048, BEH-RM-066, BEH-RM-069).
+             51. The isolation conformance suite registers six numbered
+                 cases, its manifest first and with no result; `reached`
+                 and `unsupported` both fail (BEH-RM-073).
+             52. `@bridger/process`, against real processes: the six cases
+                 of check 51 pass; every known route out — files, SQLite
+                 files, sockets, names, programs, threads, native code, the
+                 debugger, signals and priorities — is refused save those
+                 the documentation lists; an endless loop ends the session
+                 and the process, a crash ends the session at once, and
+                 each new session has a new process; a guest that never
+                 answers is given up at `handshakeTimeout`; an oversized
+                 frame closes the connection; no process outlives its scope
+                 (BEH-RM-074, BEH-RM-012, BEH-RM-049).
+             53. The outbound broker: a request outside the rules by
+                 origin, path, method, header or size is refused and
+                 nothing is sent; the credential reaches the far end and
+                 neither the guest nor the log; a redirect is returned and
+                 not followed; a slow, lost or oversized answer is
+                 `OutboundUnknown` after exactly one request (BEH-RM-075).
 ```
 
 A check that is listed here and has no executed test is a gap in the

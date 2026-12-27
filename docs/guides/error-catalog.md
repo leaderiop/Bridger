@@ -317,6 +317,14 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Example.** A dependent requires `Audit.range("^2.3")`; the installed provider provides 2.1.0.
 - **Fix.** Install a provider of a satisfying version, or widen the dependent's range only if it truly works with the older version.
 
+### ProposalsFailed
+
+*error* · origin: core/26 · raised by: `Proposals.collect`
+
+- **Cause.** At least one participant gave no usable proposal, or a required one is absent. `failures` names each by contribution id and reason: "absent", "unsupported", "failed", "defect", "timeout", "withdrawn" or "invalid". No proposal was returned, so there is nothing to write (BEH-BR-236).
+- **Example.** An order is reviewed by three plugins and the budget plugin crashes.
+- **Fix.** Fix or remove the named participant and collect again. Use `onFailure: "report"` only when the operation is right without it.
+
 ### IncompatibleEngine
 
 *error* · origin: core/27 · raised by: `install`, `replace`, `enable` (definition checks)
@@ -400,9 +408,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *defect* · origin: core/28 · raised by: bus listen or emit, registry contribute, child mount
 
-- **Cause.** A wired `AccessPolicy` denied the request (`kind`, `subject`, `principal`, `reason`); nothing was registered.
+- **Cause.** A wired `AccessPolicy` denied the request (`kind`, `subject`, `principal`, `reason`), or a plugin that declares a local contract or a withheld key contributed to a registry with a proposal contract (BEH-BR-235); nothing was registered.
 - **Example.** A plugin emits an event the policy reserves for another plugin.
-- **Fix.** Ask the integrator to allow the access, or do not attempt it.
+- **Fix.** Ask the integrator to allow the access, or do not attempt it; for a proposal contract, remove the named key from the plugin.
 
 ### DuplicateAnnotationKey
 
@@ -1541,6 +1549,38 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Cause.** A local contract (core `Contract.local`) was given where it would cross a host boundary (`serviceId`, `site`). Nothing is opened, served, sent or written. A guest callback to one is refused as `CallbackDenied` "local-contract".
 - **Example.** `Remote.define(EventStore, …)`, where `EventStore` was made with `Contract.local`.
 - **Fix.** Use the contract in-process only. To cross a boundary, declare a `Contract.make` contract under a new major (core BEH-BR-225).
+
+### OutboundRefused
+
+*error* · origin: remote/09 · raised by: the outbound broker, called back by a guest
+
+- **Cause.** No rule of the link allows the request (`reason`: "origin", "path", "method", "header" or "size"); nothing was sent (BEH-RM-075).
+- **Example.** A supplier connector allowed to POST to `/orders/` asks for `/admin`.
+- **Fix.** Correct the request, or ask the application to add a rule for it.
+
+### OutboundUnknown
+
+*error* · origin: remote/09 · raised by: the outbound broker, called back by a guest
+
+- **Cause.** The request was sent and no usable answer came back in time or within the size limit; the far end may have acted on it (BEH-RM-075).
+- **Example.** The supplier's server accepts an order and the connection drops before its answer.
+- **Fix.** Ask the far end what it recorded before sending again, or use an idempotency key it honours.
+
+### UpdateRefused
+
+*error* · origin: loader/10 · raised by: updates at the next start, `prepare`
+
+- **Cause.** The release was not kept (`reason`: "malformed", "signature", "revoked", "not-newer", "failed-before" or "trial"; `detail`); the running release and its data are untouched (BEH-LD-074).
+- **Example.** A release whose database change fails on a copy of the customer's data.
+- **Fix.** Publish a corrected release under a higher version, signed for the statement type "release".
+
+### StartRefused
+
+*error* · origin: loader/10 · raised by: updates at the next start, when the application starts
+
+- **Cause.** Nothing may be started (`reason`): "already-running", another copy holds the data; "no-release", none was installed; "damaged", the release or the copy of the data is not what was kept; "data-missing", the data folder is not there; "disk", there is no room to bring the saved data back (BEH-LD-075).
+- **Example.** A person opens the application twice.
+- **Fix.** Use the copy already open, bring the data folder back, free some room, or install the same release again; the data is left as it is.
 
 ### RemoteBudgetExceeded
 

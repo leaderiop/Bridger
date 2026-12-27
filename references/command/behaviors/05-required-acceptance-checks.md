@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-05                                            |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — check 14: the port receives the `DispatchOptions.services` the call passed, never the dispatching fiber's environment; nested dispatches and a task's fiber receive none; the subscription-handler dispatch passes its inbox transaction; check 15: wrappers and batch wrappers receive the services in force at their position (BEH-CM-041, BEH-CM-042, BEH-CM-050) (CCR-CM-011)<br>0.11 (2026-11-11): Check 17: only a wrapper's host call ends a task "PrincipalRetired"; a settlement's death changes nothing (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.10 (2026-11-11): Check 17: `PrincipalRetired` comes from a wrapper or an admission's settlement, never the handler (BEH-CM-052) (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.9 (2026-11-10): Check 17: the task's fiber carries the dispatching fiber's plugin principal, and a task whose dispatcher's activation ends keeps running and fails "PrincipalRetired" on its next mutating host call (BEH-CM-052) (T3) (CCR-CM-007)<br>0.8 (2026-11-10): Checks 15 and 19: wrappers and admissions see the dispatching fiber's plugin principal, none for application code (H5) (CCR-CM-006)<br>0.7 (2026-11-10): Check 6 compares the actor and annotations of offered call-log entries and hook inputs with a context supplied only in `options.context` (H9) (CCR-CM-005)<br>0.6 (2026-11-09): Specification audit of 2026-11-09 — check 14 covers receipt partitions, the `services` each port call receives, a dispatch inside a durable-bus subscription's transaction and `retryable` typed errors (M-04, ERP alignment); check 18 covers `retryable` validation and digest; new check 19 and REQ-CM-019 for admission policies (C-10) (CCR-CM-004)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-05) |
+> | Change History | 0.15 (2026-12-27): Check 20: withdrawal (CCR-CM-014)<br>0.14 (2026-12-27): Check 20: dependencies on other actions, restore of the authority (CCR-CM-013)<br>0.13 (2026-12-27): Check 20 (requests that wait) (CCR-CM-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — check 14: the port receives the `DispatchOptions.services` the call passed, never the dispatching fiber's environment; nested dispatches and a task's fiber receive none; the subscription-handler dispatch passes its inbox transaction; check 15: wrappers and batch wrappers receive the services in force at their position (BEH-CM-041, BEH-CM-042, BEH-CM-050) (CCR-CM-011)<br>0.11 (2026-11-11): Check 17: only a wrapper's host call ends a task "PrincipalRetired"; a settlement's death changes nothing (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.10 (2026-11-11): Check 17: `PrincipalRetired` comes from a wrapper or an admission's settlement, never the handler (BEH-CM-052) (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.9 (2026-11-10): Check 17: the task's fiber carries the dispatching fiber's plugin principal, and a task whose dispatcher's activation ends keeps running and fails "PrincipalRetired" on its next mutating host call (BEH-CM-052) (T3) (CCR-CM-007)<br>0.8 (2026-11-10): Checks 15 and 19: wrappers and admissions see the dispatching fiber's plugin principal, none for application code (H5) (CCR-CM-006)<br>0.7 (2026-11-10): Check 6 compares the actor and annotations of offered call-log entries and hook inputs with a context supplied only in `options.context` (H9) (CCR-CM-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-05) |
 
 ---
 
@@ -242,6 +242,21 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                  settled as BEH-CM-049, BEH-CM-050 and BEH-CM-052 state;
                  `admit` runs under the dispatching fiber's plugin
                  principal, none for a dispatch by application code.
+             20. Requests: over real durable stores, senders apart for many
+                 rounds on two versions of a command, with a channel that
+                 loses, repeats and reorders, end with every request
+                 decided once, the same answer on both sides, and no rule
+                 of the handler broken; every end of a dispatch maps to its
+                 answer; a crash, a race or an interruption at each write
+                 leaves no effect without its record; held requests survive
+                 a restart, and the first of two decisions counts; old,
+                 newer and unreadable versions; dependent requests, also on
+                 actions that are no request; and the authority put back to
+                 a backup at random moments, more than once, after which no
+                 decision told is missing or changed without a person, and
+                 no number belongs to two requests; and requests taken back
+                 at random moments, after which none has both a withdrawal
+                 and an effect.
 ```
 
 | REQ | Check | Behaviours | Status |
@@ -265,6 +280,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
 | REQ-CM-017 | 17. Long commands and tasks | [BEH-CM-052](./07-batches-and-long-commands.md#beh-cm-052-a-long-command-runs-as-a-task), [BEH-CM-053](./07-batches-and-long-commands.md#beh-cm-053-progress-await-and-cancel-of-a-command-task), [BEH-CM-054](./07-batches-and-long-commands.md#beh-cm-054-task-records-are-kept-through-a-store-port-and-a-task-cut-off-by-a-restart-is-reported-lost) | Not run |
 | REQ-CM-018 | 18. Typed metadata and the model-facing envelope | [BEH-CM-001](./01-command-definition.md#beh-cm-001-a-command-is-a-value-with-an-id-and-schemas), [BEH-CM-006](./01-command-definition.md#beh-cm-006-typed-metadata-is-carried-digested-and-read-by-the-application), [BEH-CM-030](./04-json-schema-projection.md#beh-cm-030-untrusted-output-fields-and-the-envelope-a-model-reads-them-in) | Not run |
 | REQ-CM-019 | 19. Admission policies | [BEH-CM-044](./06-receipts-wrappers-and-breakers.md#beh-cm-044-admission-policies-are-fixed-when-the-catalog-layer-is-built), [BEH-CM-009](./02-dispatch.md#beh-cm-009-one-dispatch-path-in-a-fixed-order) | Not run |
+| REQ-CM-020 | 20. Requests that wait for the authority | [BEH-CM-057](./08-requests-that-wait.md#beh-cm-057-a-request-is-a-command-a-version-and-an-identifier-and-names-no-actor), [BEH-CM-058](./08-requests-that-wait.md#beh-cm-058-the-sender-keeps-a-request-on-disk-until-it-is-decided), [BEH-CM-059](./08-requests-that-wait.md#beh-cm-059-the-authority-decides-a-request-once-in-one-transaction-with-its-effect), [BEH-CM-060](./08-requests-that-wait.md#beh-cm-060-four-answers-and-a-failure-is-not-a-refusal), [BEH-CM-061](./08-requests-that-wait.md#beh-cm-061-a-held-request-is-dispatched-again-whole-when-a-person-decides), [BEH-CM-062](./08-requests-that-wait.md#beh-cm-062-the-authority-reads-old-versions-and-waits-for-what-it-cannot-read), [BEH-CM-063](./08-requests-that-wait.md#beh-cm-063-a-request-may-depend-on-earlier-ones-of-the-same-author), [BEH-CM-064](./08-requests-that-wait.md#beh-cm-064-a-restored-authority-asks-its-senders-for-what-it-lost), [BEH-CM-065](./08-requests-that-wait.md#beh-cm-065-an-author-may-take-back-a-request-nobody-has-decided) | Not run |
 
 Every `BEH-CM` identifier of this companion appears in at least one row;
 BEH-CM-033 is this list itself.

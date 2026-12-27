@@ -517,6 +517,11 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     if (!reserveSlot()) return false
     yield* queueReserved(entry); return true
   })
+  /** BEH-BR-235: what a plugin's code can be handed: its own declared keys, and its ancestors', whose services a parent can pass to a child it mounts. */
+  const declaredWithAncestors = (e: Entry): ReadonlyArray<Context.Key<any, any>> => {
+    const own = [...e.def.requires, ...(e.def.optional ?? [])], parent = e.parentKey !== undefined ? entries.get(e.parentKey) : undefined
+    return parent ? [...own, ...declaredWithAncestors(parent)] : own
+  }
   /** BEH-BR-268: the declarations of the principal's registration, from its manifest. */
   const declaredFor = (p: { id: string; realm: string } | undefined): DeclaredAccess | undefined => {
     if (!p) return undefined
@@ -1136,7 +1141,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       e.state = "starting"; e.heldFailure = undefined; e.childRemoved = false; e.epoch++; Deferred.doneUnsafe(e.stale, Exit.void); e.activation = ++activationSeq; e.buildBegun = false; changed = true
       e.cause = e.wakeCause ?? (yield* CurrentCause); e.wakeCause = undefined
       retire(e.principal)
-      e.principal = mint({ id: e.pluginId, realm: e.realm, ...defRef(e.def), revision: revision + 1 })   // BEH-BR-257
+      e.principal = mint({ id: e.pluginId, realm: e.realm, ...defRef(e.def), revision: revision + 1 }, () => declaredWithAncestors(e))   // BEH-BR-257
       e.buildSeq = pass; e.buildOwner = owner
       e.build = yield* Effect.forkIn(runBuild(e, e.epoch).pipe(Effect.provideService(CurrentOwner, undefined)), hostScope)
     }
@@ -1260,7 +1265,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
         revoked: (generation: string, leases: number) => { Effect.runFork(emit({ type: "lease-revoked", leases, generation }, e.id)) }
       })),
       Effect.timeoutOrElse({ duration: buildTimeout, orElse: () => Effect.fail(new Error("build timeout")) }),
-      // The build fiber starts from an empty context, not the install caller's: finalizers and forked fibers inherit it (BEH-BR-036, ADR-BR-055).
+      // The build fiber starts from an empty context, not the install caller's: finalizers and forked fibers inherit it (BEH-BR-036).
       Effect.updateContext(closedContext),
       Effect.exit)
     yield* releaseSlot                                         // discarding below may wait for children's builds
@@ -1524,6 +1529,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       const scope = yield* Effect.scope                      // the activation scope: the registration ends with it (BEH-BR-132)
       const reg = { name: o.name ?? `whenAvailable#${(e.whenAvailable?.length ?? 0) + 1}`, keys: keys.map(sid), running: false }
       e.whenAvailable?.push(reg)
+      const missing = keys.filter((k) => !declaredOptional(e, k))
+      if (missing.length) { for (const k of missing) yield* undeclared(e, k); return }       // listed, never run, no lease (BEH-BR-132)
       const policy = o.onFailure ?? "fail-plugin"
       const allAvailable = () => keys.every((k) => { const p = Option.getOrUndefined(activeProvider(sid(k), e.realm)); return !!p && (!declaredOptional(e, k) || optionalCompatible(e, k, p.id)) })
       const waitFor = (pred: () => boolean) => SubscriptionRef.changes(feed).pipe(Stream.filter(() => pred()), Stream.take(1), Stream.runDrain)

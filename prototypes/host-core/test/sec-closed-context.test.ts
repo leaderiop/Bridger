@@ -1,4 +1,4 @@
-// Report 06 R1 (S1, S2): plugin code runs in a closed context (BEH-BR-036, ADR-BR-055).
+// Report 06 R1 (S1, S2): plugin code runs in a closed context (BEH-BR-036).
 import { Context, Effect, Layer, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { Event, Events, type EventBus } from "../src/bus.js"

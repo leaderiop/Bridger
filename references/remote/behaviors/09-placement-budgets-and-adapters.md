@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-BEH-09                                            |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-22): BEH-RM-073 the isolation conformance suite (improvement report 06, R3)<br>0.6 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — BEH-RM-067: the guest calls `DedupeStore.claim` only after the placement check of BEH-RM-069, and a copy refused there holds no claim (PL15) (CCR-RM-007)<br>0.5 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03) — BEH-RM-066 and BEH-RM-069: callback budget and placement checks at steps 4b and 4a of BEH-RM-043 (M14); BEH-RM-069: only `Remote.serve` decodes through `Remote.layer` and offers to the `CallLog`, `Guest.serve` decodes with its own key list, takes `options.placement` and logs refusals locally (M13); BEH-RM-067 and BEH-RM-070 read the `GuestTransport` profile (H8) (CCR-RM-006)<br>0.4 (2026-11-10): round 2 follow-up: `DedupeUnavailable` declared (BEH-RM-067) (CCR-RM-005)<br>0.3 (2026-11-09): Specification audit of 2026-11-09 (F-07, F-06): BEH-RM-065 `WireClaims.org` sent only when the link discloses "org"; new BEH-RM-072 `Transport.fromBundle` and `BundleRuntime`, starting a guest from the bytes the loader verified at each session attempt (CCR-RM-004)<br>0.2 (2026-11-08): Round-2 agent review (R4 F14, F17, F18, F19, F20; R5-09) — the link checks the calling fiber's own residency label before sending; `Transport.postMessage` gains the "opaque" mode for frames sandboxed without allow-same-origin (ready message checked by `event.source` and a one-time nonce, port posted once with "*" to that window); trust-boundary sentence narrowed to other windows and frames; `DedupeStore` claim after the refusal checks, "running" answered `InProgress`, retention option and residual stated (CCR-RM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-09) |
+> | Change History | 0.9 (2026-12-27): BEH-RM-074 (`@bridger/process`) and BEH-RM-075 (the outbound broker) (CCR-RM-013)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-22): BEH-RM-073 the isolation conformance suite (improvement report 06, R3)<br>0.6 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — BEH-RM-067: the guest calls `DedupeStore.claim` only after the placement check of BEH-RM-069, and a copy refused there holds no claim (PL15) (CCR-RM-007)<br>0.5 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03) — BEH-RM-066 and BEH-RM-069: callback budget and placement checks at steps 4b and 4a of BEH-RM-043 (M14); BEH-RM-069: only `Remote.serve` decodes through `Remote.layer` and offers to the `CallLog`, `Guest.serve` decodes with its own key list, takes `options.placement` and logs refusals locally (M13); BEH-RM-067 and BEH-RM-070 read the `GuestTransport` profile (H8) (CCR-RM-006)<br>0.4 (2026-11-10): round 2 follow-up: `DedupeUnavailable` declared (BEH-RM-067) (CCR-RM-005)<br>0.3 (2026-11-09): Specification audit of 2026-11-09 (F-07, F-06): BEH-RM-065 `WireClaims.org` sent only when the link discloses "org"; new BEH-RM-072 `Transport.fromBundle` and `BundleRuntime`, starting a guest from the bytes the loader verified at each session attempt (CCR-RM-004)<br>0.2 (2026-11-08): Round-2 agent review (R4 F14, F17, F18, F19, F20; R5-09) — the link checks the calling fiber's own residency label before sending; `Transport.postMessage` gains the "opaque" mode for frames sandboxed without allow-same-origin (ready message checked by `event.source` and a one-time nonce, port posted once with "*" to that window); trust-boundary sentence narrowed to other windows and frames; `DedupeStore` claim after the refusal checks, "running" answered `InProgress`, retention option and residual stated (CCR-RM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-09) |
 
 ---
 
@@ -23,13 +23,17 @@ invocations over a pool keeps the at-most-once rule, and whether the place
 is one where the call's data may go at all. This file also names two
 adapters — a `postMessage` transport for code in a sandboxed browser frame,
 and a Workers for Platforms adapter — and the bundle transport through which
-a guest is started from bytes the loader companion verified. This file owns
-BEH-RM-065–072 and uses all eight.
+a guest is started from bytes the loader companion verified. BEH-RM-073 to 075 add how
+an adapter shows what it withholds, an adapter for a locked process, and the
+requests the host makes for a guest that has no network. This file owns
+BEH-RM-065–075 and uses all eleven.
 
 Planned source: `packages/remote/src/Placement.ts`,
 `packages/remote/src/Budget.ts`, `packages/remote/src/Dedupe.ts`,
 `packages/remote/src/PostMessage.ts`; adapter in
-`packages/workers-for-platforms/` *(Planned)*.
+`packages/workers-for-platforms/` and
+`packages/process/`, the broker in `packages/remote/src/Outbound.ts`
+*(Planned)*.
 
 > **What this file does not do.** It does not make a label true. A residency
 > label, an organisation claim or a transport's declared labels are strings
@@ -632,8 +636,8 @@ REQUIREMENT: `runtime.start` MUST start the guest from the bytes of the
 
 ```
 REQUIREMENT: The adapters that can start a guest from bytes —
-             `@bridger/worker`, `@bridger/worker-loader` and
-             `@bridger/workerd` — MAY offer a `BundleRuntime`; one that does
+             `@bridger/worker`, `@bridger/process`,
+             `@bridger/worker-loader` and `@bridger/workerd` — MAY offer a `BundleRuntime`; one that does
              MUST meet the adapter obligations of BEH-RM-052 for it and MUST
              pass the bundle conformance cases of BEH-RM-061 (check 47).
              `@bridger/workers-for-platforms` deploys scripts ahead of time
@@ -714,6 +718,142 @@ code behind an adapter has a number of failing cases to read, not a paragraph
 of documentation. The first adapter, `@bridger/worker`, fails egress and filesystem
 (it withholds the environment, CPU by termination, memory by limits and the module cache), and the suite shows exactly that.
 
+
+## BEH-RM-074: @bridger/process starts a guest in a process with nothing granted
+
+> **See:** [ADR-RM-012](../decisions/012-locked-process-adapter.md), [ADR-RM-006](../decisions/006-isolation-comes-from-the-host.md)
+> **Satisfies:** [URS-BR-041](../../core/urs.md#urs-br-041-use-plugin-code-that-runs-outside-the-host-process), [URS-BR-026](../../core/urs.md#urs-br-026-know-which-compliance-obligations-remain-mine)
+> **Risk:** [RSK-RM-005](../risks.md#rsk-rm-005), [RSK-RM-006](../risks.md#rsk-rm-006)
+
+```ts
+// illustrative — not type-checked
+declare const ProcessGuest: {
+  readonly runtime: (options?: {
+    readonly maxMemoryMb?: number                    // V8 heap; default 64
+    readonly launcher?: (command: string, args: readonly string[]) => readonly [command: string, args: readonly string[]]
+  }) => BundleRuntime                                // BEH-RM-072
+}
+```
+
+```
+REQUIREMENT: The adapter MUST start each guest in a Node process of its own,
+             with Node's permission model enforced and no permission
+             granted, an empty environment, a V8 heap limit and no other
+             channel than two byte streams. It MUST remove every module or
+             function known to reach a file, a process or a socket outside
+             that model — at this revision the SQLite module, the functions
+             that signal a process and the one that sets a priority — and
+             those that describe the machine or its user — names, addresses,
+             processor, installed paths, the diagnostic report —
+             before the guest's code is evaluated. When the installed Node
+             does not support a restriction, the process MUST NOT start.
+```
+
+```
+REQUIREMENT: The guest's code MUST reach the process over the channel, from
+             the bytes of the `GuestBundle`, and MUST NOT be written to a
+             file or a command line.
+```
+
+```
+REQUIREMENT: The process MUST be killed when the scope of `open` closes, with
+             a signal it cannot handle, without waiting for the guest. Its
+             exit MUST complete `closed` (07, BEH-RM-049). A frame above the
+             adapter's size limit MUST close the connection, and frames the
+             host has not taken MUST be bounded by making the guest wait.
+```
+
+```
+REQUIREMENT: `launcher` MUST receive the complete command and MAY wrap it in a
+             boundary of the operator's. Documentation MUST state that the
+             wrapper must end the guest when it is killed, that Node
+             describes its permission model as no protection against
+             malicious code, and that code the application does not vouch
+             for MUST NOT be run without such a boundary.
+```
+
+```
+REQUIREMENT: The adapter MUST ship a test that tries each known route out of
+             the process, run against every Node version it supports, and its
+             documentation MUST list the routes that stay open. At this
+             revision: memory outside the V8 heap is not limited, and under
+             a `launcher` the path of Node can be read.
+```
+
+**Settled here.** (1) SQLite is removed as a module, not patched: it opens
+files by its own means, which Node's documentation states and a test showed.
+(2) The six cases of BEH-RM-073 pass and did not show SQLite or signals, so
+this adapter needs its own, longer list. The suite keeps its six numbers.
+(3) A host that is itself killed leaves a guest that sees its input close and
+exits; one in an endless loop stays until the operator's boundary or the
+machine ends it.
+
+## BEH-RM-075: The host sends a guest's outbound requests, to listed places, with its own credentials
+
+> **Invariant:** [INV-RM-007](../invariants.md#inv-rm-007-a-guest-reaches-only-granted-contracts-under-a-live-token)
+> **See:** [ADR-RM-012](../decisions/012-locked-process-adapter.md), [ADR-RM-005](../decisions/005-per-call-capability-tokens.md), [ADR-RM-008](../decisions/008-unknown-outcomes-are-surfaced-never-retried.md)
+> **Satisfies:** [URS-BR-041](../../core/urs.md#urs-br-041-use-plugin-code-that-runs-outside-the-host-process)
+> **Risk:** [RSK-RM-004](../risks.md#rsk-rm-004), [RSK-RM-001](../risks.md#rsk-rm-001)
+
+```ts
+// illustrative — not type-checked
+const outbound = Outbound.make({
+  timeout: "10 seconds", maxRequestBytes: 1_048_576, maxResponseBytes: 1_048_576,
+  rules: [{
+    origin: "https://api.supplier.example",
+    methods: ["POST"], paths: ["/orders/"],          // a path, or a prefix ending in "/"
+    headers: ["idempotency-key"],                    // besides accept and content-type
+    credentials: { authorization: supplierToken }    // Redacted
+  }]
+})
+// contract "@bridger/remote/Outbound@1", granted to one link as any other contract (06, BEH-RM-043):
+//   request: { method, url, headers?, body? } → { status, headers, body }
+class OutboundRefused extends Schema.TaggedError<OutboundRefused>()("OutboundRefused", {
+  reason: Schema.Literals(["origin", "path", "method", "header", "size"])
+}) {}
+class OutboundUnknown extends Schema.TaggedError<OutboundUnknown>()("OutboundUnknown", {}) {}
+```
+
+```
+REQUIREMENT: The broker MUST send a request only when one rule lists its
+             origin (scheme, host and port, compared whole after URL
+             parsing), its method and its path. A URL with a user or a
+             password, or with an encoded path separator, MUST be refused.
+             With no rule, every request MUST be refused.
+```
+
+```
+REQUIREMENT: The guest MAY set `accept`, `content-type` and the headers the
+             rule lists. Any other header, and any header the rule's
+             `credentials` set, MUST be refused, not dropped. The host MUST
+             add the credentials after the checks. They MUST NOT appear in an
+             error, a log entry or anything returned to the guest by the
+             broker. Of the response's headers, only `content-type` and
+             `retry-after` MUST be returned.
+```
+
+```
+REQUIREMENT: The broker MUST NOT follow a redirect: it returns the status,
+             and a request to the new place passes the rules like any other.
+```
+
+```
+REQUIREMENT: A request refused before anything was sent MUST fail with
+             `OutboundRefused`. Once the request may have been received, any
+             failure — a timeout, a lost connection, a response above its
+             limit — MUST fail with `OutboundUnknown`, and the broker MUST
+             NOT send it again (ADR-RM-008).
+```
+
+```
+REQUIREMENT: Documentation MUST state that the rules bound where a guest's
+             data goes and not what it contains, and that a far end that
+             repeats a credential in its answer discloses it to the guest.
+```
+
+**Settled here.** (1) The rules belong to the application and are given per
+link; a guest's manifest may ask, never decide. (2) Bodies are text at this
+revision; a binary body needs a further version of the contract.
 
 ---
 

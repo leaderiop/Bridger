@@ -1,4 +1,4 @@
-// Versioned contracts (references/core behaviour 26, BEH-BR-225–234). Pure: no effect, no registration.
+// Versioned contracts (references/core behaviour 26, BEH-BR-225–235). Pure: no effect, no registration.
 //
 // Prototype note (finding G-P1): the spec gives `Contract` a member `key: Context.Key` while declaring
 // `Contract extends Context.Key`. In Effect 4 every `Context.Key` already has `key: string` (its identifier),
@@ -28,6 +28,8 @@ export interface ContractDescriptor {
   readonly schemas: ReadonlyArray<{ readonly method: string; readonly digest: string }>
   /** True exactly for `Contract.local` (BEH-BR-225): a local contract must not cross a host boundary. */
   readonly local: boolean
+  /** Present exactly for `Contract.proposal` (BEH-BR-235): participants return data, the caller decides and writes. */
+  readonly proposal?: true
 }
 export interface Contract<Self = any, Shape = any> extends Context.Key<Self, Shape> {
   readonly [CONTRACT]: "contract"
@@ -162,7 +164,13 @@ type Exhaustive<Shape, N extends ReadonlyArray<string>> = [Exclude<keyof Shape &
 export const local = <Self, Shape, const N extends ReadonlyArray<keyof Shape & string>>(key: Context.Key<Self, Shape>, options: { readonly version: string; readonly members: N & Exhaustive<Shape, N> }): Contract<Self, Shape> =>
   build(key, { version: options.version, methods: Object.fromEntries((options.members as ReadonlyArray<string>).map((m) => [m, { local: true } as MethodSpec])) }, true, options.members as ReadonlyArray<string>)
 
-const build = <Self, Shape>(key: Context.Key<Self, Shape>, options: { readonly version: string; readonly methods: Record<string, MethodSpec> }, isLocal: boolean, listed: ReadonlyArray<string> = []): Contract<Self, Shape> => {
+/** A method a participant can serve without anything from its caller's environment, and that answers once. */
+type Proposes<Shape> = { readonly [K in keyof Shape]: Shape[K] extends (...a: any) => import("effect").Effect.Effect<any, any, infer R> ? [R] extends [never] ? unknown : { readonly "~needs": "a proposal method takes nothing from the caller's environment" } : { readonly "~proposal": "a proposal method returns an Effect" } }
+/** A proposal contract (BEH-BR-235): every method takes data and returns data; no stream, no environment, a codec for what goes in and out. */
+export const proposal = <Self, Shape, const Ms extends Record<string, MethodSpec>>(key: Context.Key<Self, Shape>, options: { readonly version: string; readonly methods: Ms & MethodsOf<Shape, Ms> & { readonly [K in keyof Ms]: K extends keyof Shape ? Proposes<Shape>[K] : unknown } }): Contract<Self, Shape> => build(key, options, false, [], true)
+
+const build = <Self, Shape>(key: Context.Key<Self, Shape>, options: { readonly version: string; readonly methods: Record<string, MethodSpec> }, isLocal: boolean, listed: ReadonlyArray<string> = [], proposes = false): Contract<Self, Shape> => {
+  if (isLocal) localKeys.add(key)
   const serviceId = sidOf(key)
   const at = serviceId.lastIndexOf("@")
   const name = at >= 0 ? serviceId.slice(0, at) : serviceId
@@ -176,6 +184,11 @@ const build = <Self, Shape>(key: Context.Key<Self, Shape>, options: { readonly v
   else if (Number(suffix) !== v[0]) invalid = "ServiceId major differs from version's major"
   else if (names.length === 0) invalid = "methods is empty"
   else if (isLocal && new Set(listed).size !== listed.length) invalid = "a member is listed twice"
+  if (proposes) for (const m of names) {
+    const spec = options.methods[m]!
+    if (spec.stream) invalid ??= `method ${m}: a proposal method cannot stream`
+    else if (!isSchema(spec.payload) || !isSchema(spec.success)) invalid ??= `method ${m}: a proposal method needs a payload and a success schema`
+  }
   for (const m of names) {
     const t = options.methods[m]!.timeout
     if (t === undefined) continue
@@ -184,7 +197,7 @@ const build = <Self, Shape>(key: Context.Key<Self, Shape>, options: { readonly v
     timeouts.push({ method: m, millis: ms })
   }
   const schemas = isLocal ? [] : names.flatMap((m) => { const d = digestOf(options.methods[m]!); return d === undefined ? [] : [{ method: m, digest: d }] })
-  const descriptor: ContractDescriptor = Object.freeze({ serviceId, name, version: options.version, methods: Object.freeze(names), timeouts: Object.freeze(timeouts), schemas: Object.freeze(schemas), local: isLocal })
+  const descriptor: ContractDescriptor = Object.freeze({ serviceId, name, version: options.version, methods: Object.freeze(names), timeouts: Object.freeze(timeouts), schemas: Object.freeze(schemas), local: isLocal, ...(proposes ? { proposal: true as const } : {}) })
   let c: Record<PropertyKey, unknown> = {}
   c = extend(key as object, {
     [CONTRACT]: "contract", key: serviceId, contractKey: key, name, version: options.version, methods: options.methods, descriptor,
@@ -202,6 +215,9 @@ export const at = <Self, Shape>(contract: Contract<Self, Shape>, version: string
 
 export const parseOptions = Object.freeze({ onExcessProperty: "ignore" as const })
 
+/** Keys some local contract was made for: a plugin may declare one by its bare key (BEH-BR-235). */
+const localKeys = new WeakSet<object>()
+export const isLocalKey = (k: Context.Key<any, any>): boolean => refKind(k) !== undefined ? contractOf(k as never).descriptor.local : localKeys.has(k)
 export const refKind = (k: unknown): "contract" | "requirement" | "provision" | undefined =>
   (k as Record<PropertyKey, unknown> | null)?.[CONTRACT] as "contract" | "requirement" | "provision" | undefined
 export const contractOf = (k: ContractRef): Contract => refKind(k) === "contract" ? k as Contract : (k as ContractRequirement | ContractProvision).contract
@@ -272,4 +288,4 @@ export const incompatibility = (
 /** The same contract without the per-method fit check: for tools and tests that build a contract from data or deliberately drift it from its service (report 05 R7). */
 export const makeUnchecked = <Self, Shape>(key: Context.Key<Self, Shape>, options: { readonly version: string; readonly methods: Record<string, MethodSpec> }): Contract<Self, Shape> => make(key, options as never)
 
-export const Contract = { make, local, makeUnchecked, method, at, satisfies, maxSatisfying, parseOptions }
+export const Contract = { make, local, proposal, makeUnchecked, method, at, satisfies, maxSatisfying, parseOptions }

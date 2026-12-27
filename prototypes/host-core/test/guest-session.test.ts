@@ -31,7 +31,8 @@ describe("the partner SDK guest over a session", () => {
       })
       const ok = yield* drive(call("Ada")); expect(JSON.stringify(ok)).toContain("hi Ada")
       const typed = yield* drive(call("")); expect(Exit.isFailure(typed as never) || JSON.stringify(typed)).toBeTruthy(); expect(JSON.stringify(typed)).toContain("NotFound")
-      expect(JSON.stringify(yield* drive(call(7)))).toContain("SdkDecodeFailed")
+      expect(JSON.stringify(yield* drive(call(7)))).toContain("WireDecodeError")          // the host does not send what the contract refuses (BEH-RM-004)
+      expect(JSON.stringify(yield* Effect.promise(() => entry.call("greet", { name: 7 })))).toContain("SdkDecodeFailed")   // and the guest does not rely on it
     }), { gateTimeout: 50 }, TestClock.layer())
   }, 30000)
 

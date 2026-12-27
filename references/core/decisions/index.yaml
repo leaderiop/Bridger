@@ -218,3 +218,7 @@ entries:
     file: "054-correlation-in-the-fiber.md"
     title: "A correlation id in the fiber"
     status: "Proposed — amends ADR-BR-029 and ADR-BR-044"
+  - id: "ADR-BR-055"
+    file: "055-proposal-contracts.md"
+    title: "Plugins propose, the application writes"
+    status: "Proposed"

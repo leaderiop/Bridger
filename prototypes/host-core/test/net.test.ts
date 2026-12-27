@@ -41,12 +41,12 @@ describe("sockets", () => {
       yield* l.close
     }))
   })
-  it("a connection the far end destroys ends the session by heartbeat-missed", async () => {
+  it("a connection the far end destroys ends the session at once, as transport-closed (BEH-RM-013)", async () => {
     await Effect.runPromise(Effect.gen(function* () {
       const l = yield* listen((c) => serveGuest(c, guestWith([side(mk("1.2.0", Schema.String))])).pipe(Effect.asVoid))
       const s = (yield* openSession(yield* dialSocket(l.port), opts("net-3"))) as Session
       yield* l.close                                                           // destroys the accepted socket
-      expect(yield* s.ended).toBe("heartbeat-missed")
+      expect(yield* s.ended).toBe("transport-closed")
     }))
   })
   it("speaks TLS with a generated certificate, and refuses a client that does not trust it", async () => {
