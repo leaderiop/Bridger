@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>0.11 (2026-11-10): BEH-BR-245 the `RefusalList` is consulted on every trigger that moves a `dormant` plugin, to `waiting` too (C14); BEH-BR-247 `reconfigure` without a value on a registration not yet loaded clears the override undecoded (C4); BEH-BR-250 `HostLink` fiber list made open and extended (`load`, `whenAvailable`, health checks, handoff steps, forks) (audit round 2, Low); BEH-BR-252 an idle return whose cleanup fails ends `failed(cleanup)` with a `system-stop` record and no `lazy-idle` (C15) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>0.11 (2026-11-10): BEH-BR-245 the `RefusalList` is consulted on every trigger that moves a `dormant` plugin, to `waiting` too (C14); BEH-BR-247 `reconfigure` without a value on a registration not yet loaded clears the override undecoded (C4); BEH-BR-250 `HostLink` fiber list made open and extended (`load`, `whenAvailable`, health checks, handoff steps, forks) (audit round 2, Low); BEH-BR-252 an idle return whose cleanup fails ends `failed(cleanup)` with a `system-stop` record and no `lazy-idle` (C15) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -925,6 +925,7 @@ interface DeclaredContribution {
   readonly status: "dormant" | "waking" | "load-failed"
                 | "idling"                                    // stopping toward dormant by an idle return (BEH-BR-252)
                 | "refused"                                   // disabled with reason "refused-digest" (28, BEH-BR-267)
+                | "inactive"                                  // failed after its load, disabled by an operator, or stopping for another cause
 }
 
 interface Host {
@@ -953,17 +954,18 @@ yield* point.dispatch(input).pipe(Effect.provideService(HostLink.reference, Opti
 ```
 REQUIREMENT: `declaredContributions(registry)` MUST return one entry per
              `contributions` entry whose `registry` equals the argument, of
-             every registration in any realm whose registered definition is
-             lazy and that is in one of these states: status "dormant" for
-             a `dormant` registration, "waking" for one in `waiting` or
-             `starting` before its load succeeded, "load-failed" for one
-             `failed` with phase "load" — these three not yet loaded
-             (BEH-BR-247) — "idling" for a loaded one `stopping` with
-             `next: "dormant"` because of an idle return (BEH-BR-252), from
-             the revision in which the stop begins, and "refused" for one
-             `disabled` with reason "refused-digest" (28 — Plugin Principal
-             and Mandatory Policy, BEH-BR-267). A registration `disabled`
-             by an operator MUST NOT be reported (CCR-BR-029). Entries MUST be ordered by realm, then plugin id, then
+             every registration in any realm that has a manifest, eager or
+             lazy, and is not `active`: status "dormant" for a `dormant`
+             registration, "waking" for one in `waiting` or `starting`,
+             "load-failed" for one `failed` with phase "load", "idling" for
+             one `stopping` with `next: "dormant"` because of an idle return
+             (BEH-BR-252), from the revision in which the stop begins,
+             "refused" for one `disabled` with reason "refused-digest"
+             (28 — Plugin Principal and Mandatory Policy, BEH-BR-267), and
+             "inactive" for every other one: `failed` in another phase,
+             `disabled` by an operator, or `stopping` for another cause,
+             including a `replace` (CCR-BR-043). An `active` registration
+             MUST NOT be reported. Entries MUST be ordered by realm, then plugin id, then
              contribution id, in code-unit order. `role` and `target` MUST
              be those of the manifest entry, `target` being the object of
              the manifest kept by BEH-BR-241, unchanged.
@@ -1017,11 +1019,13 @@ dispatches. Plugin code — the usual dispatcher — always has one; application
 code at the edge provides `host.link`; a unit test of a hook point with no
 host provides `HostLink.none` and says so in its code.
 
-**Settled here.** (1) Registrations not yet loaded are reported, and two
-loaded or never-loaded states in which the host, not an operator, has taken
-the plugin out of the decision. A loaded plugin has otherwise already
-registered what it registers, or has failed to; its manifest is no longer
-the best account of what it contributes. An idle return hides the plugin's
+**Settled here.** (1) Every registration that is not active is reported. An
+`active` plugin has registered what it registers, so its manifest is no
+longer the best account of what it contributes; any other plugin has
+nothing in force, and its manifest is the only account there is
+(CCR-BR-043, closing URS gap G64). An eager plugin is reported from the
+manifest its definition carries; one without a manifest declares nothing,
+and its absence cannot be seen. An idle return hides the plugin's
 contributions as soon as its stop begins (19, BEH-BR-167), while it is still
 loaded, so without "idling" a veto would be neither in the view nor declared
 for up to a registry's `drainTimeout` — a routine, unrecorded fail-open
@@ -1031,8 +1035,10 @@ start or background restart (28, BEH-BR-267; CCR-BR-035) — and has no
 contributions in force; leaving it out would turn the revocation of a veto's owner into
 an open decision with no trace, so it is reported "refused" and the point's
 `onError` decides (R1-04). (2) A registration `disabled` by an operator is
-left out: disabling is an operator's decision that the plugin take no part,
-as it is for an eager plugin; the trail records that decision. (3) The link
+reported "inactive" (CCR-BR-043, reversing CCR-BR-029): disabling stops a
+plugin that stays registered, and must not open the decisions it guards. An
+operator who wants the plugin to take no part removes it; both operations
+are recorded. (3) The link
 is not the principal and carries no identity, unlike `CurrentPlugin`
 ([28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md), BEH-BR-257).
 It is not harmless either: whoever provides the link chooses what the

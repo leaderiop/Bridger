@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `command/README.md`
 
+- 0.5 (2026-11-08): CCR-CM-003 extended: executed and replayed dispatches offered as call-log kind "dispatch" (core CCR-BR-027, G66 closed); open question closed (CCR-CM-003)
 - 0.4 (2026-11-08): Files 06 and 07, ADR-CM-006 and ADR-CM-007 listed; seams aligned with core round 2 (`CurrentCorrelation`, hook phases and targets, `HostLink`, `offerCallEntry`, `Draft.check`); correlation open question closed (CCR-CM-003, round 2: recheck items 1–5, 7, 8, 10; X5, X6)
 - 0.3 (2026-11-08): Contents, seams and open questions aligned with the resolutions of the agent review; ADR-CM-005 listed (CCR-CM-002)
 - 0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-CM-001)

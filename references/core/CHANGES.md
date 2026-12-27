@@ -621,6 +621,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/31-hook-points.md`
 
+- 0.7 (2026-11-08): BEH-BR-302 `policy` consulted once per contribution or declaration per dispatch, a woken contribution reuses its pre-wake decision; no `settle` for a declaration answered `Run` and never called, recorded as URS gap G70 (agent review R3-17) (CCR-BR-029)
 - 0.6 (2026-11-08): BEH-BR-297 option `allowNoLink`; BEH-BR-305 record field `link`; BEH-BR-309 declarations matched by id, owner and role, "idling" and "refused" statuses, `HostLink.none` and failed or late reads deny on a veto point, enrich allowance in the wake window, a long "waking" declaration not waited for again, Settled (5)–(7); BEH-BR-312 G63 closed by `settle` (agent review R1-03–R1-06, R1-08–R1-10, R1-13) (CCR-BR-029)
 - 0.5 (2026-11-08): BEH-BR-297 `timeout` equal to `deadline` refused when a veto may be woken (host-core prototype finding G-P3); BEH-BR-309 an empty wake window wakes and records "wake-timeout" without waiting (G-P3), a woken contribution takes part while its plugin is `starting` (G-P4); BEH-BR-302 `settle` outcomes for timeout, deadline, interruption and revocation (G-P11) (CCR-BR-028)
 - 0.4 (2026-11-08): BEH-BR-307 `Selector.make` takes a contract `range` (26, BEH-BR-233) (CCR-BR-025); BEH-BR-302 `settle` step, closing URS gap G63; BEH-BR-305 record `correlationId` from `CurrentCorrelation` and BEH-BR-306 hook calls run with it; check 79 covers `settle` (CCR-BR-026)

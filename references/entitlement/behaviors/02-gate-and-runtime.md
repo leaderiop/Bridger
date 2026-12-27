@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-BEH-02                                            |
-> | Revision       | 0.11                                                          |
+> | Revision       | 0.12                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-11-22): BEH-EN-009: a child plugin's mount is a grant, evaluated through a mount-time hook (improvement report 06, S24)<br>0.10 (2026-11-22): BEH-EN-016 `guard`: `options.essential` selects among the application's essential labels and adds none (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-014: `EntitlementInspection.narrowed` entries carry `realm` beside `pluginId` (core BEH-BR-147) (PL15) (CCR-EN-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-EN-014: `NotEntitled` gains `realm` beside `pluginId`; `inspect`'s `refusals` are keyed by the canonical key `JSON.stringify([realm, id])` (core BEH-BR-147) (PL15) (CCR-EN-008)<br>0.7 (2026-11-10): BEH-EN-014: `Entitlement.guard` takes the activation's `Plugin.Runtime` as `options.runtime`, decides only on its `entitled` and names the plugin from its `principal`, never the fiber's (E1); its essential labels are the application's list from `Entitlement.layer`, to which `options.essential` may only add (E2); `checkTimeout` (default 4 seconds) bounds the wait for the first state, after which it fails `NotEntitled` with mode "unknown" (E3); `noPrincipal` removed; BEH-EN-013: the derived `watch` may serve "unknown"; BEH-EN-016: a hook point using `Entitlement.contributionPolicy` is made by application code (E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-02) |
+> | Change History | 0.12 (2026-12-27): BEH-EN-016 limit narrowed: core decides a declared veto of an inactive plugin (CCR-EN-011)<br>0.11 (2026-11-22): BEH-EN-009: a child plugin's mount is a grant, evaluated through a mount-time hook (improvement report 06, S24)<br>0.10 (2026-11-22): BEH-EN-016 `guard`: `options.essential` selects among the application's essential labels and adds none (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-014: `EntitlementInspection.narrowed` entries carry `realm` beside `pluginId` (core BEH-BR-147) (PL15) (CCR-EN-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-EN-014: `NotEntitled` gains `realm` beside `pluginId`; `inspect`'s `refusals` are keyed by the canonical key `JSON.stringify([realm, id])` (core BEH-BR-147) (PL15) (CCR-EN-008)<br>0.7 (2026-11-10): BEH-EN-014: `Entitlement.guard` takes the activation's `Plugin.Runtime` as `options.runtime`, decides only on its `entitled` and names the plugin from its `principal`, never the fiber's (E1); its essential labels are the application's list from `Entitlement.layer`, to which `options.essential` may only add (E2); `checkTimeout` (default 4 seconds) bounds the wait for the first state, after which it fails `NotEntitled` with mode "unknown" (E3); `noPrincipal` removed; BEH-EN-013: the derived `watch` may serve "unknown"; BEH-EN-016: a hook point using `Entitlement.contributionPolicy` is made by application code (E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-02) |
 
 ---
 
@@ -529,13 +529,13 @@ REQUIREMENT: The package MUST NOT wrap a contributor's hook so that it
 ```
 
 ```
-REQUIREMENT: Documentation MUST state the limit of core gap G64: a veto
-             plugin that is loaded but not active (`waiting`, `failed`,
-             `disabled`) has no hook and no declaration, so the policy is
-             never consulted for it and a dispatch can be `Allowed` without
-             its veto. An owner that relies on an entitled veto
-             contributor MUST keep it active or monitored; the policy cannot
-             detect its absence.
+REQUIREMENT: Documentation MUST state the limit of core BEH-BR-309: a veto
+             plugin that is not active and carries no manifest declares
+             nothing, so the policy is never consulted for it and a
+             dispatch can be `Allowed` without its veto. An owner that
+             relies on an entitled veto contributor MUST require a manifest
+             that declares the veto; core then decides its absence by the
+             point's `onError`.
 ```
 
 `onNotEntitled` is the owner's choice because it depends on what the point

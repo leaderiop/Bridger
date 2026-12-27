@@ -890,3 +890,9 @@ stdout | test/p2.test.ts > observability (behaviour 13) > BEH-BR-118: inspect sh
 `staleness` in `src/host.ts` now compares `prune.enabled` always and `pruneDrain`/`pruneForce` only when `prune` or
 `atomic` is true (G-P23, BEH-BR-319). Suite: 340 tests in 32 files, all passing; `tsc` clean. Still open in the
 prototype: `offerCallEntry` under "refuse" does not wait for its record. The prototype evidences no requirement.
+
+#### CCR-BR-043: a declared veto of a plugin that is not active
+
+`declaredContributions` reports every registration with a manifest that is not `active`, eager or lazy, and a hook point
+decides an "inactive" one by `onError` (BEH-BR-250, BEH-BR-309; URS gap G64). `test/absent-veto.test.ts`: 5 tests. No
+other test changed its outcome except the one that asserted an operator's disable is not reported. Evidences no requirement.

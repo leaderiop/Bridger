@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.6 (2026-11-10): CCR-GX-006 registered (round 3 findings of the specification audit of 2026-11-10, GxP side; GxP half of audit-chain CCR-AC-006) (CCR-GX-006)
 - 0.5 (2026-11-10): CCR-GX-005 registered (round 2 findings of the specification audit of 2026-11-09, GxP side; coupling answer to core CCR-BR-034 and audit-chain CCR-AC-005); follow-ups: undeclared error tags declared, `expectKeyed` adopted, ADR-BR-039 re-pinned (CCR-GX-005)
 - 0.4 (2026-11-09): CCR-GX-004 registered (coupling answer to core CCR-BR-033: installation check 8 packaged as IQ-22 and IQ-U10; interface map re-pinned); CCR-GX-004 extended with the independent review fixes (check 26 generator types, IQ-22 reason, two more pins) (CCR-GX-004)
 - 0.3 (2026-11-09): CCR-GX-003 registered (coupling answer to core CCR-BR-032; interface map re-pinned) (CCR-GX-003)
