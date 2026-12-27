@@ -63,16 +63,16 @@ const office = (path = file()) => {
     yield* knobs.after(c)
     return { number }
   })
-  const make = (over: Partial<Parameters<typeof makeAuthority<DatabaseSync>>[0]> = {}) => makeAuthority<DatabaseSync>({ store, spec: (c) => specs.get(c), dispatch, now: () => 1000, ...over })
+  const make = (over: Partial<Parameters<typeof makeAuthority<DatabaseSync>>[0]> = {}) => makeAuthority<DatabaseSync>({ store, spec: (c) => specs.get(c), dispatch, now: () => 1000, generation: () => Effect.succeed({ id: "g1", restoring: false }), ...over })
   const orders = () => db.prepare("select number, id, item, boxes, author from orders order by number").all() as Array<{ number: number; id: string; item: string; boxes: number; author: string }>
   const record = (id: string) => run(store.transaction((tx) => store.get(tx, id)))
   return { db, store, approvals, specs, knobs, dispatch, make, orders, record, ...make() }
 }
-const envelope = (requestId: string, boxes: number, more: object = {}) => ({ requestId, command: "order", version: 2, input: { item: "tile", boxes, unit: "box" }, after: [], madeAt: 1, ...more })
+const envelope = (requestId: string, boxes: number, more: object = {}) => ({ requestId, command: "order", version: 2, input: { item: "tile", boxes, unit: "box" }, after: [], madeAt: 1, generation: "g1", ...more })
 const box = (boxes: number, item = "tile") => ({ item, boxes, unit: "box" as const })
 const desk = (send: (e: any) => Effect.Effect<unknown, unknown>, path = file(), prefix = "r") => {
   const db = open(path), store: OutboxStore<DatabaseSync> = sqliteStore<OutboxEntry>(db); let n = 0
-  return { db, path, store, ...makeOutbox({ store, send, newId: () => `${prefix}${++n}`, now: () => 7, timeout: 200 }) }
+  return { db, path, store, ...makeOutbox({ generation: () => Effect.succeed("g1"), store, send, newId: () => `${prefix}${++n}`, now: () => 7, timeout: 200 }) }
 }
 const states = (l: ReadonlyArray<OutboxEntry>) => l.map((e) => e.state)
 
@@ -160,7 +160,7 @@ describe("a request held for a person (BEH-CM-061)", () => {
 
 describe("versions and order (BEH-CM-062, 063)", () => {
   it("an old version is converted and its record keeps what was sent; too old is refused; newer waits; a broken converter waits until fixed", async () => {
-    const o = office(), v1 = (id: string) => ({ requestId: id, command: "order", version: 1, input: { item: "tile", qty: 5 }, after: [], madeAt: 1 })
+    const o = office(), v1 = (id: string) => ({ requestId: id, command: "order", version: 1, input: { item: "tile", qty: 5 }, after: [], madeAt: 1, generation: "g1" })
     o.specs.set("order", { ...order, upcast: { 1: () => { throw new Error("bug") } } }); expect(await run(o.receive(v1("a"), ada))).toEqual({ _tag: "Later", reason: "converter-failed" })
     o.specs.set("order", { ...order, upcast: { 1: () => ({ wrong: 1 }) } }); expect(await run(o.receive(v1("a"), ada))).toEqual({ _tag: "Later", reason: "converter-failed" })
     o.specs.set("order", order); expect(await run(o.receive(v1("a"), ada))).toMatchObject({ _tag: "Accepted" }); expect(o.orders()[0]!.boxes).toBe(5); expect((await o.record("a"))!.envelope).toMatchObject({ version: 1, input: { qty: 5 } })
@@ -208,7 +208,7 @@ describe("the sender's queue (BEH-CM-058)", () => {
     const answers: RequestAnswer[] = [{ _tag: "Later", reason: "newer-version" }, { _tag: "Held", draftId: "d" }]; const d = desk(() => Effect.sync(() => answers.shift()))
     const id = await run(d.submit(order, box(1), { actorId: "ada" })); await run(d.flush("ada")); expect(await run(d.entries("ada"))).toMatchObject([{ state: "waiting", lastProblem: "newer-version" }])
     let release!: () => void; const gateOpen = new Promise<void>((r) => { release = r })
-    const slow = makeOutbox({ store: d.store, newId: () => "z", now: () => 1, timeout: 5000, send: () => Effect.promise(() => gateOpen).pipe(Effect.as({ _tag: "Held", draftId: "d" })) }), other = makeOutbox({ store: d.store, newId: () => "z", now: () => 1, timeout: 5000, send: () => Effect.succeed({ _tag: "Accepted", output: 1 }) })
+    const slow = makeOutbox({ generation: () => Effect.succeed("g1"), store: d.store, newId: () => "z", now: () => 1, timeout: 5000, send: () => Effect.promise(() => gateOpen).pipe(Effect.as({ _tag: "Held", draftId: "d" })) }), other = makeOutbox({ generation: () => Effect.succeed("g1"), store: d.store, newId: () => "z", now: () => 1, timeout: 5000, send: () => Effect.succeed({ _tag: "Accepted", output: 1 }) })
     const p = run(slow.flush("ada")); await new Promise((r) => setTimeout(r, 20)); await run(other.flush("ada")); release(); await p
     const [e] = await run(d.entries("ada")); expect(e).toMatchObject({ requestId: id, state: "accepted" }); expect(e).not.toHaveProperty("lastProblem")
   })

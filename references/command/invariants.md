@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-INV                                               |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.6 (2026-12-27): INV-CM-009 (CCR-CM-012)<br>0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-08): INV-CM-003 covers replayed receipts; INV-CM-006 scoped to commands not declared `readOnly` (retitled); INV-CM-007 compares actor, input and digest, and voided receipts; INV-CM-008 admission phases (round-2 agent review A-01, A-02, A-04, A-05) (CCR-CM-003)<br>0.3 (2026-11-08): INV-CM-001 and INV-CM-003 follow the new step numbers and `expectDigest`; INV-CM-007 (completed receipts) and INV-CM-008 (batch admission) added (CCR-CM-003, round 2: recheck items 1, 5, 6)<br>0.2 (2026-11-08): INV-CM-006 added (taint floor) (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.7 (2026-12-27): INV-CM-010; INV-CM-009 holds within one generation (CCR-CM-013)<br>0.6 (2026-12-27): INV-CM-009 (CCR-CM-012)<br>0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-08): INV-CM-003 covers replayed receipts; INV-CM-006 scoped to commands not declared `readOnly` (retitled); INV-CM-007 compares actor, input and digest, and voided receipts; INV-CM-008 admission phases (round-2 agent review A-01, A-02, A-04, A-05) (CCR-CM-003)<br>0.3 (2026-11-08): INV-CM-001 and INV-CM-003 follow the new step numbers and `expectDigest`; INV-CM-007 (completed receipts) and INV-CM-008 (batch admission) added (CCR-CM-003, round 2: recheck items 1, 5, 6)<br>0.2 (2026-11-08): INV-CM-006 added (taint floor) (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -274,7 +274,8 @@ unchecked: No prototype file citing this id checks it, so every path of the clai
 For one request identifier the authority commits at most one effect. An
 `Accepted`, `Refused` or `Held` answer is given only when the record holding it
 is committed, an acceptance in the same transaction as its effect; accepted and
-refused never change afterwards, at the authority or at the sender.
+refused never change afterwards, at the authority or at the sender, until a
+restore starts another generation (INV-CM-010).
 
 **Source**: `packages/command/src/Requests.ts` *(Planned)*.
 
@@ -298,4 +299,37 @@ evidence:
   - prototypes/host-core/test/requests.test.ts
 status: Tested
 unchecked: The dispatcher of command 02 is replaced by a small one with a gate and a handler; two authority processes on one store, a power cut, and a store other than SQLite are not run.
+```
+
+## INV-CM-010: A restore loses no decision a sender was told, in silence
+
+After the authority's data is put back to a backup, every decision a sender was
+told and still holds is, once that sender is heard, a record again: a refusal
+as it was, an acceptance as a question to a person. No rule and no program
+turns that acceptance into a refusal, and nothing runs its effect again before
+a person asks for it.
+
+**Source**: `packages/command/src/Requests.ts` *(Planned)*.
+
+**Implication**: an order placed after the backup is not forgotten by the
+company while the supplier delivers it, and is not placed a second time by
+itself. It holds when the restore changes the generation, for senders that
+return with their queue, and not for an acceptance no sender was told of
+(BEH-CM-064).
+
+**Verification** *(Planned)*: seeded runs with restores at random moments
+(acceptance check 20).
+
+**Related**: BEH-CM-058, BEH-CM-061, BEH-CM-064; INV-CM-009; ADR-CM-009.
+
+**Check**:
+
+```yaml
+predicate: none
+scope: The cited requests-restore.test.ts restores copies of the authority's SQLite file, once and repeatedly, in twelve seeded runs of three senders over a lossy channel, and compares what each author was told with the orders and their numbers.
+evidence:
+  - prototypes/host-core/src/requests.ts
+  - prototypes/host-core/test/requests-restore.test.ts
+status: Tested
+unchecked: A sender whose own data is also restored and a restore procedure that forgets to change the generation are not run.
 ```

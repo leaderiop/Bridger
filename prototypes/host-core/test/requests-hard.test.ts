@@ -64,21 +64,23 @@ const office = (path = file()) => {
     yield* knobs.after(c)
     return { number }
   })
-  const make = (over: Partial<Parameters<typeof makeAuthority<DatabaseSync>>[0]> = {}) => makeAuthority<DatabaseSync>({ store, spec: (c) => specs.get(c), dispatch, now: () => 1000, ...over })
+  const make = (over: Partial<Parameters<typeof makeAuthority<DatabaseSync>>[0]> = {}) => makeAuthority<DatabaseSync>({ store, spec: (c) => specs.get(c), dispatch, now: () => 1000, generation: () => Effect.succeed({ id: "g1", restoring: false }), ...over })
   const orders = () => db.prepare("select number, id, item, boxes, author from orders order by number").all() as Array<{ number: number; id: string; item: string; boxes: number; author: string }>
   const record = (id: string) => run(store.transaction((tx) => store.get(tx, id)))
   return { db, store, approvals, specs, knobs, dispatch, make, orders, record, ...make() }
 }
-const envelope = (requestId: string, boxes: number, more: object = {}) => ({ requestId, command: "order", version: 2, input: { item: "tile", boxes, unit: "box" }, after: [], madeAt: 1, ...more })
+const envelope = (requestId: string, boxes: number, more: object = {}) => ({ requestId, command: "order", version: 2, input: { item: "tile", boxes, unit: "box" }, after: [], madeAt: 1, generation: "g1", ...more })
+/** The record keeps the envelope, without what belongs to one exchange. */
+const kept = ({ generation: _, ...e }: any) => e
 const box = (boxes: number, item = "tile") => ({ item, boxes, unit: "box" as const })
 const desk = (send: (e: any) => Effect.Effect<unknown, unknown>, path = file(), prefix = "r") => {
   const db = open(path), store: OutboxStore<DatabaseSync> = sqliteStore<OutboxEntry>(db); let n = 0
-  return { db, path, store, ...makeOutbox({ store, send, newId: () => `${prefix}${++n}`, now: () => 7, timeout: 200 }) }
+  return { db, path, store, ...makeOutbox({ generation: () => Effect.succeed("g1"), store, send, newId: () => `${prefix}${++n}`, now: () => 7, timeout: 200 }) }
 }
 const states = (l: ReadonlyArray<OutboxEntry>) => l.map((e) => e.state)
 const ok = (e: any): RequestAnswer => ({ _tag: "Accepted", output: e.requestId })
 const jsonSpec = (over: Partial<RequestSpec> = {}): RequestSpec => ({ command: "j", version: 1, input: Schema.Json as any, ...over })
-const jenv = (requestId: string, input: unknown, more: object = {}) => ({ requestId, command: "j", version: 1, input, after: [], madeAt: 1, ...more })
+const jenv = (requestId: string, input: unknown, more: object = {}) => ({ requestId, command: "j", version: 1, input, after: [], madeAt: 1, generation: "g1", ...more })
 const wire = (x: unknown) => JSON.parse(JSON.stringify(x))
 /** authority for one spec and one dispatcher that also writes an order row */
 const simple = (spec: RequestSpec, end: (c: DispatchCall<DatabaseSync>) => Effect.Effect<unknown, any>) => {
@@ -112,7 +114,7 @@ describe("D: candidates at the sender", () => {
   })
   it("D4 an entry decided meanwhile through a second outbox is not sent again", async () => {
     const sent: string[] = [], d = desk((e) => Effect.gen(function* () { sent.push("A" + e.requestId); if (e.requestId === "r1") yield* Effect.promise(() => run(B.flush("ada"))); return ok(e) }))
-    const B = makeOutbox({ store: d.store, newId: () => "z", now: () => 1, timeout: 500, send: (e) => Effect.sync(() => { sent.push("B" + e.requestId); return ok(e) }) })
+    const B = makeOutbox({ generation: () => Effect.succeed("g1"), store: d.store, newId: () => "z", now: () => 1, timeout: 500, send: (e) => Effect.sync(() => { sent.push("B" + e.requestId); return ok(e) }) })
     for (let i = 0; i < 2; i++) await run(d.submit(order, box(1), { actorId: "ada" }))
     await run(d.flush("ada")); expect(sent).toEqual(["Ar1", "Br1", "Br2"])
   })
@@ -150,11 +152,11 @@ describe("D: candidates at the authority", () => {
   it("D15 a handler that changes its input does not change the record; the duplicate is answered", async () => {
     const s = simple(jsonSpec(), (c) => Effect.sync(() => { (c.input as any).lines.sort(); (c.input as any).total = 3; return 1 })), e = jenv("a", { lines: ["b", "a"] })
     const sent = wire(e), first = await run(s.receive(wire(e), ada)); expect(first).toEqual({ _tag: "Accepted", output: 1 })
-    expect.soft((await s.o.record("a"))!.envelope).toEqual(sent); expect(await run(s.receive(wire(e), ada))).toEqual(first)
+    expect.soft((await s.o.record("a"))!.envelope).toEqual(kept(sent)); expect(await run(s.receive(wire(e), ada))).toEqual(first)
   })
   it("D16 a converter that changes its input does not change the record", async () => {
     const s = simple(jsonSpec({ version: 2, upcast: { 1: (v: any) => { v.unit = "box"; return v } } }), () => Effect.succeed(1)), e = jenv("a", { q: 1 })
-    const first = await run(s.receive(wire(e), ada)); expect.soft((await s.o.record("a"))!.envelope).toEqual(e); expect(await run(s.receive(wire(e), ada))).toEqual(first)
+    const first = await run(s.receive(wire(e), ada)); expect.soft((await s.o.record("a"))!.envelope).toEqual(kept(e)); expect(await run(s.receive(wire(e), ada))).toEqual(first)
   })
   it("D17 a defect of the authority's own decoder is not a refusal", async () => {
     const bad = Schema.String.pipe(Schema.decodeTo(Schema.String, { decode: SchemaGetter.transform(() => { throw new Error("lookup table missing") }), encode: SchemaGetter.transform((s: string) => s) } as any))
@@ -229,7 +231,7 @@ describe("D: second round", () => {
     expect(await run(d.entries("ada"))).toMatchObject([{ state: "waiting", lastProblem: "output-invalid" }])
   })
   it("D29 a clock that gives no number does not leave a request malformed for ever", async () => {
-    const o = office(), d0 = desk(() => Effect.fail("x")), d = makeOutbox({ store: d0.store, newId: () => "r1", now: () => NaN, timeout: 200, send: (e) => o.receive(wire(e), ada) })
+    const o = office(), d0 = desk(() => Effect.fail("x")), d = makeOutbox({ generation: () => Effect.succeed("g1"), store: d0.store, newId: () => "r1", now: () => NaN, timeout: 200, send: (e) => o.receive(wire(e), ada) })
     const x = await run(Effect.exit(d.submit(order, box(1), { actorId: "ada" }))); await run(d.flush("ada")); expect(Exit.isFailure(x) || (await run(d.entries("ada")))[0]!.state === "accepted", JSON.stringify(await run(d.entries("ada")))).toBe(true)
   })
   it("D30 the exchange's own fiber is interrupted (a connection that closes): the round goes on", async () => {
@@ -243,7 +245,7 @@ describe("D: second round", () => {
   })
   it("D32 50,000 entries, most of them decided", async () => {
     const d = desk((e) => Effect.succeed(ok(e))), N = 50_000, ins = d.db.prepare("insert into request(id,rev,actor,body) values(?,?,?,?)"); d.db.exec("begin")
-    for (let i = 0; i < N; i++) { const id = "e" + i, w = i >= N - 5000; ins.run(id, 1, "ada", JSON.stringify({ requestId: id, revision: 1, actorId: "ada", envelope: envelope(id, 1), state: w ? "waiting" : "refused", attempts: 0 })) } d.db.exec("commit")
+    for (let i = 0; i < N; i++) { const id = "e" + i, w = i >= N - 5000; ins.run(id, 1, "ada", JSON.stringify({ requestId: id, revision: 1, actorId: "ada", envelope: envelope(id, 1), state: w ? "waiting" : "refused", attempts: 0, ...(w ? {} : { generation: "g1" }) })) } d.db.exec("commit")
     let t = performance.now(); await run(d.flush("ada")); const a = performance.now() - t; t = performance.now(); await run(d.flush("ada")); console.log("D32 5000 sends ms", a | 0, "idle flush ms", (performance.now() - t) | 0)
     expect((await run(d.entries("ada"))).filter((e) => e.state === "waiting")).toHaveLength(0)
   }, 40_000)
@@ -276,7 +278,7 @@ const world = (rnd: () => number, faults: number, serial: boolean) => {
     if (k < 0.6) return yield* Effect.die("bug")
     return { n: k }
   })
-  const authority = makeAuthority<MTx>({ store, dispatch, now: () => 1, spec: () => jsonSpec() })
+  const authority = makeAuthority<MTx>({ generation: () => Effect.succeed({ id: "g1", restoring: false }), store, dispatch, now: () => 1, spec: () => jsonSpec() })
   const told = (id: string, a: RequestAnswer) => { if (a._tag !== "Later" && !(history.get(id) ?? []).some((h) => JSON.stringify(h) === JSON.stringify(a))) bad.push(`told unrecorded ${id} ${JSON.stringify(a)}`) }
   const check = () => { for (const id of new Set(effects)) if (effects.filter((x) => x === id).length > 1) bad.push("double " + id); for (const [id, r] of recs) if ((r.answer._tag === "Accepted") !== effects.includes(id)) bad.push("effect/record " + id); return bad }
   return { recs, history, ...authority, told, check, calm: () => { on = false } }
@@ -287,7 +289,7 @@ describe("M: model", () => {
       let s = seed; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647, w = world(rnd, 0.05, serial), ids = ["r1", "r2", "r3", "r4"]
       const box: Map<string, OutboxEntry> = new Map(), bad: string[] = []
       const ob: OutboxStore<null> = { transaction: (f) => f(null), get: (_, id) => Effect.sync(() => box.get(id)), list: () => Effect.sync(() => [...box.values()]), save: (_, r, e) => Effect.sync(() => { const old = box.get(r.requestId); if ((old?.revision ?? 0) !== e) return false; if (old && (old.state === "accepted" || old.state === "refused")) bad.push("outbox final changed"); box.set(r.requestId, wire(r)); return true }) }
-      let n = 0, loss = 0.3; const out = [0, 1].map(() => makeOutbox({ store: ob, newId: () => `r${++n}`, now: () => 1, timeout: 1000, send: (e) => Effect.gen(function* () { if (rnd() < loss) return yield* Effect.fail("lost"); const a = yield* w.receive(wire(e), ada); w.told(e.requestId, a); if (rnd() < loss) return yield* Effect.fail("lost"); return wire(a) }) }))
+      let n = 0, loss = 0.3; const out = [0, 1].map(() => makeOutbox({ generation: () => Effect.succeed("g1"), store: ob, newId: () => `r${++n}`, now: () => 1, timeout: 1000, send: (e) => Effect.gen(function* () { if (rnd() < loss) return yield* Effect.fail("lost"); const a = yield* w.receive(wire(e), ada); w.told(e.requestId, a); if (rnd() < loss) return yield* Effect.fail("lost"); return wire(a) }) }))
       for (let i = 0; i < 4; i++) await run(out[0]!.submit(jsonSpec(), i, { actorId: "ada", after: i === 3 ? ["r2"] : [] }))
       for (const round of rounds) await run(Effect.forEach(round, (c) => Effect.gen(function* () {
         const id = ids[c.id]!, rec = w.recs.get(id), draft = rec?.answer._tag === "Held" ? rec.answer.draftId : "none"
@@ -305,7 +307,7 @@ describe("M: model", () => {
 describe("D: third round", () => {
   it("D33 as D15 with a plain Struct and Array contract, current version", async () => {
     const s = simple(jsonSpec({ input: Schema.Struct({ lines: Schema.Array(Schema.String), qty: Schema.Int }) as any }), (c) => Effect.sync(() => { (c.input as any).lines.sort(); (c.input as any).qty++; return 1 })), e = jenv("a", { lines: ["b", "a"], qty: 1 })
-    const first = await run(s.receive(wire(e), ada)); expect.soft((await s.o.record("a"))!.envelope).toEqual(e); expect(await run(s.receive(wire(e), ada))).toEqual(first)
+    const first = await run(s.receive(wire(e), ada)); expect.soft((await s.o.record("a"))!.envelope).toEqual(kept(e)); expect(await run(s.receive(wire(e), ada))).toEqual(first)
   })
   it("D34 a hold recorded after a change of the input is dispatched with what was sent", async () => {
     const got: any[] = [], s = simple(jsonSpec({ input: Schema.Struct({ qty: Schema.Int }) as any }), (c) => Effect.suspend((): Effect.Effect<unknown, any> => { got.push(wire(c.input)); (c.input as any).qty *= 12; return c.approval ? Effect.succeed(1) : Effect.fail({ _tag: "CommandDeferred", draftId: "d" }) }))

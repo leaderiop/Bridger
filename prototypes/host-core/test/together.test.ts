@@ -75,7 +75,7 @@ it("orders made offline across a failed and a good update are each decided once,
   // The desk, offline.
   const home = folder(), data = join(home, "data"), file = join(data, "desk.db"), keys = generateKeyPairSync("ed25519")
   let ids = 0, network: (raw: unknown) => Effect.Effect<unknown, unknown> = () => Effect.fail("offline")
-  const inDesk = async <A>(f: (d: ReturnType<typeof makeOutbox<DatabaseSync>>) => Effect.Effect<A, unknown>) => { const db = new Database(file); try { return await Effect.runPromise(f(makeOutbox({ store: stored<OutboxEntry>(db), send: (e) => network(e), newId: () => `r${++ids}`, now: () => 1, timeout: 5000 }))) } finally { db.close() } }
+  const inDesk = async <A>(f: (d: ReturnType<typeof makeOutbox<DatabaseSync>>) => Effect.Effect<A, unknown>) => { const db = new Database(file); try { return await Effect.runPromise(f(makeOutbox({ generation: () => Effect.succeed("g1"), store: stored<OutboxEntry>(db), send: (e) => network(e), newId: () => `r${++ids}`, now: () => 1, timeout: 5000 }))) } finally { db.close() } }
   const life = <A>(f: (u: Updates) => Effect.Effect<A, unknown>) => Effect.runPromise(Effect.scoped(Effect.flatMap(openUpdates({ root: join(home, "updates"), data, application: "desk", now: () => 1, trial: startApart({ timeout: 5000 }),
     policy: { id: "release", signers: [{ id: "p", scheme: "ed25519", key: (keys.publicKey.export({ format: "der", type: "spki" }) as Buffer).subarray(-32).toString("base64"), roles: ["publisher"] }], require: { threshold: 1 } } }), f)))
   const ready = (u: Updates, p: Package, version: string) => u.prepare({ package: p, snapshot: (to) => Effect.sync(() => { if (!existsSync(file)) return; const d = new Database(file); d.exec(`vacuum into '${join(to, "desk.db")}'`); d.close() }),
@@ -101,7 +101,7 @@ it("orders made offline across a failed and a good update are each decided once,
     yield* host.install(part("delivery", [], () => () => Effect.succeed([{ article: "delivery", cents: 5000 }])))
     yield* host.install(part("price", [Supplier], (s) => (o) => Effect.map(s.quote({ boxes: o.boxes, dieEvery: 4 }), (cents) => [{ article: o.item, cents }])))
 
-    const authority = makeAuthority<DatabaseSync>({ store: stored<AuthorityRecord>(db), now: () => 1, spec: (c) => c === "order" ? v2 : undefined, dispatch: (c) => Effect.gen(function* () {
+    const authority = makeAuthority<DatabaseSync>({ generation: () => Effect.succeed({ id: "g1", restoring: false }), store: stored<AuthorityRecord>(db), now: () => 1, spec: (c) => c === "order" ? v2 : undefined, dispatch: (c) => Effect.gen(function* () {
       const got = yield* Proposals.collect(reviews, "review", { id: c.requestId, ...(c.input as { item: string; boxes: number }) }, { timeout: 3000, required: ["price", "delivery"] })
         .pipe(Effect.mapError((e): DispatchFailure => { retried++; return { _tag: "HandlerError", error: { _tag: e._tag }, retryable: true } }))
       const n = (c.tx.prepare("select coalesce(max(number),0)+1 n from orders").get() as { n: number }).n

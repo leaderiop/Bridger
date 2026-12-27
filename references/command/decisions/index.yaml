@@ -34,3 +34,7 @@ entries:
     file: "008-requests-wait-for-one-authority.md"
     title: "A request waits until one authority decides it, once"
     status: "Proposed"
+  - id: "ADR-CM-009"
+    file: "009-a-restored-authority-hears-its-senders.md"
+    title: "A restored authority hears its senders before it decides anything new"
+    status: "Proposed"

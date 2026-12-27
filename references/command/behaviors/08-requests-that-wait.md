@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-08 |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification |
-> | Change History | 0.1 (2026-12-27): Initial draft (CCR-CM-012) |
+> | Change History | 0.2 (2026-12-27): BEH-CM-063: `prior`, dependencies on actions that are no request; BEH-CM-064: restore of the authority (CCR-CM-013)<br>0.1 (2026-12-27): Initial draft (CCR-CM-012) |
 
 ---
 
@@ -21,7 +21,7 @@ command asked for on one computer, possibly without a network, and decided
 once by the **authority**, the one place entitled to run it. The sender keeps
 a queue; the authority keeps the decisions. The package provides both sides
 over stores and a channel the application supplies. This file owns
-BEH-CM-057–064 and uses BEH-CM-057–063; 064 is reserved.
+BEH-CM-057–064.
 
 A fact that already happened is not a request: it is never refused, and
 [`@bridger/durable-bus`](../../durable-bus/README.md) carries it.
@@ -40,7 +40,7 @@ interface RequestEnvelope {
   readonly command: string
   readonly version: number                   // the sender's version of the command's input
   readonly input: Json                       // the encoded input
-  readonly after: ReadonlyArray<string>      // earlier requests of the same author, BEH-CM-063
+  readonly after: ReadonlyArray<string>      // earlier requests or actions of the same author, BEH-CM-063
   readonly madeAt: number                    // the sender's clock: a claim
 }
 // Command.make's spec (01, BEH-CM-001) gains, optional:
@@ -70,7 +70,9 @@ REQUIREMENT: An envelope outside these limits MUST be refused by `submit`
 ```ts
 // illustrative — not type-checked
 declare const RequestOutbox: {
-  readonly make: <Tx>(options: { store: OutboxStore<Tx>; send: (e: RequestEnvelope) => Effect<unknown, unknown>; timeout: Duration.Input }) => {
+  readonly make: <Tx>(options: { store: OutboxStore<Tx>; send: (m: RequestMessage) => Effect<unknown, unknown>; timeout: Duration.Input
+    generation: () => Effect<string, unknown>                                   // asks the authority, BEH-CM-064
+    prior?: (tx: Tx, id: string, actorId: string) => Effect<boolean> }) => {    // BEH-CM-063
     readonly submit: (command: Command, input: unknown, by: { actorId: string; after?: ReadonlyArray<string>; tx?: Tx }) => Effect<string, SchemaError>
     readonly flush: (actorId: string) => Effect<void>
     readonly entries: (actorId: string) => Effect<ReadonlyArray<OutboxEntry>>   // state: waiting | held | accepted | refused
@@ -97,8 +99,9 @@ REQUIREMENT: `flush` MUST send the undecided entries of the given author
 ```
 
 ```
-REQUIREMENT: Accepted and refused are final: a later or slower answer MUST
-             NOT change them, and the entry MUST NOT be sent again. The
+REQUIREMENT: Accepted and refused are final in the generation that decided
+             them (BEH-CM-064): a later or slower answer of it MUST
+             NOT change them, and the entry MUST NOT be sent to it again. The
              package MUST NOT remove an entry; a refused one stays, with its
              reason, until the application removes it.
 ```
@@ -121,17 +124,20 @@ interface RequestStore<Tx, R> {
   readonly save: (tx: Tx, record: R, expected: number) => Effect<boolean>        // only at this revision; 0: none yet
 }
 declare const RequestAuthority: {
-  readonly make: <Tx>(options: { store: RequestStore<Tx, AuthorityRecord> }) => {
-    readonly receive: (envelope: unknown, actor: Actor) => Effect<RequestAnswer>
-    readonly reconsider: (requestId: string, approval?: ApprovalRef) => Effect<RequestAnswer>   // BEH-CM-061
+  readonly make: <Tx>(options: { store: RequestStore<Tx, AuthorityRecord>
+    generation: (tx: Tx) => Effect<{ id: string; restoring: boolean }>                          // BEH-CM-064
+    prior?: (tx: Tx, id: string, actor: Actor) => Effect<"done" | "refused" | "waiting" | undefined> }) => {   // BEH-CM-063
+    readonly receive: (message: unknown, actor: Actor) => Effect<RequestAnswer>
+    readonly reconsider: (requestId: string, approval?: ApprovalRef, by?: Actor) => Effect<RequestAnswer>   // BEH-CM-061, 064
     readonly refuse: (requestId: string, reason: string, by: Actor) => Effect<RequestAnswer>    // BEH-CM-061
   }
 }
 ```
 
 ```
-REQUIREMENT: `receive` MUST look the identifier up first, before the version,
-             the command or any rule. A record of the same author with the
+REQUIREMENT: Once the generation is the current one (BEH-CM-064), `receive`
+             MUST look the identifier up, before the version, the command
+             or any rule. A record of the same author with the
              same command, version, input and `after` MUST be answered from
              the record, and nothing dispatched. Any other record under that
              identifier MUST be answered `Later` "id-in-use", which says
@@ -174,8 +180,8 @@ REQUIREMENT: Documentation MUST state that the handler's writes must join the
 
 ```
 REQUIREMENT: The authority MUST answer with exactly one of `Accepted
-             { output }`, `Refused { reason, detail? }`, `Held { draftId }`
-             and `Later { reason }`. The first three MUST be recorded before
+             { output }`, `Refused { reason, detail? }`, `Held { draftId,
+             restored? }` and `Later { reason }`. The first three MUST be recorded before
              they are answered; `Later` MUST record nothing.
 ```
 
@@ -260,17 +266,111 @@ the author's work for good; waiting lets the corrected converter accept it.
 
 ## BEH-CM-063: A request may depend on earlier ones of the same author
 
-> **See:** [ADR-CM-008](../decisions/008-requests-wait-for-one-authority.md)
+> **See:** [ADR-CM-008](../decisions/008-requests-wait-for-one-authority.md), [ADR-CM-009](../decisions/009-a-restored-authority-hears-its-senders.md)
 
 ```
-REQUIREMENT: The authority MUST dispatch a request only when every request in
-             `after` was accepted. While one is unknown, held or another
-             author's, the answer MUST be `Later` "after-waiting"; once one
-             is refused, whatever the others are, it MUST be `Refused`
-             "after-refused", naming it.
-             `submit` MUST accept in `after` only entries already in the same
-             author's queue, so that no cycle can be made.
+REQUIREMENT: The authority MUST dispatch a request only when everything in
+             `after` is done. An identifier it holds as a request is done
+             once accepted. One it does not hold MUST be asked of the
+             application's `prior`, in the same transaction, with the
+             author: an action recorded by another route (a fact, a command
+             of the application) is "done", "refused" or "waiting".
 ```
+
+```
+REQUIREMENT: While one is waiting, held, another author's, or known neither
+             to the authority nor to `prior`, the answer MUST be `Later`
+             "after-waiting". Once one is refused, whatever the others are,
+             it MUST be `Refused` "after-refused", naming it.
+```
+
+```
+REQUIREMENT: `submit` MUST accept in `after` only entries already in the same
+             author's queue, and identifiers the sender's own `prior` knows
+             as earlier actions of that author, so that no cycle can be made.
+```
+
+Without `prior`, an order for a site made offline would wait for ever when the
+authority refuses the site: nothing would tell the order that its site will
+never exist.
+
+## BEH-CM-064: A restored authority asks its senders for what it lost
+
+> **Invariant:** [INV-CM-010](../invariants.md#inv-cm-010-a-restore-loses-no-decision-a-sender-was-told-in-silence)
+> **See:** [ADR-CM-009](../decisions/009-a-restored-authority-hears-its-senders.md)
+> **Satisfies:** [URS-BR-043](../../core/urs.md#urs-br-043-deliver-business-events-across-hosts-and-outages-without-loss-or-duplication-of-effect)
+
+A **generation** is the period between two restores of the authority's data. A
+backup is older than the last decisions, and only the senders still know them.
+
+```ts
+// illustrative — not type-checked
+interface RequestMessage extends RequestEnvelope {
+  readonly generation: string                // the one the sender believes it speaks to
+  readonly decided?: Accepted | Refused      // what an older generation told the sender: a claim
+}
+```
+
+```
+REQUIREMENT: The generation MUST be kept with the authority's data.
+             Documentation MUST state that a restore must give it a new
+             identifier and set `restoring` before the authority answers
+             anyone, and that a restore that does not cannot be noticed.
+```
+
+```
+REQUIREMENT: `flush` MUST ask for the generation first, and send nothing when
+             it gets none. It MUST then send, beside the undecided entries,
+             each entry decided by another generation, with the decision it
+             was told in `decided`. That decision MUST stay on the entry,
+             through any hold, until the present generation decides.
+```
+
+```
+REQUIREMENT: A message for another generation than the present one MUST be
+             answered `Later` "generation-changed", before anything else is
+             read. While `restoring`, a request that carries no `decided`
+             and has no record MUST be `Later` "restoring".
+```
+
+```
+REQUIREMENT: A request with `decided` that has no record, or a record that is
+             still held, MUST be recorded with the claim, and not
+             dispatched: a refusal as it was, an acceptance as `Held` with
+             `restored`. A record that is accepted or refused MUST stay as
+             it is; a claim that differs from it MUST be kept beside it.
+```
+
+```
+REQUIREMENT: Deciding a request held with `restored` MUST need a person (an
+             actor of kind "user"), and record them. `reconsider` MUST give the
+             dispatch the claimed output, so that a handler can keep the
+             number it had given. A rule that refuses it MUST leave it held,
+             answered `Later` with the rule's reason: only `refuse` ends it.
+```
+
+```
+REQUIREMENT: While `restoring`, `reconsider` and `refuse` MUST answer `Later`
+             "restoring" for a held request that carries no claim: its author
+             may have been told a decision the backup does not hold.
+```
+
+```
+REQUIREMENT: Documentation MUST state that:
+             - `restoring` ends by a person's decision, once the senders
+               were heard; one heard later is still treated as above, but
+               rules have meanwhile decided without it;
+             - numbers given after a restore must start above any the lost
+               period can have given;
+             - messages must not leave the authority while `restoring`;
+             - a sender must keep a decided entry for as long as a backup
+               older than it may be restored;
+             - an acceptance no sender was told of is lost, and its request,
+               still waiting, is decided anew under the same identifier.
+```
+
+The claim is the sender's word. An invented acceptance therefore gives nothing
+but a question to a person, who can compare it with what the supplier holds.
 
 **Settled here.** (1) The version a request was based on (of an item, a
 price) belongs in its input, where the handler's rule reads it. (2) Rights are

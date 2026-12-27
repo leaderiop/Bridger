@@ -36,6 +36,12 @@ seeded runs of three computers, one on an older version, over a channel that los
 request decided once and the same answer on both sides. Removing any one of 34 safeguards makes a test fail. Not modelled: the full
 dispatcher of command 02 (a small gate and handler stand in), a real network between the two sides, two authority processes, a power cut.
 
+**Restore of the authority (2026-12-27, CCR-CM-013).** `test/requests-restore.test.ts` puts the authority back to copies of its SQLite
+file: twelve seeded runs of three computers, some with several restores, end with no told order missing or renumbered without a person.
+Seeded runs found two holes in the first design: a rule could refuse an order the supplier already had, and a held request could be
+approved before its author reported it accepted. Removing any one of 37 safeguards makes a test fail. Outside this repository: 400
+more seeds, and PostgreSQL 18 databases restored with `pg_restore` while servers, computers and connections were killed.
+
 **Updates at the next start (2026-12-27, CCR-LD-013).** `src/updates.ts` prototypes BEH-LD-073–076 with real files, SQLite data and
 releases started in real processes. Every operation that changes the disk is failed in turn, with all after it, while preparing, switching
 and going back; the next start always had one whole release and all the work. Removing any one of 34 safeguards makes a test fail. Not modelled:
