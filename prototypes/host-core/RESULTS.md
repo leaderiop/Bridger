@@ -42,6 +42,9 @@ Seeded runs found two holes in the first design: a rule could refuse an order th
 approved before its author reported it accepted. Removing any one of 37 safeguards makes a test fail. Outside this repository: 400
 more seeds, and PostgreSQL 18 databases restored with `pg_restore` while servers, computers and connections were killed.
 
+**Withdrawing a request (2026-12-27, CCR-CM-014).** `withdraw` in `src/requests.ts`; the seeded runs with restores now also take requests back
+at random. Removing any one of its 12 safeguards makes a test fail. Outside this repository: 300 more seeds, and the PostgreSQL run above.
+
 **Updates at the next start (2026-12-27, CCR-LD-013).** `src/updates.ts` prototypes BEH-LD-073–076 with real files, SQLite data and
 releases started in real processes. Every operation that changes the disk is failed in turn, with all after it, while preparing, switching
 and going back; the next start always had one whole release and all the work. Removing any one of 34 safeguards makes a test fail. Not modelled:

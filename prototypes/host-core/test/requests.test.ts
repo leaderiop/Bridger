@@ -249,3 +249,46 @@ describe("weeks apart, then together", () => {
     for (const { t } of o.db.prepare("select sum(boxes) t from orders group by item").all() as Array<{ t: number }>) expect(t).toBeLessThanOrEqual(50)
   }, 20_000)
 })
+
+describe("a request its author takes back (BEH-CM-065)", () => {
+  const both = () => { const o = office(), sent: Array<any> = []; let online = true; const d = desk((e) => { sent.push(e); return online ? o.receive(JSON.parse(JSON.stringify(e)), ada) : Effect.fail("offline") }); return { o, d, sent, net: (on: boolean) => { online = on } } }
+  const all = async (d: ReturnType<typeof desk>) => (await run(d.entries("ada"))).map((e) => [e.state, (e.answer as any)?.reason ?? null])
+  it("never seen by the authority: refused as withdrawn, nothing dispatched, and a late copy finds it", async () => {
+    const { o, d, sent, net } = both(); net(false); const id = await run(d.submit(order, box(5), { actorId: "ada" })); await run(d.flush("ada")); const copy = sent[0]
+    expect(await run(d.withdraw(id, "ada"))).toBe(true); expect(await all(d)).toEqual([["waiting", null]]); net(true); await run(d.flush("ada")); expect(await all(d)).toEqual([["refused", "withdrawn"]])
+    expect(await run(o.receive(copy, ada))).toEqual({ _tag: "Refused", reason: "withdrawn" }); expect(o.knobs.handled).toBe(0); expect((await o.record(id))!.envelope).toEqual((await run(d.entries("ada")))[0]!.envelope)
+  })
+  it("already accepted, its answer lost: too late, and the author reads that it was accepted", async () => {
+    const o = office(); let lose = true; const d = desk((e) => Effect.flatMap(o.receive(e, ada), (a) => lose ? Effect.fail("lost") : Effect.succeed(a))), id = await run(d.submit(order, box(5), { actorId: "ada" })); await run(d.flush("ada"))
+    expect(await run(d.withdraw(id, "ada"))).toBe(true); lose = false; await run(d.flush("ada")); expect(await all(d)).toEqual([["accepted", null]]); expect(o.orders()).toHaveLength(1); expect(await run(d.withdraw(id, "ada"))).toBe(false)
+  })
+  it("held for approval: withdrawn, and the approval that comes later changes nothing", async () => {
+    const { o, d } = both(), id = await run(d.submit(order, box(30), { actorId: "ada" })); await run(d.flush("ada")); expect(await all(d)).toEqual([["held", null]]); const draftId = ((await o.record(id))!.answer as any).draftId; o.approvals.add("ok")
+    await run(d.withdraw(id, "ada")); await run(d.flush("ada")); expect(await run(o.reconsider(id, { draftId, approvalId: "ok" }))).toEqual({ _tag: "Refused", reason: "withdrawn" }); expect(o.orders()).toEqual([]); expect(await all(d)).toEqual([["refused", "withdrawn"]])
+  })
+  it("approved first: the withdrawal comes too late; at the same moment, one of the two counts and both sides read it", async () => {
+    for (let i = 0; i < 6; i++) {
+      const { o, d } = both(), id = await run(d.submit(order, box(30), { actorId: "ada" })); await run(d.flush("ada")); const draftId = ((await o.record(id))!.answer as any).draftId; o.approvals.add("ok"); await run(d.withdraw(id, "ada"))
+      const approve = o.reconsider(id, { draftId, approvalId: "ok" }), take = d.flush("ada")
+      const [said] = i === 0 ? [await run(approve), await run(take)] : await run(Effect.all(i % 2 ? [approve, take] : [approve.pipe(Effect.delay(1)), take], { concurrency: 2 })) as [RequestAnswer, void]
+      await run(d.flush("ada")); expect((await run(d.entries("ada")))[0]!.answer).toEqual(said); expect(o.orders()).toHaveLength(said._tag === "Accepted" ? 1 : 0); if (i === 0) expect(said._tag).toBe("Accepted")
+    }
+  })
+  it("only its author can take it back, here and at the authority", async () => {
+    const { o, d, sent } = both(), id = await run(d.submit(order, box(30), { actorId: "ada" })); await run(d.flush("ada")); await expect(run(d.withdraw(id, "bob"))).rejects.toThrow("not a request of this author"); await expect(run(d.withdraw("none", "ada"))).rejects.toThrow("not a request of this author")
+    expect(await run(o.receive({ ...sent[0], withdraw: true }, bob))).toEqual({ _tag: "Later", reason: "id-in-use" }); expect((await o.record(id))!.answer._tag).toBe("Held")
+  })
+  it("what depends on it is refused; a command the authority cannot read can still be withdrawn", async () => {
+    const { o, d } = both(); o.specs.delete("order"); const a = await run(d.submit(order, box(5), { actorId: "ada" })); await run(d.submit(order, box(6), { actorId: "ada", after: [a] })); await run(d.flush("ada")); await run(d.withdraw(a, "ada")); await run(d.flush("ada")); expect(await all(d)).toEqual([["refused", "withdrawn"], ["waiting", null]])
+    o.specs.set("order", order); await run(d.flush("ada")); expect(await all(d)).toEqual([["refused", "withdrawn"], ["refused", "after-refused"]])
+  })
+  it("a withdrawal made while the request is on its way is not forgotten, and survives a restart", async () => {
+    const o = office(); let first = true; const path = file(); let d: ReturnType<typeof desk>; d = desk((e) => first ? (first = false, Effect.as(Effect.orDie(d.withdraw(e.requestId, "ada")), { _tag: "Later", reason: "busy" })) : o.receive(e, ada), path)
+    await run(d.submit(order, box(5), { actorId: "ada" })); await run(d.flush("ada")); expect((await run(d.entries("ada")))[0]).toMatchObject({ withdrawing: true, state: "waiting", lastProblem: "busy" })
+    const again = desk((e) => o.receive(e, ada), path); await run(again.flush("ada")); expect(await all(again)).toEqual([["refused", "withdrawn"]]); expect(o.orders()).toEqual([])
+  })
+  it("a store that refuses the first write is asked again", async () => {
+    const { d } = both(), id = await run(d.submit(order, box(5), { actorId: "ada" })); let refuse = 1
+    const w = makeOutbox({ store: { ...d.store, save: (tx, r, n) => refuse-- > 0 ? Effect.succeed(false) : d.store.save(tx, r, n) }, generation: () => Effect.succeed("g1"), send: () => Effect.fail("x"), newId: () => "z", now: () => 1, timeout: 100 }); expect(await run(w.withdraw(id, "ada"))).toBe(true); expect((await run(d.entries("ada")))[0]!.withdrawing).toBe(true)
+  })
+})

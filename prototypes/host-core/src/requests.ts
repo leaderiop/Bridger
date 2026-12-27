@@ -1,4 +1,4 @@
-// Requests that wait for the authority (command 08, BEH-CM-057–064; INV-CM-009, INV-CM-010, ADR-CM-008, ADR-CM-009): an action that commits the company is made anywhere, kept on disk, and
+// Requests that wait for the authority (command 08, BEH-CM-057–065; INV-CM-009, INV-CM-010, ADR-CM-008, ADR-CM-009): an action that commits the company is made anywhere, kept on disk, and
 // decided once by the one place entitled to. `dispatch` stays the only path to a handler; the full dispatcher of command 02 is given here as a port.
 import { isDeepStrictEqual } from "node:util"
 import { Cause, Effect, Exit, Schema, Semaphore } from "effect"
@@ -25,8 +25,8 @@ type Recorded = Exclude<RequestAnswer, { readonly _tag: "Later" }>
 const Decision = Schema.Union([RequestAnswer.members[0], RequestAnswer.members[1]])
 /** An answer that settles a request. */
 export type Decision = typeof Decision.Type
-/** One exchange: the envelope, the generation of the authority the sender believes it speaks to, and what an earlier generation decided, as the sender was told. */
-export const RequestMessage = Schema.Struct({ ...RequestEnvelope.fields, generation: Text, decided: Schema.optionalKey(Decision) })
+/** One exchange: the envelope, the generation of the authority the sender believes it speaks to, what an earlier generation decided, as the sender was told, and whether the author takes the request back. */
+export const RequestMessage = Schema.Struct({ ...RequestEnvelope.fields, generation: Text, decided: Schema.optionalKey(Decision), withdraw: Schema.optionalKey(Schema.Literal(true)) })
 export type RequestMessage = typeof RequestMessage.Type
 /** The period between two restores of the authority's data. While `restoring`, nothing new is decided. */
 export interface Generation { readonly id: string; readonly restoring: boolean }
@@ -47,6 +47,8 @@ export interface OutboxEntry {
   readonly state: "waiting" | "held" | "accepted" | "refused"; readonly answer?: RequestAnswer; readonly attempts: number; readonly lastProblem?: string
   /** The last decision told, and the generation that took it. It stays while a later generation looks at the request again. */
   readonly decided?: Decision; readonly generation?: string
+  /** The author took it back. Only the authority can say whether that came in time. */
+  readonly withdrawing?: true
 }
 /** The application's durable store, one per side. `transaction` commits on success and undoes everything otherwise. */
 export interface RequestStore<Tx, R> {
@@ -85,6 +87,7 @@ const answerTo = (e: DispatchFailure): RequestAnswer => {
   }
 }
 const sameRequest = (r: AuthorityRecord, e: RequestEnvelope, actor: Actor) => r.actor.id === actor.id && isDeepStrictEqual(contentOf(r.envelope), contentOf(e))
+const WITHDRAWN = { _tag: "Refused", reason: "withdrawn" } as const
 const isPerson = (by: Actor | undefined): by is Actor => by?.kind === "user" && by.id.trim() !== ""
 const contentOf = (e: RequestEnvelope) => JSON.parse(JSON.stringify([e.command, e.version, e.input, e.after]))
 /** Leaves a transaction undone and carries out why. */
@@ -155,7 +158,7 @@ export const makeAuthority = <Tx>(o: AuthorityOptions<Tx>) => {
   const receive = (raw: unknown, actor: Actor): Effect.Effect<RequestAnswer> => Effect.gen(function* () {
     const read = yield* Effect.exit(Schema.decodeUnknownEffect(RequestMessage)(raw))
     if (Exit.isFailure(read)) return later("malformed")
-    const { generation, decided, ...env } = read.value, fresh = (answer: Recorded): AuthorityRecord => ({ requestId: env.requestId, revision: 1, actor, envelope: env, answer, at: o.now(), ...(decided ? { restored: decided } : {}) })
+    const { generation, decided, withdraw, ...env } = read.value, fresh = (answer: Recorded): AuthorityRecord => ({ requestId: env.requestId, revision: 1, actor, envelope: env, answer, at: o.now(), ...(decided ? { restored: decided } : {}) })
     return yield* settle(env.requestId, (tx) => Effect.gen(function* () {
       const current = yield* o.generation(tx)
       if (generation !== current.id) return later("generation-changed")
@@ -164,12 +167,17 @@ export const makeAuthority = <Tx>(o: AuthorityOptions<Tx>) => {
       // Decided before a restore lost it. A refusal stands; an acceptance may have left traces outside (an order at the supplier), so a person looks first.
       const brought: Recorded | undefined = decided && (decided._tag === "Refused" ? decided : { _tag: "Held", draftId: env.requestId, restored: true })
       if (known) {
+        // Its author gives no claim, so was told of no decision; one held since a restore may exist outside and stays with a person.
+        if (withdraw && !decided && known.answer._tag === "Held" && !known.restored) {
+          if (current.restoring) return later("restoring")
+          return (yield* store.save(tx, { ...known, answer: WITHDRAWN, revision: known.revision + 1, at: o.now() }, known.revision)) ? WITHDRAWN : yield* undo("raced")
+        }
         if (!decided || isDeepStrictEqual(decided, known.answer) || isDeepStrictEqual(decided, known.restored)) return known.answer
         // The backup is older than what the sender was told. A decision it holds has its effect in the data: it stays, with the other beside it for a person.
         const answer = known.answer._tag === "Held" ? brought! : known.answer
         return (yield* store.save(tx, { ...known, answer, restored: decided, revision: known.revision + 1, at: o.now() }, known.revision)) ? answer : yield* undo("raced")
       }
-      const answer: Recorded = brought ? brought : current.restoring ? yield* undo(later("restoring")) : yield* judge(tx, env, actor)
+      const answer: Recorded = brought ? brought : current.restoring ? yield* undo(later("restoring")) : withdraw ? WITHDRAWN : yield* judge(tx, env, actor)      // recorded even when never seen: a late copy must find it
       return (yield* store.save(tx, fresh(answer), 0)) ? answer : yield* undo("raced")
     }), (tx, answer) => store.save(tx, fresh(answer), 0))
   })
@@ -236,6 +244,13 @@ export const makeOutbox = <Tx>(o: OutboxOptions<Tx>) => {
     yield* by.tx === undefined ? store.transaction(write) : write(by.tx)
     return envelope.requestId
   })
+  /** Takes back a request nobody decided yet, as far as this computer knows. `false`: too late, the entry holds the decision. The next `flush` tells the authority, whose answer counts. */
+  const withdraw = (requestId: string, actorId: string): Effect.Effect<boolean> => store.transaction((tx) => Effect.gen(function* () {
+    const e = yield* store.get(tx, requestId)
+    if (e?.actorId !== actorId) return yield* Effect.die(new Error(`requests: ${requestId} is not a request of this author`))
+    if (settled(e) || e.decided) return false
+    return e.withdrawing || (yield* store.save(tx, { ...e, withdrawing: true, revision: e.revision + 1 }, e.revision)) ? true : undefined
+  })).pipe(Effect.flatMap((done) => done === undefined ? withdraw(requestId, actorId) : Effect.succeed(done)))
   const note = (sent: OutboxEntry, generation: string, answer: RequestAnswer | undefined, problem?: string) => store.transaction((tx) => Effect.gen(function* () {
     const e = yield* store.get(tx, sent.requestId)
     // An answer that comes late never reopens a decided request: only a newer generation asked about this very revision does.
@@ -256,7 +271,7 @@ export const makeOutbox = <Tx>(o: OutboxOptions<Tx>) => {
     for (const { requestId } of (yield* store.transaction((tx) => store.list(tx, actorId))).filter((x) => !settledIn(x, generation))) {
       const e = yield* store.transaction((tx) => store.get(tx, requestId))
       if (!e || settledIn(e, generation)) continue                             // decided since, through another outbox on this store
-      const message: RequestMessage = { ...e.envelope, generation, ...(e.decided && e.generation !== generation ? { decided: e.decided } : {}) }
+      const message: RequestMessage = { ...e.envelope, generation, ...(e.decided && e.generation !== generation ? { decided: e.decided } : {}), ...(e.withdrawing ? { withdraw: true } : {}) }
       const got = yield* Effect.exit(Effect.suspend(() => o.send(message)).pipe(Effect.flatMap((a) => Schema.decodeUnknownEffect(RequestAnswer)(a)), Effect.timeout(o.timeout)))
       if (Exit.isFailure(got)) {
         yield* note(e, generation, undefined, "no-answer")
@@ -269,5 +284,5 @@ export const makeOutbox = <Tx>(o: OutboxOptions<Tx>) => {
     }
   }))
   const entries = (actorId: string) => store.transaction((tx) => store.list(tx, actorId))
-  return { submit, flush, entries }
+  return { submit, withdraw, flush, entries }
 }

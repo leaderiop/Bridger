@@ -176,6 +176,13 @@ describe("an authority restored from a backup (BEH-CM-064; INV-CM-010)", () => {
     let at = office(); const d = desk(() => at), empty = at.backup(); await d.order(5); await d.flush(); const after = restore(empty, "g2"); after.done(); at = after; await d.order(6, ["r1"]); await d.flush(); expect(brief(await d.entries())).toEqual(["r1 held", "r2 waiting after-waiting"])
     await run(after.reconsider("r1", undefined, bob)); await d.flush(); expect(brief(await d.entries())).toEqual(["r1 accepted", "r2 accepted"])
   })
+  it("a withdrawal waits while the authority is being restored; one it had recorded stands; an order it had accepted cannot be withdrawn", async () => {
+    let at: Office = office(); at.knobs.limit = 5; const d = desk(() => at); await d.order(6); await d.flush(); const backup = at.backup(), take = (id: string) => run(d.outbox.withdraw(id, "ada")); await d.order(4); await d.order(9); await take("r3"); await d.flush(); expect(brief(await d.entries())).toEqual(["r1 held", "r2 accepted", "r3 refused"])
+    const after = restore(backup, "g2", 100); after.knobs.limit = 5; at = after; await d.order(3); await take("r4"); await take("r1"); await d.flush(); expect(brief(await d.entries())).toEqual(["r1 held restoring", "r2 held", "r3 refused", "r4 waiting restoring"]); expect(await take("r2")).toBe(false)
+    const e = (await d.entries())[1]!; expect(await run(after.receive({ ...e.envelope, generation: "g2", withdraw: true }, ada))).toMatchObject({ _tag: "Held", restored: true })
+    expect(await run(after.receive({ ...e.envelope, requestId: "x", generation: "g2", withdraw: true, decided: e.decided }, ada))).toMatchObject({ _tag: "Held", restored: true })
+    after.done(); await d.flush(); expect(brief(await d.entries())).toEqual(["r1 refused", "r2 held", "r3 refused", "r4 refused"]); expect(after.orders()).toEqual([])
+  })
   it("with no generation there is no network: nothing is sent and nothing changes", async () => {
     for (const hello of [Effect.fail("offline"), Effect.die("x"), Effect.never, Effect.succeed("")]) { const o = office(), d = desk(() => ({ ...o, hello: () => hello }) as Office); await d.order(5); await d.flush(); expect(d.sent).toEqual([]); expect(await d.entries()).toMatchObject([{ state: "waiting", attempts: 0 }]) }
   })
@@ -203,7 +210,8 @@ describe("restores at random (INV-CM-010)", () => {
     const reopen = async () => { const all = (await Promise.all(desks.map((d) => d.entries()))).flat(); const known = await Promise.all(all.filter((e) => e.decided && e.generation !== `g${g}`).map((e) => at.record(e.requestId))); if (known.every((r) => r?.restored)) at.db.exec("update generation set restoring=0") }
     for (let step = 0; step < 120; step++) { const k = rnd(), d = desks[Math.floor(rnd() * 3)]!
       if (k < 0.4) { const mine = await d.entries(); await d.order(1 + Math.floor(rnd() * 14), mine.length && rnd() < 0.3 ? [mine[Math.floor(rnd() * mine.length)]!.requestId] : []) }
-      else if (k < 0.8) await d.flush()
+      else if (k < 0.75) await d.flush()
+      else if (k < 0.8) { const open = (await d.entries()).filter((e) => e.state === "waiting" || e.state === "held"), e = open[Math.floor(rnd() * open.length)]; if (e) await run(d.outbox.withdraw(e.requestId, e.actorId)) }
       else if (k < 0.88) await person()
       else if (k < 0.94) backup = at.backup()
       else if (k < 0.97) { const old = at; at = restore(backup, `g${++g}`, g * 1000); at.knobs.limit = 9; restores++; old.db.close() }

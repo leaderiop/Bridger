@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-08 |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification |
-> | Change History | 0.2 (2026-12-27): BEH-CM-063: `prior`, dependencies on actions that are no request; BEH-CM-064: restore of the authority (CCR-CM-013)<br>0.1 (2026-12-27): Initial draft (CCR-CM-012) |
+> | Change History | 0.3 (2026-12-27): BEH-CM-065: an author takes a request back (CCR-CM-014)<br>0.2 (2026-12-27): BEH-CM-063: `prior`, dependencies on actions that are no request; BEH-CM-064: restore of the authority (CCR-CM-013)<br>0.1 (2026-12-27): Initial draft (CCR-CM-012) |
 
 ---
 
@@ -21,7 +21,7 @@ command asked for on one computer, possibly without a network, and decided
 once by the **authority**, the one place entitled to run it. The sender keeps
 a queue; the authority keeps the decisions. The package provides both sides
 over stores and a channel the application supplies. This file owns
-BEH-CM-057–064.
+BEH-CM-057–065.
 
 A fact that already happened is not a request: it is never refused, and
 [`@bridger/durable-bus`](../../durable-bus/README.md) carries it.
@@ -74,6 +74,7 @@ declare const RequestOutbox: {
     generation: () => Effect<string, unknown>                                   // asks the authority, BEH-CM-064
     prior?: (tx: Tx, id: string, actorId: string) => Effect<boolean> }) => {    // BEH-CM-063
     readonly submit: (command: Command, input: unknown, by: { actorId: string; after?: ReadonlyArray<string>; tx?: Tx }) => Effect<string, SchemaError>
+    readonly withdraw: (requestId: string, actorId: string) => Effect<boolean>   // BEH-CM-065
     readonly flush: (actorId: string) => Effect<void>
     readonly entries: (actorId: string) => Effect<ReadonlyArray<OutboxEntry>>   // state: waiting | held | accepted | refused
   }
@@ -308,6 +309,7 @@ backup is older than the last decisions, and only the senders still know them.
 interface RequestMessage extends RequestEnvelope {
   readonly generation: string                // the one the sender believes it speaks to
   readonly decided?: Accepted | Refused      // what an older generation told the sender: a claim
+  readonly withdraw?: true                   // the author takes it back, BEH-CM-065
 }
 ```
 
@@ -372,12 +374,50 @@ REQUIREMENT: Documentation MUST state that:
 The claim is the sender's word. An invented acceptance therefore gives nothing
 but a question to a person, who can compare it with what the supplier holds.
 
+## BEH-CM-065: An author may take back a request nobody has decided
+
+> **Invariant:** [INV-CM-009](../invariants.md#inv-cm-009-a-request-is-decided-once-and-only-a-recorded-decision-is-told)
+> **See:** [ADR-CM-008](../decisions/008-requests-wait-for-one-authority.md)
+
+```
+REQUIREMENT: `withdraw` MUST mark the entry, on disk, when it is waiting or
+             held and its author asks, and answer true. For an entry
+             decided in any generation it MUST change nothing and answer
+             false. It MUST die for another author's request.
+```
+
+```
+REQUIREMENT: The mark decides nothing: the entry MUST stay undecided until the
+             authority answers. `flush` MUST send it with `withdraw` and its
+             original identifier and content.
+```
+
+```
+REQUIREMENT: The authority MUST record a withdrawn request of the same author
+             as `Refused` "withdrawn", without dispatching, when it has no
+             record of it or holds it. When it has decided it, it MUST
+             answer that decision. While `restoring`, the answer MUST be
+             `Later` "restoring". A request with `decided`, or held with
+             `restored`, MUST NOT be withdrawn (BEH-CM-064).
+```
+
+```
+REQUIREMENT: Documentation MUST state that the screen says "withdrawal asked"
+             until the authority answers, that an order may turn out to be
+             accepted already, and that whatever depends on a withdrawn
+             request is refused (BEH-CM-063).
+```
+
+A sender cannot know that a request never left: a program may stop between
+sending it and noting so. Forgetting it on the sender alone would let a copy
+still on its way be accepted. The record of the withdrawal stops that copy.
+
 **Settled here.** (1) The version a request was based on (of an item, a
 price) belongs in its input, where the handler's rule reads it. (2) Rights are
 judged when the request is decided, not when it was made. (3) An output changes
 by addition only: an older sender may read it.
 
-**Open.** Withdrawing a request before it is decided. A command that takes
+**Open.** A command that takes
 minutes (07, BEH-CM-052) cannot be a request at this revision.
 
 ---

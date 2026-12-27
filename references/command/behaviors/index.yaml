@@ -33,4 +33,4 @@ entries:
   - file: "08-requests-that-wait.md"
     id: "BRIDGER-CM-BEH-08"
     title: "Requests That Wait for the Authority"
-    range: "BEH-CM-057..064"
+    range: "BEH-CM-057..065"

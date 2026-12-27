@@ -27,7 +27,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-AC | 14 | 40 |
 | BEH-AG | 1 | 36 |
 | BEH-BR | 246 | 329 |
-| BEH-CM | 8 | 45 |
+| BEH-CM | 9 | 46 |
 | BEH-DB | 4 | 56 |
 | BEH-EN | 7 | 32 |
 | BEH-ES | 2 | 40 |
@@ -509,6 +509,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-CM-062 | Tested | — | test/requests.test.ts:161 “two people deciding at the same moment: the later write loses and reads the earlier decision” |
 | BEH-CM-063 | Tested | — | test/requests-restore.test.ts:1 |
 | BEH-CM-064 | Tested | — | test/requests-restore.test.ts:1 |
+| BEH-CM-065 | Tested | — | test/requests.test.ts:253 “every request ends once, on both sides, with the same answer (seed ${seed})” |
 | BEH-DB-001 | Specified | — | — |
 | BEH-DB-002 | Specified | — | — |
 | BEH-DB-003 | Specified | — | — |
