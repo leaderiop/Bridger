@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -40,7 +40,7 @@ In every resolution scope, each `ServiceId` is held at every revision by at
 most one provider: the base services, or one installed plugin that is not
 `disabled`.
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — `install`, `replace` and
+**Source**: `packages/core/src/Host.ts` — `install`, `replace` and
 `enable` decide `DuplicateProvider` against a provider-slot table keyed by
 (resolution scope, `ServiceId`), re-checked at the linearization point.
 `packages/core/src/Realm.ts` *(Planned)* — `scopeOf(R, K)` chooses the slot:
@@ -86,13 +86,13 @@ provider each of its required keys resolves to under `scopeOf` (dependency
 edges, dependent→provider), and each child to the parent that mounted it
 (mount edges, child→parent), contains no cycle.
 
-**Source**: `packages/core/src/Resolver.ts` *(Planned)* — cycle detection over
+**Source**: `packages/core/src/Resolver.ts` — cycle detection over
 the resolved-edge graph with its child→parent mount edges — a child depends
 on the parent that mounted it, so a child that requires its parent's services
 is legal and a parent that requires a service of its own child is a cycle —
 run by `install`,
 `replace` (whose `requires` are evaluated afresh) and `enable` in
-`packages/core/src/Host.ts` *(Planned)*, and by `Plugin.Runtime.install` of a
+`packages/core/src/Host.ts`, and by `Plugin.Runtime.install` of a
 child in `packages/core/src/PluginRuntime.ts` *(Planned)*, before any state
 changes. A child install that would close a cycle fails with
 `DependencyCycle { path }`, the path beginning with the child, and registers
@@ -139,9 +139,9 @@ The services a plugin provides become visible together, in the same revision
 in which the plugin becomes `active` and only after its build has succeeded,
 and a failed activation publishes nothing.
 
-**Source**: `packages/core/src/Lifecycle.ts` *(Planned)* — an activation ends
+**Source**: `packages/core/src/Lifecycle.ts` — an activation ends
 in one state update of the host's `SubscriptionRef<HostSnapshot>`
-(`packages/core/src/Snapshot.ts` *(Planned)*) that writes the provider-table
+(`packages/core/src/Snapshot.ts`) that writes the provider-table
 entries and the `active` state together; a build output missing a declared
 key, a `ConfigInvalid` or a `KeyMismatch` fails the activation before that
 update. `packages/core/src/Generation.ts` *(Planned)* — `publish` replaces the
@@ -186,10 +186,10 @@ handed-off state, it runs until the host begins the import; from then on it
 is committed to publication or failure, and a later change applies to what
 it lands in (BEH-BR-349).
 
-**Source**: `packages/core/src/Lifecycle.ts` *(Planned)* — every activation
+**Source**: `packages/core/src/Lifecycle.ts` — every activation
 carries an attempt token; the publication step compares it with the plugin's
 current target under the per-plugin linearization of
-`packages/core/src/Host.ts` *(Planned)*, and on a mismatch closes the
+`packages/core/src/Host.ts`, and on a mismatch closes the
 build's scope through `stopping` and proceeds toward the latest target. The
 build is not interrupted for that reason.
 
@@ -227,14 +227,14 @@ plugin and every `whenAvailable` run holding one of its services — has
 closed, transitively, and its binding leaves the provider table only after
 its own cleanup has completed.
 
-**Source**: `packages/core/src/Lifecycle.ts` *(Planned)* — the stop sequence
+**Source**: `packages/core/src/Lifecycle.ts` — the stop sequence
 (become `stopping`, drain leases, close scope) is scheduled in reverse
 dependency order over the resolved edges computed by
-`packages/core/src/Resolver.ts` *(Planned)*; stops along one dependency path
+`packages/core/src/Resolver.ts`; stops along one dependency path
 run one after another, and only independent subtrees run concurrently. The
 same ordering serves `remove`, `replace`, `restart`, `reconfigure`, runtime
 failure, a parent's stop and `shutdown` in `packages/core/src/Host.ts`
-*(Planned)*.
+.
 
 **Implication**: a dependent's finalizers can still use the provider services
 they captured and always find the provider open (the spatial guarantee). No
@@ -273,7 +273,7 @@ primitive: admission only while the provider is `active` and not hidden by a
 removal or failing, a per-activation holder count, and a drain that waits for
 the count to reach zero or, under `force` or a path with no caller, revokes
 the remaining callbacks and awaits their finalizers.
-`packages/core/src/Lifecycle.ts` *(Planned)* closes a scope only after that
+`packages/core/src/Lifecycle.ts` closes a scope only after that
 drain. `packages/core/src/ContributionRegistry.ts` *(Planned)* and
 `packages/core/src/Generation.ts` *(Planned)* use the same primitive; an
 interception wraps the service but leases the provider.
@@ -319,11 +319,11 @@ or, with any phase other than "cleanup", by being unregistered when shutdown
 begins (BEH-BR-105); the host never retries it on its own. This holds for every failure
 phase, including "load" for a lazy plugin (BEH-BR-246; CCR-BR-017).
 
-**Source**: `packages/core/src/Lifecycle.ts` *(Planned)* — the transition
+**Source**: `packages/core/src/Lifecycle.ts` — the transition
 function has no edge out of `failed` other than those operations and
 shutdown's unregistration, and
 dependency loss changes only `starting` and `active` plugins.
-`packages/core/src/Host.ts` *(Planned)* schedules nothing against a failed
+`packages/core/src/Host.ts` schedules nothing against a failed
 plugin: no timer, no retry policy, no reaction to its requirements
 disappearing and returning. A background fiber's "restart" policy restarts
 that fiber only.
@@ -362,7 +362,7 @@ Each applied state change produces exactly one snapshot whose `revision` is
 greater than every earlier revision of the same host, and no subscriber ever
 receives a lower revision after a higher one.
 
-**Source**: `packages/core/src/Snapshot.ts` *(Planned)* — one
+**Source**: `packages/core/src/Snapshot.ts` — one
 `SubscriptionRef<HostSnapshot>` per host, written only from the host's single
 state-update section, which increments `revision` in the same update as the
 change it describes; `changes` is that ref's `changes` stream and
@@ -412,10 +412,10 @@ stop parked stays the parent's, and a sub-scope close or `unmount` never
 resumes it (BEH-BR-074, BEH-BR-080, BEH-BR-105, BEH-BR-121; CCR-BR-036,
 CCR-BR-037, CCR-BR-038, CCR-BR-040).
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — a per-plugin operation
+**Source**: `packages/core/src/Host.ts` — a per-plugin operation
 order keyed by (realm, ID), owned by the reconciler, through which every route
 passes: `Host` methods, `PluginHandle`, group operations as one unit, and each
-`reconcile` entry action. `packages/core/src/Lifecycle.ts` *(Planned)* starts
+`reconcile` entry action. `packages/core/src/Lifecycle.ts` starts
 transition steps only from that order; system transitions (automatic starts,
 dependency-loss and runtime-failure stops, child mounts) take the same slot.
 An operator call that arrives while a system stop is running waits for it to
@@ -469,7 +469,7 @@ interrupting it before that point leaves the host unchanged, with no record,
 one `rejected` record (interrupted while the gate decides), or a `requested`
 record answered by one `failed` (`Interrupted`) record.
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — the passage from the
+**Source**: `packages/core/src/Host.ts` — the passage from the
 gate's approval (or from validation, when no gate is wired) to the enqueue of
 the `requested` record is uninterruptible; from that enqueue until the intent
 is recorded, an interruption runs an interruption finalizer on the call path
@@ -520,9 +520,9 @@ CCR-BR-017), unknown, `failed` with phase "cleanup", and a closing host —, eve
 exactly one outcome — proceed, no-op, join, supersede, conflict or a named
 error — and every route to an operation uses the same tables.
 
-**Source**: `packages/core/src/Lifecycle.ts` *(Planned)* — the state ×
+**Source**: `packages/core/src/Lifecycle.ts` — the state ×
 operation table and the in-flight table as total maps, typed so that a
-missing cell is a compile error. `packages/core/src/Host.ts` *(Planned)*,
+missing cell is a compile error. `packages/core/src/Host.ts`,
 `PluginHandle` and `packages/core/src/Reconcile.ts` *(Planned)* decide every
 call through those maps only, at the linearization point.
 
@@ -563,7 +563,7 @@ definition re-validation failure at intent is recorded `failed`, because a
 
 **Source**: `packages/core/src/internal/definition.ts` — definition rules
 checked as a pure function of the definition.
-`packages/core/src/Host.ts` *(Planned)* — the realm, definition, duplicate,
+`packages/core/src/Host.ts` — the realm, definition, duplicate,
 provider and cycle checks run before the gate and before any record or state
 update, and again at the linearization point; a failure returns before the
 single state update, so there is nothing to undo. `replace` checks the new
@@ -649,7 +649,7 @@ unchecked: no test scans outputs for configuration values, so absence from logs,
 Every activation builds its Layer with a memo map created for that activation
 alone, in a scope forked from the host scope for that activation alone.
 
-**Source**: `packages/core/src/Lifecycle.ts` *(Planned)* — each activation
+**Source**: `packages/core/src/Lifecycle.ts` — each activation
 runs `Layer.buildWithMemoMap(build, memoMap, activationScope)` with
 `memoMap` from `Layer.makeMemoMap` and `activationScope` from
 `Scope.fork(hostScope, "sequential")`, and supplies exactly the captured
@@ -685,14 +685,15 @@ unchecked: no test citing this id asserts that two activations never share scope
 ## INV-BR-015: Key identity is checked by identifier and by object
 
 Service keys are matched by `ServiceId`, and when a required key and the key
-its provider supplies share a `ServiceId` but are different objects, the
+its provider plugin supplies share a `ServiceId` but are different objects, the
 activation fails with `KeyMismatch` before `build` runs. Between two
 contract references with one `ServiceId`, the object check is replaced by
 the version and method-name check of
 [INV-BR-031](#inv-br-031-a-registered-contract-requirement-is-satisfied-by-its-registered-provider)
-(BEH-BR-229; CCR-BR-017).
+(BEH-BR-229; CCR-BR-017). A base service has no key object to compare
+(BEH-BR-038; CCR-BR-046).
 
-**Source**: `packages/core/src/Resolver.ts` *(Planned)* — the provider table
+**Source**: `packages/core/src/Resolver.ts` — the provider table
 is keyed by `ServiceId` and stores the key object each provider declared;
 capture compares the consumer's key object with that stored object by
 reference. `packages/core/src/Plugin.ts` keeps the declared key
@@ -706,7 +707,7 @@ as a `failed` plugin with phase "activation" and a named key, instead of as a
 call on the wrong shape at some later time.
 
 **Verification** *(Planned)*: scenarios with two distinct key objects for one
-`ServiceId` (provider plugin and base), asserting `KeyMismatch` and that
+`ServiceId`, asserting `KeyMismatch` and that
 `build` never ran; a property test asserting that activation succeeds
 whenever every required key is the very object its provider declared.
 
@@ -755,7 +756,7 @@ fiber, inherited by every fiber it forks, by `useOptional` callbacks and
 `whenAvailable` runs; admitting a scoped `lease(keys)` adds it to the
 acquiring fiber's `HeldPlugins` for the life of the lease's scope, restoring
 the previous value when that scope closes, and every fiber that fiber forks
-afterwards inherits it (BEH-BR-083; CCR-BR-040). `packages/core/src/Lifecycle.ts` *(Planned)* runs each
+afterwards inherits it (BEH-BR-083; CCR-BR-040). `packages/core/src/Lifecycle.ts` runs each
 build and `load` of P, and each finalizer of P's activation scope, in a fiber
 that carries P in `CurrentTransition`, and so does every fiber that step
 forks and awaits before returning; it never adds P to `HeldPlugins`. Fibers
@@ -771,7 +772,7 @@ false positive (BEH-BR-088; CCR-BR-037). `packages/core/src/EventBus.ts` *(Plann
 dispatches `serial`, `parallel` and `waterfall` listeners in the dispatcher's
 fiber context, so both references follow the call; `emit` listeners, which the
 dispatcher does not await, inherit `HeldPlugins` but carry no plugin in
-`CurrentTransition` (BEH-BR-144). `packages/core/src/Host.ts` *(Planned)* checks both
+`CurrentTransition` (BEH-BR-144). `packages/core/src/Host.ts` checks both
 references for `remove`, `replace`, `restart`, `disable`, `reconfigure` of P
 or of a provider whose stopping would first stop P, and for `retry` and
 `enable` of P while a system stop of P is running, at step 7 of the call
@@ -865,7 +866,7 @@ of it begun outside its parent's stop, draining or parked, with the cascades
 that stop the child's own dependents (BEH-BR-121, BEH-BR-126) — never parks: it revokes the remaining
 leases, including those on dependents (BEH-BR-086, BEH-BR-095), and an expiry
 while it waits for a build continues the wait under `buildTimeout`. Shutdown,
-whose limits are in `packages/core/src/Host.ts` *(Planned)*, never parks
+whose limits are in `packages/core/src/Host.ts`, never parks
 either: once it has begun, no drain expiry parks a stop; shutdown takes the
 stop over, drains under `drainTimeout` and revokes only once its overall limit
 has passed (BEH-BR-105, BEH-BR-107). A parked stop met by a path with no
@@ -952,12 +953,12 @@ having been unregistered (CCR-BR-032). Report entries and snapshot entries are
 matched by the pair (`id`, `realm`), which every `CloseReport` entry carries
 (BEH-BR-106, BEH-BR-147; CCR-BR-037).
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — `shutdown` collects the
+**Source**: `packages/core/src/Host.ts` — `shutdown` collects the
 outcome of every plugin's stop into `CloseReport.failed` (with `cause`
 "cleanup" or "drain") and `CloseReport.forced`, and sets
 `CloseReport.auditDegraded` from the latch; the scope-close path builds the
 same report, passes it to `BridgerOptions.onClose` and logs each failure at
-error level. `packages/core/src/Lifecycle.ts` *(Planned)* never abandons a
+error level. `packages/core/src/Lifecycle.ts` never abandons a
 running finalizer to meet the limit.
 
 **Implication**: a resource that failed to release during shutdown is never
@@ -993,9 +994,9 @@ appears in `missingServiceIds`, takes no part in cycle detection or start
 ordering, and its provider leaving never changes the state of the plugin that
 lists it.
 
-**Source**: `packages/core/src/Resolver.ts` *(Planned)* — optional keys are
+**Source**: `packages/core/src/Resolver.ts` — optional keys are
 excluded from the requirement set and from the resolved-edge graph.
-`packages/core/src/Lifecycle.ts` *(Planned)* — `whenAvailable` runs live in
+`packages/core/src/Lifecycle.ts` — `whenAvailable` runs live in
 child scopes of the activation whose start, completion and interruption do
 not touch the plugin's own state; `Runtime.optional` is a point-in-time existence check.
 `packages/core/src/internal/definition.ts` rejects a key listed in both
@@ -1033,7 +1034,7 @@ heap.
 
 **Source**: `packages/core/src/Realm.ts` *(Planned)* — a realm is a fixed
 record of its id, isolated keys and interceptors, consulted only by
-`scopeOf` in `packages/core/src/Resolver.ts` *(Planned)*. No other module
+`scopeOf` in `packages/core/src/Resolver.ts`. No other module
 branches on a realm except to form the plugin identity (id, realm). No type,
 error or event calls a realm isolation, sandboxing, tenancy enforcement or
 access control.
@@ -1077,7 +1078,7 @@ the edit history that led there.
 per scope, definition sameness decided by object identity or by equal
 `meta.version` and `meta.digest`, and overrides compared structurally; each
 derived action is issued as an ordinary operation through
-`packages/core/src/Host.ts` *(Planned)*. Plugins the scope does not own are
+`packages/core/src/Host.ts`. Plugins the scope does not own are
 never acted on.
 
 **Implication**: a control loop can re-apply the same desired list on every
@@ -1133,7 +1134,7 @@ record: when shutdown's wait for that record ends without it, the record is
 logged as lost and the latch is set rather than written after shutdown's own
 terminal record (BEH-BR-108; CCR-BR-036).
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — the fixed call pipeline
+**Source**: `packages/core/src/Host.ts` — the fixed call pipeline
 (`HostClosed`, attribution, latch, validation, configuration fingerprints,
 refusal list, gate, `requested` record, intent; for `shutdown`, its
 `WouldDeadlock` check before the `requested` record). `packages/core/src/OperationGate.ts` *(Planned)* creates the
@@ -1256,7 +1257,7 @@ obligation on the generator, which core states and does not check.
 **Source**: `packages/core/src/IdGenerator.ts` — the
 `@bridger/core/IdGenerator` service, read with `Effect.serviceOption` at
 construction, with a default backed by `crypto.randomUUID`, the one recorded
-exemption. `packages/core/src/Host.ts` *(Planned)* draws the `hostId`, every
+exemption. `packages/core/src/Host.ts` draws the `hostId`, every
 `recordId` and every generated `correlationId` from it, and reads every
 timestamp, duration, timeout and schedule from `Clock`; ordering counters
 (`revision`, event `seq`, `auditSeq`, registry revisions) are host-owned
@@ -1320,7 +1321,7 @@ a blank `id` always fails; with `attribution.require: true`,
 `Actor.unattributed`, `Actor.system` and any `bridger:`-prefixed actor fail;
 an operation listed in `attribution.requireReason` fails without a non-blank
 `reason`; `acknowledgeAuditDegraded` always requires a non-reserved actor and
-a non-blank reason. `packages/core/src/Host.ts` *(Planned)* runs this check
+a non-blank reason. `packages/core/src/Host.ts` runs this check
 second in the call order, immediately after `HostClosed`, and skips it only
 for the scope-close `shutdown`, which it attributes to `Actor.system` with no
 reason (otherwise `require` would refuse the reserved actor and the host scope
@@ -1376,7 +1377,7 @@ with paths only, no call fails with `ConfigFingerprintUnavailable`, and
 one constant state of mode `unmetered` and nothing else (BEH-BR-089;
 CCR-BR-020, CCR-BR-022).
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — `AuditSink`,
+**Source**: `packages/core/src/Host.ts` — `AuditSink`,
 `OperationGate`, `ConfigFingerprinter`, `EntitlementView` and `IdGenerator` are read once, at construction, with
 `Effect.serviceOption`, and are not in the requirements of `Bridger.layer` or
 `Bridger.make`. With no sink, `packages/core/src/Audit.ts` *(Planned)* creates
@@ -1425,7 +1426,7 @@ its configuration fingerprints (step 4a of BEH-BR-188), by the refusal list
 within `auditTimeout`, records no intent and changes no plugin's state, definition,
 override or provider slots, and no revision.
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — the call order of
+**Source**: `packages/core/src/Host.ts` — the call order of
 BEH-BR-188, in which intent is recorded only after every check has passed and
 the `requested` record has been written; every check is a pure decision taken
 before the single state update. `packages/core/src/OperationGate.ts`
@@ -1535,12 +1536,12 @@ a record is dropped for writer overflow, and when a running `reconcile`'s
 parent terminal record is lost because shutdown's wait for it ended without
 it (BEH-BR-108; CCR-BR-036); setting it publishes
 `HostSnapshot.auditDegraded: true` (`packages/core/src/Snapshot.ts`
-*(Planned)*) and emits one `audit-degraded` event
+) and emits one `audit-degraded` event
 (`packages/core/src/Events.ts` *(Planned)*), except during shutdown once
 the final snapshot is published, when it publishes and emits nothing and is
 reported by `Host.controls().closed` (BEH-BR-109, BEH-BR-212; CCR-BR-037).
 `packages/core/src/Host.ts`
-*(Planned)* checks it third in the call order. `shutdown` skips the check, so
+ checks it third in the call order. `shutdown` skips the check, so
 stopping is never refused; `acknowledgeAuditDegraded` skips it, requires an
 attributed actor and a reason, is gated and audited, and clears the latch
 only once its own `requested` record — and so every record queued before it
@@ -1586,12 +1587,12 @@ leases on those plugins; no operation that names a plugin waits for a call on
 an unrelated plugin, the serialization of `reconcile` calls and `awaitIdle`
 aside.
 
-**Source**: `packages/core/src/Lifecycle.ts` *(Planned)* — one step runner per
+**Source**: `packages/core/src/Lifecycle.ts` — one step runner per
 plugin; the stop path walks dependents from a provider and, for each, waits
 for the dependent's running step before stopping it (BEH-BR-079), and resumes
 a parked stop under the cascading call's options, or the no-caller limits
 (BEH-BR-080). There is no host-wide operation lock in
-`packages/core/src/Host.ts` *(Planned)*; builds capture providers when they
+`packages/core/src/Host.ts`; builds capture providers when they
 start and wait for no transition of another plugin (a free `concurrency` slot
 aside), and stops take no `concurrency` slot and never wait for one
 (BEH-BR-078). A child's removal by its sub-scope close or `unmount` never
@@ -1656,7 +1657,7 @@ declares a provision whose version satisfies the dependent's range and, when
 that version is not below the dependent's copy of the contract, lists every
 method name the dependent's copy declares.
 
-**Source**: `packages/core/src/Resolver.ts` *(Planned)* — `install`,
+**Source**: `packages/core/src/Resolver.ts` — `install`,
 `replace` and `enable` evaluate every registered pair the named plugin takes
 part in, as dependent and as provider, from declarations only (contract
 references, `baseContracts`, manifests), against the definitions registered
@@ -1703,7 +1704,7 @@ manifest's `provides`.
 from the build step of an activation (BEH-BR-246), which begins only after a
 trigger has moved the plugin out of `dormant`; no read, inspection,
 comparison or operator operation calls it. `packages/core/src/Host.ts`
-*(Planned)* — the provider-slot table is filled from the manifest at
+ — the provider-slot table is filled from the manifest at
 registration.
 
 **Implication**: registering, inspecting, reconciling, disabling or removing
@@ -1849,7 +1850,7 @@ restricted to plugins — delivers the service wrapped by every mandatory
 interception that applies to the consumer, outside every ordinary one; no
 child option, operation or route removes it.
 
-**Source**: `packages/core/src/Resolver.ts` *(Planned)* — one composition
+**Source**: `packages/core/src/Resolver.ts` — one composition
 function for all routes, in the order of BEH-BR-261; installation-mandatory
 lists are stored with the registration and inherited by every descendant; a
 failing wrap fails the activation or kills the call and never delivers the
@@ -1884,7 +1885,7 @@ no `CallLog`, default `allowChildren` and no annotation set, every operation
 behaves exactly as files 02–20 and 22–34 specify; the only difference a wired sink
 sees is `onBehalfOf` on records of calls made from plugin code.
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — the three ports are
+**Source**: `packages/core/src/Host.ts` — the three ports are
 read once with `Effect.serviceOption` and are not in the requirements of
 `Bridger.layer`; with none wired no narrowing layer, recorder or
 `CurrentCall` exists; core exports no implementation of any of them.
@@ -2133,7 +2134,7 @@ unchecked: no test citing this id asserts that planning changes nothing or that 
 in any state, and stops, removes or revokes nothing; a family's idle eviction
 never passes `force` and never revokes a lease.
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — the emptiness check at
+**Source**: `packages/core/src/Host.ts` — the emptiness check at
 validation and again at the linearization point;
 `packages/core/src/RealmFamily.ts` *(Planned)* — eviction through
 `reconcile([], { scope })` with a bounded drain and no `force`, abandoned on
@@ -2355,7 +2356,7 @@ definition carries that digest enters `starting`, leaves `dormant` (for
 background fiber or `whenAvailable` run restarted, and every refusal outside an operator call
 leaves one `start-refused` record (with a sink wired).
 
-**Source**: `packages/core/src/Host.ts` *(Planned)* — the move into
+**Source**: `packages/core/src/Host.ts` — the move into
 `starting`, a trigger applied to a `dormant` plugin whether it would leave
 for `starting` or for `waiting` (BEH-BR-245), the background restart, the `whenAvailable` re-run (BEH-BR-134) and the
 child mount consult the list; step 4b of the call path.
@@ -2389,7 +2390,7 @@ the code it runs carry; work the host starts with no caller behind it starts
 without one.
 
 **Source**: `packages/core/src/Attribution.ts` *(Planned)* — resolution
-order; `packages/core/src/Host.ts` *(Planned)* — `CurrentCorrelation` set
+order; `packages/core/src/Host.ts` — `CurrentCorrelation` set
 around a call's work and reset at background entry points.
 
 **Implication**: one request can be followed through every record it caused.

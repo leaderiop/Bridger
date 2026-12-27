@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-12                                               |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)<br>0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)<br>0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.14 (2026-11-11): BEH-BR-108 a terminal, `rejected` or system record unwritten at the close flush's end sets the latch (`CloseTail.auditDegraded`) whether numbered or not; the error log alone covers a never-numbered `requested` record only (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
+> | Change History | 0.16 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)<br>0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)<br>0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.14 (2026-11-11): BEH-BR-108 a terminal, `rejected` or system record unwritten at the close flush's end sets the latch (`CloseTail.auditDegraded`) whether numbered or not; the error log alone covers a never-numbered `requested` record only (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
 
 ---
 
@@ -23,6 +23,11 @@ bounded shutdown, the `CloseReport`, the scope-close path and `onClose`,
 `HostClosed`, shutdown's relation to the audit latch, and the rules for
 holding a host through `ManagedRuntime`. This file owns BEH-BR-105–112 and
 uses all eight.
+
+Source: `packages/core/src/Host.ts` stops every plugin when the host's scope
+closes, in the order of BEH-BR-105. Planned:
+`packages/core/src/Shutdown.ts` *(Planned)*, for `shutdown`, its overall limit
+and the `CloseReport`.
 
 ## BEH-BR-105: Shutdown stops every plugin in reverse dependency order, bounded
 

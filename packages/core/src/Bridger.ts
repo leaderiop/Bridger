@@ -1,21 +1,9 @@
 // How a host comes into existence (references/core behaviour 02).
-import { Context, Effect, Layer, Option, type Duration, type Scope } from "effect"
+import { ConfigProvider, Context, Duration, Effect, Layer, Option, type Scope } from "effect"
+import { makeHost, type HostShape } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite } from "./internal/duration.js"
-
-/** Identifiers, states and counts only; safe to log or send to a browser (BEH-BR-028). */
-export interface HostSnapshot {
-  readonly hostId: string
-  /** Increases on every change to any field (BEH-BR-029). */
-  readonly revision: number
-  /** The services a plugin of the default realm can use now, sorted. */
-  readonly availableServiceIds: ReadonlyArray<string>
-}
-
-/** The members of BEH-BR-013 arrive with the behaviours that specify them. */
-export interface HostShape {
-  readonly snapshot: () => Effect.Effect<HostSnapshot>
-}
+import type { ConfigSource } from "./Lifecycle.js"
 
 export class Host extends Context.Service<Host, HostShape>()("@bridger/core/Host") {}
 
@@ -26,6 +14,8 @@ export interface BridgerOptions<EBase = never> {
    * built before any plugin starts and released after the last one stops.
    */
   readonly base?: Context.Context<never> | Layer.Layer<never, EBase>
+  /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
+  readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
   readonly concurrency?: number | "unbounded"
   /** Per build. Default 60 seconds. */
@@ -39,7 +29,7 @@ export interface BridgerOptions<EBase = never> {
 }
 
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) > 0
-const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
+const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   staleFailureLimit: [isCount, "a positive integer"],
@@ -61,8 +51,14 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   yield* checkOptions(options)
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
   const hostId = yield* Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => defaultIdGenerator).next
-  const snapshot: HostSnapshot = { hostId, revision: 0, availableServiceIds: [...new Set([...base.mapUnsafe.keys(), Host.key])].sort() }
-  return { snapshot: () => Effect.succeed(snapshot) }
+  return yield* makeHost({
+    hostId,
+    base: (host) => Context.add(base, Host, host),
+    config: options.config ?? (yield* ConfigProvider.ConfigProvider),
+    concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
+    buildTimeout: Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds"),
+    closeTimeout: options.closeTimeout ?? "30 seconds"
+  })
 })
 
 /** The primary constructor: `make`, owned by the layer's scope. */

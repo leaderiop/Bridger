@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-05                                               |
-> | Revision       | 0.18                                                         |
+> | Revision       | 0.19                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)<br>0.17 (2026-11-22): BEH-BR-037 emissions during build are not withheld, `Plugin.Runtime.afterPublish`; BEH-BR-039 `superseded` and `whenSuperseded` (improvement report 03, R5, R6)<br>0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)<br>0.15 (2026-11-21): BEH-BR-034 a build awaiting a child does not occupy its slot (improvement report 01, R9)<br>0.14 (2026-11-21): BEH-BR-040 `awaitSettled` (improvement report 01, R6)<br>0.13 (2026-11-21): BEH-BR-039 a stale build's outcome is always discarded and reported as `build-finished` with `stale: true` and `discardedFailures`; provider-loss no longer records `failed` (improvement report 01, L1/L8)<br>0.12 (2026-11-11): BEH-BR-037 children a failed build mounted are removed before the activation scope closes, as the parent's stop, with no caller (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.11 (2026-11-10): BEH-BR-040 the carried references name plugins by canonical key (09, BEH-BR-088) (C1) (CCR-BR-036)<br>0.10 (2026-11-10): BEH-BR-040 `awaitIdle` fails `WouldDeadlock` from a fiber carrying a plugin in `HeldPlugins` or `CurrentTransition`, `load` included (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-037 phase "activation" also covers a runtime failure signalled while `starting` (`reportFailure`, a background fiber; BEH-BR-091) (audit round 2, Low) (CCR-BR-034)<br>0.8 (2026-11-09): BEH-BR-039 a build that imports handed-off state is decided stale before the import and is committed once the import begins (34, BEH-BR-349) (U-02); BEH-BR-034 a build queued when shutdown begins is cancelled and its plugin unregistered without a stop step (BEH-BR-105) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
+> | Change History | 0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)<br>0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)<br>0.17 (2026-11-22): BEH-BR-037 emissions during build are not withheld, `Plugin.Runtime.afterPublish`; BEH-BR-039 `superseded` and `whenSuperseded` (improvement report 03, R5, R6)<br>0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)<br>0.15 (2026-11-21): BEH-BR-034 a build awaiting a child does not occupy its slot (improvement report 01, R9)<br>0.14 (2026-11-21): BEH-BR-040 `awaitSettled` (improvement report 01, R6)<br>0.13 (2026-11-21): BEH-BR-039 a stale build's outcome is always discarded and reported as `build-finished` with `stale: true` and `discardedFailures`; provider-loss no longer records `failed` (improvement report 01, L1/L8)<br>0.12 (2026-11-11): BEH-BR-037 children a failed build mounted are removed before the activation scope closes, as the parent's stop, with no caller (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.11 (2026-11-10): BEH-BR-040 the carried references name plugins by canonical key (09, BEH-BR-088) (C1) (CCR-BR-036)<br>0.10 (2026-11-10): BEH-BR-040 `awaitIdle` fails `WouldDeadlock` from a fiber carrying a plugin in `HeldPlugins` or `CurrentTransition`, `load` included (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-037 phase "activation" also covers a runtime failure signalled while `starting` (`reportFailure`, a background fiber; BEH-BR-091) (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
 
 ---
 
@@ -25,6 +25,10 @@ SPEC.md sections "Install and activation flow" and "Concurrency and
 scheduling", the activation paragraph and the `KeyMismatch` rule of "Plugin
 definition", and rules 2, 3 and 5 of "State and lifecycle". This file owns
 BEH-BR-033–040 and uses all eight.
+
+Source: `packages/core/src/Lifecycle.ts`, `packages/core/src/Host.ts` and
+`packages/core/src/Resolver.ts`. `afterPublish`, children, contracts, leases
+and `awaitSettled` are not implemented.
 
 An activation that starts because a provider appeared is a system transition,
 not an operator call; it is audited as `system-start` with `Actor.system`, as
@@ -372,6 +376,13 @@ the more severe fact, and only phase "cleanup" withholds `retry` until the
 leak is acknowledged ([08 — Operation Legality](./08-operation-legality.md));
 reporting phase "build" would let a retry run over a leaked resource.
 
+**Settled here (CCR-BR-046).** Effect closes the scope of a layer that fails
+inside the build itself, before the host sees the failure. A finalizer that
+fails there is a failed cleanup as well: phase "cleanup", both messages. When
+a build that exceeded `buildTimeout` does not end within the plugin's
+`closeTimeout` after its interruption, the host stops waiting for it and
+records phase "cleanup", so that a stuck finalizer cannot hold a build slot.
+
 ## BEH-BR-038: Same ServiceId, different key object: the activation fails with KeyMismatch
 
 > **Invariant:** [INV-BR-015](../invariants.md#inv-br-015-key-identity-is-checked-by-identifier-and-by-object)
@@ -381,9 +392,8 @@ reporting phase "build" would let a retry run over a leaked resource.
 ```
 REQUIREMENT: Except between two contract references (26 — Versioned
              Contracts, BEH-BR-229), when a key in a plugin's `requires` and
-             the key under which its provider (a plugin's `provides`, or the
-             base) supplies that `ServiceId` are different objects, the
-             activation MUST fail
+             the key under which its provider plugin's `provides` supplies
+             that `ServiceId` are different objects, the activation MUST fail
              before `build` runs, with phase "activation" and a
              `KeyMismatch { serviceId }` cause.
 ```
@@ -399,6 +409,12 @@ at runtime and misbehave at the first call whose shape differs. Failing the
 activation turns that into a visible state with the service named; the fix —
 deduplicating the package — is the application's
 ([01 — Plugin Definition](./01-plugin-definition.md), BEH-BR-006).
+
+**Settled here (CCR-BR-046).** The check does not cover a service of the base.
+The base is an Effect `Context`, which keeps the identifier of each service and
+not the key object it was added with, so the host has nothing to compare. The
+earlier text required it. An application that needs the check for a service
+provides it through a plugin.
 
 ## BEH-BR-039: A stale build is never published
 

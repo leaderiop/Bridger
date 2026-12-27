@@ -118,6 +118,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.21 (2026-11-09): P6: the companion Draft is linked, re-baselined (CCR-GX-002) and adopts `@bridger/audit-chain` for sealing; its exit criterion no longer waits for a restore (gap G35 closed) (CCR-BR-031)
 - 0.20 (2026-11-08): Round 2 core fixes: prototype third pass recorded (340 tests in 32 files, 14 of 14 mutations caught); CCR-BR-030 row (CCR-BR-030)
 - 0.19 (2026-11-08): Round 2 core fixes: prototype second pass recorded (every check 59–111 with a passing test, 25 only partly); CCR-BR-029 row (CCR-BR-029)
 - 0.18 (2026-11-08): Round 2 core fixes: P7 prototype pass recorded (partial coverage of checks 59–111, evidences no requirement); CCR-BR-028 row (CCR-BR-028)
@@ -282,6 +283,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.8 (2026-11-09): BEH-BR-039 a build that imports handed-off state is decided stale before the import and is committed once the import begins (34, BEH-BR-349) (U-02); BEH-BR-034 a build queued when shutdown begins is cancelled and its plugin unregistered without a stop step (BEH-BR-105) (CCR-BR-033)
 - 0.7 (2026-11-09): BEH-BR-033 a `waiting` plugin does not start once shutdown has begun; BEH-BR-034 no build begins and queued builds are cancelled under shutdown; BEH-BR-039 shutdown is a target change whose stale build is discarded (U-01) (CCR-BR-032)
 - 0.6 (2026-11-08): BEH-BR-033 a wired `RefusalList` is consulted before a plugin enters `starting`, and a refused start lands in `disabled` (CCR-BR-026)
 - 0.5 (2026-11-08): BEH-BR-034 the build step of an unloaded lazy registration begins with `load`; BEH-BR-038 contract references compared by version instead of object (CCR-BR-017)

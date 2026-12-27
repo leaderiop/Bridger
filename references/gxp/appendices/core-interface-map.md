@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-APP-01                                            |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Appendix                                                     |
-> | Change History | 0.25 (2026-12-27): §6 re-pinned five core documents and §8 assesses CCR-BR-045; no behaviour the companion uses changed (CCR-GX-016)<br>0.24 (2026-12-27): §6 re-pinned four core documents and §8 assesses CCR-BR-044; no behaviour the companion uses changed (CCR-GX-015)<br>0.23 (2026-12-27): §6 re-pinned seven core documents and §8 assesses CCR-BR-043; no behaviour the companion uses changed (CCR-GX-014)<br>0.22 (2026-12-27): §6 re-pinned six core documents and §8 assesses CCR-BR-042 (CCR-GX-013); no behaviour the companion uses changed<br>0.21 (2026-12-01): §6 re-pinned core URS for the URS-BR-018 example (ADR-KT-006); no requirement the companion uses changed<br>0.20 (2026-11-22): §6 re-pinned core invariants (Check blocks) and traceability (generated evidence column); no behaviour the companion uses changed (improvement report 07, R8)<br>0.19 (2026-11-22): §6 re-pinned core 28 for child mounts bound to the parent's manifest (improvement report 06 S70); no behaviour the companion uses changed<br>0.18 (2026-11-22): §6 re-pinned core 22 for the shutdown gate and required ports (improvement report 06 S69); no behaviour the companion uses changed<br>0.17 (2026-11-22): §6 re-pinned core 22 for the reserved-actor rule (improvement report 06 S68); no behaviour the companion uses changed<br>0.16 (2026-11-22): §6 re-pinned audit-chain 02 for the ChainGate allow-list rule (improvement report 06 S64); no behaviour the companion uses changed<br>0.15 (2026-11-22): §6 re-pinned: RSK-BR-008 residual on plugin error text (improvement report 06, follow-up review); no behaviour the companion uses changed<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
+> | Change History | 0.26 (2026-12-27): §6 re-pinned and §8 assesses CCR-BR-046; no behaviour the companion uses changed (CCR-GX-017)<br>0.25 (2026-12-27): §6 re-pinned five core documents and §8 assesses CCR-BR-045; no behaviour the companion uses changed (CCR-GX-016)<br>0.24 (2026-12-27): §6 re-pinned four core documents and §8 assesses CCR-BR-044; no behaviour the companion uses changed (CCR-GX-015)<br>0.23 (2026-12-27): §6 re-pinned seven core documents and §8 assesses CCR-BR-043; no behaviour the companion uses changed (CCR-GX-014)<br>0.22 (2026-12-27): §6 re-pinned six core documents and §8 assesses CCR-BR-042 (CCR-GX-013); no behaviour the companion uses changed<br>0.21 (2026-12-01): §6 re-pinned core URS for the URS-BR-018 example (ADR-KT-006); no requirement the companion uses changed<br>0.20 (2026-11-22): §6 re-pinned core invariants (Check blocks) and traceability (generated evidence column); no behaviour the companion uses changed (improvement report 07, R8)<br>0.19 (2026-11-22): §6 re-pinned core 28 for child mounts bound to the parent's manifest (improvement report 06 S70); no behaviour the companion uses changed<br>0.18 (2026-11-22): §6 re-pinned core 22 for the shutdown gate and required ports (improvement report 06 S69); no behaviour the companion uses changed<br>0.17 (2026-11-22): §6 re-pinned core 22 for the reserved-actor rule (improvement report 06 S68); no behaviour the companion uses changed<br>0.16 (2026-11-22): §6 re-pinned audit-chain 02 for the ChainGate allow-list rule (improvement report 06 S64); no behaviour the companion uses changed<br>0.15 (2026-11-22): §6 re-pinned: RSK-BR-008 residual on plugin error text (improvement report 06, follow-up review); no behaviour the companion uses changed<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
 
 ---
 
@@ -157,9 +157,9 @@ documents that rely on the identifier; it is a guide, not a complete index.
 ## 6. Core and audit-chain document revisions relied on
 
 The companion is specified against these revisions of core documents and of
-the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-045
+the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-046
 assessed in §8; audit-chain through CCR-AC-011, assessed in §8 by
-CCR-GX-005 to CCR-GX-016). Every core document this map
+CCR-GX-005 to CCR-GX-017). Every core document this map
 links is pinned. A later revision of any of them is assessed under the
 coupling rule ([change control](../process/change-control.md) §7) before it is
 re-pinned; checker check 18 fails while a pin differs from the document's
@@ -167,22 +167,22 @@ current Document Control.
 
 | Document | Document ID | Revision |
 | -------- | ----------- | -------- |
-| `core/README.md` | BRIDGER-00 | 0.40 |
-| `core/behaviors/02-host-construction.md` | BRIDGER-BEH-02 | 0.14 |
-| `core/behaviors/11-configuration.md` | BRIDGER-BEH-11 | 0.12 |
-| `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.15 |
+| `core/README.md` | BRIDGER-00 | 0.41 |
+| `core/behaviors/02-host-construction.md` | BRIDGER-BEH-02 | 0.15 |
+| `core/behaviors/11-configuration.md` | BRIDGER-BEH-11 | 0.13 |
+| `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.16 |
 | `core/behaviors/21-testing-host.md` | BRIDGER-BEH-21 | 0.32 |
 | `core/behaviors/22-attributable-operations.md` | BRIDGER-BEH-22 | 0.20 |
 | `core/behaviors/23-audit-sink-and-record.md` | BRIDGER-BEH-23 | 0.24 |
 | `core/behaviors/24-time-ids-and-sequence.md` | BRIDGER-BEH-24 | 0.13 |
 | `core/behaviors/25-operation-gate.md` | BRIDGER-BEH-25 | 0.11 |
 | `core/behaviors/27-manifest-and-lazy-activation.md` | BRIDGER-BEH-27 | 0.18 |
-| `core/behaviors/28-plugin-principal-and-mandatory-policy.md` | BRIDGER-BEH-28 | 0.17 |
+| `core/behaviors/28-plugin-principal-and-mandatory-policy.md` | BRIDGER-BEH-28 | 0.18 |
 | `core/behaviors/30-operation-context-annotations.md` | BRIDGER-BEH-30 | 0.7 |
 | `core/behaviors/32-generic-gate-and-plan.md` | BRIDGER-BEH-32 | 0.13 |
-| `core/invariants.md` | BRIDGER-INV | 0.26 |
+| `core/invariants.md` | BRIDGER-INV | 0.27 |
 | `core/urs.md` | BRIDGER-URS | 0.29 |
-| `core/traceability.md` | BRIDGER-TRACE | 0.32 |
+| `core/traceability.md` | BRIDGER-TRACE | 0.33 |
 | `core/gxp/01-regulatory-scope.md` | BRIDGER-GXP-01 | 0.5 |
 | `core/gxp/02-compliance-matrix.md` | BRIDGER-GXP-02 | 0.15 |
 | `core/gxp/03-risk-assessment.md` | BRIDGER-GXP-03 | 0.32 |
@@ -199,7 +199,7 @@ current Document Control.
 | `core/decisions/033-no-config-values-in-audit.md` | BRIDGER-ADR-033 | 0.4 |
 | `core/decisions/034-gxp-companion-scope.md` | BRIDGER-ADR-034 | 0.7 |
 | `core/decisions/035-evidence-from-executed-tests.md` | BRIDGER-ADR-035 | 0.3 |
-| `core/decisions/036-prospective-specification.md` | BRIDGER-ADR-036 | 0.2 |
+| `core/decisions/036-prospective-specification.md` | BRIDGER-ADR-036 | 0.3 |
 | `core/decisions/037-audit-sequence-separate-from-event-seq.md` | BRIDGER-ADR-037 | 0.2 |
 | `core/decisions/039-config-fingerprint-port.md` | BRIDGER-ADR-039 | 0.4 |
 | `core/decisions/047-generic-gate-and-plan.md` | BRIDGER-ADR-047 | 0.2 |
@@ -297,6 +297,7 @@ way the companion relies on.
 | CCR-BR-043 | A declared veto of a plugin that is not active is decided by the hook point's `onError` (core 27, 31, BEH-BR-250, 309; INV-BR-046; RSK-BR-057). Of the identifiers listed here: BEH-BR-184 (check 92 extended; checks 55–58 unchanged) | CCR-GX-014: no change — the companion makes no hook point and reads no declared contribution; no audit record, gate, fingerprint, time or identifier source changes. Re-pinned: core README, 21, 27, invariants, urs, traceability and risk assessment (§6) |
 | CCR-BR-044 | The empty `packages/core` workspace and its toolchain; no behaviour (ADR-BR-001, Definitions of Done) | CCR-GX-015: no change. Re-pinned: core README, 21, validation plan and ADR-BR-025 (§6) |
 | CCR-BR-045 | First step of P1 in `packages/core`; `fromEffect` signature, domains of `staleFailureLimit` and of duration options (core 01, 02) | CCR-GX-016: no change. Re-pinned: core README, 02, 24, invariants and traceability (§6) |
+| CCR-BR-046 | Second step of P1 in `packages/core`; key object check, bounded configuration source, cleanup inside a failing build (core 05, 11) | CCR-GX-017: no change. Re-pinned the core documents it touched (§6) |
 
 Finding C-08 (a `superseded` record's `causationId` names the superseding
 call's `requested` record, not its own, so the companion's pairing on read

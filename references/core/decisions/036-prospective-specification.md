@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-036                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-10-03): Revisions below 1.0, not only 0.1 (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.3 (2026-12-27): Example of a planned path (CCR-BR-046)<br>0.2 (2026-10-03): Revisions below 1.0, not only 0.1 (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -28,7 +28,7 @@ Until code and tests exist, the specification is marked and written as prospecti
 
 - **Status.** Every document is `Draft`, at a Revision below 1.0 (initially `0.1`), Effective Date `— (pending approval)`. Every ADR is `Proposed`. The initial drafts are recorded under change control record `CCR-BR-001`.
 - **Review and approval are stated as absent.** Reviewed by and Approved by name no person while there is a single maintainer and no independent reviewer (PROC-03 §5). A status changes only through a recorded review and approval.
-- **Planned paths.** Every source or test path is written with the marker *(Planned)*, for example `packages/core/src/Host.ts` *(Planned)*. The marker is removed in the same change that adds the file.
+- **Planned paths.** Every source or test path is written with the marker *(Planned)*, for example `packages/core/src/Shutdown.ts` *(Planned)*. The marker is removed in the same change that adds the file.
 - **Illustrative code.** TypeScript blocks are illustrative and not type-checked; the first block in each file says so on its first line.
 - **Verification tolerance.** The specification's verification script under `scripts/` checks identifiers, links and anchors between specification documents strictly. It tolerates the absence of a path marked *(Planned)*, and only of such a path; an unmarked path that does not exist is an error.
 - **Nothing is evidence yet.** No requirement, invariant or compliance-matrix row is cited as satisfied, enforced or covered until the code and an executed test exist. Until then the matrix says *specified*, not *met*.
