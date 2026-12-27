@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-086 the sub-scope finalizer's lease check and `unmount`'s `WouldDeadlock` cover the child's removal set (the child and its dependents, transitively) and a held lease is one in `HeldPlugins`, own or inherited ("or a fiber it awaits" removed); `unmount` fails whenever it holds such a lease; the parent's stop has begun from the revision in which the parent becomes `stopping`; the no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked; BEH-BR-088 lists `unmount` (H1, C1, C3, C4, CL7) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-086 the sub-scope finalizer's lease check and `unmount`'s `WouldDeadlock` cover the child's removal set (the child and its dependents, transitively) and a held lease is one in `HeldPlugins`, own or inherited ("or a fiber it awaits" removed); `unmount` fails whenever it holds such a lease; the parent's stop has begun from the revision in which the parent becomes `stopping`; the no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked; BEH-BR-088 lists `unmount` (H1, C1, C3, C4, CL7) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -198,7 +198,7 @@ REQUIREMENT: `lease(keys)` MUST be all-or-nothing as `useAll` is, MUST hold
 
 ```
 REQUIREMENT: Admitting a scoped `lease(keys)` MUST add each leased
-             provider's canonical key to the acquiring fiber's
+             provider's `PluginId` to the acquiring fiber's
              `@bridger/core/HeldPlugins` (BEH-BR-088) for the life of the
              lease's scope, restoring the fiber's previous value when that
              scope closes, and every fiber the acquiring fiber forks
@@ -350,10 +350,10 @@ REQUIREMENT: An unbounded drain MUST be requested explicitly with
 
 ```
 REQUIREMENT: A `DrainTimeout` MUST emit a `drain-timeout` host event whose
-             `pluginId` and `realm` are the error's `id` and `realm` and
+             `plugin` is the error's `id` and `realm` and
              whose `target` is the error's `target`, and each stop that
-             parks MUST emit a `stop-parked` event whose `pluginId` and
-             `realm` name the plugin whose stop parked and whose `target`
+             parks MUST emit a `stop-parked` event whose `plugin`
+             names the plugin whose stop parked and whose `target`
              names the plugin named by the one failing call, when it
              differs (13 — Observability and Diagnostics).
 ```
@@ -551,41 +551,37 @@ REQUIREMENT: When `options.timeout` is given to `use` or `useAll` and the
 > **Risk:** [RSK-BR-011](../gxp/03-risk-assessment.md#rsk-br-011)
 
 ```ts
-// Context.Reference<ReadonlySet<string>>, identifier "@bridger/core/HeldPlugins",
+// Context.Reference<HashSet<PluginId>>, identifier "@bridger/core/HeldPlugins",
 // default: the empty set. Inherited by forked fibers. Exported (CCR-BR-020).
-// Each element is a plugin's canonical key, JSON.stringify([realm, id]) (CCR-BR-036).
 
-// Context.Reference<Option<string>>, identifier "@bridger/core/CurrentTransition",
-// default: none. The canonical key of the plugin whose build, `load` or
+// Context.Reference<Option<PluginId>>, identifier "@bridger/core/CurrentTransition",
+// default: none. The plugin whose build, `load` or
 // finalizer step the fiber runs. Inherited by forked fibers. Exported for
 // carrying across a hand-off, on the rules of HeldPlugins (CCR-BR-035).
 ```
 
 ```
 REQUIREMENT: A plugin MUST be named in `@bridger/core/HeldPlugins` and in
-             `@bridger/core/CurrentTransition` by its canonical key, the
-             string `JSON.stringify([realm, id])`, the default realm spelled
-             "default" (17 — Realms and Interception, BEH-BR-147), so that a
-             lease on or a step of plugin `repo` in one realm never refuses
-             an operation on `repo` in another. No separator join is used
-             because neither a realm id (a family member's is `${id}/${K}`)
-             nor a plugin id has a grammar: with `realm + "/" + id`, realm
-             "a/b" with plugin "c" and realm "a" with plugin "b/c" would
-             collide and refuse a call that waits for no held plugin.
-             Every check of this behaviour MUST compare canonical keys.
+             `@bridger/core/CurrentTransition` by its `PluginId`, the record
+             `{ id, realm }`, the default realm spelled "default" (17 —
+             Realms and Interception, BEH-BR-147), so that a lease on or a
+             step of plugin `repo` in one realm never refuses an operation
+             on `repo` in another. Every check of this behaviour MUST
+             compare both fields (Effect's `Equal` does, and a `HashSet`
+             finds an equal record; CCR-BR-047).
              `WouldDeadlock` MUST carry the refused plugin's `id` and its
              `realm` (CCR-BR-036).
 ```
 
 ```
 REQUIREMENT: A fiber holding a lease on plugin P, and every fiber it forks,
-             MUST carry P's canonical key in `@bridger/core/HeldPlugins`.
+             MUST carry P in `@bridger/core/HeldPlugins`.
 ```
 
 ```
 REQUIREMENT: A fiber running plugin P's `build` or `load`
              (27 — Manifest and Lazy Activation), or one of the finalizers
-             of P's activation scope, MUST carry P's canonical key in
+             of P's activation scope, MUST carry P in
              `@bridger/core/CurrentTransition`, and so MUST every fiber it
              forks and awaits before returning. Such a fiber MUST carry in
              `@bridger/core/HeldPlugins` only the leases it holds. Fibers

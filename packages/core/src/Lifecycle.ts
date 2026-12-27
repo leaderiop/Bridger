@@ -3,10 +3,10 @@ import { Cause, Config, Context, Duration, Effect, Exit, Fiber, Layer, Option, S
 import { closedContext } from "./internal/closedContext.js"
 import * as Plugin from "./Plugin.js"
 import { REALM, type Activation, type Registration } from "./Resolver.js"
-import type { Failure } from "./Snapshot.js"
+import type { Failure, PluginId } from "./Snapshot.js"
 
-/** The plugin whose build or finalizer the fiber runs, as `JSON.stringify([realm, id])`: a wait for the host from there would never end. */
-export const CurrentTransition = Context.Reference<Option.Option<string>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
+/** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
+export const CurrentTransition = Context.Reference<Option.Option<PluginId>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
 
 /**
  * Raw configuration by plugin id. A function returns the schema's encoded form: for a secret given as
@@ -30,7 +30,7 @@ const stillRunning = (limit: Duration.Input | "forever") => `a finalizer is stil
 
 /** Runs plugin code with nothing of its caller's but References, marked as this plugin's own step. */
 const asStepOf = (id: string) => <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(
-  Effect.provideService(CurrentTransition, Option.some(JSON.stringify([REALM, id]))),
+  Effect.provideService(CurrentTransition, Option.some({ id, realm: REALM })),
   Effect.updateContext(closedContext))
 
 /** An author's own message can quote the value it rejects, so only texts that Effect derives from the schema are kept (BEH-BR-103). */
@@ -39,7 +39,7 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
   checkHook: () => undefined
 })
 
-/** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a `ConfigInvalid`. */
+/** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
 const readConfig = ({ def, override }: Registration, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
   const { config, id } = def
   if (config === undefined) return Effect.void
@@ -56,20 +56,24 @@ const readConfig = ({ def, override }: Registration, source: ConfigSource, limit
     Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.fail(`the source did not answer in ${Duration.toMillis(limit)} ms`) }))
 }
 
+/** The failure of a cleanup, after what made the host close the activation, if anything had failed before. */
+export const leaked = (leak: string, after?: string): Failure =>
+  ({ phase: "cleanup", code: "CleanupFailed", message: after === undefined ? leak : `${after}; then its cleanup failed: ${leak}` })
+
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
   registration: Registration, { providers, scope }: Activation, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Input | "forever" }
 ): Effect.Effect<Exit.Exit<Context.Context<never>, Failure>> => Effect.gen(function* () {
   const { def } = registration
-  const activation = (message: string) => Effect.fail<Failure>({ phase: "activation", message })
+  const activation = (code: Failure["code"], message: string) => Effect.fail<Failure>({ phase: "activation", code, message })
   const captured = new Map<string, unknown>()
   for (const key of def.requires) {
     const provider = providers.get(key.key)!
     if (provider.key !== undefined && provider.key !== key)
-      return yield* activation(`KeyMismatch: ${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
+      return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
     captured.set(key.key, provider.service)
   }
-  const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation(`ConfigInvalid: ${message}`))
+  const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = yield* SubscriptionRef.make(config)
   captured.set(Plugin.Runtime.key, {})
   captured.set(Plugin.Config().key, { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) } satisfies Plugin.ConfigShape<unknown>)
@@ -78,23 +82,26 @@ export const build = (
     Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, Context.makeUnsafe<never>(captured))),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)
-  const failed = (message: string, leak?: string) => Effect.fail<Failure>(leak === undefined ? { phase: "build", message } : { phase: "cleanup", message: `${message}; then its cleanup failed: ${leak}` })
+  const failed = (code: Failure["code"], message: string, leak?: string) => Effect.fail<Failure>(leak === undefined ? { phase: "build", code, message } : leaked(leak, message))
   if (Option.isNone(inTime)) {
     const message = `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms`
     yield* Effect.forkDetach(Fiber.interrupt(fiber))
     const limit = def.closeTimeout ?? options.closeTimeout
     const end = yield* awaitWithin(fiber, limit)
-    return yield* failed(message, Option.isNone(end) ? stillRunning(limit) : messagesOf(end.value)[0])
+    return yield* failed("BuildTimeout", message, Option.isNone(end) ? stillRunning(limit) : messagesOf(end.value)[0])
   }
   if (Exit.isFailure(inTime.value)) {
     // Effect closes the scope of a layer that fails inside the build: what its finalizers threw follows the failure itself.
     const [message = "the build was interrupted", leak] = messagesOf(inTime.value)
     const undeclared = /^Service not found: (.+)$/.exec(message)
-    return yield* failed(undeclared ? `UndeclaredAccess: plugin ${def.id} uses ${undeclared[1]}, which its definition does not require` : message, leak)
+    return undeclared ? yield* failed("UndeclaredAccess", `plugin ${def.id} uses ${undeclared[1]}, which its definition does not require`, leak) : yield* failed("BuildFailed", message, leak)
   }
   const services = inTime.value.value
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
-  return absent.length > 0 ? yield* activation(`the build did not provide ${absent.join(", ")}`) : services
+  if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
+  const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
+  if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
+  return services
 }).pipe(asStepOf(registration.def.id), Effect.exit)
 
 /** Closes the activation's scope; returns the message of what went wrong, if anything did. */

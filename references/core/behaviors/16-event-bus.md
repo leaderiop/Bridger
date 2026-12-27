@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)<br>0.16 (2026-11-22): BEH-BR-143 an `around` listener declares a role, `observe` or `decide`; an observer that returns without running `next` does not veto: the bus runs the tail and reports `listener-failed` ("observer skipped next"); `next` is once-only, a second call is a defect; BEH-BR-142 states why `serial` is the decision pattern and that it is first-answer-wins, not audited (improvement report 04, R3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)<br>0.16 (2026-11-22): BEH-BR-143 an `around` listener declares a role, `observe` or `decide`; an observer that returns without running `next` does not veto: the bus runs the tail and reports `listener-failed` ("observer skipped next"); `next` is once-only, a second call is a defect; BEH-BR-142 states why `serial` is the decision pattern and that it is first-answer-wins, not audited (improvement report 04, R3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -292,8 +292,8 @@ REQUIREMENT: A `listener-failed` or `listener-overflow` host event MUST carry
              registration and `inspect` lists under `listeners` (13 —
              Observability and Diagnostics, BEH-BR-119), and, when the
              listener was registered in a plugin's activation, that plugin's
-             identifier as the event's `pluginId`. A listener registered
-             outside any plugin carries no `pluginId`. This holds for every
+             `PluginId` as the event's `plugin`. A listener registered
+             outside any plugin carries no `plugin`. This holds for every
              report of a listener failure: `emit`, a skipped `next`
              (BEH-BR-143) and the failures `parallel` reports beside the one
              that fails the dispatch (BEH-BR-142).

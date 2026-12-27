@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -60,8 +60,7 @@ that would create it, not discovered at resolution.
 **Verification** *(Planned)*: a property test over generated sequences of
 `install`, `replace`, `disable`, `enable` and `remove` across several realms,
 asserting slot uniqueness in every published snapshot; scenarios for
-`DuplicateProvider` with `providerId: "base"`, with a plugin id and its
-`providerRealm`, after
+`DuplicateProvider` with `provider: "base"`, with a plugin's `PluginId`, after
 `replace` adds a key, and on `enable` of a plugin whose key was taken while it
 was disabled.
 
@@ -366,7 +365,7 @@ receives a lower revision after a higher one.
 `SubscriptionRef<HostSnapshot>` per host, written only from the host's single
 state-update section, which increments `revision` in the same update as the
 change it describes; `changes` is that ref's `changes` stream and
-`snapshot()` reads the same ref. A change that affects several plugins at
+`snapshot` reads the same ref. A change that affects several plugins at
 once is one update. `packages/core/src/ContributionRegistry.ts` *(Planned)*
 keeps registry view revisions under the same rule.
 
@@ -379,7 +378,7 @@ returning to a state it has left.
 **Verification** *(Planned)*: a property test over generated operation
 sequences with several concurrent subscribers, asserting strictly increasing
 revisions per subscriber, equality of snapshots with equal revisions, and
-`snapshot()` agreeing with `changes`; the same property for registry views.
+`snapshot` agreeing with `changes`; the same property for registry views.
 
 **Related**: [BEH-BR-029](behaviors/04-states-and-snapshots.md), [BEH-BR-030](behaviors/04-states-and-snapshots.md), [BEH-BR-165](behaviors/19-contribution-registry.md), [ADR-BR-007](decisions/007-observation-primitives.md), [ADR-BR-014](decisions/014-discriminated-plugin-snapshot.md).
 
@@ -613,7 +612,7 @@ derivative that leaves the module is a list of changed field paths, the
 selected values go only to a wired `ConfigFingerprinter`, and
 `ConfigInvalid.message` is formatted from issue paths and expected forms
 alone. `packages/core/src/Snapshot.ts`, `packages/core/src/Events.ts` and
-`packages/core/src/Audit.ts` *(all Planned)* define their types with no field
+`packages/core/src/Audit.ts` *(Planned)* define their types with no field
 that can hold a configuration value.
 
 **Implication**: a secret supplied through configuration cannot leak through
@@ -732,8 +731,7 @@ build or its stop — made from a fiber that carries P in
 `@bridger/core/HeldPlugins` (a lease on P) or in
 `@bridger/core/CurrentTransition` (P's build, `load` or finalizer step),
 fails immediately with `WouldDeadlock` without recording intent. Both
-references name a plugin by its canonical key `JSON.stringify([realm, id])` (no
-separator join: neither name has a grammar), so a lease or
+references name a plugin by its `PluginId`, the record `{ id, realm }`, so a lease or
 step in one realm never refuses an operation on the same ID in another, and
 `WouldDeadlock` names the plugin's `id` and `realm` (BEH-BR-088; CCR-BR-036). A
 `shutdown` made from a fiber that carries a plugin in `CurrentTransition`
@@ -751,7 +749,7 @@ fiber carries such a lease, it does not wait for the child's removal
 (BEH-BR-121, BEH-BR-126; CCR-BR-038, CCR-BR-039).
 
 **Source**: `packages/core/src/Lease.ts` *(Planned)* — admitting a lease adds
-the provider's canonical key to the `HeldPlugins` fiber reference of the callback's
+the provider's `PluginId` to the `HeldPlugins` fiber reference of the callback's
 fiber, inherited by every fiber it forks, by `useOptional` callbacks and
 `whenAvailable` runs; admitting a scoped `lease(keys)` adds it to the
 acquiring fiber's `HeldPlugins` for the life of the lease's scope, restoring
@@ -1537,7 +1535,7 @@ parent terminal record is lost because shutdown's wait for it ended without
 it (BEH-BR-108; CCR-BR-036); setting it publishes
 `HostSnapshot.auditDegraded: true` (`packages/core/src/Snapshot.ts`
 ) and emits one `audit-degraded` event
-(`packages/core/src/Events.ts` *(Planned)*), except during shutdown once
+(`packages/core/src/Events.ts`), except during shutdown once
 the final snapshot is published, when it publishes and emits nothing and is
 reported by `Host.controls().closed` (BEH-BR-109, BEH-BR-212; CCR-BR-037).
 `packages/core/src/Host.ts`
@@ -1601,7 +1599,7 @@ over, never for a build, and a removal one begins itself abandons a build of the
 child still queued for a slot (BEH-BR-121; CCR-BR-041), so no build waits
 for a slot held by the fiber that waits on that removal — a parent's build
 closing a sub-scope in its own finalizer included. Each build, `load` and finalizer of an activation scope runs
-with its plugin's canonical key in `CurrentTransition`, and so does every fiber it forks
+with its plugin's `PluginId` in `CurrentTransition`, and so does every fiber it forks
 and awaits before returning. The child-install cycle check is in
 `packages/core/src/PluginRuntime.ts` *(Planned)*.
 
@@ -2255,7 +2253,7 @@ not delivered its drop is logged and emitted as `held-event-dropped`.
 
 **Source**: `packages/core/src/Lazy.ts` *(Planned)* — the held value lives in
 the trigger's transition state, keyed by registration and activation, and is
-released at delivery or drop; `packages/core/src/Events.ts` *(Planned)* —
+released at delivery or drop; `packages/core/src/Events.ts` —
 delivery filters listeners by owner activation.
 
 **Implication**: a lazy consumer receives the event it was loaded for, other

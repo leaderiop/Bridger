@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-006                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-08): Reference to ADR-BR-040: versions never create a second instance (CCR-BR-017)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.3 (2026-12-28): `DuplicatePlugin` carries the realm (CCR-BR-047)<br>0.2 (2026-11-08): Reference to ADR-BR-040: versions never create a second instance (CCR-BR-017)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -25,7 +25,7 @@ The identity of a plugin also matters outside resolution. Operations address it 
 
 **A plugin's identity is its ID within its realm; there is one instance per plugin ID per realm** (SPEC.md "API decisions" row 4, as revised by the Realms section):
 
-- `install` takes no instance key. A second `install` of a known ID in the same realm fails with `DuplicatePlugin { id }` and registers nothing.
+- `install` takes no instance key. A second `install` of a known ID in the same realm fails with `DuplicatePlugin { id, realm }` and registers nothing.
 - Plugins are addressed by `PluginRef = string | { id, realm }`; a bare string means the `"default"` realm.
 - Differences between instances that are not keys (connection strings, options) come through the plugin's `config` schema, not through identity.
 - A definition that must run twice is installed into two realms that isolate its provided keys. Without realms, the alternative is a factory that yields definitions with distinct IDs and distinct keys.

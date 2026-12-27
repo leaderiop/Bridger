@@ -1,36 +1,75 @@
-// What a host shows of itself (references/core behaviour 04): identifiers, states and messages, never a value, a key or a cause.
+// What a host shows of itself (references/core behaviours 04 and 13): identifiers, states and messages, never a value, a
+// key or a cause. Everything here is a Schema, so that a tool can decode what another process printed.
+import { Schema } from "effect"
 
-export type PluginState = "waiting" | "starting" | "active" | "stopping" | "failed" | "disabled"
+const Strings = Schema.Array(Schema.String)
+const Id = { id: Schema.String, realm: Schema.String }
+
+/** Names a plugin, everywhere. Compares by value with `Equal`. */
+export const PluginId = Schema.Struct(Id)
+export type PluginId = typeof PluginId.Type
+/** A bare string means the plugin of that id in the "default" realm. */
+export type PluginRef = string | PluginId
+
+export const PluginState = Schema.Literals(["waiting", "starting", "active", "stopping", "failed", "disabled"])
+export type PluginState = typeof PluginState.Type
 
 /** A plugin and the activation that was captured, or a service of the application. */
-export type ProviderId = { readonly id: string; readonly realm: string; readonly activation: number } | "base"
+export const ProviderId = Schema.Union([Schema.Struct({ ...Id, activation: Schema.Number }), Schema.Literal("base")])
+export type ProviderId = typeof ProviderId.Type
 
-export interface Failure {
+export const FailureFields = {
   /** "build": the plugin's own code. "activation": the host could not set it up. "cleanup": closing it failed, and something may have leaked. */
-  readonly phase: "build" | "activation" | "cleanup"
-  readonly message: string
+  phase: Schema.Literals(["build", "activation", "cleanup"]),
+  /** What went wrong, for programs; `message` is for people and its text may change. */
+  code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "NotProvided", "CleanupFailed"]),
+  message: Schema.String
 }
+export const Failure = Schema.Struct(FailureFields)
+export type Failure = typeof Failure.Type
+
+const Declared = { requires: Strings, optional: Strings, provides: Strings }
+const Common = {
+  ...Id,
+  /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
+  ...Declared,
+  meta: Schema.optionalKey(Schema.Struct({ version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), description: Schema.optionalKey(Schema.String) }))
+}
+const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderId) }
+
+/** Why an activation is being stopped. */
+export const StopReason = Schema.Literals(["shutdown"])
 
 /** Each state carries only the fields that mean something in it. */
-export type PluginSnapshot = {
-  readonly id: string
-  readonly realm: string
-  readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string }
-} & (
-  | { readonly state: "waiting"; readonly missingServiceIds: ReadonlyArray<string> }
-  | { readonly state: "starting"; readonly activation: number; readonly providerIds: ReadonlyArray<ProviderId> }
-  | { readonly state: "active"; readonly activation: number; readonly providerIds: ReadonlyArray<ProviderId> }
-  | { readonly state: "stopping"; readonly reason: "shutdown"; readonly next: "gone" }
-  | { readonly state: "failed"; readonly failure: Failure; readonly missingServiceIds: ReadonlyArray<string> }
-  | { readonly state: "disabled" }
-)
+export const PluginSnapshot = Schema.Union([
+  Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings }),
+  Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running }),
+  Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running }),
+  Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: Schema.Literal("gone") }),
+  Schema.Struct({ ...Common, state: Schema.Literal("failed"), failure: Failure, missingServiceIds: Strings }),
+  Schema.Struct({ ...Common, state: Schema.Literal("disabled") })
+])
+export type PluginSnapshot = typeof PluginSnapshot.Type
 
-export interface HostSnapshot {
-  readonly hostId: string
+export const HostSnapshot = Schema.Struct({
+  hostId: Schema.String,
   /** Increases on every change to any field; two snapshots of one host with one revision are equal (BEH-BR-029). */
-  readonly revision: number
+  revision: Schema.Number,
   /** In registration order. */
-  readonly plugins: ReadonlyArray<PluginSnapshot>
+  plugins: Schema.Array(PluginSnapshot),
   /** The services a plugin can use now, sorted. */
-  readonly availableServiceIds: ReadonlyArray<string>
-}
+  availableServiceIds: Strings
+})
+export type HostSnapshot = typeof HostSnapshot.Type
+
+/** One plugin's own view; the counts of what it holds arrive with the behaviours that create them. */
+export const PluginInspection = Schema.Struct({
+  ...Id,
+  /** Of the snapshot this describes: compare it to know whether two reads show one moment. */
+  revision: Schema.Number,
+  state: PluginState,
+  ...Declared,
+  /** How long its latest finished build took, successful or not. */
+  lastBuildMs: Schema.optionalKey(Schema.Number)
+})
+export type PluginInspection = typeof PluginInspection.Type

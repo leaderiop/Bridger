@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>0.23 (2026-11-22): BEH-BR-074 `abort`: no WouldDeadlock, leases, replayed swallowed signal (improvement report 01 audit)<br>0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.21 (2026-11-21): BEH-BR-071 and BEH-BR-072 gain the `abort` column; BEH-BR-074 abort of a parked stop (improvement report 01, L5, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>0.23 (2026-11-22): BEH-BR-074 `abort`: no WouldDeadlock, leases, replayed swallowed signal (improvement report 01 audit)<br>0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.21 (2026-11-21): BEH-BR-071 and BEH-BR-072 gain the `abort` column; BEH-BR-074 abort of a parked stop (improvement report 01, L5, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -782,12 +782,12 @@ REQUIREMENT: While a stop is parked, the plugin's snapshot entry MUST show
              `recordId` of its owner's `requested` record as
              `requestedRecordId` (13 — Observability and Diagnostics).
              Parking MUST emit, for each stop that parks, a `stop-parked`
-             event `{ pluginId, realm, leases, target? }`, `target` naming
+             event `{ plugin, leases, target? }`, `target` naming
              the plugin the failing call named as `{ id, realm }` when it
-             differs from the plugin `pluginId` and `realm` name, in
+             differs from `plugin`, in
              addition to the call's `drain-timeout` event; every
              resumption MUST emit a `stop-resumed` event
-             `{ pluginId, realm, by, endsIntent? }`, with `by` "operator",
+             `{ plugin, by, endsIntent? }`, with `by` "operator",
              "cascade", "shutdown", "sub-scope" or "unmount" (13 —
              Observability and Diagnostics, BEH-BR-114).
 ```

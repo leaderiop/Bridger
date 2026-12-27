@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-13                                               |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-11-22): `PluginInspection.listeners` carries `dropped`, the cumulative invocations a listener dropped at its bound (16, BEH-BR-141) (improvement report 04, R4)<br>0.21 (2026-11-22): `listener-failed` carries `listenerId` and the owning `pluginId`; a registered listener has an `id` that `inspect` lists under `listeners` (16, BEH-BR-141) (improvement report 04, R6)<br>0.20 (2026-11-22): `listener-overflow` host event (16, BEH-BR-141) (improvement report 04, R4)<br>0.19 (2026-11-22): BEH-BR-119 `report` kind `resource`, `Plugin.Runtime.acquire`, `PluginInspection.resources`, `error.resources` of the leak record (improvement report 03, R3, R4)<br>0.18 (2026-11-22): BEH-BR-118 `PluginInspection.interceptions`, the interceptions a capture passes through in composition order, ids only (report 02 R4, D-09)<br>0.17 (2026-11-22): `build-flapping` event (improvement report 01, R1)<br>0.16 (2026-11-22): `causeSeq` of a dependency-loss stop names the causing provider's own `stopping` event (report 01, R7)<br>0.15 (2026-11-21): `stop-aborted` event (improvement report 01, R5)<br>0.14 (2026-11-21): `HostEventCommon.revision`, `activation`, `causeSeq`; `state-changed.trigger` (improvement report 01, R7)<br>0.13 (2026-11-11): BEH-BR-118 `PluginInspection.pending.cold`, the `cold` of the operation in flight (CL1); `stop-resumed` `by` "sub-scope" or "unmount" only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-114 `child-refused.childId` is a `{ id, realm }` record (C5); `stop-parked` names `pluginId` and `realm`, and its `target` differs from that plugin, not from a string (CL5); BEH-BR-118 `PluginInspection.children` lists `{ id, realm }` records (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
+> | Change History | 0.15 (2026-12-28): Events name their plugin by `plugin`, replay to a late subscriber and say why a plugin failed; `plugin-installed` carries the first state; `PluginInspection.revision`; source exists in part (CCR-BR-047)<br>0.22 (2026-11-22): `PluginInspection.listeners` carries `dropped`, the cumulative invocations a listener dropped at its bound (16, BEH-BR-141) (improvement report 04, R4)<br>0.21 (2026-11-22): `listener-failed` carries `listenerId` and the owning `pluginId`; a registered listener has an `id` that `inspect` lists under `listeners` (16, BEH-BR-141) (improvement report 04, R6)<br>0.20 (2026-11-22): `listener-overflow` host event (16, BEH-BR-141) (improvement report 04, R4)<br>0.19 (2026-11-22): BEH-BR-119 `report` kind `resource`, `Plugin.Runtime.acquire`, `PluginInspection.resources`, `error.resources` of the leak record (improvement report 03, R3, R4)<br>0.18 (2026-11-22): BEH-BR-118 `PluginInspection.interceptions`, the interceptions a capture passes through in composition order, ids only (report 02 R4, D-09)<br>0.17 (2026-11-22): `build-flapping` event (improvement report 01, R1)<br>0.16 (2026-11-22): `causeSeq` of a dependency-loss stop names the causing provider's own `stopping` event (report 01, R7)<br>0.15 (2026-11-21): `stop-aborted` event (improvement report 01, R5)<br>0.14 (2026-11-21): `HostEventCommon.revision`, `activation`, `causeSeq`; `state-changed.trigger` (improvement report 01, R7)<br>0.13 (2026-11-11): BEH-BR-118 `PluginInspection.pending.cold`, the `cold` of the operation in flight (CL1); `stop-resumed` `by` "sub-scope" or "unmount" only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
 
 ---
 
@@ -23,9 +23,17 @@ This file converts SPEC.md "Observability" (events, `seq`, the sliding
 stall warnings, log and span context). This file owns BEH-BR-113–120 and
 uses all eight.
 
+Source: `packages/core/src/Events.ts` and `packages/core/src/Snapshot.ts`
+define the types, and `packages/core/src/Host.ts` implements BEH-BR-113, 115,
+118 and 120, with the events `plugin-installed`, `plugin-removed`,
+`build-started`, `build-finished`, `config-rejected`, `state-changed`,
+`plugin-stalled` and `closed`, and the fields of an inspection that the
+implemented behaviours give a meaning. Spans, metrics and `ActivePlugin`
+(BEH-BR-116, 117, 119) are not implemented.
+
 | Channel | Promise | Not |
 | --- | --- | --- |
-| `Host.changes` / `snapshot()` | Latest state; revisions never regress; may skip intermediate revisions | A history |
+| `Host.changes` / `snapshot` | Latest state; revisions never regress; may skip intermediate revisions | A history |
 | `Host.events` | Every transition, in order, while the subscriber keeps up; loss is visible as a `seq` gap | An audit trail |
 | `AuditSink` ([23](./23-audit-sink-and-record.md)) | One `requested` and one terminal record per mutating call, contiguous `auditSeq`, fail-closed | A diagnostic feed |
 
@@ -84,31 +92,32 @@ interface HostEventCommon {
   readonly hostId: string
   readonly seq: number                 // BEH-BR-115
   readonly timestamp: string           // from the Clock service
-  readonly pluginId?: string           // where one applies
-  readonly realm?: string              // where one applies
+  readonly plugin?: PluginId           // the plugin it is about, where one applies
   readonly revision: number            // the snapshot revision the event is part of (report 01, R7)
   readonly activation?: number         // the plugin's activation, where one applies (04, R3)
   readonly causeSeq?: number           // the `seq` of the earlier event that triggered this one, where known
 }
 type HostEvent = HostEventCommon & (
-  | { readonly type: "plugin-installed" }
+  | { readonly type: "plugin-installed"; readonly state: PluginState }    // its first state
   | { readonly type: "plugin-removed" }
   | { readonly type: "build-started" }
   | { readonly type: "build-finished"; readonly durationMs: number; readonly outcome: "success" | "failure" | "interrupted"; readonly stale?: true; readonly discardedFailures?: number }
-  | { readonly type: "state-changed"; readonly from: PluginState; readonly to: PluginState; readonly reason?: StopReason
+  | { readonly type: "state-changed"; readonly from: PluginState; readonly to: PluginState
+      readonly reason?: StopReason             // exactly when `to` is "stopping"
+      readonly failure?: Failure               // exactly when `to` is "failed": the snapshot's `failure` (04, BEH-BR-027)
       readonly trigger: "operator" | "system" | "provider-return" | "dependency-loss" | "runtime-failure" | "shutdown" }
   | { readonly type: "runtime-failure"; readonly message: string }
   | { readonly type: "lease-timeout"; readonly serviceId: ServiceId }
   | { readonly type: "lease-revoked"; readonly leases: number }
-  | { readonly type: "drain-timeout"; readonly leases: number; readonly target?: { readonly id: string; readonly realm: string } }   // pluginId, realm = DrainTimeout.id, realm
-  | { readonly type: "stop-parked"; readonly leases: number; readonly target?: { readonly id: string; readonly realm: string } }
+  | { readonly type: "drain-timeout"; readonly leases: number; readonly target?: PluginId }   // plugin = DrainTimeout.id, realm
+  | { readonly type: "stop-parked"; readonly leases: number; readonly target?: PluginId }
   | { readonly type: "stop-resumed"; readonly by: "operator" | "cascade" | "shutdown" | "sub-scope" | "unmount"; readonly endsIntent?: string }
   | { readonly type: "stop-aborted"; readonly endsIntent?: string }                           // 08, BEH-BR-074
   | { readonly type: "config-rejected"; readonly message: string }
   | { readonly type: "config-updated"; readonly paths: readonly string[] }
   | { readonly type: "plugin-stalled"; readonly missingServiceIds: readonly ServiceId[] }
   | { readonly type: "build-flapping"; readonly discardedFailures: number }   // BEH-BR-039
-  | { readonly type: "listener-failed"; readonly event: string; readonly listenerId: string; readonly message: string }   // `pluginId` of the owner when the listener has one (16, BEH-BR-141)
+  | { readonly type: "listener-failed"; readonly event: string; readonly listenerId: string; readonly message: string }   // `plugin`: the owner, when the listener has one (16, BEH-BR-141)
   | { readonly type: "listener-overflow"; readonly event: string; readonly listenerId: string; readonly bound: number; readonly dropped: number; readonly ended?: true }   // 16, BEH-BR-141
   | { readonly type: "closed" }
   | { readonly type: "audit-degraded"; readonly message: string }
@@ -116,7 +125,7 @@ type HostEvent = HostEventCommon & (
   | { readonly type: "plugin-triggered"; readonly trigger: LazyTrigger }                        // 27, BEH-BR-245
   | { readonly type: "plugin-idled" }                                                          // 27, BEH-BR-252
   | { readonly type: "held-event-dropped"; readonly event: string; readonly reason: "no-listener" | "activation-failed" | "ended" | "timeout" } // 27, BEH-BR-251
-  | { readonly type: "child-refused"; readonly childId: { readonly id: string; readonly realm: string } }   // 28, BEH-BR-263; pluginId, realm = parent; the child as it would have been
+  | { readonly type: "child-refused"; readonly childId: PluginId }   // 28, BEH-BR-263; plugin = the parent; the child as it would have been
   | { readonly type: "resolution-refused"; readonly serviceId: ServiceId; readonly route: string } // 29, BEH-BR-274
   | { readonly type: "handoff-imported" }                                                      // 34, BEH-BR-350
   | { readonly type: "handoff-lost"; readonly tag: string }                                    // 34, BEH-BR-350
@@ -136,6 +145,27 @@ REQUIREMENT: Every event MUST carry `revision`, the revision of the snapshot
              `state-changed` of the provider whose stop caused this one, not
              merely the latest stop. `state-changed` MUST carry `trigger`
              (report 01, R7).
+```
+
+```
+REQUIREMENT: `plugin-installed` MUST carry the state in which the plugin is
+             registered; that state has no `state-changed` of its own. A
+             `state-changed` MUST carry `trigger` "system" when a build or a
+             stop of the host itself ended, and "provider-return" when the
+             plugin's last missing service appeared, with `causeSeq` the
+             `state-changed` of the provider that became `active`. An event
+             that changes nothing a snapshot shows (`plugin-stalled`,
+             `config-rejected`, the `build-finished` of a failed build)
+             carries the revision current at that moment and causes none.
+```
+
+```
+REQUIREMENT: `build-started` MUST be emitted when the host takes up the build
+             step, which begins with reading the configuration, and one
+             `build-finished` MUST follow it: with outcome "interrupted"
+             when the build exceeded `buildTimeout` or was interrupted. A
+             failed build's `build-finished` MUST NOT wait for the cleanup
+             that follows it.
 ```
 
 ```
@@ -176,7 +206,7 @@ REQUIREMENT: Helpers outside the `Host` interface — hook points
 
 ```
 REQUIREMENT: A `drain-timeout` event MUST be emitted for each call that
-             fails with `DrainTimeout`, with `pluginId` and `realm` set to
+             fails with `DrainTimeout`, with `plugin` set to
              the error's `id` and `realm` and `target` set to the error's `target` (present exactly
              when the call named another plugin) (09 — Leases, BEH-BR-085).
 ```
@@ -186,11 +216,11 @@ REQUIREMENT: A `stop-parked` event MUST be emitted for each stop that parks
              — a parked operation or a parked system stop (08 — Operation
              Legality, BEH-BR-074), including every stop that parks with the
              one call that failed with `DrainTimeout` (BEH-BR-079) — with
-             `pluginId` and `realm` the plugin whose stop parked, `leases`
+             `plugin` the plugin whose stop parked, `leases`
              the number of
              leases still held on it, and `target` the plugin named by that
              one failing call, as `{ id, realm }`, present when it differs
-             from the plugin `pluginId` and `realm` name.
+             from `plugin`.
              A `stop-resumed` event MUST be emitted when a parked stop
              resumes, with `by` naming what resumed it: an operator call
              ("operator"), a cascade ("cascade"), shutdown ("shutdown"), the
@@ -210,7 +240,7 @@ REQUIREMENT: A `stop-parked` event MUST be emitted for each stop that parks
 ```
 
 ```
-REQUIREMENT: Every event MUST carry the host ID, the plugin ID where one
+REQUIREMENT: Every event MUST carry the host ID, the `PluginId` where one
              applies, a timestamp read from the `Clock` service, and `seq`.
 ```
 
@@ -257,10 +287,12 @@ whose `endsIntentOf` is the `recordId` of the parked call's `requested` record
 > **Risk:** [RSK-BR-012](../gxp/03-risk-assessment.md#rsk-br-012)
 
 ```
-REQUIREMENT: `events` MUST be backed by `PubSub.sliding(eventBuffer)`, with
-             `BridgerOptions.eventBuffer` defaulting to 1024, so that a
-             subscriber that falls behind loses the oldest events and never
-             blocks the host.
+REQUIREMENT: `events` MUST be backed by a sliding `PubSub` whose capacity and
+             replay are both `BridgerOptions.eventBuffer`, by default 1024:
+             a subscriber that falls behind loses the oldest events and
+             never blocks the host, and a new subscriber first receives the
+             latest events published before it, at most `eventBuffer`, also
+             after the host has closed.
 ```
 
 ```
@@ -271,7 +303,8 @@ REQUIREMENT: `seq` MUST start at 1 for each host and increase by exactly one
 
 ```
 REQUIREMENT: A subscriber MUST observe loss only as a gap in `seq`, never as
-             reordering or as a repeated `seq`.
+             reordering or as a repeated `seq`. A first event whose `seq` is
+             above 1 is such a gap.
 ```
 
 `events` is not coalesced, unlike `changes`: a subscriber that keeps up sees
@@ -284,6 +317,12 @@ subscriber loses only what *it* failed to read, a fast subscriber is not
 affected by a slow one, and publishing never blocks (prototype checks
 E1a–E1c, [ADR-BR-001](../decisions/001-effect-v4-as-effect-system.md)). A gap
 in `seq` therefore means that this subscriber fell behind.
+
+**Settled here (CCR-BR-047).** Without replay, whatever happened before the
+subscription took effect was lost and nothing showed it: a reader forked just
+before three installs saw the third alone. With replay, a subscriber gets the
+start of a host's life, or a `seq` above 1 that says it did not. The cost is
+one buffer of events per host, bounded by the same option.
 
 **Settled here.** SPEC.md says only that `seq` is monotonic. Starting at 1
 per host and stepping by exactly one is what makes a gap detectable at all;
@@ -358,6 +397,7 @@ inspect(ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin | HostClo
 
 interface PluginInspection {
   readonly id: string; readonly realm: string; readonly state: PluginState
+  readonly revision: number            // of the snapshot this inspection belongs to
   readonly requires: readonly ServiceId[]; readonly optional: readonly ServiceId[]; readonly provides: readonly ServiceId[]
   readonly children: readonly { readonly id: string; readonly realm: string }[]   // a child may sit in another realm (17, BEH-BR-147)
   readonly background: readonly { readonly name: string; readonly policy: string; readonly restarts: number; readonly running: boolean }[]
@@ -396,6 +436,14 @@ REQUIREMENT: `PluginInspection.interceptions` MUST list, in the composition
 REQUIREMENT: `inspect(ref)` MUST return the owned-resources view above for
              the plugin, carrying names, identifiers and counts only — never
              values, keys, fibers, implementations or configuration.
+```
+
+```
+REQUIREMENT: `revision` MUST be the revision of the snapshot in which the
+             plugin has the `state` shown, so that a reader of several
+             inspections and a snapshot knows whether they show one moment
+             (CCR-BR-047). `lastBuildMs` is the duration of the latest build
+             that finished, whatever its outcome.
 ```
 
 ```
@@ -538,7 +586,7 @@ readonly stallWarning?: Duration.Input | "never"   // default 30 seconds
 ```
 REQUIREMENT: A plugin that stays `waiting` longer than `stallWarning`
              (default 30 seconds) MUST produce exactly one
-             `plugin-stalled { id, missingServiceIds }` event for that stall.
+             `plugin-stalled { plugin, missingServiceIds }` event for that stall.
              `"never"` MUST disable the warning.
 ```
 
