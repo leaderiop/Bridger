@@ -1,6 +1,7 @@
 // The host: the only place that changes a plugin's state (references/core behaviours 03 to 05, 13 for events and `inspect`, and 12 for the close of its scope).
 import { Clock, Deferred, Duration, Effect, Exit, Option, PubSub, Scope, Semaphore, Stream, SubscriptionRef, type Context } from "effect"
 import { ActivationFailed, HostClosed, IdleTimeout, PluginRemoved, UnknownPlugin, WaitTimeout, WouldDeadlock, type InstallError } from "./Errors.js"
+import type { HostControls } from "./Controls.js"
 import type { HostEvent } from "./Events.js"
 import { build, close, CurrentTransition, leaked, type ConfigSource } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
@@ -39,12 +40,15 @@ export interface Host {
    */
   readonly events: Stream.Stream<HostEvent>
   readonly inspect: (ref: PluginRef) => Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
+  /** How the host was set up. Also readable after it has closed. */
+  readonly controls: Effect.Effect<HostControls>
   /** The first snapshot in which nothing is starting or stopping. Plugins that wait for a missing provider do not count. */
   readonly awaitIdle: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock | HostClosed>
 }
 
 export interface HostConfig {
   readonly hostId: string
+  readonly controls: HostControls
   readonly base: (host: Host) => Context.Context<never>
   readonly config: ConfigSource
   /** `Infinity` for no limit. */
@@ -266,6 +270,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     changes,
     // `closed` is the newest event and so never dropped: whoever subscribes, however late, reaches it.
     events: Stream.fromPubSub(pubsub).pipe(Stream.takeUntil((event) => event.type === "closed")),
+    controls: Effect.succeed(options.controls),
     // Between two changes, so that the state and the revision belong together.
     inspect: (ref) => Semaphore.withPermit(lock, Effect.suspend((): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed> => {
       if (closing) return Effect.fail(new HostClosed())

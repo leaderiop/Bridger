@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)<br>0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)<br>0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)<br>0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)<br>0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)<br>0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)<br>0.13 (2026-11-11): BEH-BR-013 `ReplaceOptions.cold`, and `ReconcileOptions.cold` noted beside `HandoffCallOptions` (H9); BEH-BR-011 no timeout option accepts "forever" (CL6); BEH-BR-014 `OperationContext` carries `annotations` (CL5) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)<br>0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)<br>0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)<br>0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)<br>0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)<br>0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)<br>0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)<br>0.13 (2026-11-11): BEH-BR-013 `ReplaceOptions.cold`, and `ReconcileOptions.cold` noted beside `HandoffCallOptions` (H9); BEH-BR-011 no timeout option accepts "forever" (CL6); BEH-BR-014 `OperationContext` carries `annotations` (CL5) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)<br>0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -30,8 +30,8 @@ Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
 016 and the options `base`, `config`, `concurrency`, `buildTimeout`,
 `closeTimeout`, `eventBuffer` and `stallWarning` of BEH-BR-011, and
 `packages/core/src/Host.ts`, which implements `install`, `snapshot`,
-`changes`, `events`, `inspect` and `awaitIdle` of BEH-BR-013. The other
-members and options are not implemented, and `BridgerOptions` does not accept
+`changes`, `events`, `inspect`, `controls` and `awaitIdle` of BEH-BR-013. The
+other members and options are not implemented, and `BridgerOptions` does not accept
 an option before it has an effect (CCR-BR-047).
 
 ## BEH-BR-009: Bridger.layer is the primary constructor; Bridger.make is its body
@@ -361,7 +361,7 @@ interface Host {
   awaitIdle(options?: { readonly timeout?: Duration.Input }):
     Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock | HostClosed>                        // 05
   inspect(ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>           // 13
-  controls(): Effect.Effect<HostControls>                                                        // 24
+  readonly controls: Effect.Effect<HostControls>                                                      // 24
   plan(desired: readonly DesiredPlugin[], options?: ReconcileOptions):
     Effect.Effect<ReconcilePlan, HostClosed>                                                     // 32; read-only
   wake(trigger: LazyTrigger, options?: { readonly realm?: string; readonly correlationId?: string }):
@@ -504,7 +504,7 @@ a silent success:
    `reconcile` it is a per-entry failure reported in the report, not an error
    of the call ([18 — Reconciliation and
    Confluence](./18-reconciliation-and-confluence.md)). The host also gains
-   `controls()`, a read-only observation of its wiring, its GxP limits and
+   `controls`, a read-only observation of its wiring, its GxP limits and
    its audit position ([24 — Time, Identifiers and
    Sequence](./24-time-ids-and-sequence.md), BEH-BR-212); it has no error,
    and it stays readable after the host has closed.
@@ -533,8 +533,8 @@ BEH-BR-324). The owning files now carry what only this interface had:
 `InvalidRealm` for a realm that isolates a host-owned key (BEH-BR-012;
 17 — Realms and Interception, BEH-BR-145).
 
-**Settled here (CCR-BR-047).** `snapshot` was a function without parameters
-beside `changes` and `events`, which are values. An Effect is already a
+**Settled here (CCR-BR-047, CCR-BR-048).** `snapshot` and `controls` were
+functions without parameters beside `changes` and `events`, which are values. An Effect is already a
 description of a read, so it is a value too.
 
 ## BEH-BR-014: Every mutating operation takes OperationOptions and reports the GxP errors

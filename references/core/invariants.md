@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -1211,7 +1211,7 @@ process ends, was never numbered and leaves no gap, and a record whose write
 was being retried when the host closed holds a number no later record
 follows, so it leaves none either; an overflow drop is signalled by the latch
 and the error log, a numbered record unwritten at close by the error log and
-`Host.controls().closed` (`CloseTail.lastWritten` below `lastNumbered`), a
+`HostControls.closed` (`CloseTail.lastWritten` below `lastNumbered`), a
 terminal, `rejected` or system record unwritten at close, numbered or not,
 also by the latch carried as `CloseTail.auditDegraded`, as is `shutdown`'s
 own `requested` record unwritten at close (BEH-BR-110), any other
@@ -1537,7 +1537,7 @@ it (BEH-BR-108; CCR-BR-036); setting it publishes
 ) and emits one `audit-degraded` event
 (`packages/core/src/Events.ts`), except during shutdown once
 the final snapshot is published, when it publishes and emits nothing and is
-reported by `Host.controls().closed` (BEH-BR-109, BEH-BR-212; CCR-BR-037).
+reported by `HostControls.closed` (BEH-BR-109, BEH-BR-212; CCR-BR-037).
 `packages/core/src/Host.ts`
  checks it third in the call order. `shutdown` skips the check, so
 stopping is never refused; `acknowledgeAuditDegraded` skips it, requires an

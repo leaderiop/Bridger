@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-15                                            |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-11-22): IQ-11 recognises a fixture by name prefix, in-memory commit, custodian and method as well as `fixture: true`; IQ-U3 is an executed gate probe (improvement report 06, S32, S35)<br>0.7 (2026-11-11): BEH-GX-120 `IqReport.controls` holds `HostControlsData` in its JSON encoding, durations as milliseconds and "forever" as the string (core CL3) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.6 (2026-11-11): BEH-GX-120 `IqReport.controls` is `HostControlsData`, the data of `HostControls` without the `closed` effect, so `iq.json` stays canonical JSON (G1, SPEC-AUDIT-06) (CCR-GX-009)<br>0.5 (2026-11-10): BEH-GX-117 IQ-01, IQ-03 and IQ-24 compute the installed-files digest as IQ-08 does, the four record each package's resolved location, and BEH-GX-120 `IqReport.installed` carries the identity OQ runs are matched against (G3) (CCR-GX-007)<br>0.4 (2026-11-10): `expected.sections.gatePieces`, checked by IQ-10, and IQ-23 records each of the consumer's gate pieces (M5); IQ-24 added: with sealing on, the installed `@bridger/audit-chain` identity matches the lockfile and its version lies in the compatibility row's audit-chain range (BEH-GX-117); deviation range IQ-01 to IQ-24 (M3) (CCR-GX-006)<br>0.3 (2026-11-10): IQ-23 added: the gate pieces "trail" and "chain" used as `expected.sections` declares, with their options recorded (BEH-GX-179); IQ-19 counts the timeouts of the pieces composed before the approval gate; deviation range IQ-01 to IQ-23 (H7, P18) (CCR-GX-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-15) |
+> | Change History | 0.9 (2026-12-28): `controls` is a value (CCR-GX-019)<br>0.8 (2026-11-22): IQ-11 recognises a fixture by name prefix, in-memory commit, custodian and method as well as `fixture: true`; IQ-U3 is an executed gate probe (improvement report 06, S32, S35)<br>0.7 (2026-11-11): BEH-GX-120 `IqReport.controls` holds `HostControlsData` in its JSON encoding, durations as milliseconds and "forever" as the string (core CL3) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.6 (2026-11-11): BEH-GX-120 `IqReport.controls` is `HostControlsData`, the data of `HostControls` without the `closed` effect, so `iq.json` stays canonical JSON (G1, SPEC-AUDIT-06) (CCR-GX-009)<br>0.5 (2026-11-10): BEH-GX-117 IQ-01, IQ-03 and IQ-24 compute the installed-files digest as IQ-08 does, the four record each package's resolved location, and BEH-GX-120 `IqReport.installed` carries the identity OQ runs are matched against (G3) (CCR-GX-007)<br>0.4 (2026-11-10): `expected.sections.gatePieces`, checked by IQ-10, and IQ-23 records each of the consumer's gate pieces (M5); IQ-24 added: with sealing on, the installed `@bridger/audit-chain` identity matches the lockfile and its version lies in the compatibility row's audit-chain range (BEH-GX-117); deviation range IQ-01 to IQ-24 (M3) (CCR-GX-006)<br>0.3 (2026-11-10): IQ-23 added: the gate pieces "trail" and "chain" used as `expected.sections` declares, with their options recorded (BEH-GX-179); IQ-19 counts the timeouts of the pieces composed before the approval gate; deviation range IQ-01 to IQ-23 (H7, P18) (CCR-GX-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-15) |
 
 ---
 
@@ -103,7 +103,7 @@ REQUIREMENT: `runInstallationChecks` MUST produce exactly one result for each
 ```
 
 ```
-REQUIREMENT: It MUST read the host only through `host.controls()` and MUST
+REQUIREMENT: It MUST read the host only through `host.controls` and MUST
              NOT call a mutating operation, attribute anything or write a
              record. It MUST read stores only through their read methods, and
              MUST NOT append to any store.
@@ -252,7 +252,7 @@ interface InstallationRequirements {
 ```
 
 ```
-REQUIREMENT: IQ-04 to IQ-07 MUST compare the values `host.controls()`
+REQUIREMENT: IQ-04 to IQ-07 MUST compare the values `host.controls`
              returns (BEH-BR-013, REQ-BR-057) with `expected`, field by field,
              with durations compared in milliseconds and `requireReason`
              compared as a set. Each result MUST carry the expected and the
@@ -279,7 +279,7 @@ REQUIREMENT: IQ-07 MUST pass only when, with `expected.fingerprinter` equal
 
 ```
 REQUIREMENT: IQ-22 MUST be decided by the `idGenerator` value that
-             `host.controls()` reports. When it is "default", IQ-22 MUST be
+             `host.controls` reports. When it is "default", IQ-22 MUST be
              "not-applicable" with the reason "core's default generator;
              122 random bits per value (BEH-BR-210)". When it
              is "provided" and `idDraw` is absent, has no generator, or has

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-12                                            |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.4 (2026-11-10): BEH-GX-094 `precededBy` counts the consumer's `gatePieces` (M5); BEH-GX-096 the gate holds no rule for `reconcile` (M4); BEH-GX-096 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>0.3 (2026-11-10): BEH-GX-089 option and status `precededBy`; BEH-GX-094 the deadline is set below `gateTimeout` less the timeouts of the pieces composed before the approval gate (P18) (CCR-GX-005)<br>0.2 (2026-11-09): BEH-GX-089–096: the approval gate is the last piece of the companion's composed host gate, and a recorded refusal reason carries the prefix "approval: " (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.5 (2026-12-28): `controls` is a value (CCR-GX-019)<br>0.4 (2026-11-10): BEH-GX-094 `precededBy` counts the consumer's `gatePieces` (M5); BEH-GX-096 the gate holds no rule for `reconcile` (M4); BEH-GX-096 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>0.3 (2026-11-10): BEH-GX-089 option and status `precededBy`; BEH-GX-094 the deadline is set below `gateTimeout` less the timeouts of the pieces composed before the approval gate (P18) (CCR-GX-005)<br>0.2 (2026-11-09): BEH-GX-089–096: the approval gate is the last piece of the companion's composed host gate, and a recorded refusal reason carries the prefix "approval: " (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -85,7 +85,7 @@ REQUIREMENT: `approvalGate` MUST check the policy as BEH-GX-064 states and
 ```
 
 ```
-REQUIREMENT: `attach(host)` MUST read `host.controls()` (BEH-BR-013) once,
+REQUIREMENT: `attach(host)` MUST read `host.controls` (BEH-BR-013) once,
              fix the gate's `hostId` and its deadline (BEH-GX-094), and
              append the `policy-activated` event of BEH-GX-095. It MUST fail
              with `GateAttachFailed` "already-attached" when called again
