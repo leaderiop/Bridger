@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-12                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)<br>0.16 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)<br>0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)<br>0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.14 (2026-11-11): BEH-BR-108 a terminal, `rejected` or system record unwritten at the close flush's end sets the latch (`CloseTail.auditDegraded`) whether numbered or not; the error log alone covers a never-numbered `requested` record only (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
+> | Change History | 0.18 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)<br>0.16 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)<br>0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)<br>0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.14 (2026-11-11): BEH-BR-108 a terminal, `rejected` or system record unwritten at the close flush's end sets the latch (`CloseTail.auditDegraded`) whether numbered or not; the error log alone covers a never-numbered `requested` record only (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
 
 ---
 
@@ -325,7 +325,7 @@ REQUIREMENT: `auditLastSeq` MUST be present exactly when an `AuditSink` is
              NOT be presented as the last record of the host: the
              shutdown's own terminal record is written after the report is
              produced, and the final position MUST be read from
-             `Host.controls().closed` (24 — Time, Identifiers and Sequence,
+             `HostControls.closed` (24 — Time, Identifiers and Sequence,
              BEH-BR-212), which resolves once the writer has flushed.
 ```
 
@@ -418,7 +418,7 @@ REQUIREMENT: When an `AuditSink` is wired, the scope-close path MUST hand
              at most `auditTimeout`. A record still unwritten when that limit
              passes MUST be logged at error level as lost; since the
              `CloseReport` is produced before this flush, that loss MUST be
-             signalled by the error log and by `Host.controls().closed`,
+             signalled by the error log and by `HostControls.closed`,
              not by `CloseReport.auditDegraded`: a lost record that was
              numbered leaves `CloseTail.lastWritten` below
              `CloseTail.lastNumbered`, and a terminal, `rejected` or system
@@ -491,7 +491,7 @@ snapshot or after the report: a lost reconcile parent record, a failed
 terminal record, and records lost in the close flush. Publishing a snapshot
 or an event for them would break the rule that the final snapshot is the
 last revision and `closed` the last event, and the report has already been
-handed over. They are therefore carried by `Host.controls().closed`, which
+handed over. They are therefore carried by `HostControls.closed`, which
 resolves with a `CloseTail` once the host scope has closed and the flush has
 ended (24 — Time, Identifiers and Sequence, BEH-BR-212). Delaying the final
 snapshot and the report until after the flush was rejected: it would move
@@ -544,7 +544,7 @@ REQUIREMENT: The final snapshot MUST be the last revision the host
              it (BEH-BR-108, BEH-BR-110) publishes no revision and emits no
              event (23 — Audit Sink and Record, BEH-BR-205); it is reported
              by `CloseReport.auditDegraded` when set before the report is
-             produced, and always by `Host.controls().closed`.
+             produced, and always by `HostControls.closed`.
 ```
 
 ```
@@ -594,7 +594,7 @@ REQUIREMENT: When an `AuditSink` is wired, `shutdown` MUST attempt its
              terminal record, and any record lost in the close flush, are
              written after the report is produced, and their loss MUST be
              signalled as BEH-BR-108 states, never by the report: by the
-             error log; by `Host.controls().closed` with
+             error log; by `HostControls.closed` with
              `CloseTail.auditDegraded` set for a terminal, `rejected` or
              system record, or this shutdown's `requested` record, numbered
              or not; with `lastWritten` below `lastNumbered` for a numbered

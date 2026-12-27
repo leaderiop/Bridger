@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.25                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)<br>0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.25 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)<br>0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -1198,7 +1198,7 @@ REQUIREMENT: Setting the latch MUST publish a snapshot with
              is then set without publishing a snapshot or emitting an
              event, and is reported by `CloseReport.auditDegraded` when set
              before the report is produced, and always by
-             `Host.controls().closed` as `CloseTail.auditDegraded` (24 —
+             `HostControls.closed` as `CloseTail.auditDegraded` (24 —
              Time, Identifiers and Sequence, BEH-BR-212; CCR-BR-037). While
              the latch is set, every mutating call except `shutdown` and
              `acknowledgeAuditDegraded` MUST fail at step 3 with
@@ -1338,7 +1338,7 @@ REQUIREMENT: When the host closes, the writer MUST be given at most
              error level by operation and target. Since the `CloseReport` is
              produced before this flush (12 — Shutdown and Hosting,
              BEH-BR-108), that loss MUST be signalled by the error log and by
-             `Host.controls().closed`, whose `CloseTail.lastWritten` stays
+             `HostControls.closed`, whose `CloseTail.lastWritten` stays
              below `lastNumbered` when a lost record was numbered, and
              whose `CloseTail.auditDegraded` is set when a lost record is a
              terminal, `rejected` or system record, numbered or not

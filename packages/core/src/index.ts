@@ -1,5 +1,6 @@
 export * as Bridger from "./Bridger.js"
 export type { BridgerOptions } from "./Bridger.js"
+export { HostControlsData, type CloseTail, type HostControls } from "./Controls.js"
 export * from "./Errors.js"
 export { HostEvent } from "./Events.js"
 export type { Host, InstallOptions, PluginHandle } from "./Host.js"

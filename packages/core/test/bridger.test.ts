@@ -1,7 +1,7 @@
 // Behaviour 02, the part that needs no plugin: options, base services and the host's identity.
 import { expect, it } from "@effect/vitest"
-import { Cause, Context, Effect, Exit, Layer } from "effect"
-import { Bridger, IdGenerator } from "../src/index.js"
+import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { Bridger, HostControlsData, IdGenerator, Plugin } from "../src/index.js"
 
 class Db extends Context.Service<Db, string>()("test/Db") {}
 
@@ -40,6 +40,32 @@ it.effect("BEH-BR-009: a base that fails to build fails both constructors with i
   const base = Layer.effect(Db, Effect.fail("no database" as const))
   expect(yield* Effect.flip(Effect.scoped(Bridger.make({ base })))).toBe("no database")
   expect(yield* Effect.flip(Effect.scoped(Layer.build(Bridger.layer({ base }))))).toBe("no database")
+}))
+
+it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode to plain JSON", () => Effect.scoped(Effect.gen(function* () {
+  const plain = yield* Bridger.make()
+  const { hostId } = yield* plain.snapshot
+  expect(yield* plain.controls).toMatchObject({ hostId, buildTimeout: Duration.seconds(60), idGenerator: "default" })
+  const set = yield* Bridger.make({ buildTimeout: "2 minutes" }).pipe(Effect.provide(counter()))
+  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", buildTimeout: 120_000, idGenerator: "provided" })
+})))
+
+it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls stay readable after it", () => Effect.gen(function* () {
+  const log: Array<string> = []
+  const logged = (name: string) => Effect.addFinalizer(() => Effect.sync(() => { log.push(name) }))
+  const scope = yield* Scope.make()
+  const host = yield* Scope.provide(Bridger.make({ base: Layer.effect(Db, Effect.as(logged("base released"), "x")) }), scope)
+  yield* host.install(Plugin.define({ id: "p", requires: [Db], provides: [], build: Layer.effectDiscard(logged("plugin closed")) }))
+  yield* host.awaitIdle()
+  const { closed } = yield* host.controls
+  const waiting = yield* Effect.forkChild(Effect.tap(closed, () => Effect.sync(() => { log.push("closed") })))
+  for (let i = 0; i < 20; i++) yield* Effect.yieldNow
+  expect(log).toEqual([])
+  yield* Scope.close(scope, Exit.void)
+  const tail = { auditDegraded: false, lastNumbered: 0, lastWritten: 0 }
+  expect(yield* Fiber.join(waiting)).toEqual(tail)
+  expect(log).toEqual(["plugin closed", "base released", "closed"])
+  expect(yield* (yield* host.controls).closed).toEqual(tail)
 }))
 
 it.effect.each<Bridger.BridgerOptions>([

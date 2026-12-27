@@ -1,5 +1,6 @@
 // How a host comes into existence (references/core behaviour 02).
-import { ConfigProvider, Context, Duration, Effect, Layer, Option, type Scope } from "effect"
+import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, type Scope } from "effect"
+import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite } from "./internal/duration.js"
@@ -51,14 +52,20 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
+  // Added first, so it runs last: after the plugins have stopped and the base is released.
+  const closed = yield* Deferred.make<CloseTail>()
+  yield* Effect.addFinalizer(() => Deferred.succeed(closed, { auditDegraded: false, lastNumbered: 0, lastWritten: 0 }))
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
-  const hostId = yield* Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => defaultIdGenerator).next
+  const generator = yield* Effect.serviceOption(IdGenerator)
+  const hostId = yield* Option.getOrElse(generator, () => defaultIdGenerator).next
+  const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
   return yield* makeHost({
     hostId,
+    controls: { hostId, buildTimeout, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
-    buildTimeout: Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds"),
+    buildTimeout,
     closeTimeout: options.closeTimeout ?? "30 seconds",
     eventBuffer: options.eventBuffer ?? 1024,
     stallWarning: options.stallWarning ?? "30 seconds"
