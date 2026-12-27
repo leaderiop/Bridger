@@ -85,7 +85,7 @@ Grouped by owner. Priority: **must** (blocks a stage or is a safety hole), **sho
 
 | Item | Priority | Spike |
 |---|---|---|
-| Validate `:` in permission segments at runtime (type-only today) | should | 08-02 |
+| ~~Validate `:` in permission segments at runtime~~ (done in qadi, seen 2026-12-27) | should | 08-02 |
 | Resource redaction option on the audit sink | should | 08-05 |
 | Column-alias map for `compileSql`; a way to take a row predicate from a policy that also has fields | should | 08-04 |
 | Document `x.*` over arrays (the field drops) | should | 08-02 |

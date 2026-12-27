@@ -32,11 +32,8 @@ describe("SPK-08-02: model ERP-ACCESS in qadi", () => {
     const s = fromRoles({ id: "a", roles: [salesAdmin] })
     expect(s.permissions.has("sales.order:write")).toBe(true)
     expect(s.roles.has("sales.user" as any)).toBe(true)
-    // ':' is rejected by the TYPE (NoColon) only: the runtime builder accepts it (characterization) => Bridger must validate
-    // plugin-supplied strings itself (ERP-ACCESS §10 "rejected at declaration" is NOT met by qadi at runtime)
-    const bad = createPermissionGroup("bad:res", ["read"] as const)
-    expect(bad.read.resource).toBe("bad:res")
-    expect(InvalidPermissionSegment).toBeDefined()
+    // ':' is refused at runtime too, so plugin-supplied strings are covered (ERP-ACCESS §10). It was type-only on 2026-11-14.
+    expect(() => createPermissionGroup("bad:res", ["read"] as const)).toThrow(InvalidPermissionSegment)
   })
 
   it("record-level: owner rule + company scope evaluated against a loaded row", async () => {
@@ -53,7 +50,7 @@ describe("SPK-08-02: model ERP-ACCESS in qadi", () => {
     const row = { id: "o1", createdBy: "alice@c1", companyId: "c1", tenantId: "t1" }
     // naive: same id for both companies
     const naive = (c: string) => fromRoles({ id: "alice", roles: [salesUser], attributes: { tenantId: "t1", companyId: c } })
-    const cacheOf = decisionCacheLayer()
+    const cacheOf = decisionCacheLayer({ maxStaleness: "1 minute" })
     const both = Effect.gen(function* () {
       const a = yield* decide(scoped(hasPermission(Order.read)), { resource: row }).pipe(Effect.provide(currentSubjectLayer(naive("c1"))))
       const b = yield* decide(scoped(hasPermission(Order.read)), { resource: row }).pipe(Effect.provide(currentSubjectLayer(naive("c2"))))

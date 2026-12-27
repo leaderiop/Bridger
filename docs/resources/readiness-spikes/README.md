@@ -1,5 +1,7 @@
 # Readiness spikes: Effect v4.1.4, qadi and awthaq against Bridger
 
+> Re-run on Effect 4.2.1 on 2026-12-27: what changed is in [`spikes/FINDINGS.md`](../../../spikes/FINDINGS.md#re-run-on-effect-421-2026-12-27). These pages are the 2026-11-14 record on 4.1.4.
+
 Detailed findings from the readiness spikes in `spikes/` (repo root). Run on 2026-11-14. Back to [docs/resources](../effect-cluster/README.md) for the earlier Effect research notes.
 
 The question: **is Effect v4.1.4, together with qadi and awthaq, ready to build the Bridger ecosystem on, and what is missing?** The spikes are throwaway code. They evidence nothing in the specification and are not product code.

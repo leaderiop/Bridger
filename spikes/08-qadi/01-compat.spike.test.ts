@@ -13,16 +13,16 @@ const readDoc = permission("doc", "read")
 const editor = role({ name: "editor", permissions: [readDoc] })
 const canReadTitle = allOf([hasRole("editor"), hasPermission(readDoc, { fields: ["id", "title"] })])
 
-describe("SPK-08-01: qadi runs on effect@4.1.4", () => {
-  it("workspace effect is 4.1.4; qadi's own dev copy is a different install (dual-copy hazard)", () => {
-    expect(version).toBe("4.1.4")
+describe("SPK-08-01: qadi runs on effect@4.2.1", () => {
+  it("workspace effect is 4.2.1; qadi's own dev copy is a different install (dual-copy hazard)", () => {
+    expect(version).toBe("4.2.1")
     const req = createRequire(`${QADI}/packages/core/package.json`)
     const qadiEffect = JSON.parse(readFileSync(req.resolve("effect/package.json"), "utf8"))
     const pins = JSON.parse(readFileSync(`${QADI}/packages/core/package.json`, "utf8"))
-    // qadi declares effect only as a peer (catalog:peer = ^4.0.0); its dev/test copy is the 'latest' catalog.
+    // qadi declares effect only as a peer (catalog:peer = ^4.2.0); its dev/test copy is the 'latest' catalog.
     expect(pins.peerDependencies.effect).toBe("catalog:peer")
     expect(pins.dependencies).toBeUndefined()
-    expect(qadiEffect.version).toBe("4.1.2")
+    expect(qadiEffect.version).toBe(JSON.parse(readFileSync(`${QADI}/effect-versions.json`, "utf8")).newest)
     expect(qadiEffect.version).not.toBe(version)
   })
 

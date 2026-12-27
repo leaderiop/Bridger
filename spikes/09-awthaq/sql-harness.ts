@@ -1,6 +1,6 @@
 // @ts-nocheck -- awthaq's .d.ts resolve their own effect@4.1.2 types: type-level dual copy (see RESULT.md SPK-09-02)
 // Shared harness: Password + Organization over a real SqlClient (SQLite via awthaq's own sql-sqlite-node copy,
-// PGlite via the spikes workspace's @effect/sql-pglite@4.1.4), served by AuthHost with migrations "apply".
+// PGlite via the spikes workspace's @effect/sql-pglite@4.2.1), served by AuthHost with migrations "apply".
 import "./effect-copies.ts"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"

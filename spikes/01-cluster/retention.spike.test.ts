@@ -37,6 +37,6 @@ describe("MessageRetention", () => {
   }, 30_000)
 
   it("SPK-01-08b: ClusterCron does not expose its entity, so MessageRetention cannot be pointed at it (docs: must not be)", () => {
-    expect(Object.keys(ClusterCron).sort()).toEqual(["CurrentScheduledTime", "make"]) // no entity export, no pause/resume/status API
+    expect(Object.keys(ClusterCron).sort()).toEqual(["CronSchedule", "CurrentScheduledTime", "make"]) // no entity export, no pause/resume/status API
   })
 })

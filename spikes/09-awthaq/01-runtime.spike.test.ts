@@ -1,5 +1,5 @@
 // @ts-nocheck -- awthaq's .d.ts resolve their own effect@4.1.2 types: type-level dual copy (see RESULT.md SPK-09-02)
-// SPK-09-01 .. 02: does awthaq run on the spikes' effect@4.1.4, and what is the dual-copy hazard.
+// SPK-09-01 .. 02: does awthaq run on the spikes' effect@4.2.1, and what is the dual-copy hazard.
 import { roots } from "./effect-copies.ts"
 import { describe, expect, it } from "vitest"
 import * as Effect from "effect/Effect"
@@ -18,7 +18,7 @@ const NoBreach = Layer.succeed(
   HttpClient.make((req) => Effect.succeed(HttpClientResponse.fromWeb(req, new Response("", { status: 200 })))),
 )
 
-describe("awthaq on effect 4.1.4", () => {
+describe("awthaq on effect 4.2.1", () => {
   it("SPK-09-01: memory-server composition (Password+Organization+Roles+qadi guard) boots and signs a user up", async () => {
     const layer = makeAppLayer(NoBreach).pipe(Layer.provideMerge(Logger.layer([Logger.consolePretty()])))
     await TestAuth.withApp(layer, { baseUrl: "http://localhost:3001" }, async (app: any) => {
@@ -34,7 +34,7 @@ describe("awthaq on effect 4.1.4", () => {
   it("SPK-09-02: version pins, and ONE effect copy is loaded (dual-copy hazard mitigated by effect-copies.ts; SPIKE_DEDUPE=0 reproduces the 500)", () => {
     const ws = readFileSync(new URL("../../../awthaq/pnpm-workspace.yaml", import.meta.url), "utf8")
     expect(ws).toMatch(/effect: \^4\.1\.2/) // dev catalog floor (installed 4.1.2)
-    expect(ws).toMatch(/effect: \^4\.1\.0/) // peer range: 4.1.4 satisfies it
+    expect(ws).toMatch(/effect: \^4\.1\.0/) // peer range: 4.2.1 satisfies it
     const loaded = [...roots]
     expect(loaded).toEqual(["Bridger/spikes/node_modules/effect"]) // awthaq's effect@4.1.2 and the one under @qadi/@effect/* all rewritten onto ours
   })
