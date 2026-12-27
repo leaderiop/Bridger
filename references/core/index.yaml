@@ -1,7 +1,7 @@
 kind: root
 package: bridger-core
 infix: BR
-implementation: absent
+implementation: partial
 entries:
   - file: "README.md"
     id: "BRIDGER-00"

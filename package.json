@@ -3,15 +3,19 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.26.1",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
+    "dev": "vitest",
+    "check": "TURBO_TELEMETRY_DISABLED=1 turbo run --continue typecheck types lint circular coverage spec:verify",
     "typecheck": "tsc -b tsconfig.json && tsc -p tsconfig.test.json",
+    "types": "tstyche",
     "lint": "oxlint && node scripts/check-house-style.mjs",
     "circular": "madge --circular --extensions ts packages/*/src",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
-    "spec:verify": "bash references/core/scripts/verify-traceability.sh --strict",
-    "check": "pnpm typecheck && pnpm lint && pnpm circular && pnpm coverage && pnpm spec:verify"
+    "spec:verify": "bash references/core/scripts/verify-traceability.sh --strict"
   },
   "devDependencies": {
     "@effect/vitest": "4.2.1",
@@ -20,6 +24,8 @@
     "effect": "4.2.1",
     "madge": "^8.0.0",
     "oxlint": "^1.92.0",
+    "tstyche": "7.2.5",
+    "turbo": "2.11.14",
     "typescript": "^5.9.0",
     "vitest": "5.1.0"
   }

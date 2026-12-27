@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-TRACE                                                |
-> | Revision       | 0.31                                                         |
+> | Revision       | 0.32                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Traceability Matrix                                          |
-> | Change History | 0.31 (2026-12-27): REQ-BR-092 names inactive declarations (CCR-BR-043)<br>0.30 (2026-12-27): BEH-BR-235, 236, ADR-BR-055 and REQ-BR-118 rows; the missing rows of checks 115–117; §5 range to check 118 (CCR-BR-042)<br>0.29 (2026-11-22): §7 Controls cells regenerated from the risk entries and the behaviours' own Risk fields; BEH-BR-337, 248, 323 to 326 and INV-BR-031 dropped where no source names the risk (improvement report 07, R6)<br>0.28 (2026-11-22): section 2 gains the generated Prototype evidence column (improvement report 07, R8)<br>0.27 (2026-11-11): REQ-BR-005, 048, 085, 088, 089 rows follow checks 5, 48, 85, 88 and 89; RSK-BR-009, 011, 023, 034, 044, 053 rows cite the controls gxp/03 now names (R1, CL3, CL4); second pass (cleanest design): REQ-BR-085 and REQ-BR-089 name the system acknowledgement and its `leak-acknowledged` record, RSK-BR-009 row adds BEH-BR-155 and BEH-BR-199 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.26 (2026-11-11): RSK-BR-053 row title restated: offline boot drops plugins the resolver cannot supply or a stale revocation set refuses (SPEC-AUDIT-08 H2, F2) (federation CCR-FD-011)<br>0.25 (2026-11-11): REQ-BR-088 a superseding `restart` or `reconfigure` keeps the value unless it passes `cold: true`; REQ-BR-103 the `cold` mismatch `Conflict` carries `reason` "cold-mismatch" and `inspect().pending.cold` (C6, CL1); REQ-BR-089 shutdown counts as the parent's stop having begun, the take-over of any outside stop waits for the owning operation's build, `unmount` refuses on `CurrentTransition`, cleanup failure and `HostClosed` (H1, C2, C3, CL5, CL11); §7 RSK-BR-011 row adds BEH-BR-121, BEH-BR-126 and REQ-BR-089, RSK-BR-035 row adds BEH-BR-318, BEH-BR-319 and REQ-BR-083 (CL6) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-trace) |
+> | Change History | 0.32 (2026-12-27): Source files of behaviours 01, 02 and 24 that exist (CCR-BR-045)<br>0.31 (2026-12-27): REQ-BR-092 names inactive declarations (CCR-BR-043)<br>0.30 (2026-12-27): BEH-BR-235, 236, ADR-BR-055 and REQ-BR-118 rows; the missing rows of checks 115–117; §5 range to check 118 (CCR-BR-042)<br>0.29 (2026-11-22): §7 Controls cells regenerated from the risk entries and the behaviours' own Risk fields; BEH-BR-337, 248, 323 to 326 and INV-BR-031 dropped where no source names the risk (improvement report 07, R6)<br>0.28 (2026-11-22): section 2 gains the generated Prototype evidence column (improvement report 07, R8)<br>0.27 (2026-11-11): REQ-BR-005, 048, 085, 088, 089 rows follow checks 5, 48, 85, 88 and 89; RSK-BR-009, 011, 023, 034, 044, 053 rows cite the controls gxp/03 now names (R1, CL3, CL4); second pass (cleanest design): REQ-BR-085 and REQ-BR-089 name the system acknowledgement and its `leak-acknowledged` record, RSK-BR-009 row adds BEH-BR-155 and BEH-BR-199 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.26 (2026-11-11): RSK-BR-053 row title restated: offline boot drops plugins the resolver cannot supply or a stale revocation set refuses (SPEC-AUDIT-08 H2, F2) (federation CCR-FD-011)<br>0.25 (2026-11-11): REQ-BR-088 a superseding `restart` or `reconfigure` keeps the value unless it passes `cold: true`; REQ-BR-103 the `cold` mismatch `Conflict` carries `reason` "cold-mismatch" and `inspect().pending.cold` (C6, CL1); REQ-BR-089 shutdown counts as the parent's stop having begun, the take-over of any outside stop waits for the owning operation's build, `unmount` refuses on `CurrentTransition`, cleanup failure and `HostClosed` (H1, C2, C3, CL5, CL11); §7 RSK-BR-011 row adds BEH-BR-121, BEH-BR-126 and REQ-BR-089, RSK-BR-035 row adds BEH-BR-318, BEH-BR-319 and REQ-BR-083 (CL6) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-trace) |
 
 ---
 
@@ -41,8 +41,8 @@ This document carries the rest of the chain.
 
 | Behaviours | File | Planned source |
 | --- | --- | --- |
-| BEH-BR-001–008 | [01-plugin-definition.md](behaviors/01-plugin-definition.md) | `packages/core/src/Plugin.ts` *(Planned)* |
-| BEH-BR-009–016 | [02-host-construction.md](behaviors/02-host-construction.md) | `packages/core/src/Bridger.ts` *(Planned)*, `packages/core/src/Host.ts` *(Planned)* |
+| BEH-BR-001–008 | [01-plugin-definition.md](behaviors/01-plugin-definition.md) | `packages/core/src/Plugin.ts` |
+| BEH-BR-009–016 | [02-host-construction.md](behaviors/02-host-construction.md) | `packages/core/src/Bridger.ts`, `packages/core/src/Host.ts` *(Planned)* |
 | BEH-BR-017–024 | [03-installation.md](behaviors/03-installation.md) | `packages/core/src/Host.ts` *(Planned)*, `packages/core/src/Resolver.ts` *(Planned)* |
 | BEH-BR-025–032 | [04-states-and-snapshots.md](behaviors/04-states-and-snapshots.md) | `packages/core/src/Snapshot.ts` *(Planned)* |
 | BEH-BR-033–040 | [05-activation.md](behaviors/05-activation.md) | `packages/core/src/Lifecycle.ts` *(Planned)*, `packages/core/src/Resolver.ts` *(Planned)* |
@@ -64,7 +64,7 @@ This document carries the rest of the chain.
 | BEH-BR-177–184 | [21-testing-host.md](behaviors/21-testing-host.md) | `packages/core/src/testing/TestHost.ts` *(Planned)* |
 | BEH-BR-185–192 | [22-attributable-operations.md](behaviors/22-attributable-operations.md) | `packages/core/src/Attribution.ts` *(Planned)* |
 | BEH-BR-193–208 | [23-audit-sink-and-record.md](behaviors/23-audit-sink-and-record.md) | `packages/core/src/Audit.ts` *(Planned)* |
-| BEH-BR-209–216 | [24-time-ids-and-sequence.md](behaviors/24-time-ids-and-sequence.md) | `packages/core/src/AuditSequence.ts` *(Planned)*, `packages/core/src/IdGenerator.ts` *(Planned)* |
+| BEH-BR-209–216 | [24-time-ids-and-sequence.md](behaviors/24-time-ids-and-sequence.md) | `packages/core/src/AuditSequence.ts` *(Planned)*, `packages/core/src/IdGenerator.ts` |
 | BEH-BR-217–224 | [25-operation-gate.md](behaviors/25-operation-gate.md) | `packages/core/src/OperationGate.ts` *(Planned)* |
 | BEH-BR-225–236 | [26-versioned-contracts.md](behaviors/26-versioned-contracts.md) | `packages/core/src/Contract.ts` *(Planned)*, `packages/core/src/Resolver.ts` *(Planned)*, `packages/core/src/ContributionRegistry.ts` *(Planned)*, `packages/core/src/Proposals.ts` *(Planned)* |
 | BEH-BR-241–253 | [27-manifest-and-lazy-activation.md](behaviors/27-manifest-and-lazy-activation.md) | `packages/core/src/Manifest.ts` *(Planned)*, `packages/core/src/Lazy.ts` *(Planned)* |

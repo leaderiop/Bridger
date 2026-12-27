@@ -1,0 +1,27 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  // One root task per runnable row of the merge gate (references/core/process/definitions-of-done.md).
+  // A task whose inputs did not change is replayed from .turbo/cache; `pnpm check --force` runs everything again.
+  // shortcut: whole-repository tasks; give each package its own once there is a second one.
+  "globalDependencies": ["tsconfig.base.json"],
+  "tasks": {
+    "//#typecheck": {
+      "inputs": ["packages/*/{src,test}/**", "packages/*/{package,tsconfig}.json", "scripts/**", "tsconfig.json", "tsconfig.test.json", "vitest.config.ts"],
+      "outputs": ["packages/*/lib/**", "packages/*/tsconfig.tsbuildinfo"]
+    },
+    "//#types": {
+      "inputs": ["packages/*/{src,test}/**", "packages/*/{package,tsconfig}.json", "tsconfig.test.json", "tstyche.json"]
+    },
+    "//#lint": {
+      "inputs": ["packages/*/{src,test}/**", "scripts/**", "*.ts", ".oxlintrc.json"]
+    },
+    "//#circular": {
+      "inputs": ["packages/*/src/**"]
+    },
+    "//#coverage": {
+      "inputs": ["packages/*/{src,test}/**", "packages/*/package.json", "scripts/**", "vitest.config.ts"]
+    },
+    // Reads the whole repository (it checks which planned paths exist) and takes under a second.
+    "//#spec:verify": { "cache": false }
+  }
+}

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)<br>0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)<br>0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)<br>0.13 (2026-11-11): BEH-BR-013 `ReplaceOptions.cold`, and `ReconcileOptions.cold` noted beside `HandoffCallOptions` (H9); BEH-BR-011 no timeout option accepts "forever" (CL6); BEH-BR-014 `OperationContext` carries `annotations` (CL5) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)<br>0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)<br>0.10 (2026-11-10): BEH-BR-011 a `baseContracts` entry naming a key the base does not provide fails construction once the base is built, the other option checks before (audit round 2, Low); BEH-BR-010 `HostLink` is set in every fiber running plugin or callback code (Low); BEH-BR-013 `shutdown` gains `WouldDeadlock` (C6) (CCR-BR-034)<br>0.9 (2026-11-09): BEH-BR-016 the `hostId` is unique among the hosts that share a store, by the uniqueness rule of BEH-BR-210 (F-03) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)<br>0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)<br>0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)<br>0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)<br>0.13 (2026-11-11): BEH-BR-013 `ReplaceOptions.cold`, and `ReconcileOptions.cold` noted beside `HandoffCallOptions` (H9); BEH-BR-011 no timeout option accepts "forever" (CL6); BEH-BR-014 `OperationContext` carries `annotations` (CL5) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)<br>0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)<br>0.10 (2026-11-10): BEH-BR-011 a `baseContracts` entry naming a key the base does not provide fails construction once the base is built, the other option checks before (audit round 2, Low); BEH-BR-010 `HostLink` is set in every fiber running plugin or callback code (Low); BEH-BR-013 `shutdown` gains `WouldDeadlock` (C6) (CCR-BR-034)<br>0.9 (2026-11-09): BEH-BR-016 the `hostId` is unique among the hosts that share a store, by the uniqueness rule of BEH-BR-210 (F-03) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -26,8 +26,10 @@ and the service keys); the semantics of the individual operations are
 specified in the files that own them, named beside each member. This file
 owns BEH-BR-009–016 and uses all eight.
 
-The planned source locations are `packages/core/src/Bridger.ts` and
-`packages/core/src/Host.ts` *(Planned)*.
+Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
+016 as far as they need no plugin, and the options `base`, `concurrency`,
+`buildTimeout`, `staleFailureLimit`, `drainTimeout` and `closeTimeout` of
+BEH-BR-011. The rest is planned in `packages/core/src/Host.ts` *(Planned)*.
 
 ## BEH-BR-009: Bridger.layer is the primary constructor; Bridger.make is its body
 
@@ -172,14 +174,14 @@ REQUIREMENT: An omitted option MUST take exactly the default shown. A host
 ```
 REQUIREMENT: Construction MUST reject an option value outside its domain —
              a `concurrency` that is not a positive integer or "unbounded";
-             an `eventBuffer`, `listenerConcurrency` or `emitDepthCap` that is not a positive integer; a
+             a `staleFailureLimit`, `eventBuffer`, `listenerConcurrency` or `emitDepthCap` that is not a positive integer; a
              `buildTimeout`, `shutdownTimeout`, `auditTimeout`,
              `fingerprintTimeout`, `resolutionTimeout`, `callLogTimeout` or
-             `handoffTimeout` that is not a positive duration ("forever" is
+             `handoffTimeout` that is not a positive finite duration ("forever" is
              accepted by none of them); a `baseContracts` entry that
              is invalid (26 — Versioned Contracts); a
              `drainTimeout`, `closeTimeout`, `gateTimeout` or `stallWarning` that is
-             neither a positive duration nor its named keyword; a
+             neither a positive finite duration nor its named keyword; a
              `mandatoryCatalog` entry with an empty id, or two entries with
              one id (18 — Reconciliation and Confluence, BEH-BR-153) — by failing with a defect that names the option, before
              any base layer is built. A `baseContracts` entry that names a

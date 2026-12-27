@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers<br>0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)<br>0.7 (2026-11-10): BEH-BR-003 rule (h) also rejects a `health.every` or `health.timeout` that is not a positive finite duration, rule (j) names the contract causes of 26, and the Settled note no longer claims a complete set, pointing to the manifest and `idle` causes of 27 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-08): BEH-BR-001 Settled: `Plugin.Any` re-checked against effect 4.0.0; host-core prototype finding G-P15 not adopted, with reason (CCR-BR-029)<br>0.5 (2026-11-08): BEH-BR-007 Settled: the distribution-layer reference points to behaviours 26 and 27 and the loader companion instead of docs/ERP-DISTRIBUTION.md (CCR-BR-027)<br>0.4 (2026-11-08): BEH-BR-001: every generic install overload takes the branded `Plugin` (compatibility change stated) (CCR-BR-022)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers<br>0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)<br>0.7 (2026-11-10): BEH-BR-003 rule (h) also rejects a `health.every` or `health.timeout` that is not a positive finite duration, rule (j) names the contract causes of 26, and the Settled note no longer claims a complete set, pointing to the manifest and `idle` causes of 27 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-08): BEH-BR-001 Settled: `Plugin.Any` re-checked against effect 4.0.0; host-core prototype finding G-P15 not adopted, with reason (CCR-BR-029)<br>0.5 (2026-11-08): BEH-BR-007 Settled: the distribution-layer reference points to behaviours 26 and 27 and the loader companion instead of docs/ERP-DISTRIBUTION.md (CCR-BR-027)<br>0.4 (2026-11-08): BEH-BR-001: every generic install overload takes the branded `Plugin` (compatibility change stated) (CCR-BR-022)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -25,8 +25,9 @@ SPEC.md sections "Plugin definition" (except the activation paragraph, which
 versioning" paragraph, and "Dynamic code loading". This file owns
 BEH-BR-001–008 and uses all eight.
 
-Nothing here describes an implementation. The planned source location is
-`packages/core/src/Plugin.ts` *(Planned)*.
+Source: `packages/core/src/Plugin.ts`, and `src/internal/definition.ts` for
+the run-time rules of BEH-BR-003. Rules (i) and (j) and the fields `manifest`
+and `handoff` are not implemented.
 
 ## BEH-BR-001: A plugin definition is an inert, declarative record
 
@@ -43,7 +44,7 @@ type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void>
   readonly requires: Requires                          // const tuple; the type-level source of truth
   readonly provides: Provides
   readonly config?: Schema.Codec<C, unknown>           // 11 — Configuration
-  readonly volatile?: readonly (keyof C & string)[]    // 11 — Configuration
+  readonly volatile?: readonly (keyof NoInfer<C> & string)[]   // 11 — Configuration
   readonly optional?: Keys                             // 15 — Optional and Reactive Dependencies
   readonly meta?: {
     readonly version?: string
@@ -63,7 +64,7 @@ type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void>
   readonly build: Layer.Layer<
     IdentifiersOf<Provides>,
     E,
-    IdentifiersOf<Requires> | Plugin.Runtime | Plugin.Config<C>
+    IdentifiersOf<Requires> | Plugin.Runtime | Plugin.Config<NoInfer<C>>   // `config` alone fixes C
   >
 }
 
@@ -281,13 +282,9 @@ release would not be.
 // illustrative — not type-checked
 // For authors who prefer an Effect that returns a Context
 // (built with Layer.effectContext or equivalent).
-Plugin.fromEffect<Requires extends Keys, Provides extends Keys, E>(
-  build: Effect.Effect<
-    Context.Context<IdentifiersOf<Provides>>,
-    E,
-    IdentifiersOf<Requires> | Scope.Scope | Plugin.Runtime
-  >
-): Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Plugin.Runtime>
+Plugin.fromEffect<A, E, R>(
+  build: Effect.Effect<Context.Context<A>, E, R>
+): Layer.Layer<A, E, Exclude<R, Scope.Scope>>   // `define` checks A and R against the key lists
 ```
 
 ```
@@ -296,6 +293,13 @@ REQUIREMENT: `Plugin.fromEffect` MUST return an ordinary `Layer` equivalent
              this way MUST be activated, published and stopped by exactly
              the same rules as any other `build`.
 ```
+
+**Settled here (CCR-BR-045).** The signature takes the types of the Effect,
+not the key lists: a key list cannot be inferred from the union of its
+identifiers, so the earlier form needed both lists written again at every
+call. `Plugin.define` checks the result as it checks any `build`. For the same
+reason `C` is inferred from `config` only: a `build` that reads a
+configuration the definition does not declare is a compile error.
 
 One activation path means one set of guarantees to test. The sugar exists for
 readability only; it must never become a route around fresh memo maps,
