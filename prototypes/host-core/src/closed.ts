@@ -1,7 +1,7 @@
 import { Context } from "effect"
 
 /**
- * The closed context of plugin code (BEH-BR-036, ADR-BR-055): of the fiber context a plugin's code would inherit
+ * The closed context of plugin code (BEH-BR-036): of the fiber context a plugin's code would inherit
  * only References survive (Effect's own and the host's), never a service. Finalizers and forked fibers inherit
  * the context they were started in, so a host port or application service in the caller's environment is
  * unreachable from every plugin fiber: build, finalizers, background fibers, listeners and hooks.

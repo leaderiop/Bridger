@@ -11,8 +11,11 @@ const minted = new WeakSet<object>(), retired = new WeakSet<object>()
 export class PrincipalForged extends Error { readonly _tag = "PrincipalForged"; constructor(readonly id: string) { super(`PrincipalForged ${id}`) } }
 export class PrincipalRetired extends Error { readonly _tag = "PrincipalRetired"; constructor(readonly id: string) { super(`PrincipalRetired ${id}`) } }
 export class NoPluginPrincipal extends Schema.TaggedError<NoPluginPrincipal>()("NoPluginPrincipal", {}) {}
-/** Host only. */
-export const mint = (r: PrincipalRef): PluginPrincipal => { const p = Object.freeze({ ...r }); minted.add(p); return p }
+/** BEH-BR-235: the service keys the activation's definition, and every ancestor's, declare in `requires` or `optional`. */
+const declaredKeys = new WeakMap<object, () => ReadonlyArray<Context.Key<any, any>>>()
+/** Host only. `keys` is read when asked: a lazy plugin's definition is loaded after its principal is minted. */
+export const mint = (r: PrincipalRef, keys: () => ReadonlyArray<Context.Key<any, any>> = () => []): PluginPrincipal => { const p = Object.freeze({ ...r }); minted.add(p); declaredKeys.set(p, keys); return p }
+export const declaredKeysOf = (p: PluginPrincipal): ReadonlyArray<Context.Key<any, any>> => declaredKeys.get(p)?.() ?? []
 export const retire = (p: PluginPrincipal | undefined) => { if (p) retired.add(p) }
 export const isRetired = (p: PluginPrincipal) => retired.has(p)
 export const refOf = (p: PluginPrincipal): PrincipalRef => ({ id: p.id, realm: p.realm, ...(p.version !== undefined ? { version: p.version } : {}), ...(p.digest !== undefined ? { digest: p.digest } : {}), revision: p.revision })

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.29                                                         |
+> | Revision       | 0.30                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -1602,6 +1602,19 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  outside a provider's method carries no `via`, and the
                  layer applies with no `CallLog` or `CapabilityPolicy`
                  wired (29, BEH-BR-282; 30, BEH-BR-290).
+            118. Proposals: a proposal contract with a streamed method or
+                 without a payload or success schema is invalid; a plugin
+                 that declares a local contract or a withheld key — itself,
+                 through a parent, or in the definition a lazy plugin
+                 loads — is refused with `AccessDenied` and registers
+                 nothing while the other participants stay active;
+                 `Proposals.collect` returns every proposal in view order,
+                 or fails with `ProposalsFailed` naming each participant and
+                 why, and an application that writes only after it has
+                 written nothing; a service in the caller's context is not
+                 reachable from a participant, and neither side sees a
+                 later change to the other's value (26, BEH-BR-235,
+                 BEH-BR-236).
 ```
 
 Checks 31–42 exist because the GxP hooks are only worth specifying if each

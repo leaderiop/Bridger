@@ -55,4 +55,9 @@ export class PartialApply extends Schema.TaggedError<PartialApply>()("PartialApp
   notUndone: Schema.Array(Schema.Struct({ id: Schema.String, realm: Schema.String, action: Schema.String, reason: Schema.Struct({ _tag: Schema.String, message: Schema.String }) }))
 }) {}
 
+/** `Proposals.collect` (BEH-BR-236): at least one participant gave no usable proposal; the caller has nothing to write. Names, reasons and tags only, never a message or a value. */
+export const ProposalFailure = Schema.Struct({ id: Schema.String, reason: Schema.Literals(["absent", "unsupported", "failed", "defect", "timeout", "withdrawn", "invalid"]), tag: Schema.optional(Schema.String) })
+export type ProposalFailure = typeof ProposalFailure.Type
+export class ProposalsFailed extends Schema.TaggedError<ProposalsFailed>()("ProposalsFailed", { registry: Schema.String, method: Schema.String, failures: Schema.Array(ProposalFailure) }) {}
+
 export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.String) }) {}

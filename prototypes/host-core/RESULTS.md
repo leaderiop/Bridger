@@ -19,6 +19,11 @@ The React and FoldKit adapters (`src/react.ts`, `src/foldkit.ts`) and their depe
 `foldkit`, `@effect/platform-browser`, `jsdom`) were removed. `src/effect-ui-boundary.ts` prototypes the plugin-UI teardown
 (docs/EFFECT-UI-PLUGINS.md §5.1), and `test/effect-ui-boundary.test.ts` runs it on a real host under Effect UI's `TestHost`.
 
+**Proposals (2026-12-27, CCR-BR-042).** `src/proposals.ts` and `Contract.proposal` prototype BEH-BR-235 and 236;
+`test/proposals.test.ts` writes to a real SQLite database in memory: three plugins propose, one fails, nothing is saved.
+Removing any one of 15 safeguards from the sources makes a test fail. The refusal of a participant that can write reads
+its declarations; code in the same process is not confined.
+
 **Entry condition for `packages/core`.** The property suites of report 07 (`test/pbt/`) run through the `TestHost`
 interface; the real package runs the same suites against its own host and any difference is a finding.
 

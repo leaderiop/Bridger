@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GLOSSARY                                             |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Glossary                          |
-> | Change History | 0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.18 (2026-11-11): Cascade: a sub-scope close or unmount takes over any outside stop, the child's own system stop included, waiting for the owning operation's stop step and build, before the parent's stop has begun, which counts from the parent becoming `stopping` or shutdown beginning (CL7, H1, C2); Parked and Ended intent: a sub-scope close or unmount resumes only before the parent's stop has begun (C1); Attributed unmount: `unmount-requested` only when the unmount begins or takes over a removal (CL7); Lease: `unmount` also refuses on `CurrentTransition`, and a scoped lease names its providers in `HeldPlugins` (CL5, C5) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.17 (2026-11-11): State handoff: a handoff skipped or abandoned by a `cold: true` call is recorded, `cold` being part of the operation (CL5, C7, C8); Package digest … kill switch: a revocation applied only by `Host.remove` of the scope's owned plugins, never through `reconcile` (CL12); Lease: held leases and a child's removal set; Parked: the lease that leaves a parent-parked child stop to the parent is one in the removal set (H1, CL7) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
+> | Change History | 0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.18 (2026-11-11): Cascade: a sub-scope close or unmount takes over any outside stop, the child's own system stop included, waiting for the owning operation's stop step and build, before the parent's stop has begun, which counts from the parent becoming `stopping` or shutdown beginning (CL7, H1, C2); Parked and Ended intent: a sub-scope close or unmount resumes only before the parent's stop has begun (C1); Attributed unmount: `unmount-requested` only when the unmount begins or takes over a removal (CL7); Lease: `unmount` also refuses on `CurrentTransition`, and a scoped lease names its providers in `HeldPlugins` (CL5, C5) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.17 (2026-11-11): State handoff: a handoff skipped or abandoned by a `cold: true` call is recorded, `cold` being part of the operation (CL5, C7, C8); Package digest … kill switch: a revocation applied only by `Host.remove` of the scope's owned plugins, never through `reconcile` (CL12); Lease: held leases and a child's removal set; Parked: the lease that leaves a parent-parked child stop to the parent is one in the removal set (H1, CL7) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
 
 ---
 
@@ -449,6 +449,15 @@ A `ContributionRegistry` made with a `contract`: each contribution declares
 `implements`, checked against the registry's range at `add`;
 `within(range)` reads only compatible entries
 ([26](./behaviors/26-versioned-contracts.md), BEH-BR-233).
+
+### Proposal contract, participant
+
+A **proposal contract**, made by `Contract.proposal`, is a contract whose
+methods take data and return data. A **participant** is a contribution to a
+registry made with one: it proposes changes and holds no declared way to
+write them; the application collects the proposals and writes them in its own
+transaction ([26](./behaviors/26-versioned-contracts.md), BEH-BR-235,
+BEH-BR-236).
 
 ### Realm family, ephemeral realm, narrowed actor, realm retirement
 

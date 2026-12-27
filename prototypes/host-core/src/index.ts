@@ -9,6 +9,7 @@ export { define as Plugin_define, type PluginDefinition } from "./plugin.js"
 export { Contract } from "./contract.js"
 export { CurrentCorrelation } from "./policy.js"
 export { HookPoint } from "./hooks.js"
+export { Proposals } from "./proposals.js"
 import { lazy } from "./manifest.js"
 import { define } from "./plugin.js"
 export const Plugin = { lazy, define } as const

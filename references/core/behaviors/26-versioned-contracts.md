@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)<br>0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-11): `IncompatibleContract` gains `dependentRealm` and `providerRealm`, absent for a registry, "base" and "application", so both sides are named by id and realm (BEH-BR-147; round-5 residual of C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-232 a proxy's accepted range is `"^" + V`, inside the `ContractRange` grammar and, for major 0, within one minor (C9) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)<br>0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-11): `IncompatibleContract` gains `dependentRealm` and `providerRealm`, absent for a registry, "base" and "application", so both sides are named by id and realm (BEH-BR-147; round-5 residual of C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-232 a proxy's accepted range is `"^" + V`, inside the `ContractRange` grammar and, for major 0, within one minor (C9) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -31,7 +31,7 @@ The decision is [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md),
 which amends [ADR-BR-027](../decisions/027-core-exclusions.md) ("the core
 does not version") and [ADR-BR-011](../decisions/011-serviceid-is-key-identity.md)
 (object identity between two copies of one key). It has no SPEC.md source
-section. This file owns BEH-BR-225–240 and uses BEH-BR-225–234; 235–240 are
+section. This file owns BEH-BR-225–240 and uses BEH-BR-225–236; 237–240 are
 reserved.
 
 > **What core does and does not do with versions**
@@ -51,7 +51,7 @@ reserved.
 
 Planned source: `packages/core/src/Contract.ts` *(Planned)*; the checks run
 in `packages/core/src/Resolver.ts` *(Planned)*. The required acceptance checks
-are 59–61 and 102 of BEH-BR-184 ([21 — Testing Host](./21-testing-host.md)).
+are 59–61, 102 and 118 of BEH-BR-184 ([21 — Testing Host](./21-testing-host.md)).
 
 ## BEH-BR-225: A contract is a service key with a version and a method description
 
@@ -953,6 +953,161 @@ call: core puts no clock on it and adds none here.
 method names; core reads it nowhere. (2) Changing it is allowed within a
 major (BEH-BR-230): it changes no shape a dependent compiled against.
 
+## BEH-BR-235: A proposal contract lets a plugin answer with data and gives it no way to write
+
+> **See:** [ADR-BR-055](../decisions/055-proposal-contracts.md), [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md), [ADR-BR-052](../decisions/052-typed-registries.md)
+> **Satisfies:** [URS-BR-036](../urs.md#urs-br-036-let-several-plugins-take-part-in-one-decision-under-a-stated-failure-policy), [URS-BR-014](../urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
+> **Risk:** [RSK-BR-032](../gxp/03-risk-assessment.md#rsk-br-032)
+
+```ts
+// illustrative — not type-checked
+const OrderReview = Contract.proposal(OrderReviewKey, {
+  version: "1.0.0",
+  methods: { review: Contract.method({ payload: Order, success: Schema.Array(Effects), error: ReviewError }) }
+})
+// OrderReview.descriptor.proposal = true
+
+const reviews = yield* ContributionRegistry.make({ name: "order-reviews", contract: OrderReview, withheld: [Database] })
+// in a plugin that declares neither Database nor a local contract:
+yield* (yield* OrderReviews).add("transport", { review: (order) => Effect.succeed([addLine("transport", 900)]) }, { implements: "1.0.0" })
+```
+
+```
+REQUIREMENT: `Contract.proposal(key, { version, methods })` MUST return a
+             contract (BEH-BR-225) whose `descriptor.proposal` is `true`; the
+             field MUST be absent from the descriptor of any other contract.
+             A method declared with `stream`, or without a `payload` or a
+             `success` schema, MUST make the contract invalid. A method
+             whose Effect needs a service from its caller's environment MUST
+             be a compile error.
+```
+
+```
+REQUIREMENT: On a registry made with a proposal contract, an `add` made in a
+             plugin's activation MUST die with `AccessDenied`, kind
+             "contribute", and MUST register nothing, when the plugin's
+             definition or that of any of its ancestors (14 — Children and
+             Groups) lists in `requires` or `optional` a local contract, in
+             any range, or a key listed in the registry's `withheld` option.
+             The reason MUST name the declared keys. For a lazy plugin the
+             loaded definition MUST be read. The check MUST run after a
+             wired `AccessPolicy` and before the contract check of
+             BEH-BR-233.
+```
+
+```
+REQUIREMENT: `withheld` on a registry made without a proposal contract MUST
+             be a defect of `make`. An `add` made outside any plugin, by the
+             application, MUST NOT be subject to the check.
+```
+
+```
+REQUIREMENT: Core documentation MUST state that the check reads
+             declarations, that it bounds only what the host delivers
+             (05 — Activation, BEH-BR-036), and that it does not confine code
+             running in the same process.
+```
+
+A participant in a business operation should be able to say "add this line"
+or "refuse, the budget is spent" without being able to save anything. A
+local contract is refused because it exists to carry what cannot cross a
+boundary, an open transaction first among them. A plain key says nothing
+about what it gives, so the application names the ones that write.
+
+**Settled here.** (1) The refusal is a defect, like every other access
+refusal at `add` (28 — Plugin Principal and Mandatory Policy, BEH-BR-264):
+the activation fails visibly and the other participants are unaffected.
+(2) Ancestors count because a parent can hand a service it holds to the
+child it mounts. (3) A plugin whose job is to write business tables is a
+module of the application (ADR-BR-055).
+
+## BEH-BR-236: Proposals are collected from every participant, or the collection fails
+
+> **See:** [ADR-BR-055](../decisions/055-proposal-contracts.md), [ADR-BR-024](../decisions/024-shared-state-helpers.md)
+> **Satisfies:** [URS-BR-036](../urs.md#urs-br-036-let-several-plugins-take-part-in-one-decision-under-a-stated-failure-policy), [URS-BR-014](../urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
+> **Risk:** [RSK-BR-032](../gxp/03-risk-assessment.md#rsk-br-032)
+
+```ts
+// illustrative — not type-checked
+declare const collect: <A, K extends keyof A>(
+  registry: ContributionRegistry.Registry<A>, method: K, payload: PayloadOf<A[K]>,
+  options: {
+    readonly timeout: Duration.Input                 // per participant; no default
+    readonly required?: readonly string[]            // contribution ids that must take part
+    readonly onFailure?: "refuse" | "report"         // default "refuse"
+    readonly concurrency?: number                    // default 8
+  }
+) => Effect.Effect<{
+  readonly proposals: readonly { readonly id: string; readonly version: string; readonly value: SuccessOf<A[K]> }[]
+  readonly failures: readonly ProposalFailure[]
+}, ProposalsFailed>
+
+interface ProposalFailure {
+  readonly id: string
+  readonly reason: "absent" | "unsupported" | "failed" | "defect" | "timeout" | "withdrawn" | "invalid"
+  readonly tag?: string                              // the `_tag` of a participant's own error or defect
+}
+
+const { proposals } = yield* Proposals.collect(reviews, "review", order, { timeout: "2 seconds", required: ["budget"] })
+yield* sql.withTransaction(checkStillCurrentThenWriteAll(order, proposals))   // the application's own transaction
+```
+
+```
+REQUIREMENT: `Proposals.collect` MUST call the method on every contribution in
+             the registry's view, each under a hold (19 — Contribution
+             Registry, BEH-BR-166) bounded by `timeout`, with at most
+             `concurrency` calls at once. It MUST NOT retry a call.
+             `proposals` MUST be in the order of the registry's view
+             whatever order the answers arrive in.
+```
+
+```
+REQUIREMENT: Each participant MUST receive its own copy of the payload,
+             encoded and decoded with the method's `payload` schema, and its
+             answer MUST be copied through the `success` schema in the same
+             way. An answer that does not encode, copy as data and decode
+             MUST be the failure "invalid". A payload that does not encode
+             MUST be a defect of the caller that quotes no value.
+```
+
+```
+REQUIREMENT: A participant's code MUST run in a closed context (05 —
+             Activation, BEH-BR-036), under the principal its contribution
+             was added with and with the caller's actor reset, so that no
+             service of the caller, an open transaction included, reaches it.
+```
+
+```
+REQUIREMENT: When any participant fails, or an id in `required` is not in
+             the view, `collect` MUST fail with `ProposalsFailed { registry,
+             method, failures }` and return no proposal; with `onFailure:
+             "report"` it MUST return the proposals it has and the
+             failures. A failure MUST carry the id, the reason and at most
+             the error's `_tag`, never a message or a value. Interrupting
+             the caller MUST interrupt the calls and MUST NOT be reported as
+             a failure.
+```
+
+```
+REQUIREMENT: `Proposals` MUST NOT open, receive or commit a transaction. Core
+             documentation MUST state that the caller writes after `collect`
+             has returned, in one transaction of its own, and checks inside
+             it that the data the proposals were based on is still current.
+```
+
+The default refuses because the caller of a business operation cannot know
+what a silent participant would have said: a budget plugin that crashed may
+have been about to refuse. A refusal by a participant is an ordinary answer,
+expressed in the contract's own `success` schema, and is not a failure.
+
+**Settled here.** (1) `timeout` has no default: how long an order may wait
+is a business rule. (2) `required` names contribution ids rather than plugin
+ids, as `Selector` does (31 — Hook Points, BEH-BR-307). An empty registry
+with no `required` returns no proposals: the application that needs a
+participant says so. (3) Only the versions and ids of the participants are
+returned with the values, so that the application can record who proposed
+what.
+
 ---
 
 ## Acceptance checks
@@ -964,5 +1119,6 @@ scenario once code exists; none has run.
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
 | REQ-BR-102 | A contract registry refuses an `add` without `implements`, below its range, or missing a method of its contract copy with `IncompatibleContract` naming `registry:<name>` and registers nothing; a compatible `add` registers with its version in the view; `within(range)` and `Selector.make` with a range hide out-of-range entries; `implements` on a plain registry is a defect; a method `timeout` appears in `descriptor.timeouts`, is never enforced in-process and never fails a check, and an invalid one makes the contract invalid | BEH-BR-163, BEH-BR-165, BEH-BR-225, BEH-BR-233, BEH-BR-234 |
+| REQ-BR-118 | A proposal contract with a stream, a missing schema or a method needing its caller's environment is invalid or does not compile; a plugin declaring a local contract or a withheld key, itself, through a parent or in a lazily loaded definition, is refused with `AccessDenied` and registers nothing; collection returns every proposal in view order from copies, or fails with `ProposalsFailed` naming each participant that is absent, unsupported, failed, defective, late, withdrawn or invalid, so that nothing is written; no service of the caller reaches a participant | BEH-BR-235, BEH-BR-236 |
 
 _Previous: [25 — Operation Gate](./25-operation-gate.md)_ · _Next: [27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md)_
