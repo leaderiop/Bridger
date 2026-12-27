@@ -101,7 +101,7 @@ describe("the start decides (BEH-LD-075, 076)", () => {
     for (const _ of [1, 2]) { await c.session((u) => u.start.pipe(Effect.tap(c.boot), Effect.tap((r) => Effect.sync(() => expect(r).toMatchObject({ version: "1.1.0", unconfirmed: true }))))); expect(c.orders().n).toBe(0) }
     expect(await c.session((u) => u.start)).toMatchObject({ version: "1.0.0", unconfirmed: false, undone: { version: "1.1.0", problem: "did not confirm in 2 starts" } }); expect(c.orders()).toEqual({ n: 1, applied: "1.0.0" })
     expect(readdirSync(join(c.root, "aside"))).toHaveLength(2); expect(reasonOf(await c.session((u) => Effect.exit(c.prepare(u, pack("1.1.0", "db.exec('delete from orders')")))))).toBe("UpdateRefused:failed-before")
-    expect(await c.session((u) => u.start)).not.toHaveProperty("undone")
+    await c.session((u) => u.start.pipe(Effect.andThen(u.confirm))); expect(await c.session((u) => u.start)).not.toHaveProperty("undone")
   })
   it("a prepared release can be withdrawn, and a missing copy of the data stops the start instead of guessing", async () => {
     const c = await updated(); expect(await c.session((u) => u.withdraw("sha256:other"))).toBe(false); expect(await c.session((u) => u.withdraw(c.r.digest))).toBe(true); expect(await c.session((u) => u.start)).toMatchObject({ version: "1.0.0" })

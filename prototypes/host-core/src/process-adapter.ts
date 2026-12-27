@@ -1,7 +1,7 @@
 // `@bridger/process` prototype (remote BEH-RM-074; ADR-RM-012): a guest in its own Node process, started under Node's permission model with nothing granted.
 // The lock is Node's and Node documents it as a guard against mistakes, not against hostile code. `launcher` puts the operator's own boundary around it.
 import { spawn } from "node:child_process"
-import { dirname } from "node:path"
+import { parse } from "node:path"
 import { Effect, type Scope } from "effect"
 import type { Attempt, IsolationProbe, Probe } from "./isolation-conformance.js"
 import { fromStreams } from "./net.js"
@@ -20,9 +20,16 @@ export const processProfile = { adapter: "@bridger/process", liveness: "heartbea
 const BOOT = `
 import { syncBuiltinESMExports } from "node:module"
 import os from "node:os"
+import v8 from "node:v8"
 const withheld = () => { throw Object.assign(new Error("withheld by @bridger/process"), { code: "ERR_ACCESS_DENIED" }) }
 for (const k of ["kill", "_kill", "_debugProcess", "_debugEnd"]) Object.defineProperty(process, k, { value: withheld })
-os.setPriority = withheld
+// What describes the machine or its user; a guest needs none of it.
+const KEPT = ["arch", "platform", "type", "endianness", "tmpdir", "availableParallelism"]
+for (const [k, v] of Object.entries(os)) if (typeof v === "function" && !KEPT.includes(k)) os[k] = withheld
+Object.defineProperty(process, "report", { value: undefined })
+for (const k of ["execPath", "title"]) Object.defineProperty(process, k, { value: "node" })
+process.argv = ["node"]; process.execArgv = []
+v8.setFlagsFromString = withheld
 for (const k of Object.keys(process.env)) delete process.env[k]
 syncBuiltinESMExports()
 const input = process.stdin, output = process.stdout
@@ -52,7 +59,8 @@ export const openProcess = (code: string, o: ProcessOptions = {}): Effect.Effect
   // sqlite opens files by its own means, outside the permission model; without the module there is nothing to open them with. A Node that drops the flag refuses to start.
   const args = ["--permission", "--no-experimental-sqlite", `--max-old-space-size=${o.maxMemoryMb ?? 64}`, "--input-type=module", "--eval", BOOT]
   const [command, all] = o.launcher ? o.launcher(process.execPath, args) : [process.execPath, args] as const
-  const child = spawn(command, [...all], { env: {}, cwd: dirname(process.execPath), stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
+  // Node keeps the name it was started by, and does not let the guest's side hide it: under a `launcher` that is the path of Node.
+  const child = spawn(command, [...all], { ...(command === process.execPath ? { argv0: "node" } : {}), env: {}, cwd: parse(process.execPath).root, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
   child.on("error", () => { child.stdout.destroy() })                    // could not start: the connection closes, and the link retries on its schedule
   const conn = fromStreams(child.stdout, child.stdin)
   Effect.runSync(conn.send(code))

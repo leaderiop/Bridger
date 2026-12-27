@@ -1578,9 +1578,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: loader/10 · raised by: updates at the next start, when the application starts
 
-- **Cause.** Nothing may be started (`reason`): "already-running", another copy holds the data; "no-release", none was installed; "damaged", the release or the copy of the data is not what was kept (BEH-LD-075).
+- **Cause.** Nothing may be started (`reason`): "already-running", another copy holds the data; "no-release", none was installed; "damaged", the release or the copy of the data is not what was kept; "data-missing", the data folder is not there; "disk", there is no room to bring the saved data back (BEH-LD-075).
 - **Example.** A person opens the application twice.
-- **Fix.** Use the copy already open, or install the same release again; the data is left as it is.
+- **Fix.** Use the copy already open, bring the data folder back, free some room, or install the same release again; the data is left as it is.
 
 ### RemoteBudgetExceeded
 

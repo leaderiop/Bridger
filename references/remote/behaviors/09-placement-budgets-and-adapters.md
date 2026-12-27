@@ -742,7 +742,9 @@ REQUIREMENT: The adapter MUST start each guest in a Node process of its own,
              channel than two byte streams. It MUST remove every module or
              function known to reach a file, a process or a socket outside
              that model — at this revision the SQLite module, the functions
-             that signal a process and the one that sets a priority —
+             that signal a process and the one that sets a priority — and
+             those that describe the machine or its user — names, addresses,
+             processor, installed paths, the diagnostic report —
              before the guest's code is evaluated. When the installed Node
              does not support a restriction, the process MUST NOT start.
 ```
@@ -774,8 +776,8 @@ REQUIREMENT: `launcher` MUST receive the complete command and MAY wrap it in a
 REQUIREMENT: The adapter MUST ship a test that tries each known route out of
              the process, run against every Node version it supports, and its
              documentation MUST list the routes that stay open. At this
-             revision: the machine's user name and network interface list
-             can be read, and memory outside the V8 heap is not limited.
+             revision: memory outside the V8 heap is not limited, and under
+             a `launcher` the path of Node can be read.
 ```
 
 **Settled here.** (1) SQLite is removed as a module, not patched: it opens

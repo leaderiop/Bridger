@@ -3,7 +3,7 @@ import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, PubSub, Stream, Su
 import { ActivePlugin } from "./active.js"
 import { ContributionUnavailable, DuplicateContribution, IncompatibleContract, LeaseRevoked, LeaseTimeout } from "./errors.js"
 import { AccessDenied, CurrentPlugin, PolicySeam, declaredKeysOf, refOf, type PluginPrincipal } from "./policy.js"
-import { incompatibility, parseRange, parseVersion, contractOf, provisionOf, rangeWithinMajor, refKind, satisfies, type Contract, type ContractDescriptor, type ContractProvision } from "./contract.js"
+import { incompatibility, isLocalKey, parseRange, parseVersion, provisionOf, rangeWithinMajor, refKind, satisfies, type Contract, type ContractDescriptor, type ContractProvision } from "./contract.js"
 
 export interface RegistryView<A> {
   readonly revision: number
@@ -135,9 +135,10 @@ export const make = <A>(options: RegistryOptions = {}): Effect.Effect<Registry<A
       if (d !== "allow") return yield* Effect.die(new AccessDenied("contribute", `${name}/${id}`, d.deny))
     }
     const principal = yield* CurrentPlugin.get
+    if (contract?.descriptor.proposal && Option.isNone(principal) && Option.isSome(yield* ActivePlugin)) return yield* Effect.die(new AccessDenied("contribute", `${name}/${id}`, "a plugin without its principal"))
     if (contract?.descriptor.proposal && Option.isSome(principal)) {
       // A participant holds no way to write (BEH-BR-235): decided from declarations, which bound what the host delivers (BEH-BR-036, 130).
-      const held = declaredKeysOf(principal.value).filter((k) => withheld.has(k.key) || (refKind(k) !== undefined && contractOf(k as never).descriptor.local)).map((k) => k.key)
+      const held = declaredKeysOf(principal.value).filter((k) => withheld.has(k.key) || isLocalKey(k)).map((k) => k.key)
       if (held.length) return yield* Effect.die(new AccessDenied("contribute", `${name}/${id}`, `a proposal participant declares ${[...new Set(held)].sort().join(", ")}`))
     }
     if (contract) {

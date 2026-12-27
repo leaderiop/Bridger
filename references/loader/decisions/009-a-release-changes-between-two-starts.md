@@ -64,8 +64,9 @@ work. An old release cannot be trusted with data a newer one changed.
 
 **Negative**:
 
-- Room for two releases and up to four copies of the data (current, saved, and
-  one set aside per failed start), less where the disk shares blocks.
+- Room for two releases and several whole copies of the data: current, saved,
+  one more while going back, and one set aside per failed start, four at most.
+- A few milliseconds per file at a switch: a thousand files took three seconds.
 - Each start reads the whole release to compare it with its digest.
 - The updater and the runtime are not updated this way.
 - A fault found after confirmation needs a corrected release.

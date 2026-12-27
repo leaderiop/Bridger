@@ -4,9 +4,13 @@ import { isDeepStrictEqual } from "node:util"
 import { Cause, Effect, Exit, Schema, Semaphore } from "effect"
 import type { Actor } from "./gxp.js"
 
+/** What storage would keep: undefined fields go, and a value JSON has no word for throws instead of changing silently. */
+const asJson = (value: unknown): Schema.Json => JSON.parse(JSON.stringify(value, (_k, v) => { if (typeof v === "number" && !Number.isFinite(v)) throw new Error("not a JSON number"); return v }) ?? "null")
+/** Deeper than 100 levels, a comparison with the stored copy could overflow, and an accepted request could never be answered again. */
+const shallow = (value: unknown): boolean => { let level = [value]; for (let d = 0; d <= 100; d++) { level = level.flatMap((v) => typeof v === "object" && v !== null ? Object.values(v) : []); if (level.length === 0) return true } return false }
 const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
 /** What crosses. It names no actor: the authority takes that from the connection it authenticated. `madeAt` is the sender's claim. */
-export const RequestEnvelope = Schema.Struct({ requestId: Text, command: Text, version: Schema.Int, input: Schema.Json, after: Schema.Array(Text).check(Schema.isMaxLength(100)), madeAt: Schema.Number })
+export const RequestEnvelope = Schema.Struct({ requestId: Text, command: Text, version: Schema.Int, input: Schema.Json.check(Schema.makeFilter(shallow)), after: Schema.Array(Text).check(Schema.isMaxLength(100)), madeAt: Schema.Finite })
 export type RequestEnvelope = typeof RequestEnvelope.Type
 /** Accepted, Refused and Held are recorded by the authority before it answers. `Later` is not recorded and promises nothing: the sender keeps waiting. */
 export const RequestAnswer = Schema.Union([
@@ -54,12 +58,14 @@ export type DispatchFailure =
 
 const NOT_A_DECISION = new Set(["gate-defect", "gate-timeout", "receipts-unavailable"])
 const later = (reason: string): RequestAnswer => ({ _tag: "Later", reason })
+/** The rule said no even when its explanation cannot be written down. */
+const detailOf = (error: unknown): { readonly detail?: Schema.Json } => { try { return { detail: asJson(error) } } catch { return {} } }
 const answerTo = (e: DispatchFailure): RequestAnswer => {
   switch (e?._tag) {
     case "CommandRefused": return NOT_A_DECISION.has(e.reason) ? later(e.reason) : { _tag: "Refused", reason: e.reason }
     case "CommandVetoed": return { _tag: "Refused", reason: e.reason }
     case "CommandDeferred": return { _tag: "Held", draftId: e.draftId }
-    case "HandlerError": return e.retryable ? later(e.error._tag) : { _tag: "Refused", reason: e.error._tag, detail: JSON.parse(JSON.stringify(e.error)) }
+    case "HandlerError": return e.retryable ? later(e.error._tag) : { _tag: "Refused", reason: e.error._tag, ...detailOf(e.error) }
     default: return later(e?._tag ?? "failed")
   }
 }
@@ -86,18 +92,22 @@ export const makeAuthority = <Tx>(o: AuthorityOptions<Tx>) => {
     if (!spec) return yield* undo(later("unknown-command"))
     if (env.version > spec.version) return yield* undo(later("newer-version"))
     if (env.version < (spec.minVersion ?? 1)) return yield* undo({ _tag: "Refused", reason: "version-too-old", detail: { version: env.version, oldest: spec.minVersion ?? 1 } })
+    let waits = false
     for (const id of env.after) {
       const before = yield* store.get(tx, id)
-      if (!before || before.actor.id !== actor.id || before.answer._tag === "Held") return yield* undo(later("after-waiting"))
-      if (before.answer._tag === "Refused") return yield* undo({ _tag: "Refused", reason: "after-refused", detail: { requestId: id } })
+      if (!before || before.actor.id !== actor.id || before.answer._tag === "Held") waits = true
+      else if (before.answer._tag === "Refused") return yield* undo({ _tag: "Refused", reason: "after-refused", detail: { requestId: id } })
     }
-    const converted = yield* Effect.exit(Effect.try({ try: () => { let v: unknown = env.input; for (let n = env.version; n < spec.version; n++) v = spec.upcast![n]!(v); return v }, catch: (e) => e })
+    if (waits) return yield* undo(later("after-waiting"))
+    const converted = yield* Effect.exit(Effect.try({ try: () => { let v: unknown = structuredClone(env.input);       // the record keeps what was sent, whatever a converter or a handler does to its copy
+      for (let n = env.version; n < spec.version; n++) v = spec.upcast![n]!(v); return v }, catch: (e) => e })
       .pipe(Effect.flatMap((v) => Schema.decodeUnknownEffect(spec.input)(v))))
     // An old input that no longer reads is our converter's fault, not the author's: fixing it must still let the request through.
-    if (Exit.isFailure(converted)) return yield* undo(env.version < spec.version ? later("converter-failed") : { _tag: "Refused", reason: "input-invalid" })
+    if (Exit.isFailure(converted)) return yield* undo(env.version < spec.version ? later("converter-failed") : Cause.hasDies(converted.cause) || !Cause.hasFails(converted.cause) ? later("failed") : { _tag: "Refused", reason: "input-invalid" })
     const output = yield* o.dispatch({ requestId: env.requestId, command: env.command, input: converted.value, actor, tx, ...(approval ? { approval } : {}) })
       .pipe(Effect.catch((e) => undo(answerTo(e))))
-    return { _tag: "Accepted", output: (output ?? null) as Schema.Json } as const
+    // Undone, not accepted: an order must not exist whose answer could not be recorded.
+    return { _tag: "Accepted", output: yield* Effect.try({ try: () => asJson(output), catch: () => new Undone(later("output-invalid")) }) } as const
   })
 
   /** Runs `attempt` in one transaction; a refusal or a hold is written in a second one, once the first is undone. */
@@ -107,7 +117,6 @@ export const makeAuthority = <Tx>(o: AuthorityOptions<Tx>) => {
       if (Exit.isSuccess(first)) return first.value
       const why = Cause.squash(first.cause)
       if (!(why instanceof Undone)) {
-        if (Cause.hasInterrupts(first.cause) && !Cause.hasDies(first.cause)) return yield* Effect.interrupt
         yield* Effect.logError(`request ${requestId} could not be decided`, (why as { _tag?: string })?._tag ?? "defect")
         return later("failed")
       }
@@ -150,7 +159,7 @@ export const makeAuthority = <Tx>(o: AuthorityOptions<Tx>) => {
   const reconsider = (requestId: string, approval?: Approval): Effect.Effect<RequestAnswer> => onHeld(requestId, (tx, r) =>
     approval && r.answer._tag === "Held" && r.answer.draftId !== approval.draftId ? Effect.succeed(later("another-draft")) : judge(tx, r.envelope, r.actor, approval),
     approval ? { approvalId: approval.approvalId } : {})
-  const refuse = (requestId: string, reason: string, by: Actor): Effect.Effect<RequestAnswer> => reason.trim() === "" || by.id.trim() === "" || by.kind === "system"
+  const refuse = (requestId: string, reason: string, by: Actor): Effect.Effect<RequestAnswer> => reason.trim() === "" || by.id.trim() === "" || by.kind !== "user"
     ? Effect.die(new Error("requests: a refusal needs a reason and the person who gives it"))
     : onHeld(requestId, () => Effect.succeed({ _tag: "Refused", reason }), { refusedBy: by.id })
   return { receive, reconsider, refuse }
@@ -172,8 +181,8 @@ export const makeOutbox = <Tx>(o: OutboxOptions<Tx>) => {
   const { store } = o, one = Semaphore.makeUnsafe(1)
   /** On disk once this returns. `tx` joins the caller's own transaction, for what the screen shows as provisional. */
   const submit = (spec: RequestSpec, input: unknown, by: { readonly actorId: string; readonly after?: ReadonlyArray<string>; readonly tx?: Tx }) => Effect.gen(function* () {
-    const encoded = (yield* Schema.encodeUnknownEffect(spec.input)(input)) as Schema.Json
-    const envelope = yield* Effect.orDie(Schema.decodeUnknownEffect(RequestEnvelope)({ requestId: o.newId(), command: spec.command, version: spec.version, input: encoded, after: by.after ?? [], madeAt: o.now() }))
+    const encoded = yield* Schema.encodeUnknownEffect(spec.input)(input), json = yield* Effect.exit(Effect.try(() => asJson(encoded)))       // what JSON cannot hold fails below, as a SchemaError
+    const envelope = yield* Schema.decodeUnknownEffect(RequestEnvelope)({ requestId: o.newId(), command: spec.command, version: spec.version, input: Exit.isSuccess(json) ? json.value : encoded, after: by.after ?? [], madeAt: o.now() })
     const write = (tx: Tx) => Effect.gen(function* () {
       for (const id of envelope.after) if ((yield* store.get(tx, id))?.actorId !== by.actorId) return yield* Effect.die(new Error(`requests: ${id} is not an earlier request of this author`))
       if (!(yield* store.save(tx, { requestId: envelope.requestId, revision: 1, actorId: by.actorId, envelope, state: "waiting", attempts: 0 }, 0))) return yield* Effect.die(new Error("requests: the new identifier is already used"))
@@ -191,10 +200,11 @@ export const makeOutbox = <Tx>(o: OutboxOptions<Tx>) => {
   /** Sends what one author still waits for, held requests included, oldest first. Three silences in a row mean there is no network. */
   const flush = (actorId: string) => one.withPermits(1)(Effect.gen(function* () {
     let silences = 0
-    for (const e of (yield* store.transaction((tx) => store.list(tx, actorId))).filter((x) => !settled(x))) {
-      const got = yield* Effect.exit(o.send(e.envelope).pipe(Effect.flatMap((a) => Schema.decodeUnknownEffect(RequestAnswer)(a)), Effect.timeout(o.timeout)))
+    for (const { requestId } of (yield* store.transaction((tx) => store.list(tx, actorId))).filter((x) => !settled(x))) {
+      const e = yield* store.transaction((tx) => store.get(tx, requestId))
+      if (!e || settled(e)) continue                                           // decided since, through another outbox on this store
+      const got = yield* Effect.exit(Effect.suspend(() => o.send(e.envelope)).pipe(Effect.flatMap((a) => Schema.decodeUnknownEffect(RequestAnswer)(a)), Effect.timeout(o.timeout)))
       if (Exit.isFailure(got)) {
-        if (Cause.hasInterrupts(got.cause) && !Cause.hasFails(got.cause)) return yield* Effect.interrupt
         yield* note(e.requestId, undefined, "no-answer")
         // shortcut: three requests in a row that each break the exchange stop the ones behind them; rotate the order if that is ever seen
         if (++silences === 3) return

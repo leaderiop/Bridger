@@ -55,6 +55,13 @@ REQUIREMENT: Only a command declared with `request` MAY be asked for this
              by the package to decide.
 ```
 
+```
+REQUIREMENT: An envelope outside these limits MUST be refused by `submit`
+             and answered `Later` "malformed" by the authority: identifiers
+             and command names of 1 to 200 characters, 100 entries in
+             `after`, an input nested 100 levels deep, finite numbers.
+```
+
 ## BEH-CM-058: The sender keeps a request on disk until it is decided
 
 > **Satisfies:** [URS-BR-043](../../core/urs.md#urs-br-043-deliver-business-events-across-hosts-and-outages-without-loss-or-duplication-of-effect)
@@ -73,15 +80,18 @@ declare const RequestOutbox: {
 
 ```
 REQUIREMENT: `submit` MUST encode the input with the command's schema, fail
-             when it does not encode, and return only once the entry is
+             with a `SchemaError` when it does not encode or the result is
+             not JSON (a field given as undefined is absent), and return
+             only once the entry is
              committed, or written in the caller's transaction `tx`.
 ```
 
 ```
 REQUIREMENT: `flush` MUST send the undecided entries of the given author
              only, oldest first, held ones included, each with its original
-             identifier and content. Silence, a failure or an answer that
-             does not decode MUST leave the entry as it was, with the
+             identifier and content. Silence, a failure, a defect, an
+             exchange interrupted by anyone but the caller of `flush`, or an
+             answer that does not decode MUST leave the entry as it was, with the
              problem noted. One entry that gets no answer MUST NOT stop the
              next; three in a row MUST end the round.
 ```
@@ -178,7 +188,16 @@ REQUIREMENT: The ends of a dispatch (02, BEH-CM-014) MUST map so:
              - `CommandRefused` with "gate-defect", "gate-timeout" or
                "receipts-unavailable", an error listed in `retryable`, and
                every other error or defect: `Later`.
-             An end this list does not name MUST be `Later`.
+             An end this list does not name MUST be `Later`, an interruption
+             of the dispatch itself included.
+```
+
+```
+REQUIREMENT: An output MUST be reduced to what JSON keeps before it is
+             recorded and answered, so that every copy of the request reads
+             the same answer. An output JSON cannot hold MUST undo the
+             transaction and be `Later` "output-invalid". A refusal whose
+             error JSON cannot hold MUST be recorded without its detail.
 ```
 
 A person told "refused" stops asking. That word is kept for a rule that said
@@ -193,15 +212,16 @@ no; a database that was locked, or a plugin that was absent, is never one.
 REQUIREMENT: `reconsider` with an `ApprovalRef` MUST dispatch the recorded
              request again, every step included, with its author as actor and
              the approval in `options.approval` (02, BEH-CM-011), and record
-             the outcome with the approval's identifier. An approval of a
+             an acceptance or a refusal with the approval's identifier; one
+             that led to another hold decided nothing and is not kept. An approval of a
              draft other than the one held MUST decide nothing. Without an
              approval, `reconsider` MUST dispatch again, so that the gate can
              make a fresh draft, for example after `ToolChanged`.
 ```
 
 ```
-REQUIREMENT: `refuse` MUST require a reason and a person, neither blank nor
-             the system, and record both.
+REQUIREMENT: `refuse` MUST require a reason and a person (an actor of kind
+             "user"), neither blank, and record both.
 ```
 
 ```
@@ -221,7 +241,8 @@ or their own request, is the application gate's check, as in BEH-CM-011.
 REQUIREMENT: An input of version v below the command's version N MUST be
              converted by `upcast[v]` to `upcast[N−1]`, pure functions as in
              durable-bus BEH-DB-027, then decoded once. The record MUST keep
-             the envelope as it was sent.
+             the envelope as it was sent, whatever a converter or a handler
+             does to the value it is given.
 ```
 
 ```
@@ -230,7 +251,8 @@ REQUIREMENT: A version below `minVersion` MUST be `Refused`
              N, or a command not in the catalog, MUST be `Later`. An input
              that fails to convert, or to decode after conversion, MUST be
              `Later` "converter-failed"; one of version N that does not
-             decode MUST be `Refused` "input-invalid".
+             decode MUST be `Refused` "input-invalid". A decoder that
+             crashes is a defect, and `Later`.
 ```
 
 A converter that fails is the authority's defect. Refusing for it would lose
@@ -244,7 +266,8 @@ the author's work for good; waiting lets the corrected converter accept it.
 REQUIREMENT: The authority MUST dispatch a request only when every request in
              `after` was accepted. While one is unknown, held or another
              author's, the answer MUST be `Later` "after-waiting"; once one
-             is refused, it MUST be `Refused` "after-refused", naming it.
+             is refused, whatever the others are, it MUST be `Refused`
+             "after-refused", naming it.
              `submit` MUST accept in `after` only entries already in the same
              author's queue, so that no cycle can be made.
 ```

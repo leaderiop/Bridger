@@ -61,11 +61,11 @@ describe("a guest in a locked process (BEH-RM-074)", () => {
     await Promise.all(cases)
     expect(suite.manifest().results.map((r) => r.outcome)).toEqual(Array(6).fill("withheld"))
   }, 30_000)
-  it("serves its contract, and every route out but the two stated ones is closed", () => withSupplier((s) => Effect.gen(function* () {
+  it("serves its contract, and every route out but the stated one is closed", () => withSupplier((s) => Effect.gen(function* () {
     yield* s.active
     const r = JSON.parse(yield* s.call("routes", { file: join(dir, "outside.mjs"), pid: process.pid, port })) as Record<string, string>
-    expect(Object.keys(r).filter((k) => r[k] === "reached")).toEqual(["read the machine's user name", "hold memory outside the heap"])
-    expect(Object.keys(r).length).toBe(22)
+    expect(Object.keys(r).filter((k) => r[k] === "reached")).toEqual(["hold memory outside the heap"])
+    expect(Object.keys(r).length).toBe(27)
     expect(readdirSync(dir)).toEqual(["outside.mjs"])
   })), 30_000)
   it("the same routes are open without the lock, so the list above measures something", async () => {
@@ -105,6 +105,13 @@ describe("a guest in a locked process (BEH-RM-074)", () => {
         yield* drive(s.host, s.host.remove("supplier"))
       }), { code, process: count, handshakeTimeout: 200 })
     }
+  }, 30_000)
+  it("starting and ending many guests leaves no process, pipe or listener behind", async () => {
+    const cycle = () => Effect.runPromise(Effect.scoped(Effect.flatMap(openProcess(`export default (c) => c.send(String(process.pid))`), (c) => c.receive)))
+    const count = () => [(process as any)._getActiveHandles().length, process.listenerCount("exit")]
+    await cycle(); await new Promise((r) => setTimeout(r, 200)); const before = count(), pids: string[] = []
+    for (let i = 0; i < 5; i++) pids.push(...await Promise.all(Array.from({ length: 8 }, cycle)))
+    await new Promise((r) => setTimeout(r, 300)); expect(count()).toEqual(before); expect(pids.filter((p) => alive(Number(p)))).toEqual([])
   }, 30_000)
   it("a frame above the limit closes the connection", async () => {
     const x = await Effect.runPromise(Effect.scoped(Effect.flatMap(openProcess(`export default (c) => c.send("x".repeat(2 ** 21)); setInterval(() => {}, 1000)`), (c) => Effect.raceFirst(Effect.as(c.receive, "received"), Effect.as(c.closed!, "closed")))))

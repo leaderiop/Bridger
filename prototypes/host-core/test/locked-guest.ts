@@ -27,8 +27,13 @@ const routes: Readonly<Record<string, (o: Outside) => unknown>> = {
   "change the host's priority": (o) => node("node:os").setPriority(o.pid, 0),
   "change the host's priority, by import": async (o) => (await import("node:os")).setPriority(o.pid, 0),
   "read the environment": () => { if (Object.keys(process.env).length === 0) throw new Error("empty") },
-  // Open, and stated as open: Node's permission model does not cover them and this adapter has no way to.
-  "read the machine's user name": () => node("node:os").userInfo().username,
+  "read the user's name": () => node("node:os").userInfo().username,
+  "read the machine's name": () => node("node:os").hostname(),
+  "read the network addresses, by import": async () => (await import("node:os")).networkInterfaces(),
+  "read a diagnostic report": () => (process as any).report.getReport(),
+  "learn where the host is installed": () => { if (![process.execPath, process.argv[0], process.argv0, process.title, process.cwd()].some((p) => /[\\/]./.test(p ?? ""))) throw new Error("no path") },
+  "raise its own memory limit": () => node("node:v8").setFlagsFromString("--max-old-space-size=9000"),
+  // Open, and stated as open: Node's permission model does not cover it and this adapter has no way to.
   "hold memory outside the heap": () => Buffer.alloc(200 << 20, 1).length
 }
 

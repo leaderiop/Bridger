@@ -1529,6 +1529,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       const scope = yield* Effect.scope                      // the activation scope: the registration ends with it (BEH-BR-132)
       const reg = { name: o.name ?? `whenAvailable#${(e.whenAvailable?.length ?? 0) + 1}`, keys: keys.map(sid), running: false }
       e.whenAvailable?.push(reg)
+      const missing = keys.filter((k) => !declaredOptional(e, k))
+      if (missing.length) { for (const k of missing) yield* undeclared(e, k); return }       // listed, never run, no lease (BEH-BR-132)
       const policy = o.onFailure ?? "fail-plugin"
       const allAvailable = () => keys.every((k) => { const p = Option.getOrUndefined(activeProvider(sid(k), e.realm)); return !!p && (!declaredOptional(e, k) || optionalCompatible(e, k, p.id)) })
       const waitFor = (pred: () => boolean) => SubscriptionRef.changes(feed).pipe(Stream.filter(() => pred()), Stream.take(1), Stream.runDrain)

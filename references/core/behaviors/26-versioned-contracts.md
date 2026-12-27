@@ -988,11 +988,12 @@ REQUIREMENT: On a registry made with a proposal contract, an `add` made in a
              "contribute", and MUST register nothing, when the plugin's
              definition or that of any of its ancestors (14 — Children and
              Groups) lists in `requires` or `optional` a local contract, in
-             any range, or a key listed in the registry's `withheld` option.
+             any range or by its bare key, or a key listed in the registry's `withheld` option.
              The reason MUST name the declared keys. For a lazy plugin the
              loaded definition MUST be read. The check MUST run after a
              wired `AccessPolicy` and before the contract check of
-             BEH-BR-233.
+             BEH-BR-233. An `add` made in an activation whose principal was
+             cleared MUST be refused in the same way.
 ```
 
 ```
@@ -1066,15 +1067,36 @@ REQUIREMENT: Each participant MUST receive its own copy of the payload,
              encoded and decoded with the method's `payload` schema, and its
              answer MUST be copied through the `success` schema in the same
              way. An answer that does not encode, copy as data and decode
-             MUST be the failure "invalid". A payload that does not encode
-             MUST be a defect of the caller that quotes no value.
+             MUST be the failure "invalid". Shared memory is not data. A
+             payload that does not encode, or whose encoding throws, MUST be
+             a defect of the caller that quotes no value.
 ```
 
 ```
 REQUIREMENT: A participant's code MUST run in a closed context (05 —
              Activation, BEH-BR-036), under the principal its contribution
-             was added with and with the caller's actor reset, so that no
-             service of the caller, an open transaction included, reaches it.
+             was added with and with the caller's actor and active plugin
+             reset, so that no service of the caller, an open transaction
+             included, reaches it. It MUST run in a fiber started without
+             those services, and its answer MUST be encoded, copied and
+             decoded in that fiber, since reading an answer may run the
+             participant's code.
+```
+
+```
+REQUIREMENT: `collect` MUST return at most one second after a participant's
+             `timeout`, or after its own interruption, even when the
+             participant ignores being interrupted. Such a participant keeps
+             its hold until it ends, and its removal is bounded as in
+             BEH-BR-167. A participant that collects from a registry it is
+             being asked by MUST be a "defect".
+```
+
+```
+REQUIREMENT: The version returned MUST be that of the contribution asked. One
+             replaced since the view was read MUST be the failure
+             "withdrawn". One that ends its own fiber, throws, or returns no
+             Effect MUST be a "defect".
 ```
 
 ```

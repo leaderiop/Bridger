@@ -170,6 +170,7 @@ type Proposes<Shape> = { readonly [K in keyof Shape]: Shape[K] extends (...a: an
 export const proposal = <Self, Shape, const Ms extends Record<string, MethodSpec>>(key: Context.Key<Self, Shape>, options: { readonly version: string; readonly methods: Ms & MethodsOf<Shape, Ms> & { readonly [K in keyof Ms]: K extends keyof Shape ? Proposes<Shape>[K] : unknown } }): Contract<Self, Shape> => build(key, options, false, [], true)
 
 const build = <Self, Shape>(key: Context.Key<Self, Shape>, options: { readonly version: string; readonly methods: Record<string, MethodSpec> }, isLocal: boolean, listed: ReadonlyArray<string> = [], proposes = false): Contract<Self, Shape> => {
+  if (isLocal) localKeys.add(key)
   const serviceId = sidOf(key)
   const at = serviceId.lastIndexOf("@")
   const name = at >= 0 ? serviceId.slice(0, at) : serviceId
@@ -214,6 +215,9 @@ export const at = <Self, Shape>(contract: Contract<Self, Shape>, version: string
 
 export const parseOptions = Object.freeze({ onExcessProperty: "ignore" as const })
 
+/** Keys some local contract was made for: a plugin may declare one by its bare key (BEH-BR-235). */
+const localKeys = new WeakSet<object>()
+export const isLocalKey = (k: Context.Key<any, any>): boolean => refKind(k) !== undefined ? contractOf(k as never).descriptor.local : localKeys.has(k)
 export const refKind = (k: unknown): "contract" | "requirement" | "provision" | undefined =>
   (k as Record<PropertyKey, unknown> | null)?.[CONTRACT] as "contract" | "requirement" | "provision" | undefined
 export const contractOf = (k: ContractRef): Contract => refKind(k) === "contract" ? k as Contract : (k as ContractRequirement | ContractProvision).contract

@@ -74,8 +74,7 @@ a request to somebody's API, with a password.
 **Negative**:
 
 - A few tens of milliseconds and one process per guest.
-- A guest can still read the machine's user name, and hold memory outside the
-  V8 heap without limit.
+- A guest can still hold memory outside the V8 heap without limit.
 - The guest can put what it was given into a request to an allowed origin. The
   list bounds where data goes, not what is in it.
 - The list of closed routes was measured on one Node version and must be

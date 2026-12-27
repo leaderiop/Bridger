@@ -34,7 +34,7 @@ Planned source: `packages/loader/src/Updates.ts` *(Planned)*, entry point
 interface ReleaseManifest { readonly id: string; readonly version: string; readonly entry: string }   // id: the application
 declare const Updates: {
   readonly open: (options: {
-    readonly root: string; readonly data: string        // the updater's folder; the application's data, on the same disk
+    readonly root: string; readonly data: string        // the updater's folder; the application's data, neither inside the other
     readonly application: string
     readonly policy: SignaturePolicy                    // for the statement type "release"; no default
     readonly trial: (release: { dir: string; entry: string }, dataCopy: string) => Effect<void, unknown>
@@ -84,16 +84,20 @@ REQUIREMENT: `prepare` MUST refuse, with `UpdateRefused` and before writing a
 REQUIREMENT: The files MUST be written apart, flushed to the disk, read back
              and compared with the digest before the release takes its place.
              A disk that cannot hold the names as signed MUST cause a
-             refusal.
+             refusal. A link in the place of a file is damage, also of an
+             empty one.
 ```
 
 ```
 REQUIREMENT: The release MUST then be started by `trial` on a copy of the
              data that the running application supplies. A trial that fails
              or does not end in time MUST condemn the release here and
-             record the problem. Trouble in making the copy MUST NOT.
-             `startApart` runs the entry in a process of its own with
-             BRIDGER_TRIAL set, and kills it at the time limit.
+             record the problem, and so MUST one that changes its own signed
+             files. Trouble in making the copy, or in starting the trial at
+             all, MUST NOT. `startApart` runs the entry in a process of its
+             own, in the copy's folder, with BRIDGER_TRIAL set; it ends the
+             process, and those it started, at the time limit and when the
+             trial is over.
 ```
 
 ```
@@ -126,7 +130,11 @@ REQUIREMENT: `start` MUST run once per process, before the data is opened. With
              an approved release whose files are intact, it MUST copy the
              data, flush the copy, and only then record the switch, in one
              durable write. A release found damaged MUST be dropped, not
-             condemned.
+             condemned. Links are kept as links; sockets and pipes are not
+             data. When the data cannot be copied, for lack of room or
+             because a file cannot be read, the start MUST answer the
+             current release, keep the approved one for the next start and
+             give the cause in `postponed`.
 ```
 
 ```
@@ -134,7 +142,10 @@ REQUIREMENT: `start` MUST compare the files of the release it answers with
              their digest. When they differ and the release is confirmed, it
              MUST fail with `StartRefused` "damaged" and leave the data as it
              is: it MUST NOT answer an earlier release. Removing old releases
-             MUST NOT prevent a start.
+             or old copies MUST NOT prevent a start. When the data folder of
+             a confirmed release is not there, the start MUST fail with
+             "data-missing" and create nothing. A damaged record of the
+             updater's own MUST be "damaged".
 ```
 
 ## BEH-LD-076: Until it confirms, a release can be undone, data included
@@ -147,14 +158,27 @@ REQUIREMENT: While a release is unconfirmed, each start MUST first restore the
              data copied at the switch. After `maxStarts` starts without a
              confirmation, after `fail`, or when its files are damaged, the
              start MUST answer the previous release, name the one undone and
-             its problem in `undone`, and condemn it here. With no previous
-             release it MUST start the same one again.
+             its problem in `undone`, and condemn it here. `undone` MUST be
+             given at every start until the release confirms. With no
+             previous release it MUST start the same one again, or an
+             approved newer one in its place.
 ```
 
 ```
-REQUIREMENT: Data replaced by a restore MUST be set aside, not erased, at
-             least until the next switch. When the copy is missing, the start
-             MUST fail with "damaged" rather than continue.
+REQUIREMENT: Before going back, the previous release MUST be compared with its
+             digest. When it is damaged, the unconfirmed one MUST be started
+             again if it can be, and the start MUST fail with "damaged"
+             otherwise, changing nothing; `prepare` MUST accept the previous
+             release, to repair it.
+```
+
+```
+REQUIREMENT: A restore MUST complete its new copy before it moves the data;
+             without room for it the start MUST fail with "disk" and leave
+             everything as it was. Data replaced by a restore MUST be set
+             aside, not erased, until the next switch, the last four copies
+             at least. When the saved copy is missing, the start MUST fail
+             with "damaged" rather than continue.
 ```
 
 ```
@@ -165,7 +189,7 @@ REQUIREMENT: `confirm` MUST end this for good: no later failure, and no later
 
 ```
 REQUIREMENT: Documentation MUST state that the application calls `confirm` once
-             it has opened its data and can work, and before it accepts the
+             in each run, when it has opened its data and can work, and before it accepts the
              first work of a person or sends anything, since what is done
              before a confirmation may be undone.
 ```
@@ -179,9 +203,11 @@ REQUIREMENT: Documentation MUST state that the runtime (Node or a native
              shell) and the launcher are replaced by the system's installer;
              that comparing files at a start finds damage, not an attacker
              who can already write to this person's folders; that data kept
-             outside `data` is neither copied nor restored; and that a trial
-             left in an endless loop outlives an application that is killed
-             meanwhile.
+             outside `data` is neither copied nor restored, the target of a
+             link included; that a switch takes longer with many files, each
+             being flushed; and that a trial left in an endless loop outlives
+             an application that is killed meanwhile, as does a process that
+             left the trial's group on purpose.
 ```
 
 ## BEH-LD-078: Required acceptance check for updates

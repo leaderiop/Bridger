@@ -26,8 +26,8 @@ its declarations; code in the same process is not confined.
 
 **Locked process (2026-12-27, CCR-RM-013).** `src/process-adapter.ts` and `src/outbound.ts` prototype BEH-RM-074 and 075 with
 real processes and loopback HTTP. On Node 26.13 and macOS, Node's permission model alone left three ways to harm the host: opening
-and writing any SQLite file, signalling the host, and changing its priority; the adapter closes them. Two routes stay open: reading
-the user name (and network interfaces), and memory outside the V8 heap. Linux and Windows were not run. Under `sandbox-exec` the
+and writing any SQLite file, signalling the host, and changing its priority; the adapter closes them. One route stays open: memory
+outside the V8 heap. Windows was not run. Under `sandbox-exec` the
 operating system refused signals and priorities on its own. Removing any one of 23 safeguards makes a test fail.
 Not modelled: residency, usage reports, and a boundary other than `sandbox-exec`; an error detail a guest returns is not decoded.
 
@@ -38,8 +38,15 @@ dispatcher of command 02 (a small gate and handler stand in), a real network bet
 
 **Updates at the next start (2026-12-27, CCR-LD-013).** `src/updates.ts` prototypes BEH-LD-073–076 with real files, SQLite data and
 releases started in real processes. Every operation that changes the disk is failed in turn, with all after it, while preparing, switching
-and going back; the next start always had one whole release and all the work. Removing any one of 34 safeguards makes a test fail. Run on
-macOS with Node 26.13 only. Not modelled: a real power cut, Windows and Linux, a full disk, the installer that replaces the runtime.
+and going back; the next start always had one whole release and all the work. Removing any one of 34 safeguards makes a test fail. Not modelled:
+a real power cut, Windows, the installer that replaces the runtime.
+
+**An attempt to break the four changes above (2026-12-27).** One independent reviewer per change wrote tests of the rules
+(`test/*-hard.test.ts`, and additions to `test/locked-process.test.ts`); about fifty failed and led to corrections, the worst being: an accessor in an answer
+that reached the caller's transaction; an order placed whose author was never told, when a handler changed its input; work lost when the
+data folder was a link; and a full disk that kept a working release from starting. `test/together.test.ts` runs all four in one small
+application. Outside this repository: two authority processes on one PostgreSQL 18, killed at random and with connections cut, and
+an application killed at random while it installs, switches and goes back. The process, update and request tests also ran on Linux with Node 26.15.
 
 **Entry condition for `packages/core`.** The property suites of report 07 (`test/pbt/`) run through the `TestHost`
 interface; the real package runs the same suites against its own host and any difference is a finding.
