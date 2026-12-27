@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema } from "effect"
 import { Plugin } from "../src/index.js"
-import { validateDefinition } from "../src/internal/definition.js"
+import { checkDefinition } from "../src/internal/definition.js"
 
 class A extends Context.Service<A, number>()("test/A") {}
 class B extends Context.Service<B, number>()("test/B") {}
@@ -12,8 +12,7 @@ const Port = Schema.Struct({ port: Schema.Number })
 const health = { check: Effect.void, every: "1 second", timeout: "1 second", failureThreshold: 1 }
 const valid = { id: "p", requires: [A], provides: [B], build: Layer.succeed(B, 1) }
 /** As an untyped loader would hand it over. */
-const reasonOf = (change: object) => Effect.runSync(validateDefinition({ ...valid, ...change } as unknown as Plugin.Any).pipe(
-  Effect.as("valid"), Effect.catchTag("InvalidDefinition", (e) => Effect.succeed(e.reason))))
+const reasonOf = (change: object) => checkDefinition({ ...valid, ...change } as unknown as Plugin.Any)?.reason ?? "valid"
 
 it("BEH-BR-001: define returns the same object and builds nothing", () => {
   let builds = 0
@@ -36,7 +35,7 @@ it.effect("BEH-BR-004: fromEffect is an ordinary layer that releases with its sc
 
 it.each<[string, object]>([
   ["the minimal definition", {}],
-  ["every optional field", { optional: [], config: Port, volatile: ["port"], health }],
+  ["every optional field", { optional: [], config: Port, volatile: ["port"], health, closeTimeout: "forever" }],
   ["volatile on a schema class", { config: Settings, volatile: ["port"] }],
   ["volatile on a transformed schema", { config: Schema.Struct({ raw: Schema.Number }).pipe(Schema.decodeTo(Port)), volatile: ["port"] }]
 ])("BEH-BR-003 accepts %s", (_, change) => { expect(reasonOf(change)).toBe("valid") })
@@ -59,5 +58,6 @@ it.each<[string, object, string]>([
   ["h", { health: { ...health, failureThreshold: 0 } }, "health.failureThreshold"],
   ["h", { health: { ...health, failureThreshold: NaN } }, "health.failureThreshold"],
   ["h", { health: { ...health, every: 0 } }, "health.every"],
-  ["h", { health: { ...health, timeout: "Infinity" } }, "health.timeout"]
+  ["h", { health: { ...health, timeout: "Infinity" } }, "health.timeout"],
+  ["h", { closeTimeout: 0 }, "closeTimeout"]
 ])("BEH-BR-003 (%s) refuses %o", (_, change, reason) => { expect(reasonOf(change)).toContain(reason) })

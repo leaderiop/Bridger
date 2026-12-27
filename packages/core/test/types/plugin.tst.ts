@@ -30,6 +30,12 @@ test("a build reads the runtime and the configuration type the schema decodes to
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["host"], build: empty })
 })
 
+test("without a schema the configuration is void, also when the plugin is defined inside a call", () => {
+  const install = (plugin: Plugin.Any) => plugin
+  install(Plugin.define({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Plugin.Config<void>()) }))
+  expect(Plugin.define({ id: "p", requires: [], provides: [], build: empty })).type.toBe<Plugin.Plugin<readonly [], readonly [], never, void>>()
+})
+
 test("Plugin.Any takes every defined plugin and no plain literal", () => {
   const literal = { id: "empty", requires: [], provides: [], build: empty } as const
   expect(Plugin.define(literal)).type.toBeAssignableTo<Plugin.Any>()

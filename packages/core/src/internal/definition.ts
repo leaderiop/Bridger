@@ -1,6 +1,6 @@
 // The run-time rules of a definition (BEH-BR-003 a to h). They repeat what the compiler checks because an untyped loader
 // can hand over anything. Rules (i) and (j) come with handoffs (34) and contracts (26).
-import { Context, Effect, SchemaAST, type Schema } from "effect"
+import { Context, SchemaAST, type Schema } from "effect"
 import { InvalidDefinition } from "../Errors.js"
 import type * as Plugin from "../Plugin.js"
 import { isPositiveFinite } from "./duration.js"
@@ -36,10 +36,11 @@ const problem = (def: Plugin.Any): string | undefined => {
     if (!(health.failureThreshold >= 1)) return "health.failureThreshold is below 1"
     for (const name of ["every", "timeout"] as const) if (!isPositiveFinite(health[name])) return `health.${name} is not a positive finite duration`
   }
+  if (def.closeTimeout !== undefined && def.closeTimeout !== "forever" && !isPositiveFinite(def.closeTimeout)) return `closeTimeout is neither a positive finite duration nor "forever"`
   return undefined
 }
 
-export const validateDefinition = (def: Plugin.Any): Effect.Effect<void, InvalidDefinition> => Effect.suspend(() => {
+export const checkDefinition = (def: Plugin.Any): InvalidDefinition | undefined => {
   const reason = problem(def)
-  return reason === undefined ? Effect.void : Effect.fail(new InvalidDefinition({ id: typeof def.id === "string" ? def.id : "", reason }))
-})
+  return reason === undefined ? undefined : new InvalidDefinition({ id: typeof def.id === "string" ? def.id : "", reason })
+}

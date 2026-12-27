@@ -1,0 +1,105 @@
+// The two steps that run plugin code: building an activation and closing it (references/core behaviours 05 and 06).
+import { Cause, Config, Context, Duration, Effect, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
+import { closedContext } from "./internal/closedContext.js"
+import * as Plugin from "./Plugin.js"
+import { REALM, type Activation, type Registration } from "./Resolver.js"
+import type { Failure } from "./Snapshot.js"
+
+/** The plugin whose build or finalizer the fiber runs, as `JSON.stringify([realm, id])`: a wait for the host from there would never end. */
+export const CurrentTransition = Context.Reference<Option.Option<string>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
+
+/**
+ * Raw configuration by plugin id. A function returns the schema's encoded form: for a secret given as
+ * plain text the plugin's schema is `Schema.RedactedFromValue`. Values never appear in an error or a snapshot.
+ */
+export type ConfigSource = ConfigProvider.ConfigProvider | ((id: string) => Effect.Effect<unknown, unknown>)
+
+const messageOf = (thrown: unknown): string => {
+  const error = thrown as { readonly message?: unknown; readonly _tag?: unknown } | null | undefined
+  const text = [error?.message, error?._tag, error].find((x) => typeof x === "string" && x !== "") ?? "unknown error"
+  return (text as string).split("\n")[0]!.slice(0, 200)
+}
+/** The message of each failure and defect, in the order they happened. */
+const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
+  Exit.isSuccess(exit) ? [] : exit.cause.reasons.flatMap((r) => r._tag === "Fail" ? [messageOf(r.error)] : r._tag === "Die" ? [messageOf(r.defect)] : [])
+
+/** Bounds the wait, not the fiber: a finalizer cannot be interrupted, so past the limit it is left running and reported. */
+const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Input | "forever"): Effect.Effect<Option.Option<Exit.Exit<A, E>>> =>
+  limit === "forever" ? Effect.asSome(Fiber.await(fiber)) : Effect.timeoutOption(Fiber.await(fiber), limit)
+const stillRunning = (limit: Duration.Input | "forever") => `a finalizer is still running after ${Duration.toMillis(limit as Duration.Input)} ms`
+
+/** Runs plugin code with nothing of its caller's but References, marked as this plugin's own step. */
+const asStepOf = (id: string) => <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(
+  Effect.provideService(CurrentTransition, Option.some(JSON.stringify([REALM, id]))),
+  Effect.updateContext(closedContext))
+
+/** An author's own message can quote the value it rejects, so only texts that Effect derives from the schema are kept (BEH-BR-103). */
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) => issue._tag === "InvalidType" || issue._tag === "MissingKey" ? SchemaIssue.defaultLeafHook(issue) : "Not a valid value",
+  checkHook: () => undefined
+})
+
+/** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a `ConfigInvalid`. */
+const readConfig = ({ def, override }: Registration, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
+  const { config, id } = def
+  if (config === undefined) return Effect.void
+  const read: Effect.Effect<unknown, unknown> = Effect.suspend(() => override === undefined && typeof source !== "function"
+    ? Effect.mapError(Config.schema(config, id).parse(source), (error) => error.cause)
+    : Effect.flatMap(override ? Effect.succeed(override.raw) : (source as (id: string) => Effect.Effect<unknown, unknown>)(id), Schema.decodeUnknownEffect(config, { errors: "all" })))
+  return read.pipe(
+    Effect.catchCause((cause) => {
+      const error = Cause.squash(cause)
+      return Effect.fail(Schema.isSchemaError(error)
+        ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
+        : "the source failed")
+    }),
+    Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.fail(`the source did not answer in ${Duration.toMillis(limit)} ms`) }))
+}
+
+/** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
+export const build = (
+  registration: Registration, { providers, scope }: Activation, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Input | "forever" }
+): Effect.Effect<Exit.Exit<Context.Context<never>, Failure>> => Effect.gen(function* () {
+  const { def } = registration
+  const activation = (message: string) => Effect.fail<Failure>({ phase: "activation", message })
+  const captured = new Map<string, unknown>()
+  for (const key of def.requires) {
+    const provider = providers.get(key.key)!
+    if (provider.key !== undefined && provider.key !== key)
+      return yield* activation(`KeyMismatch: ${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
+    captured.set(key.key, provider.service)
+  }
+  const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation(`ConfigInvalid: ${message}`))
+  const current = yield* SubscriptionRef.make(config)
+  captured.set(Plugin.Runtime.key, {})
+  captured.set(Plugin.Config().key, { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) } satisfies Plugin.ConfigShape<unknown>)
+  // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
+  const fiber = yield* Layer.buildWithMemoMap(def.build as Layer.Layer<never, unknown>, yield* Layer.makeMemoMap, scope).pipe(
+    Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, Context.makeUnsafe<never>(captured))),
+    Effect.forkDetach)
+  const inTime = yield* awaitWithin(fiber, options.buildTimeout)
+  const failed = (message: string, leak?: string) => Effect.fail<Failure>(leak === undefined ? { phase: "build", message } : { phase: "cleanup", message: `${message}; then its cleanup failed: ${leak}` })
+  if (Option.isNone(inTime)) {
+    const message = `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms`
+    yield* Effect.forkDetach(Fiber.interrupt(fiber))
+    const limit = def.closeTimeout ?? options.closeTimeout
+    const end = yield* awaitWithin(fiber, limit)
+    return yield* failed(message, Option.isNone(end) ? stillRunning(limit) : messagesOf(end.value)[0])
+  }
+  if (Exit.isFailure(inTime.value)) {
+    // Effect closes the scope of a layer that fails inside the build: what its finalizers threw follows the failure itself.
+    const [message = "the build was interrupted", leak] = messagesOf(inTime.value)
+    const undeclared = /^Service not found: (.+)$/.exec(message)
+    return yield* failed(undeclared ? `UndeclaredAccess: plugin ${def.id} uses ${undeclared[1]}, which its definition does not require` : message, leak)
+  }
+  const services = inTime.value.value
+  const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
+  return absent.length > 0 ? yield* activation(`the build did not provide ${absent.join(", ")}`) : services
+}).pipe(asStepOf(registration.def.id), Effect.exit)
+
+/** Closes the activation's scope; returns the message of what went wrong, if anything did. */
+export const close = ({ def }: Registration, { scope }: Activation, hostTimeout: Duration.Input | "forever"): Effect.Effect<string | undefined> => Effect.gen(function* () {
+  const limit = def.closeTimeout ?? hostTimeout
+  const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(def.id)(Scope.close(scope, Exit.void))), limit)
+  return Option.isNone(end) ? stillRunning(limit) : messagesOf(end.value)[0]
+})

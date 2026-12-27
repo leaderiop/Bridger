@@ -84,7 +84,7 @@ export interface Any extends Brand {
  */
 export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void>(
   definition: PluginDefinition<Requires, Provides, E, C>
-): Plugin<Requires, Provides, E, C> => definition as Plugin<Requires, Provides, E, C>
+): Plugin<Requires, Provides, E, NoInfer<C>> => definition as Plugin<Requires, Provides, E, NoInfer<C>> // NoInfer: inside `install(...)`, C comes from `config` alone
 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext

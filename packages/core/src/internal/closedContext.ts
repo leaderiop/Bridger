@@ -1,0 +1,11 @@
+import { Context } from "effect"
+
+/**
+ * Of the fiber context a plugin's code would inherit from whoever caused its build, only Effect's References survive
+ * (BEH-BR-036). Without this, a service of the caller's own environment would be reachable without being declared.
+ * shortcut: a context does not say which entries are References, so they are listed by id; review the list with each Effect version.
+ */
+const KEPT = /^effect\/(Clock|ConfigProvider|Console|ErrorReporter\/.*|Logger\/.*|Random|References\/.*|Scheduler|Tracer|Tracer\/(CurrentTraceLevel|DisablePropagation|MinimumTraceLevel))$/
+
+export const closedContext = (caller: Context.Context<never>): Context.Context<never> =>
+  Context.makeUnsafe(new Map([...caller.mapUnsafe].filter(([id]) => KEPT.test(id))))
