@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-31                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-305 and BEH-BR-309 a link without `hostId` counts as `HostLink.none` and is recorded "none" (host-core prototype finding G-P20); BEH-BR-309 a "waking" declaration is skipped only after a wait that ran to the end of a non-empty wake window (G-P21); check REQ-BR-092 amended (CCR-BR-030)<br>0.7 (2026-11-08): BEH-BR-302 `policy` consulted once per contribution or declaration per dispatch, a woken contribution reuses its pre-wake decision; no `settle` for a declaration answered `Run` and never called, recorded as URS gap G70 (agent review R3-17) (CCR-BR-029)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
+> | Change History | 0.17 (2026-12-27): BEH-BR-309 a declared veto of any plugin that is not active is decided, never absent; status "inactive"; Settled (5) closes URS gap G64 (CCR-BR-043)<br>0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-305 and BEH-BR-309 a link without `hostId` counts as `HostLink.none` and is recorded "none" (host-core prototype finding G-P20); BEH-BR-309 a "waking" declaration is skipped only after a wait that ran to the end of a non-empty wake window (G-P21); check REQ-BR-092 amended (CCR-BR-030)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
 
 ---
 
@@ -1153,7 +1153,7 @@ interface DeclaredContribution {
   readonly role?: HookRole                       // from the manifest entry
   readonly target?: unknown                      // from the manifest entry; decoded with TargetOptions.selector
   readonly pluginId: string; readonly realm: string
-  readonly status: "dormant" | "waking" | "load-failed" | "idling" | "refused"
+  readonly status: "dormant" | "waking" | "load-failed" | "idling" | "refused" | "inactive"
 }
 
 // A veto point over plugins that may be lazy: the default wakes and waits.
@@ -1228,8 +1228,8 @@ REQUIREMENT: For each admitted declaration, the hook point MUST then consult
              apply the `dormant` policy of the declaration's role:
              - "wake": call the link's `wake` with `OnContribution {
                registry: id, id }` in the declaration's realm, unless its
-               status is "waking" (already woken), "load-failed" or
-               "refused", and wait until a contribution with that id, the
+               status is "waking" (already woken), "load-failed",
+               "refused" or "inactive", and wait until a contribution with that id, the
                declaring owner and the declared role is in the registry,
                until the declaration's registration ends (load failed,
                removed, disabled, or failed in any phase) or `wake` fails,
@@ -1241,8 +1241,8 @@ REQUIREMENT: For each admitted declaration, the hook point MUST then consult
                less one more `timeout` when the registry's view at the start
                of the dispatch holds an enrich-role contribution or an
                enrich declaration is to be woken, measured from the start of
-               the dispatch. A declaration with status "refused" MUST be
-               recorded "wake-failed" without a wake. A declaration with
+               the dispatch. A declaration with status "refused" or
+               "inactive" MUST be recorded "wake-failed" without a wake. A declaration with
                status "waking" for which this hook point has already
                waited, in this or an earlier dispatch, until a non-empty
                wake window ended with no contribution arriving, MUST be
@@ -1341,14 +1341,16 @@ manifest declares a veto it would not be admitted for cannot block anything
 by declaring it. (4) Declarations without a `HostLink` fail closed on a point
 with vetoes: such a dispatch cannot know whether a lazy veto exists. Code
 outside the host's fibers passes the host's link explicitly (BEH-BR-250).
-(5) Registrations not yet loaded are read, and two states the host chose
-for the plugin: "idling" (an idle return under way) and "refused" (disabled
-by the `RefusalList`), which 27 reports so that neither the idle timer nor a
-revocation opens a veto without a trace (CCR-BR-029). Another loaded plugin
-that is not `active` (`waiting`, `failed`, `disabled` by an operator,
-`stopping` for another cause) has no hook at the point, exactly as an eager
-one, and its veto is absent; whether such an absence should deny is **Open**
-(URS gap G64). (6) A declaration is matched to a registered contribution by
+(5) Every registration that is not `active` is read, eager or lazy, so no
+state of a veto's owner opens the point without a trace (CCR-BR-029;
+CCR-BR-043, closing URS gap G64). One that is `waiting` or `starting` is
+waited for as "waking"; one that failed, was disabled or is stopping is
+"inactive" and `onError` decides at once, so a `replace` of a veto's owner
+refuses decisions under "deny" until the new one registers. To take a veto
+out of a decision, an operator removes its owner. The limit is the manifest:
+an eager plugin that declares no contribution is absent when it is not
+active, so a plugin that owns a veto SHOULD carry a manifest that declares
+it. (6) A declaration is matched to a registered contribution by
 id, owner and role, not by id alone: otherwise any plugin admitted to
 register under the same id — typically in the advisory role, which `who`
 often admits freely — would hide the declared veto and satisfy its wake
@@ -1604,7 +1606,7 @@ scenario once code exists; none has run.
 | REQ-BR-078 | The first admitted veto decides and later veto hooks are not run; codes outside the closed set and non-primitive params are errors; enrich and advisory results are namespaced, schema-checked, in view order, and never change the verdict | BEH-BR-300, BEH-BR-301 |
 | REQ-BR-079 | Per-hook timeout and `onError` "deny" and "skip"; a `skip` policy's skips are recorded as "skipped-policy", never deny and never count toward the breaker; the dispatch returns within its effective deadline (least of hook point, call and context annotation) without waiting for finalizers; a breaker opens, half-opens once, closes or reopens, is discarded with its contribution, and never changes plugin state or writes an audit record; `settle` is called once per call `policy` let run, with its outcome, also on timeout ("timeout"), revocation ("revoked") and interruption by the dispatcher or the deadline ("interrupted"), never for skipped or denied contributions, and its failure changes nothing | BEH-BR-302, BEH-BR-303, BEH-BR-304, BEH-BR-306 |
 | REQ-BR-080 | Every dispatch yields one decision record naming the deciding contribution, with no input, value, message or params; a selector holds the chosen implementation for the call, fails with `NoImplementation` when none is chosen, never fails over, and never restarts a plugin | BEH-BR-305, BEH-BR-307, BEH-BR-308 |
-| REQ-BR-092 | A veto declared by a `dormant` plugin is woken from the dispatcher's fiber and runs when it registers within the wake window; a late or failed wake denies under `onError: "deny"` and is recorded under "skip"; `dormant: "deny"` denies at once and still wakes; declarations are admitted by `who` with `declared: true` and refused ones wake nothing; enrich and advisory declarations are skipped by default; no `HostLink` denies a point with codes; the verdict does not depend on the order wakes settle; a woken contribution takes part while its plugin is `starting`; an empty wake window wakes and records "wake-timeout" without waiting; `make` rejects a `timeout` equal to `deadline` when a veto may be woken; "idling" and "refused" declarations are decided, never passed over; declarations match by id, owner and role; `HostLink.none` denies without `allowNoLink` and the record names the link; a link without `hostId` denies and is recorded as `HostLink.none`; a failed or late read denies; the enrich allowance shortens the window; a "waking" declaration is not waited for again after a wait that ran to the end of a non-empty window, and is waited for when it was only seen earlier | BEH-BR-309, BEH-BR-297, BEH-BR-305, BEH-BR-250, BEH-BR-253 |
+| REQ-BR-092 | A veto declared by a `dormant` plugin is woken from the dispatcher's fiber and runs when it registers within the wake window; a late or failed wake denies under `onError: "deny"` and is recorded under "skip"; `dormant: "deny"` denies at once and still wakes; declarations are admitted by `who` with `declared: true` and refused ones wake nothing; enrich and advisory declarations are skipped by default; no `HostLink` denies a point with codes; the verdict does not depend on the order wakes settle; a woken contribution takes part while its plugin is `starting`; an empty wake window wakes and records "wake-timeout" without waiting; `make` rejects a `timeout` equal to `deadline` when a veto may be woken; "idling" and "refused" declarations are decided, never passed over; so are those of an eager or loaded plugin that is `waiting`, `failed`, `disabled` or `stopping`, while a removed one takes no part; declarations match by id, owner and role; `HostLink.none` denies without `allowNoLink` and the record names the link; a link without `hostId` denies and is recorded as `HostLink.none`; a failed or late read denies; the enrich allowance shortens the window; a "waking" declaration is not waited for again after a wait that ran to the end of a non-empty window, and is waited for when it was only seen earlier | BEH-BR-309, BEH-BR-297, BEH-BR-305, BEH-BR-250, BEH-BR-253 |
 | REQ-BR-093 | A contribution's `onError` outside what the point allows, or "deny" on a non-veto role, refuses the registration; the effective `onError` decides errors, deadline and open breakers; under `breakerScope: "plugin"` one owner's contributions share one breaker, one probe, and one record per transition | BEH-BR-310, BEH-BR-302, BEH-BR-304 |
 | REQ-BR-094 | Phases run enrich, veto, advise: veto and advisory hooks receive the frozen enrichments and `missing`; an enrich failure never denies; a denied dispatch returns its enrichments and runs no adviser; a deadline in the enrich or veto phase denies only when an uncompleted veto contribution has effective `onError` "deny" | BEH-BR-311, BEH-BR-300, BEH-BR-301, BEH-BR-303, BEH-BR-306 |
 | REQ-BR-095 | Targets: a selector that does not decode refuses the registration; `who` sees the selector; non-matching contributions and declarations are "not-targeted" and never called or woken; a throwing descriptor denies a point with codes; `policy` `Deny` on a veto contribution or declaration yields "denied-policy" with its reason, never calls or wakes it, never feeds a breaker, and on a non-veto role is "skipped-policy" | BEH-BR-312, BEH-BR-302, BEH-BR-305 |

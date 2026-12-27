@@ -49,7 +49,7 @@ const LOAD_TIMEOUT = Symbol("load-timeout")
 const HELD_BACK = Symbol("held-back")
 export interface DeclaredContribution {
   readonly registry: string; readonly id: string; readonly role?: "veto" | "enrich" | "advisory"; readonly target?: unknown
-  readonly pluginId: string; readonly realm: string; readonly status: "dormant" | "waking" | "load-failed" | "idling" | "refused"
+  readonly pluginId: string; readonly realm: string; readonly status: "dormant" | "waking" | "load-failed" | "idling" | "refused" | "inactive"
 }
 export interface HostLinkShape {
   /** The host's hostId (BEH-BR-016, 250); absent on HostLink.none. */
@@ -942,21 +942,20 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       if (matches.length) { yield* commit; yield* settle }
       return { triggered }
     }))
-  /** BEH-BR-250: declarations of registrations not yet loaded and not disabled, by realm, plugin id, contribution id. */
+  /** BEH-BR-250: declarations of registrations, eager or lazy, that are not active, by realm, plugin id, contribution id. */
   const declaredContributions = (registry: string): Effect.Effect<ReadonlyArray<DeclaredContribution>, HostClosed> => Effect.suspend(() => {
     if (closed || closing) return Effect.fail(new HostClosed())
     const out: Array<DeclaredContribution> = []
     for (const e of entries.values()) {
-      if (!e.lazy) continue
-      // CCR-BR-029 (R1-03, R1-04): an idle stop under way reads "idling", a refusal-list disable "refused";
-      // an operator's disable is never reported.
+      if (e.state === "active") continue
+      // CCR-BR-029 (R1-03, R1-04): an idle stop under way reads "idling", a refusal-list disable "refused".
+      // CCR-BR-043 (G64): any other registration that is not active is reported too, so its veto is never just absent.
       const status = e.state === "disabled" && e.disabledReason === "refused-digest" ? "refused" as const
-        : e.lazy.loaded ? (e.state === "stopping" && e.stopReason === "idle" ? "idling" as const : undefined)
+        : idling(e) ? "idling" as const
         : e.state === "dormant" ? "dormant" as const
-        : e.state === "failed" ? (e.failure?.phase === "load" ? "load-failed" as const : undefined)
-        : e.state === "waiting" || e.state === "starting" ? "waking" as const : undefined
-      if (!status) continue
-      for (const c of e.lazy.def.manifest.contributions ?? []) if (c.registry === registry)
+        : e.state === "waiting" || e.state === "starting" ? "waking" as const
+        : e.state === "failed" && e.failure?.phase === "load" ? "load-failed" as const : "inactive" as const
+      for (const c of (e.lazy?.def.manifest ?? e.def.manifest)?.contributions ?? []) if (c.registry === registry)
         out.push({ registry, id: c.id, ...(c.role ? { role: c.role } : {}), ...(c.target !== undefined ? { target: c.target } : {}), pluginId: e.pluginId, realm: e.realm, status })
     }
     const cu = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0

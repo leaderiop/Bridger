@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.25                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -2205,25 +2205,23 @@ unchecked: no test scans outputs for handed-off values or checks that loss is re
 ## INV-BR-046: A declared veto of a plugin not yet loaded is never passed over unrecorded
 
 For every hook dispatch on a point with veto codes, each veto contribution
-that a registration not yet loaded, idling toward `dormant` or disabled by
-the `RefusalList` declares for the point, and that the point's rule admits,
+that the manifest of a registration, eager or lazy, that is not `active`
+declares for the point, and that the point's rule admits,
 is either woken and run as a contribution, or ends the dispatch `Denied`, or
 is recorded as skipped under an explicit `onError: "skip"` or by the point's
 policy; a dispatch that cannot read declarations — no link, `HostLink.none`
 without `allowNoLink`, a failed or late read — denies. The guarantee holds
 for the declarations the link reports: a link forged by in-process code is
-outside it (RSK-BR-057), and a loaded plugin inactive for another cause is
-gap G64.
+outside it, and so is a plugin that carries no manifest (RSK-BR-057).
 
 **Source**: `packages/core/src/HookPoint.ts` *(Planned)* — the wake step
 reads `declaredContributions` through the calling fiber's `HostLink`, admits
 each declaration with `who`, consults `policy`, and applies `dormant` and
 `onError`; `packages/core/src/Lazy.ts` *(Planned)* — `declaredContributions`
-reports the manifest entries of every lazy registration not yet loaded,
-idling, or disabled with reason "refused-digest".
+reports the manifest entries of every registration that is not `active`.
 
-**Implication**: making a veto plugin lazy cannot turn a closed decision into
-an open one without a trace; the record names every declaration and its
+**Implication**: making a veto plugin lazy, disabling it or letting it fail
+cannot turn a closed decision into an open one without a trace; the record names every declaration and its
 outcome.
 
 **Verification** *(Planned)*: property test over generated registrations

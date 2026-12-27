@@ -115,9 +115,9 @@ describe("P7 third pass: 'refused' and 'idling' declarations (R1-03, R1-04)", ()
         expect(out.record.steps).toEqual([{ id: "pricing/guard", owner: { pluginId: "pricing", realm: "default" }, role: "veto", declared: true, outcome: "wake-failed" }])
         yield* settleWriter
         expect(records.filter((r) => r.operation === "lazy-triggered").length).toBe(triggered)   // no wake
-        // An operator's disable is not reported.
+        // An operator's disable takes it over and is reported as any other inactive registration (CCR-BR-043).
         yield* drive(host, host.disable("pricing", as()))
-        expect(yield* host.declaredContributions(REG)).toEqual([])
+        expect((yield* host.declaredContributions(REG)).map((d) => d.status)).toEqual(["inactive"])
       }), { sink, layers: [Layer.succeed(RefusalList, { refused: (s) => listed.has(s.digest) ? Option.some("revoked") : Option.none() })] })
     }
   })

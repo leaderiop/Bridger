@@ -302,7 +302,7 @@ export const make = <In, En = never, Ad = never, Code extends string = never, Ta
       for (const { d, role, mode, step } of plans) {
         const wkey = `${d.pluginId}|${d.realm}|${d.id}`
         if (d.status !== "waking") wakingWaited.delete(wkey)
-        // R1-03/R1-04: "idling" is woken as "dormant"; "waking", "load-failed" and "refused" are not woken.
+        // R1-03/R1-04: "idling" is woken as "dormant"; "waking", "load-failed", "refused" and "inactive" are not woken.
         const callWake = d.status === "dormant" || d.status === "idling"
           ? Effect.suspend(() => link.value.wake({ _tag: "OnContribution", registry: id, id: d.id }, { realm: d.realm })).pipe(Effect.as(true), Effect.catchCause(() => Effect.succeed(false)))
           : Effect.succeed(d.status === "waking")
@@ -311,7 +311,7 @@ export const make = <In, En = never, Ad = never, Code extends string = never, Ta
         const arrived = Effect.map(registry.view, (v) => v.entries.some((e) => e.id === d.id && ownedBy(e.value, d, role)))
         // "wake": wake from the dispatcher's fiber, then wait for the contribution, the end of the registration or the window.
         work.push(Effect.gen(function* () {
-          if (d.status === "refused") { resolve("wake-failed"); return }          // R1-04: decided by onError, no wake
+          if (d.status === "refused" || d.status === "inactive") { resolve("wake-failed"); return }   // R1-04, G64: decided by onError, no wake
           if (d.status === "waking" && wakingWaited.has(wkey)) { resolve("wake-timeout"); return }   // R1-10
           const woke = yield* callWake
           if (!woke) { resolve("wake-failed"); return }
@@ -322,7 +322,7 @@ export const make = <In, En = never, Ad = never, Code extends string = never, Ta
             if (now >= windowEnd) { if (fullWindow) wakingWaited.add(wkey); resolve("wake-timeout"); return }
             const again = (yield* Effect.suspend(() => link.value.declaredContributions(id)).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<DeclaredContribution>)))
               .find((x) => x.id === d.id && x.pluginId === d.pluginId && x.realm === d.realm)
-            if (!again || again.status === "load-failed" || again.status === "refused") {
+            if (!again || again.status === "load-failed" || again.status === "refused" || again.status === "inactive") {
               if (yield* arrived) { wokenIds.add(d.id); return }
               resolve("wake-failed"); return
             }

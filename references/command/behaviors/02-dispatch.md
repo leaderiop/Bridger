@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-02                                            |
-> | Revision       | 0.10                                                          |
+> | Revision       | 0.11                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-11-22): S48: the taint floor needs the gate's approval witness (improvement report 06)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — `DispatchOptions.services`, the caller services of one dispatch, which the receipt port and the handler wrappers receive explicitly (06, BEH-CM-041, BEH-CM-042); catalog option `receiptContext` withdrawn: nothing reads the dispatching fiber's environment to decide whether a dispatch joins the caller's transaction (CCR-CM-011)<br>0.8 (2026-11-10): Round 2 findings of the specification audit of 2026-11-09 — steps 4–8 run inside `CallerContext.serve` with the resolved actor, annotations and correlation, so hooks and call-log entries see a context supplied only in `options.context` (BEH-CM-010, BEH-CM-015; H9) (CCR-CM-005)<br>0.7 (2026-11-09): Specification audit of 2026-11-09 — step 6 consults the admission policies after the claim and the breaker, and step 8 settles them first (BEH-CM-044, C-10); options `admissions`, `receiptPartition` and `receiptContext` (06, BEH-CM-041, M-04 and the ERP alignment) (CCR-CM-004)<br>0.6 (2026-11-08): Resolutions of the round-2 agent review (A-03, A-05, A-11, A-12, A-13, A-16): the taint floor exempts commands declared `readOnly` (option `taintFloor.readOnly: "floor"` removes the exemption), drafts nothing for batch items and compensations; `CommandRequest.compensation`, `ApprovalRef.compensationOf`; dispatch by string id typed `unknown`; step 7 ends without a handler call offered as "refusal"; one flow list for the key annotation; `IdempotencyConflict` reasons `definition-differs`, `mode-differs`; options `receiptGrace`, `tasks.store` (CCR-CM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-02) |
+> | Change History | 0.11 (2026-12-27): A declared veto of an inactive plugin is decided by core (CCR-CM-015)<br>0.10 (2026-11-22): S48: the taint floor needs the gate's approval witness (improvement report 06)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — `DispatchOptions.services`, the caller services of one dispatch, which the receipt port and the handler wrappers receive explicitly (06, BEH-CM-041, BEH-CM-042); catalog option `receiptContext` withdrawn: nothing reads the dispatching fiber's environment to decide whether a dispatch joins the caller's transaction (CCR-CM-011)<br>0.8 (2026-11-10): Round 2 findings of the specification audit of 2026-11-09 — steps 4–8 run inside `CallerContext.serve` with the resolved actor, annotations and correlation, so hooks and call-log entries see a context supplied only in `options.context` (BEH-CM-010, BEH-CM-015; H9) (CCR-CM-005)<br>0.7 (2026-11-09): Specification audit of 2026-11-09 — step 6 consults the admission policies after the claim and the breaker, and step 8 settles them first (BEH-CM-044, C-10); options `admissions`, `receiptPartition` and `receiptContext` (06, BEH-CM-041, M-04 and the ERP alignment) (CCR-CM-004)<br>0.6 (2026-11-08): Resolutions of the round-2 agent review (A-03, A-05, A-11, A-12, A-13, A-16): the taint floor exempts commands declared `readOnly` (option `taintFloor.readOnly: "floor"` removes the exemption), drafts nothing for batch items and compensations; `CommandRequest.compensation`, `ApprovalRef.compensationOf`; dispatch by string id typed `unknown`; step 7 ends without a handler call offered as "refusal"; one flow list for the key annotation; `IdempotencyConflict` reasons `definition-differs`, `mode-differs`; options `receiptGrace`, `tasks.store` (CCR-CM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-02) |
 
 ---
 
@@ -539,8 +539,9 @@ outage or a dormant veto that could not be woken, which an operator must
 treat differently. (4) A `before` dispatch denied by core's "no-host-link"
 rule fails closed; `attach` exists so that an adapter fiber outside the host
 — an HTTP handler, a job runner — dispatches with the host's link
-(G64 still applies: a loaded but inactive veto plugin has no hook; an
-application that relies on a veto owner keeps it active or monitored).
+(a declared veto whose owner is not active is decided by the point's
+`onError`, core BEH-BR-309; only an owner without a manifest is absent
+unseen).
 (5) A lazy plugin declares its command hooks in its manifest as contributions
 to the registries "@bridger/command/before" or "@bridger/command/after", with
 `role` and a `target` that decodes as a `CommandHookSelector` (core

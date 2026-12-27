@@ -1,4 +1,4 @@
-# Report 07: the mechanical spec gates and the prototype suite on every push and pull request.
+# The product gate (pnpm check), then report 07's mechanical spec gates and the prototype suite, on every push and pull request.
 name: verify
 on: [push, pull_request]
 jobs:
@@ -9,6 +9,8 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 26 }   # the locked process needs a permission model that covers the network (25+)
+      - run: npm install --global pnpm@10.26.1 && pnpm install --frozen-lockfile
+      - run: pnpm check
       - run: npm ci
         working-directory: prototypes/host-core
       - run: npx tsc --noEmit

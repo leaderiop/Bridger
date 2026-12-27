@@ -1,0 +1,4 @@
+{
+  "rules": { "require-yield": "off", "no-explicit-any": "error" },
+  "ignorePatterns": [".ua/**", "prototypes/**", "spikes/**", "references/**", "docs/**", "packages/*/lib/**"]
+}

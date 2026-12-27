@@ -1,0 +1,5 @@
+# prototypes/ and spikes/ are throwaway and keep their own npm installs.
+packages:
+  - packages/*
+# The two-week rule for new versions, in minutes.
+minimumReleaseAge: 20160
