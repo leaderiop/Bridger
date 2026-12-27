@@ -1,0 +1,41 @@
+// The diagnostic feed (references/core behaviour 13). Lossy by design: it is not an audit trail.
+import { Schema } from "effect"
+import { Failure, PluginId, PluginState, StopReason } from "./Snapshot.js"
+
+const Common = {
+  hostId: Schema.String,
+  /** From 1, one step per event. A jump, or a first event above 1, means this subscriber missed events. */
+  seq: Schema.Number,
+  /** ISO 8601, UTC. */
+  timestamp: Schema.String,
+  /** The snapshot revision that shows the change; for an event that changes no snapshot, the current one. */
+  revision: Schema.Number
+}
+const OfPlugin = { ...Common, plugin: PluginId, activation: Schema.optionalKey(Schema.Number) }
+
+export const HostEvent = Schema.Union([
+  /** `state` is the first state; every later one is a `state-changed`. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-installed"), state: PluginState }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-removed") }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("config-rejected"), message: Schema.String }),
+  /** The host took up the build step: it reads the configuration, then runs the plugin's build. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-started") }),
+  /** "interrupted": the build exceeded its limit. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-finished"), durationMs: Schema.Number, outcome: Schema.Literals(["success", "failure", "interrupted"]) }),
+  Schema.Struct({
+    ...OfPlugin, type: Schema.Literal("state-changed"), from: PluginState, to: PluginState,
+    /** "system": a build or a stop of the host itself ended. "provider-return": the last missing service appeared. */
+    trigger: Schema.Literals(["system", "provider-return", "shutdown"]),
+    /** The `seq` of the event that caused this one. */
+    causeSeq: Schema.optionalKey(Schema.Number),
+    /** Exactly when `to` is "stopping". */
+    reason: Schema.optionalKey(StopReason),
+    /** Exactly when `to` is "failed". */
+    failure: Schema.optionalKey(Failure)
+  }),
+  /** Once for each time the plugin waits longer than `stallWarning`. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String) }),
+  /** The last event of a host. */
+  Schema.Struct({ ...Common, type: Schema.Literal("closed") })
+])
+export type HostEvent = typeof HostEvent.Type

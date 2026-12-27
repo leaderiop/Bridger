@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)<br>0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)<br>0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)<br>0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)<br>0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)<br>0.13 (2026-11-11): BEH-BR-013 `ReplaceOptions.cold`, and `ReconcileOptions.cold` noted beside `HandoffCallOptions` (H9); BEH-BR-011 no timeout option accepts "forever" (CL6); BEH-BR-014 `OperationContext` carries `annotations` (CL5) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)<br>0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)<br>0.10 (2026-11-10): BEH-BR-011 a `baseContracts` entry naming a key the base does not provide fails construction once the base is built, the other option checks before (audit round 2, Low); BEH-BR-010 `HostLink` is set in every fiber running plugin or callback code (Low); BEH-BR-013 `shutdown` gains `WouldDeadlock` (C6) (CCR-BR-034)<br>0.9 (2026-11-09): BEH-BR-016 the `hostId` is unique among the hosts that share a store, by the uniqueness rule of BEH-BR-210 (F-03) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)<br>0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)<br>0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)<br>0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)<br>0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)<br>0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)<br>0.13 (2026-11-11): BEH-BR-013 `ReplaceOptions.cold`, and `ReconcileOptions.cold` noted beside `HandoffCallOptions` (H9); BEH-BR-011 no timeout option accepts "forever" (CL6); BEH-BR-014 `OperationContext` carries `annotations` (CL5) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)<br>0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -28,10 +28,11 @@ owns BEH-BR-009–016 and uses all eight.
 
 Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
 016 and the options `base`, `config`, `concurrency`, `buildTimeout`,
-`staleFailureLimit`, `drainTimeout` and `closeTimeout` of BEH-BR-011, and
-`packages/core/src/Host.ts`, which implements `install`, `snapshot`, `changes`
-and `awaitIdle` of BEH-BR-013. The other members and options are not
-implemented.
+`closeTimeout`, `eventBuffer` and `stallWarning` of BEH-BR-011, and
+`packages/core/src/Host.ts`, which implements `install`, `snapshot`,
+`changes`, `events`, `inspect` and `awaitIdle` of BEH-BR-013. The other
+members and options are not implemented, and `BridgerOptions` does not accept
+an option before it has an effect (CCR-BR-047).
 
 ## BEH-BR-009: Bridger.layer is the primary constructor; Bridger.make is its body
 
@@ -94,8 +95,8 @@ Plugin.Config      // "@bridger/core/Plugin.Config"   — per activation, input 
 Bridger.Events     // "@bridger/core/Events"          — typed event bus, a base service (16)
 
 // Context.Reference values (identifiers and defaults are exact)
-HeldPlugins        // "@bridger/core/HeldPlugins"   ReadonlySet<string>, default: empty set (09; leases); elements are canonical keys JSON.stringify([realm, id])
-CurrentTransition  // "@bridger/core/CurrentTransition"  Option<string>, default: none (09, BEH-BR-088; builds, `load`, finalizers; exported for hand-offs like HeldPlugins); a canonical key JSON.stringify([realm, id])
+HeldPlugins        // "@bridger/core/HeldPlugins"   HashSet<PluginId>, default: empty set (09; leases)
+CurrentTransition  // "@bridger/core/CurrentTransition"  Option<PluginId>, default: none (09, BEH-BR-088; builds, `load`, finalizers; exported for hand-offs like HeldPlugins)
 ActivePlugin       // "@bridger/core/ActivePlugin"  Option<ActivePlugin> ({ pluginId, realm, report }), default: none (13, BEH-BR-119)
 CurrentActor       // "@bridger/core/CurrentActor"  default: Actor.unattributed (22)
 CurrentCorrelation // "@bridger/core/CurrentCorrelation"  default: none (22, BEH-BR-187)
@@ -249,7 +250,7 @@ REQUIREMENT: A plugin MUST NOT provide a key K that `base` provides when K
              scope — scopeOf(R, K) = "default" for its realm R
              (17 — Realms and Interception, BEH-BR-146). `install` MUST
              reject such a definition with
-             `DuplicateProvider { serviceId, providerId: "base" }`.
+             `DuplicateProvider { serviceId, provider: "base" }`.
 ```
 
 ```
@@ -354,7 +355,7 @@ interface Host {
     Effect.Effect<void, HostClosed | G>                                                          // 23
 
   // — observation and diagnostics (not mutating) —
-  snapshot(): Effect.Effect<HostSnapshot>                                                        // 04
+  readonly snapshot: Effect.Effect<HostSnapshot>                                                 // 04
   readonly changes: Stream.Stream<HostSnapshot>                                                  // 04
   readonly events: Stream.Stream<HostEvent>                                                      // 13
   awaitIdle(options?: { readonly timeout?: Duration.Input }):
@@ -386,8 +387,10 @@ interface Host {
       Scope.Scope>                                                                               // 09, 29
 }
 
-// A plugin is addressed by ID within a realm. A bare string means the default realm.
-type PluginRef = string | { readonly id: string; readonly realm: string }
+// The one name of a plugin (17, BEH-BR-147). A Schema.
+interface PluginId { readonly id: string; readonly realm: string }
+// A bare string means the default realm.
+type PluginRef = string | PluginId
 
 interface OperationOptions { readonly context?: OperationContext }                              // 22
 
@@ -430,10 +433,20 @@ REQUIREMENT: Every operation that names a plugin MUST take a `PluginRef`. A
              bare string MUST mean the plugin of that ID in the "default"
              realm. Two plugins with the same ID in different realms MUST be
              distinct plugins for every operation, and for every check that
-             names plugins, `WouldDeadlock` included: the re-entrancy
-             references name a plugin by its canonical key
-             `JSON.stringify([realm, id])`, and `WouldDeadlock` carries `id` and
-             `realm` (09 — Leases, BEH-BR-088; CCR-BR-036).
+             names plugins, `WouldDeadlock` included (09 — Leases,
+             BEH-BR-088; CCR-BR-036).
+```
+
+```
+REQUIREMENT: An error that names a plugin of the host by `id` MUST carry its
+             `realm` beside it, also where a table or an excerpt of another
+             file shows `id` alone. `InvalidDefinition` is the exception: it
+             names a definition, which has no realm.
+```
+
+```
+REQUIREMENT: `Bridger.Host` MUST name both the service key and the interface
+             above, so that a function can take a `host: Bridger.Host`.
 ```
 
 ```
@@ -519,6 +532,10 @@ BEH-BR-324). The owning files now carry what only this interface had:
 09 (29 — Capability Grants and Call Log, BEH-BR-274). `defineRealm` adds
 `InvalidRealm` for a realm that isolates a host-owned key (BEH-BR-012;
 17 — Realms and Interception, BEH-BR-145).
+
+**Settled here (CCR-BR-047).** `snapshot` was a function without parameters
+beside `changes` and `events`, which are values. An Effect is already a
+description of a read, so it is a value too.
 
 ## BEH-BR-014: Every mutating operation takes OperationOptions and reports the GxP errors
 

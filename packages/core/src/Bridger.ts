@@ -1,11 +1,13 @@
 // How a host comes into existence (references/core behaviour 02).
 import { ConfigProvider, Context, Duration, Effect, Layer, Option, type Scope } from "effect"
-import { makeHost, type HostShape } from "./Host.js"
+import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import type { ConfigSource } from "./Lifecycle.js"
 
-export class Host extends Context.Service<Host, HostShape>()("@bridger/core/Host") {}
+/** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
+export const Host = Context.Service<HostInterface>("@bridger/core/Host")
+export type Host = HostInterface
 
 /** The other options of BEH-BR-011 arrive with the behaviours they bound. */
 export interface BridgerOptions<EBase = never> {
@@ -20,21 +22,21 @@ export interface BridgerOptions<EBase = never> {
   readonly concurrency?: number | "unbounded"
   /** Per build. Default 60 seconds. */
   readonly buildTimeout?: Duration.Input
-  /** Consecutive discarded stale build failures before a plugin is reported as flapping. Default 3. */
-  readonly staleFailureLimit?: number
-  /** How long a stop waits for leases. Default 30 seconds. */
-  readonly drainTimeout?: Duration.Input | "forever"
   /** How long closing one activation may take. Default 30 seconds. */
   readonly closeTimeout?: Duration.Input | "forever"
+  /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
+  readonly eventBuffer?: number
+  /** How long a plugin may wait for a provider before a `plugin-stalled` event reports it. Default 30 seconds. */
+  readonly stallWarning?: Duration.Input | "never"
 }
 
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) > 0
 const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
-  staleFailureLimit: [isCount, "a positive integer"],
-  drainTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
-  closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`]
+  closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
+  eventBuffer: [isCount, "a positive integer"],
+  stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
 }
 
 /** A misconfigured host is a programming error: it dies, and is never clamped to something nobody asked for. */
@@ -47,7 +49,7 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 })
 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
-export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<HostShape, EBase, Scope.Scope> => Effect.gen(function* () {
+export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
   const hostId = yield* Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => defaultIdGenerator).next
@@ -57,7 +59,9 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
     buildTimeout: Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds"),
-    closeTimeout: options.closeTimeout ?? "30 seconds"
+    closeTimeout: options.closeTimeout ?? "30 seconds",
+    eventBuffer: options.eventBuffer ?? 1024,
+    stallWarning: options.stallWarning ?? "30 seconds"
   })
 })
 

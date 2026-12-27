@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `remote/README.md`
 
+- 0.7 (2026-11-09): CCR-RM-004 registered (specification audit of 2026-11-09: F-07, U-11, M-06; remote support of F-06 and M-02); summary of the link corrected; honest-claims bullet on identity; file 09 fully used; dependencies on core 27 and 28 and on loader 09; open question for core `CrossingInfo.disclosed`; open question "Disclosed claims in the call log" closed; CCR-RM-004 row extended for core CCR-BR-033 (disclosed claims, local contracts); CCR-RM-004 row: resolutions of the independent review (live `RevokedDigests` answers) (CCR-RM-004)
 - 0.6 (2026-11-08): CCR-RM-003 extended with the resolutions of the round-2 agent review (CCR-RM-003)
 - 0.5 (2026-11-08): CCR-RM-003 extended: epoch back in offered call-log entries (core CCR-BR-027), BEH-RM-002 provides the contract itself (core CCR-BR-028), epoch open question closed (CCR-RM-003)
 - 0.4 (2026-11-08): round 2: recheck items 20, 23 and 25 — file 09, ADR-RM-010, core seams of CCR-BR-024–026, open questions refreshed, register row CCR-RM-003 (CCR-RM-003)

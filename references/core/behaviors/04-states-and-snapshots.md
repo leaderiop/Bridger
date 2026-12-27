@@ -5,21 +5,21 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-04                                               |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.25                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)<br>0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)<br>0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)<br>0.16 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing while `starting` (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-027 `parked`: a sub-scope close or `unmount` resumes a stop parked outside the parent's stop only before the parent's stop has begun (C1); a taken-over outside stop of any origin, the child's own system stop included, keeps its `reason` and `next` until the removal run once its operation has settled (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-027 `PluginCommon.scope`, the owning reconcile scope, absent when unowned (L4); a draining outside stop taken over by a sub-scope close or unmount keeps its `reason` and `next` (C4) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.13 (2026-11-11): BEH-BR-027 `parentId` is the parent's `{ id, realm }` (C5); a child stop the parent's stop parked keeps `reason` "dependency-loss" (CL1) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
+> | Change History | 0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)<br>0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)<br>0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)<br>0.16 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing while `starting` (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-027 `parked`: a sub-scope close or `unmount` resumes a stop parked outside the parent's stop only before the parent's stop has begun (C1); a taken-over outside stop of any origin, the child's own system stop included, keeps its `reason` and `next` until the removal run once its operation has settled (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-027 `PluginCommon.scope`, the owning reconcile scope, absent when unowned (L4); a draining outside stop taken over by a sub-scope close or unmount keeps its `reason` and `next` (C4) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
 
 ---
 
 This file specifies the plugin state machine and the values through which it
 is observed: the seven `PluginState`s (`dormant` added by [27](./27-manifest-and-lazy-activation.md)) and their permitted transitions, the
 discriminated-union `PluginSnapshot`, `HostSnapshot`, its revision, the
-`changes` feed and `snapshot()`, the stickiness of `failed`, and the rule that
+`changes` feed and `snapshot`, the stickiness of `failed`, and the rule that
 `missingServiceIds` is kept current. It converts the SPEC.md section "State
 and lifecycle" (its state table, diagram and implicit rules, but not the
 numbered activation and removal rules, which [05 — Activation](./05-activation.md)
@@ -180,12 +180,21 @@ type PluginSnapshot = PluginCommon & (
   | { readonly state: "starting"; readonly activation: number; readonly providerIds: readonly ({ readonly id: string; readonly realm: string; readonly activation: number } | "base")[]; readonly loading: boolean }   // loading: 27
   | { readonly state: "active";   readonly activation: number; readonly providerIds: readonly ({ readonly id: string; readonly realm: string; readonly activation: number } | "base")[]; readonly health: "healthy" | "degraded" | "unknown" }
   | { readonly state: "stopping"; readonly reason: StopReason; readonly next: "waiting" | "starting" | "disabled" | "dormant" | "gone" | "failed"; readonly parked: boolean }
-  | { readonly state: "failed";   readonly failure: { readonly phase: "load" | "build" | "activation" | "runtime" | "cleanup"; readonly message: string; readonly causes?: readonly { readonly message: string; readonly label?: string }[] }; readonly missingServiceIds: readonly ServiceId[] }
+  | { readonly state: "failed";   readonly failure: { readonly phase: "load" | "build" | "activation" | "runtime" | "cleanup"; readonly code: FailureCode; readonly message: string; readonly causes?: readonly { readonly message: string; readonly label?: string }[] }; readonly missingServiceIds: readonly ServiceId[] }
   | { readonly state: "disabled"; readonly reason?: "refused-digest" }   // absent: disabled by an operator (28, BEH-BR-267)
 )
+type FailureCode =
+  | "LoadFailed" | "ManifestMismatch" | "InvalidDefinition"           // phase "load" (27)
+  | "ConfigInvalid" | "KeyMismatch" | "NotProvided"                   // phase "activation" (05, 11)
+  | "BuildFailed" | "BuildTimeout" | "UndeclaredAccess"               // phase "build" (05)
+  | "RuntimeFailed"                                                   // phase "runtime", or "activation" when signalled while `starting` (10)
+  | "CleanupFailed"                                                   // phase "cleanup" (06)
 interface PluginCommon {
   readonly id: string
   readonly realm: string
+  readonly requires: readonly ServiceId[]        // of the definition, in its order; so are the next two
+  readonly optional: readonly ServiceId[]
+  readonly provides: readonly ServiceId[]
   readonly parentId?: { readonly id: string; readonly realm: string }   // the parent, as a record: a child may sit in another realm (17, BEH-BR-147)
   readonly scope?: string        // the reconcile scope that owns the plugin (18, BEH-BR-155); absent when unowned
   readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string }
@@ -214,6 +223,13 @@ REQUIREMENT: `realm` MUST be "default" unless the plugin was installed into
              (18 — Reconciliation and Confluence, BEH-BR-155; CCR-BR-039); `meta` MUST carry the version,
              digest and description of the definition currently registered
              under the ID, and nothing else from it.
+```
+
+```
+REQUIREMENT: `requires`, `optional` and `provides` MUST be the `ServiceId`s of
+             the definition registered under the ID, in every state, so that
+             one snapshot shows which plugin would provide a service that
+             another one misses.
 ```
 
 ```
@@ -331,6 +347,15 @@ REQUIREMENT: Once shutdown has begun, every `stopping` entry MUST show
 ```
 
 ```
+REQUIREMENT: `failure.code` MUST be the host's own classification of the
+             failure, never read from a text that a plugin's author chose,
+             except that "UndeclaredAccess" is recognised by the message of
+             Effect's missing-service defect, which is the only trace of it.
+             `failure.message` is for people and MAY change its wording; it
+             MUST NOT be needed to tell one kind of failure from another.
+```
+
+```
 REQUIREMENT: `failure.message` MUST be a message only. It MUST NOT contain
              configuration values, key objects, fibers or a raw `Cause`; full
              causes stay in the core's diagnostics.
@@ -419,6 +444,17 @@ REQUIREMENT: `auditDegraded` MUST be true exactly while the audit latch of
              wiring fixed at construction (BEH-BR-015).
 ```
 
+```
+REQUIREMENT: `HostSnapshot`, `PluginSnapshot`, `PluginInspection` and
+             `HostEvent` (13 — Observability and Diagnostics) MUST be
+             defined by Effect Schemas from which their types are derived.
+             Each value MUST survive encoding to JSON and decoding.
+```
+
+**Settled here (CCR-BR-047).** The snapshot inside `IdleTimeout`, an error
+that must cross a process boundary, was checked by nothing. An inspector or a
+script that reads a printed snapshot needs the same schema.
+
 Adapters answer "is this service available?" by mapping a key to `key.key` and
 looking it up; they never need the key object from the host. Keeping causes
 and values out of the snapshot is what lets the snapshot be logged, sent to a
@@ -465,7 +501,7 @@ It increases on every change to any snapshot field — including
 `auditDegraded` — because a field that changes without a new revision would
 be invisible to any consumer that compares revisions.
 
-## BEH-BR-030: changes is a gap-free, latest-wins state feed; snapshot() reads the same value
+## BEH-BR-030: changes is a gap-free, latest-wins state feed; snapshot reads the same value
 
 > **Invariant:** [INV-BR-008](../invariants.md#inv-br-008-snapshot-revisions-never-regress)
 > **See:** [ADR-BR-007](../decisions/007-observation-primitives.md)
@@ -474,7 +510,7 @@ be invisible to any consumer that compares revisions.
 
 ```ts
 // illustrative — not type-checked
-snapshot(): Effect.Effect<HostSnapshot>
+readonly snapshot: Effect.Effect<HostSnapshot>
 readonly changes: Stream.Stream<HostSnapshot>   // SubscriptionRef.changes over SubscriptionRef<HostSnapshot>
 ```
 
@@ -494,7 +530,7 @@ REQUIREMENT: A subscriber MUST never receive a snapshot with a lower
 ```
 
 ```
-REQUIREMENT: `changes` MUST end when the host closes. `snapshot()` MUST
+REQUIREMENT: `changes` MUST end when the host closes. `snapshot` MUST
              return the same value `changes` would deliver at that moment.
 ```
 

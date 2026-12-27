@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)<br>0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)<br>0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)<br>0.4 (2026-11-09): BEH-BR-145 `defineRealm` refuses a realm that isolates a host-owned key with `InvalidRealm`, Settled (3); BEH-BR-146 Settled (2) a plugin in an isolating realm may provide a base key (C-02); BEH-BR-152 the outcome of a failing `wrap` on an optional or reactive capture, Settled note (U-06) (CCR-BR-032)<br>0.3 (2026-11-08): BEH-BR-145 `RealmOptions.mandatory`, BEH-BR-151 mandatory interceptions never replaced, composed outside, and applied to `Host.use` (CCR-BR-018); BEH-BR-145 a realm may be retired while empty by `retireRealm` (CCR-BR-019)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)<br>0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)<br>0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)<br>0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)<br>0.4 (2026-11-09): BEH-BR-145 `defineRealm` refuses a realm that isolates a host-owned key with `InvalidRealm`, Settled (3); BEH-BR-146 Settled (2) a plugin in an isolating realm may provide a base key (C-02); BEH-BR-152 the outcome of a failing `wrap` on an optional or reactive capture, Settled note (U-06) (CCR-BR-032)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -203,7 +203,8 @@ realm's scope (CCR-BR-032). The host-owned keys `Bridger.Host` and
 > **Satisfies:** [URS-BR-011](../urs.md#urs-br-011-run-the-same-plugin-once-per-tenant-or-database)
 
 ```ts
-type PluginRef = string | { readonly id: string; readonly realm: string }   // a bare string means "default"
+interface PluginId { readonly id: string; readonly realm: string }
+type PluginRef = string | PluginId   // a bare string means "default"
 
 interface InstallOptions extends OperationOptions {
   readonly realm?: string                          // default: "default"
@@ -218,25 +219,37 @@ REQUIREMENT: A plugin's identity MUST be the pair (id, realm). Installing an
              id already installed in the same realm MUST fail with
              `DuplicatePlugin`; installing it into a different realm MUST be
              allowed. These structured fields of errors, reports and
-             snapshots MUST name a plugin with both strings, as the record
-             `{ readonly id: string; readonly realm: string }` (the shape of
-             `FingerprintQuery.target`) or as `id` and `realm` fields side
-             by side: `WouldDeadlock`, `DrainTimeout` (and its `target`),
-             `CleanupError`, `DuplicateProvider` (`providerId` and
-             `providerRealm`), `DependencyCycle.path`, the entries of
+             snapshots MUST name a plugin with both strings. A value that is
+             about one plugin (its snapshot entry, its inspection, an error
+             of a call on it) has `id` and `realm` fields; every reference
+             to a plugin is the record `PluginId`, one shape in the whole
+             package (CCR-BR-047): `WouldDeadlock`, `DrainTimeout` (and its `target`),
+             `CleanupError`, `DuplicateProvider.provider`,
+             `HostEvent.plugin`, `PluginHandle.plugin`,
+             `DependencyCycle.path`, the entries of
              `CloseReport` and `ReconcileReport`,
              `PluginSnapshot.providerIds` and the `TestHost`'s
              `PendingStep.waiter` (CCR-BR-037); a field added later that
              names a plugin other than the call's own target MUST do the
              same.
-             Only where one string is required — the entries of
              `@bridger/core/HeldPlugins` and
-             `@bridger/core/CurrentTransition`, and a key of a map or
-             record — MUST the host use the canonical key
-             `JSON.stringify([realm, id])`, with the default realm
-             spelled "default" (09 — Leases, BEH-BR-088), never the bare id
+             `@bridger/core/CurrentTransition` hold `PluginId`s.
+             Only where one string is required — a key of a record, of a
+             JavaScript `Map` or of stored data — MUST the canonical key
+             `JSON.stringify([realm, id])` be used, with the default realm
+             spelled "default", never the bare id
              nor a separator join, since neither a realm id nor a plugin id
              has a grammar that would keep a separator out (CCR-BR-036).
+```
+
+```
+REQUIREMENT: An interface of a behaviour not yet implemented that names a
+             plugin by `pluginId` beside `realm` — `ActivePlugin` (13),
+             `EntryOwner` (19), the `consumer` of `Interception.wrap`,
+             `DeclaredContribution` (27), the owners of 28 and 31, the steps
+             of 21 — or by an id beside an optional realm, as
+             `IncompatibleContract` (26) does, MUST change to a `PluginId` in the step that implements
+             it, together with the companions that read it (CCR-BR-047).
 ```
 
 ```

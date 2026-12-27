@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)<br>0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)<br>0.4 (2026-11-08): generic `install` overload takes the branded `Plugin`; `UnknownRealm` at the linearization point after a retirement (CCR-BR-022)<br>0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)<br>0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)<br>0.4 (2026-11-08): generic `install` overload takes the branded `Plugin`; `UnknownRealm` at the linearization point after a retirement (CCR-BR-022)<br>0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -29,7 +29,7 @@ BEH-BR-017–024 and uses all eight.
 
 Source: `packages/core/src/Host.ts` and `packages/core/src/Resolver.ts`, for
 the realm "default" only, with the options `config` and `disabled` and the
-handle members `id`, `realm`, `state` and `awaitActive`.
+handle members `plugin`, `state` and `awaitActive`.
 
 `install` is a mutating operation. Like every such operation it is attributed,
 gated and audited as specified in
@@ -93,7 +93,7 @@ REQUIREMENT: The host MUST emit a `plugin-installed` event for every
 The caller does not order providers. Installing `audit` before `logger`
 records `audit` as `waiting`; installing `logger` then starts both, provider
 first ([05 — Activation](./05-activation.md)). Completing on publication of
-the snapshot rather than on build means a caller who reads `snapshot()` right
+the snapshot rather than on build means a caller who reads `snapshot` right
 after `install` returns always sees the plugin, and a caller who wants the
 build outcome asks the handle (BEH-BR-024).
 
@@ -118,12 +118,11 @@ type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | Inva
 // UnknownRealm is also raised at the linearization point when the realm was retired after
 // validation (08 — Operation Legality, BEH-BR-065; 33 — Realm Families, BEH-BR-335).
 
-class DuplicatePlugin   extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", { id: Schema.String }) {}
+class DuplicatePlugin   extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", PluginId.fields) {}
 class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("DuplicateProvider",
-  { serviceId: Schema.String, providerId: Schema.String,               // providerId: plugin ID or "base"
-    providerRealm: Schema.optional(Schema.String) }) {}                // the provider's realm; absent for "base"
+  { serviceId: Schema.String, provider: Schema.Union([PluginId, Schema.Literal("base")]) }) {}
 class DependencyCycle   extends Schema.TaggedError<DependencyCycle>()("DependencyCycle",
-  { path: Schema.Array(Schema.Struct({ id: Schema.String, realm: Schema.String })) }) {}   // plugins, as { id, realm }
+  { path: Schema.Array(PluginId) }) {}
 class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition",
   { id: Schema.String, reason: Schema.String }) {}
 class UnknownRealm      extends Schema.TaggedError<UnknownRealm>()("UnknownRealm", { id: Schema.String }) {}
@@ -208,12 +207,11 @@ record.
 
 ```
 REQUIREMENT: `install` MUST fail with `DuplicateProvider { serviceId,
-             providerId, providerRealm? }` when a key in `provides` is
+             provider }` when a key in `provides` is
              already provided in the plugin's resolution scope by the base
-             services (`providerId` "base", no `providerRealm`) or by an
+             services (`provider` "base") or by an
              installed plugin in any state other than `disabled`
-             (`providerId` that plugin's ID, `providerRealm` its realm;
-             CCR-BR-037). For a
+             (`provider` that plugin's `PluginId`; CCR-BR-047). For a
              lazy definition the keys are read from its manifest
              (27 — Manifest and Lazy Activation, BEH-BR-242).
 ```
@@ -397,8 +395,7 @@ disabled plugin holds none.
 ```ts
 // illustrative — not type-checked
 interface PluginHandle {
-  readonly id: string
-  readonly realm: string
+  readonly plugin: PluginId                                      // the name, for the host's own operations
   readonly state: Effect.Effect<PluginState | "uninstalled">     // "uninstalled" once this installation ends
   readonly changes: Stream.Stream<PluginSnapshot>                // this plugin's entries from Host.changes
   readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) =>
@@ -436,11 +433,12 @@ REQUIREMENT: `changes` MUST emit the installation's current entry first and
 ```
 REQUIREMENT: `awaitActive` MUST:
              - succeed when the plugin is or becomes `active`;
-             - fail fast with `ActivationFailed { id, phase, message }` when
+             - fail fast with `ActivationFailed { id, realm, phase, code,
+                 message }`, the plugin's `failure` (04, BEH-BR-027), when
                the plugin is or becomes `failed`;
-             - fail with `PluginRemoved { id }` when the installation ends,
+             - fail with `PluginRemoved { id, realm }` when the installation ends,
                or its definition is replaced, before it becomes `active`;
-             - fail with `WaitTimeout { id, timeout }` when `timeout` passes.
+             - fail with `WaitTimeout { id, realm, timeout }` when `timeout` passes.
              Without `timeout` it MUST NOT time out while the plugin is
              `waiting` or `disabled`.
 ```
@@ -468,6 +466,10 @@ installed, and resolving on a different definition's activation would tell it
 something untrue.
 (4) A `disabled` plugin is treated like a `waiting` one: `awaitActive` keeps
 waiting (bounded only by `timeout`), since `enable` may follow.
+(5) A handle carries its plugin's name as `plugin` and not as fields of its
+own (CCR-BR-047). With `id` and `realm` on it, a handle was accepted wherever
+a `PluginRef` is: `host.remove(handle)` compiled, and would have acted on a
+later plugin of the same ID, which `handle.remove()` never does.
 
 ---
 

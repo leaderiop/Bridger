@@ -30,6 +30,7 @@ export interface Registration {
   readonly def: Plugin.Any
   readonly override?: { readonly raw: unknown }
   status: Status
+  lastBuildMs?: number
 }
 
 export interface Provider {
@@ -87,12 +88,12 @@ const cycleThrough = (registry: Registry, def: Plugin.Any): ReadonlyArray<string
 export const checkInstall = (registry: Registry, def: Plugin.Any, disabled: boolean): InstallError | undefined => {
   const invalid = checkDefinition(def)
   if (invalid) return invalid
-  if (registry.plugins.has(def.id)) return new DuplicatePlugin({ id: def.id })
+  if (registry.plugins.has(def.id)) return new DuplicatePlugin({ id: def.id, realm: REALM })
   if (disabled) return undefined
   for (const { key: serviceId } of def.provides) {
-    if (registry.base.mapUnsafe.has(serviceId)) return new DuplicateProvider({ serviceId, providerId: "base" })
+    if (registry.base.mapUnsafe.has(serviceId)) return new DuplicateProvider({ serviceId, provider: "base" })
     const holder = holderOf(registry, serviceId)
-    if (holder) return new DuplicateProvider({ serviceId, providerId: holder.id, providerRealm: REALM })
+    if (holder) return new DuplicateProvider({ serviceId, provider: { id: holder.id, realm: REALM } })
   }
   const cycle = cycleThrough(registry, def)
   return cycle && new DependencyCycle({ path: cycle.map((id) => ({ id, realm: REALM })) })
