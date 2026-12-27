@@ -244,7 +244,8 @@ describe("D: second round", () => {
     await run(Effect.gen(function* () { const f = yield* Effect.forkChild(d.flush("ada")); yield* Effect.sleep(5); yield* Fiber.interrupt(f) })); expect(await run(d.entries("ada"))).toMatchObject([{ state: "waiting", attempts: 0 }]); await run(d.flush("ada"))
   })
   it("D32 50,000 entries, most of them decided", async () => {
-    const d = desk((e) => Effect.succeed(ok(e))), N = 50_000, ins = d.db.prepare("insert into request(id,rev,actor,body) values(?,?,?,?)"); d.db.exec("begin")
+    // In memory: this measures scale, not durability, and 5,000 sends committed to a busy disk time out.
+    const d = desk((e) => Effect.succeed(ok(e)), ":memory:"), N = 50_000, ins = d.db.prepare("insert into request(id,rev,actor,body) values(?,?,?,?)"); d.db.exec("begin")
     for (let i = 0; i < N; i++) { const id = "e" + i, w = i >= N - 5000; ins.run(id, 1, "ada", JSON.stringify({ requestId: id, revision: 1, actorId: "ada", envelope: envelope(id, 1), state: w ? "waiting" : "refused", attempts: 0, ...(w ? {} : { generation: "g1" }) })) } d.db.exec("commit")
     let t = performance.now(); await run(d.flush("ada")); const a = performance.now() - t; t = performance.now(); await run(d.flush("ada")); console.log("D32 5000 sends ms", a | 0, "idle flush ms", (performance.now() - t) | 0)
     expect((await run(d.entries("ada"))).filter((e) => e.state === "waiting")).toHaveLength(0)
