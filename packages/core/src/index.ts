@@ -1,2 +1,5 @@
-// `@bridger/core`: nothing is implemented yet. P1 of references/core/roadmap.md comes first.
-export {}
+export * as Bridger from "./Bridger.js"
+export type { BridgerOptions, HostShape as Host, HostSnapshot } from "./Bridger.js"
+export { InvalidDefinition } from "./Errors.js"
+export { IdGenerator } from "./IdGenerator.js"
+export * as Plugin from "./Plugin.js"

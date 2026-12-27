@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-24                                               |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-212 `HostControlsData`, `HostControls` without `closed`, the data-only projection a serialized report embeds (for the GxP companion's and the kit's reports, G1); BEH-BR-212 and BEH-BR-213 a terminal, `rejected` or system record lost in the close flush, numbered or not, sets `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-11): BEH-BR-212 `HostControls.closed` and `CloseTail`, `auditPosition.lastNumbered`, Settled note (C3, C5); BEH-BR-213 limits restated with `CloseTail` (C5); BEH-BR-210 the ephemeral realm segment is checked, never altered (C7) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-213 a record mid-retry when the host closes holds its number and leaves no gap, rather than "was never numbered" (CL7); a record unwritten at close is signalled by the error log and `auditPosition`, not `CloseReport.auditDegraded` (C5) (CCR-BR-036)<br>0.7 (2026-11-10): The GxP companion is cited as a Draft, not as specified later (C20) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
+> | Change History | 0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-212 `HostControlsData`, `HostControls` without `closed`, the data-only projection a serialized report embeds (for the GxP companion's and the kit's reports, G1); BEH-BR-212 and BEH-BR-213 a terminal, `rejected` or system record lost in the close flush, numbered or not, sets `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-11): BEH-BR-212 `HostControls.closed` and `CloseTail`, `auditPosition.lastNumbered`, Settled note (C3, C5); BEH-BR-213 limits restated with `CloseTail` (C5); BEH-BR-210 the ephemeral realm segment is checked, never altered (C7) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-213 a record mid-retry when the host closes holds its number and leaves no gap, rather than "was never numbered" (CL7); a record unwritten at close is signalled by the error log and `auditPosition`, not `CloseReport.auditDegraded` (C5) (CCR-BR-036)<br>0.7 (2026-11-10): The GxP companion is cited as a Draft, not as specified later (C20) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
 
 ---
 
@@ -36,7 +36,7 @@ file owns BEH-BR-209–216 and uses all eight.
 > obligations belong to the consumer, or to the `@bridger/gxp` companion where
 > adopted, specified as a Draft in [`references/gxp/`](../../gxp/README.md).
 
-Planned source: `packages/core/src/IdGenerator.ts` and
+Source: `packages/core/src/IdGenerator.ts`; planned:
 `packages/core/src/verifyAuditSequence.ts` *(Planned)*. The writer that
 assigns `auditSeq` is [BEH-BR-202](./23-audit-sink-and-record.md) in
 23 — Audit Sink and Record.

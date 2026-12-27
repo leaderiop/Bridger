@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-PROC-02                                              |
-> | Revision       | 0.11                                                          |
+> | Revision       | 0.12                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Process Specification                                        |
-> | Change History | 0.11 (2026-12-27): Rows 1 to 5 and 7 of the merge gate are runnable (CCR-BR-044)<br>0.10 (2026-11-22): gate D6 also runs the invariant, history and risk-row checks (improvement report 07, R6)<br>0.9 (2026-11-22): documentation gate D6, `verify-spec.sh`, and the per-change checklist items 6 and 7 (improvement report 07, R2, R3, R5)<br>0.8 (2026-11-22): documentation gate D5, `verify-cli.sh` (improvement report 05, R10)<br>0.7 (2026-11-22): documentation gate D4, `verify-errors.sh` (improvement report 05, R3)<br>0.6 (2026-11-22): documentation gate D3, `doc-typecheck.sh` (improvement report 05, R2)<br>0.5 (2026-11-22): documentation gate D2, `verify-events.sh` (improvement report 04, R2)<br>0.4 (2026-11-10): Merge gate: the pack-and-install row moves to row 8, before the acceptance scenarios (now row 9) that import the packed package, rows 9–12 renumbered (Low); row 13 runs the acceptance scenarios against packed mutants (C16) (CCR-BR-035)<br>0.3 (2026-11-10): Merge gate row 8 runs the acceptance scenarios against the packed package (C25) (CCR-BR-034)<br>0.2 (2026-10-03): What `implementation: partial` changes, as the script implements it (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.12 (2026-12-27): `pnpm check` runs through Turborepo; row 6 runnable (CCR-BR-045)<br>0.11 (2026-12-27): Rows 1 to 5 and 7 of the merge gate are runnable (CCR-BR-044)<br>0.10 (2026-11-22): gate D6 also runs the invariant, history and risk-row checks (improvement report 07, R6)<br>0.9 (2026-11-22): documentation gate D6, `verify-spec.sh`, and the per-change checklist items 6 and 7 (improvement report 07, R2, R3, R5)<br>0.8 (2026-11-22): documentation gate D5, `verify-cli.sh` (improvement report 05, R10)<br>0.7 (2026-11-22): documentation gate D4, `verify-errors.sh` (improvement report 05, R3)<br>0.6 (2026-11-22): documentation gate D3, `doc-typecheck.sh` (improvement report 05, R2)<br>0.5 (2026-11-22): documentation gate D2, `verify-events.sh` (improvement report 04, R2)<br>0.4 (2026-11-10): Merge gate: the pack-and-install row moves to row 8, before the acceptance scenarios (now row 9) that import the packed package, rows 9–12 renumbered (Low); row 13 runs the acceptance scenarios against packed mutants (C16) (CCR-BR-035)<br>0.3 (2026-11-10): Merge gate row 8 runs the acceptance scenarios against the packed package (C25) (CCR-BR-034)<br>0.2 (2026-10-03): What `implementation: partial` changes, as the script implements it (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 _Previous: [Requirement Identifier Scheme](./requirement-id-scheme.md)_
 
@@ -40,10 +40,13 @@ whether the library — which does not exist yet — would behave as written.
 
 ## Merge gate (partly runnable)
 
-`pnpm check` runs the rows marked *Runnable*, in order. The others wait for
+`pnpm check` runs the rows marked *Runnable*, in parallel, through Turborepo.
+A row whose inputs did not change since it last passed is replayed from the
+cache (`turbo.json` lists each row's inputs); a release runs
+`pnpm check --force`, which uses no cached result. The other rows wait for
 the code they check; each row's command is fixed now so that the gate is
-decided before the code that must pass it. `packages/core` exports nothing
-yet, so a pass says the toolchain works and nothing about the library.
+decided before the code that must pass it. `packages/core` implements part of
+behaviours 01 and 02, and a pass speaks for that part only.
 
 | # | Command | Gate | Status |
 | - | ------- | ---- | ------ |
@@ -52,7 +55,7 @@ yet, so a pass says the toolchain works and nothing about the library.
 | 3 | `oxlint` | Lint clean | Runnable |
 | 4 | `node scripts/check-house-style.mjs` | House rules, including no ambient `Date.now()`, `performance.now()` or `crypto.randomUUID()` in core ([INV-BR-024](../invariants.md#inv-br-024-time-and-identifiers-come-only-from-services)) | Runnable |
 | 5 | `madge --circular --extensions ts packages/*/src` | No circular imports | Runnable |
-| 6 | `tstyche` | Type-level tests (`*.tst.ts`), including undeclared-dependency compile errors and event-key mismatches | Not yet runnable |
+| 6 | `tstyche` | Type-level tests (`*.tst.ts`), including undeclared-dependency compile errors and event-key mismatches | Runnable |
 | 7 | `vitest run --coverage` | Tests pass; coverage ≥ 95% on `packages/core` ([NFR-BR-003](../urs.md#nfr-br-003-coverage)) | Runnable |
 | 8 | `node scripts/check-package-install.mjs` | Packed packages install, resolve and run a smoke host | Not yet runnable |
 | 9 | `pnpm --filter @bridger/features test` | Acceptance scenarios `REQ-BR-NNN` pass, importing the packed package by name from the clean install of row 8 ([validation plan](../gxp/04-validation-plan.md) §5.2) | Not yet runnable |

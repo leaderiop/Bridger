@@ -1,0 +1,47 @@
+// BEH-BR-001, 002: what the compiler must refuse. A build may need only what `requires` declares.
+import { Context, Effect, Layer, Schema } from "effect"
+import { expect, test } from "tstyche"
+import { Plugin } from "../../src/index.js"
+
+class Db extends Context.Service<Db, { readonly url: string }>()("types/Db") {}
+class Mailer extends Context.Service<Mailer, { readonly send: Effect.Effect<void> }>()("types/Mailer") {}
+
+const mailer = Layer.effect(Mailer, Effect.as(Db, { send: Effect.void }))
+const empty = Layer.effectDiscard(Effect.void)
+const Settings = Schema.Struct({ port: Schema.Number })
+
+test("key lists are inferred as tuples, and an empty list needs no build output", () => {
+  const plugin = Plugin.define({ id: "mailer", requires: [Db], provides: [Mailer], build: mailer })
+  expect(plugin.requires).type.toBe<readonly [typeof Db]>()
+  expect<Plugin.IdentifiersOf<[]>>().type.toBe<never>()
+  expect(Plugin.define).type.toBeCallableWith({ id: "empty", requires: [], provides: [], build: empty })
+})
+
+test("an undeclared requirement and a missing provision are refused", () => {
+  expect(Plugin.define).type.not.toBeCallableWith({ id: "mailer", requires: [], provides: [Mailer], build: mailer })
+  expect(Plugin.define).type.not.toBeCallableWith({ id: "mailer", requires: [], provides: [Mailer], build: empty })
+})
+
+test("a build reads the runtime and the configuration type the schema decodes to", () => {
+  const reads = <C>() => Layer.effectDiscard(Effect.andThen(Plugin.Runtime, Plugin.Config<C>()))
+  expect(Plugin.define).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["port"], build: reads<{ readonly port: number }>() })
+  expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, build: reads<{ readonly port: string }>() })
+  expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], build: reads<{ readonly port: number }>() })
+  expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["host"], build: empty })
+})
+
+test("Plugin.Any takes every defined plugin and no plain literal", () => {
+  const literal = { id: "empty", requires: [], provides: [], build: empty } as const
+  expect(Plugin.define(literal)).type.toBeAssignableTo<Plugin.Any>()
+  expect(Plugin.define({ id: "mailer", requires: [Db], provides: [Mailer], config: Settings, build: mailer })).type.toBeAssignableTo<Plugin.Any>()
+  expect(literal).type.not.toBeAssignableTo<Plugin.Any>()
+})
+
+test("fromEffect keeps the requirements of its Effect, without the scope", () => {
+  const build = Plugin.fromEffect(Effect.gen(function* () {
+    yield* Effect.scope
+    yield* Db
+    return Context.make(Mailer, { send: Effect.void })
+  }))
+  expect(build).type.toBe<Layer.Layer<Mailer, never, Db>>()
+})
