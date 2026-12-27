@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.30 (2026-11-10): CCR-BR-035 registered (phase 4 of the specification audit: the round-3 findings of 2026-11-10, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-035)
 - 0.29 (2026-11-10): CCR-BR-034 registered (phase 3 of the specification audit: the round-2 findings of 2026-11-09, core side, and the companion records of the round); CCR register rows CCR-BR-017 to CCR-BR-019 put in ascending order; CCR-BR-034 follow-ups for C22 and C23 recorded (CCR-BR-034)
 - 0.28 (2026-11-09): CCR-BR-033 registered (remaining core findings of the specification audit: unique identifiers, handoff under supersession, realm readiness, plan tags, local contracts; core side of requests M-01, M-02, F-07 and the data-plane local contract); CCR-BR-032's impact list corrected (INV-BR-020: verification and related only); CCR-BR-033 extended with the independent reviews' fixes (CCR-BR-033)
 - 0.27 (2026-11-09): CCR-BR-032 registered (phase 2 of the specification audit, core: host interface single source, realms and base keys, shutdown destination and final snapshot, lifecycle exceptions and checks) (CCR-BR-032)
@@ -117,6 +118,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.20 (2026-11-08): Round 2 core fixes: prototype third pass recorded (340 tests in 32 files, 14 of 14 mutations caught); CCR-BR-030 row (CCR-BR-030)
 - 0.19 (2026-11-08): Round 2 core fixes: prototype second pass recorded (every check 59–111 with a passing test, 25 only partly); CCR-BR-029 row (CCR-BR-029)
 - 0.18 (2026-11-08): Round 2 core fixes: P7 prototype pass recorded (partial coverage of checks 59–111, evidences no requirement); CCR-BR-028 row (CCR-BR-028)
 - 0.17 (2026-11-08): Round 2 companion revisions on B1 and B4–B7; step B8 (event-store, sequence, keyring); CCR-BR-027 in the round 2 core fixes table (CCR-BR-027)

@@ -1,0 +1,26 @@
+{
+  "name": "bridger-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.26.1",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "typecheck": "tsc -b tsconfig.json && tsc -p tsconfig.test.json",
+    "lint": "oxlint && node scripts/check-house-style.mjs",
+    "circular": "madge --circular --extensions ts packages/*/src",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "spec:verify": "bash references/core/scripts/verify-traceability.sh --strict",
+    "check": "pnpm typecheck && pnpm lint && pnpm circular && pnpm coverage && pnpm spec:verify"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.2.1",
+    "@types/node": "^22.12.0",
+    "@vitest/coverage-v8": "5.1.0",
+    "effect": "4.2.1",
+    "madge": "^8.0.0",
+    "oxlint": "^1.92.0",
+    "typescript": "^5.9.0",
+    "vitest": "5.1.0"
+  }
+}

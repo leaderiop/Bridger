@@ -1,0 +1,12 @@
+{
+  "name": "@bridger/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bridger host core. Specified in references/core; nothing is implemented yet.",
+  "sideEffects": false,
+  "exports": { ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" } },
+  "files": ["lib"],
+  "peerDependencies": { "effect": "^4.2.1" },
+  "devDependencies": { "effect": "4.2.1" }
+}
