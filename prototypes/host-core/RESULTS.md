@@ -36,6 +36,11 @@ seeded runs of three computers, one on an older version, over a channel that los
 request decided once and the same answer on both sides. Removing any one of 34 safeguards makes a test fail. Not modelled: the full
 dispatcher of command 02 (a small gate and handler stand in), a real network between the two sides, two authority processes, a power cut.
 
+**Updates at the next start (2026-12-27, CCR-LD-013).** `src/updates.ts` prototypes BEH-LD-073–076 with real files, SQLite data and
+releases started in real processes. Every operation that changes the disk is failed in turn, with all after it, while preparing, switching
+and going back; the next start always had one whole release and all the work. Removing any one of 34 safeguards makes a test fail. Run on
+macOS with Node 26.13 only. Not modelled: a real power cut, Windows and Linux, a full disk, the installer that replaces the runtime.
+
 **Entry condition for `packages/core`.** The property suites of report 07 (`test/pbt/`) run through the `TestHost`
 interface; the real package runs the same suites against its own host and any difference is a finding.
 

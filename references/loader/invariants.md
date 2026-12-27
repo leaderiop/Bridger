@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-INV                                               |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.9 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.8 (2026-11-11): INV-LD-005: the withdrawn catalog acceptance is kept, so no run judges its digest "verification-unknown" (L2) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.7 (2026-11-11): INV-LD-005: the scope's plugins are those core reports owned by it (`PluginSnapshot.scope`), and a catalog withdrawal is never acted on under the revocation actor (L1, L4) (SPEC-AUDIT-07) (CCR-LD-010)<br>0.6 (2026-11-11): INV-LD-005: a revocation's only actions are the removals of the dropped entries, by `Host.remove`, never a reconcile (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.5 (2026-11-11): INV-LD-004: the `RevokedDigests` view serves the refusal list and the remote boundary, and the kill switch and gate agree with it on the same inputs — agreement, not one computation (PL16); INV-LD-005: a revocation reconcile keeps every entry still installed as its last completed action left it, whatever its pending status (H8) (SPEC-AUDIT-05) (CCR-LD-008)<br>0.4 (2026-11-09): INV-LD-009 (no package is evaluated in the host's process without an accepted first-party statement); INV-LD-001 and INV-LD-004 cite file 09 (specification audit F-06, M-06); INV-LD-009 guest wording (independent review) (CCR-LD-004)<br>0.3 (2026-11-08): INV-LD-007 (a data pack is never evaluated) and INV-LD-008 (a signature counts only for its statement type) (round 2: recheck items 11, 12) (CCR-LD-003)<br>0.2 (2026-11-08): INV-LD-003 covers lazy definitions built with `Plugin.lazy`'s `digest` and proxies stamped by `stampRemote`; INV-LD-005 states the two actors of the kill switch (CCR-LD-002)<br>0.1 (2026-11-08): Initial draft (CCR-LD-001)                 |
+> | Change History | 0.10 (2026-12-27): INV-LD-010 (CCR-LD-013)<br>0.9 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.8 (2026-11-11): INV-LD-005: the withdrawn catalog acceptance is kept, so no run judges its digest "verification-unknown" (L2) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.7 (2026-11-11): INV-LD-005: the scope's plugins are those core reports owned by it (`PluginSnapshot.scope`), and a catalog withdrawal is never acted on under the revocation actor (L1, L4) (SPEC-AUDIT-07) (CCR-LD-010)<br>0.6 (2026-11-11): INV-LD-005: a revocation's only actions are the removals of the dropped entries, by `Host.remove`, never a reconcile (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.5 (2026-11-11): INV-LD-004: the `RevokedDigests` view serves the refusal list and the remote boundary, and the kill switch and gate agree with it on the same inputs — agreement, not one computation (PL16); INV-LD-005: a revocation reconcile keeps every entry still installed as its last completed action left it, whatever its pending status (H8) (SPEC-AUDIT-05) (CCR-LD-008)<br>0.4 (2026-11-09): INV-LD-009 (no package is evaluated in the host's process without an accepted first-party statement); INV-LD-001 and INV-LD-004 cite file 09 (specification audit F-06, M-06); INV-LD-009 guest wording (independent review) (CCR-LD-004)<br>0.3 (2026-11-08): INV-LD-007 (a data pack is never evaluated) and INV-LD-008 (a signature counts only for its statement type) (round 2: recheck items 11, 12) (CCR-LD-003)<br>0.2 (2026-11-08): INV-LD-003 covers lazy definitions built with `Plugin.lazy`'s `digest` and proxies stamped by `stampRemote`; INV-LD-005 states the two actors of the kill switch (CCR-LD-002)<br>0.1 (2026-11-08): Initial draft (CCR-LD-001)                 |
 
 ---
 
@@ -322,4 +322,34 @@ scope: Planned only, so no prototype code or test checks it that in-process eval
 evidence: none
 status: Planned
 unchecked: The whole claim has no check cited as evidence, covering load and lazy load, absent, unsatisfied and revoked first-party statements, and the fetchVerified guest-only path.
+```
+
+## INV-LD-010: An update never costs a person their work
+
+After any start that answers a release, the data is either what a confirmed
+release left, or the copy made at the last switch. Once a release is confirmed,
+no start brings back earlier data or an earlier release. An interruption at any
+moment of preparing, switching or going back leaves a state from which the next
+start answers one whole release with that data.
+
+**Source**: `packages/loader/src/Updates.ts` *(Planned)*.
+
+**Implication**: it holds for work done after `confirm`, for data inside the
+`data` folder, and as far as the disk keeps what it was told to flush.
+
+**Verification** *(Planned)*: an interruption at every operation that changes
+the disk (acceptance check 31).
+
+**Related**: [BEH-LD-074](behaviors/10-updates-at-the-next-start.md), [BEH-LD-075](behaviors/10-updates-at-the-next-start.md), [BEH-LD-076](behaviors/10-updates-at-the-next-start.md), [ADR-LD-009](decisions/009-a-release-changes-between-two-starts.md).
+
+**Check**:
+
+```yaml
+predicate: none
+scope: The cited updates.test.ts fails every disk operation in turn, and all after it, while preparing, switching and going back, leaving half a copy behind, then starts again and compares the release and the database.
+evidence:
+  - prototypes/host-core/src/updates.ts
+  - prototypes/host-core/test/updates.test.ts
+status: Tested
+unchecked: The interruption is simulated inside one process, not a real power cut; Windows and Linux file systems, large data folders and a full disk are not run.
 ```

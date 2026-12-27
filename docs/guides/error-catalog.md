@@ -1566,6 +1566,22 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Example.** The supplier's server accepts an order and the connection drops before its answer.
 - **Fix.** Ask the far end what it recorded before sending again, or use an idempotency key it honours.
 
+### UpdateRefused
+
+*error* · origin: loader/10 · raised by: updates at the next start, `prepare`
+
+- **Cause.** The release was not kept (`reason`: "malformed", "signature", "revoked", "not-newer", "failed-before" or "trial"; `detail`); the running release and its data are untouched (BEH-LD-074).
+- **Example.** A release whose database change fails on a copy of the customer's data.
+- **Fix.** Publish a corrected release under a higher version, signed for the statement type "release".
+
+### StartRefused
+
+*error* · origin: loader/10 · raised by: updates at the next start, when the application starts
+
+- **Cause.** Nothing may be started (`reason`): "already-running", another copy holds the data; "no-release", none was installed; "damaged", the release or the copy of the data is not what was kept (BEH-LD-075).
+- **Example.** A person opens the application twice.
+- **Fix.** Use the copy already open, or install the same release again; the data is left as it is.
+
 ### RemoteBudgetExceeded
 
 *error* · origin: remote/09 · raised by: calls through a link

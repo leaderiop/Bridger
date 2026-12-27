@@ -35,7 +35,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-GX | 17 | 179 |
 | BEH-KR | 5 | 24 |
 | BEH-KT | 24 | 45 |
-| BEH-LD | 20 | 71 |
+| BEH-LD | 23 | 77 |
 | BEH-MC | 0 | 26 |
 | BEH-RM | 24 | 66 |
 | BEH-SQ | 1 | 20 |
@@ -50,7 +50,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | INV-GX | 1 | 16 |
 | INV-KR | 2 | 5 |
 | INV-KT | 3 | 7 |
-| INV-LD | 2 | 9 |
+| INV-LD | 3 | 10 |
 | INV-MC | 0 | 7 |
 | INV-RM | 3 | 12 |
 | INV-SQ | 0 | 5 |
@@ -220,7 +220,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-085 | Tested | src/errors.ts:24 | test/leases.test.ts:10 “check 2 / BEH-BR-085, 086: removal waits for a lease, fails with DrainTimeout, succeeds with force” |
 | BEH-BR-086 | Prototyped | src/host.ts:1667 | — |
 | BEH-BR-087 | Tested | — | test/leases.test.ts:62 “BEH-BR-087: a per-call timeout interrupts the callback and fails with LeaseTimeout” |
-| BEH-BR-088 | Tested | src/errors.catalog.ts:110 | test/leases.test.ts:29 “check 3 / BEH-BR-088: a callback that removes its own provider fails at once with WouldDeadlock” |
+| BEH-BR-088 | Tested | src/errors.catalog.ts:112 | test/leases.test.ts:29 “check 3 / BEH-BR-088: a callback that removes its own provider fails at once with WouldDeadlock” |
 | BEH-BR-089 | Prototyped | src/host.ts:966 | — |
 | BEH-BR-090 | Tested | src/host.ts:1399 | test/p2.test.ts:71 “check 5 / BEH-BR-090, 094, 096: a failing background fiber stops dependents first and ends failed(runtime), sticky until retry” |
 | BEH-BR-091 | Tested | src/host.ts:315 | test/p2.test.ts:131 “BEH-BR-091: a failure reported during the build fails the activation and publishes nothing” |
@@ -553,7 +553,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-DB-045 | Specified | — | — |
 | BEH-DB-046 | Specified | — | — |
 | BEH-DB-047 | Specified | — | — |
-| BEH-DB-048 | Prototyped | src/errors.catalog.ts:99 | — |
+| BEH-DB-048 | Prototyped | src/errors.catalog.ts:100 | — |
 | BEH-DB-049 | Specified | — | — |
 | BEH-DB-050 | Specified | — | — |
 | BEH-DB-051 | Specified | — | — |
@@ -990,13 +990,19 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-LD-062 | Specified | — | — |
 | BEH-LD-063 | Specified | — | — |
 | BEH-LD-064 | Specified | — | — |
-| BEH-LD-065 | Prototyped | src/errors.catalog.ts:98 | — |
+| BEH-LD-065 | Prototyped | src/errors.catalog.ts:99 | — |
 | BEH-LD-066 | Specified | — | — |
 | BEH-LD-067 | Specified | — | — |
 | BEH-LD-068 | Prototyped | src/kit-release.ts:69 | — |
 | BEH-LD-069 | Specified | — | — |
 | BEH-LD-070 | Specified | — | — |
 | BEH-LD-071 | Specified | — | — |
+| BEH-LD-073 | Tested | src/updates.ts:1 | test/updates.test.ts:1 |
+| BEH-LD-074 | Prototyped | src/errors.catalog.ts:110 | — |
+| BEH-LD-075 | Tested | src/errors.catalog.ts:98 | test/updates.test.ts:97 “a copy of the data that fails says nothing against the release” |
+| BEH-LD-076 | Specified | — | — |
+| BEH-LD-077 | Specified | — | — |
+| BEH-LD-078 | Specified | — | — |
 | BEH-MC-001 | Specified | — | — |
 | BEH-MC-002 | Specified | — | — |
 | BEH-MC-003 | Specified | — | — |
@@ -1258,6 +1264,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | INV-LD-007 | Specified | — | — |
 | INV-LD-008 | Specified | — | — |
 | INV-LD-009 | Specified | — | — |
+| INV-LD-010 | Tested | src/updates.ts:1 | test/updates.test.ts:1 |
 | INV-MC-001 | Specified | — | — |
 | INV-MC-002 | Specified | — | — |
 | INV-MC-003 | Specified | — | — |

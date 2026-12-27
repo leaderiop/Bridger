@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-OVW                                               |
-> | Revision       | 0.10                                                          |
+> | Revision       | 0.11                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.10 (2026-11-11): `AcceptedDigests` row: the catalog activation withdraws its acceptances when it ends (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.9 (2026-11-11): `AcceptedDigests` row: withdrawn catalog acceptances, load-only `markNotCurrent`, loader pins kept on stop, principal and `Loader.layer` sources; kill-switch row: run ids unique across restarts (L1, L2, L3, L4, PL13) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.8 (2026-11-11): `AcceptedDigests.pinnedFrom` and per-plugin federation sources; `LoaderGate` admits import proxies' digests; the example passes `maxDroppedPerRun` (H2, PL7, L2) (SPEC-AUDIT-07); follow-up: per-loader pinned sources, cleared on stop, the example exempting the default loader id "@bridger/loader"; the kill switch removes only its scope's plugins and reports the others (SPEC-AUDIT-07 residual); second follow-up: acceptances carry their loader's source and `markNotCurrent(source)` marks only that source's; sources keyed by `JSON.stringify([realm, id])` (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.7 (2026-11-11): `AcceptedDigests` row names `setPinned` (keyed by source) and `pinned` (their union) (L2); the example passes the gate's `maxAge` (L4); kill switch row: revocation removals through `Host.remove` (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.6 (2026-11-11): `RevokedDigests` row says agreement on the same inputs, not one view read by every consumer (PL16); `Loader.pinnedDigests`; `AcceptedDigests` operations; `DataPacks.layer` and `DataPacksOptions` (PL22); errors list adds `RevocationStoreFailed` and `SignatureInvalid` (PL21) (SPEC-AUDIT-05) (CCR-LD-008)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ld-ovw) |
+> | Change History | 0.11 (2026-12-27): `Updates` (CCR-LD-013)<br>0.10 (2026-11-11): `AcceptedDigests` row: the catalog activation withdraws its acceptances when it ends (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.9 (2026-11-11): `AcceptedDigests` row: withdrawn catalog acceptances, load-only `markNotCurrent`, loader pins kept on stop, principal and `Loader.layer` sources; kill-switch row: run ids unique across restarts (L1, L2, L3, L4, PL13) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.8 (2026-11-11): `AcceptedDigests.pinnedFrom` and per-plugin federation sources; `LoaderGate` admits import proxies' digests; the example passes `maxDroppedPerRun` (H2, PL7, L2) (SPEC-AUDIT-07); follow-up: per-loader pinned sources, cleared on stop, the example exempting the default loader id "@bridger/loader"; the kill switch removes only its scope's plugins and reports the others (SPEC-AUDIT-07 residual); second follow-up: acceptances carry their loader's source and `markNotCurrent(source)` marks only that source's; sources keyed by `JSON.stringify([realm, id])` (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.7 (2026-11-11): `AcceptedDigests` row names `setPinned` (keyed by source) and `pinned` (their union) (L2); the example passes the gate's `maxAge` (L4); kill switch row: revocation removals through `Host.remove` (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.6 (2026-11-11): `RevokedDigests` row says agreement on the same inputs, not one view read by every consumer (PL16); `Loader.pinnedDigests`; `AcceptedDigests` operations; `DataPacks.layer` and `DataPacksOptions` (PL22); errors list adds `RevocationStoreFailed` and `SignatureInvalid` (PL21) (SPEC-AUDIT-05) (CCR-LD-008)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ld-ovw) |
 
 ---
 
@@ -68,6 +68,7 @@ All signatures are illustrative until code exists.
 | `Statement`, `Statement.make`, `.signingInput`, `.digest`, `StatementType`, `SignedStatement` | functions, types | Typed signed statements (`package`, `first-party` ([09](./behaviors/09-trust-class-and-guest-links.md)), `host-manifest`, `data-pack`, `licence`, `revocation-list`, `chain-bundle`, or an application's own type) about a subject digest, with one `id`/`version` convention per reserved type; `SignedStatement` is the transport envelope ([07](./behaviors/07-signed-statements.md)) |
 | `SignaturePolicy.verify`, `StatementVerifier`, `StatementVerifier.layer`, `StatementRules` | function, service, layer, type | The one verification step for every statement type, with one rule per type; used by loads, the catalog, data packs, the kit and the federation companion |
 | `StatementSigner` | port | Signing adapter over the signing input; the loader holds no key; countersigning appends a signer entry |
+| `Updates.open`, `Updates.startApart` (entry point `@bridger/loader/updates`) | functions for a launcher | A whole application changed between two starts, tried on a copy of the data, undone unless it confirms ([10](./behaviors/10-updates-at-the-next-start.md)) |
 | `Revocation.check`, `Revocation.refusalList` | function, layer | Pure re-check of a recorded statement; core's `RefusalList` backed by the revocation set |
 | `DataPacks`, `DataPacks.layer`, `DataPacksOptions`, `DataPacks.status`, `.requireFresh`, `.decode`, `DataPackManifest`, `VerifiedDataPack`, `DataPackStore`, `DataPackFeed` | service, functions, types, ports | Signed data packs: verified, served as bytes, never evaluated; window and freshness reported ([08](./behaviors/08-data-packs.md)) |
 | `@bridger/loader/testing` | entry point | `memoryFetcher`, `scriptedVerifier`, `fixedRevocations`, `recordingEvaluator`, `packageBuilder` |
@@ -80,7 +81,7 @@ for nothing), `Revoked`, `RevocationUnavailable`, `RevocationStale`,
 `ManifestMismatch`), `LoadLogFailed`, `CatalogEntryRejected`,
 `NoMatchingEntry`, `NotFirstParty`, `GuestEntryInvalid`, `PublisherMismatch`,
 `StatementRevoked`, `SigningFailed`, `DataPackStale` (a report, also the
-failure of `requireFresh`), `DataPackStoreFailed`.
+failure of `requireFresh`), `DataPackStoreFailed`, `UpdateRefused`, `StartRefused`.
 
 ## Worked example
 
