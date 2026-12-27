@@ -21,6 +21,8 @@ const BOOT = `
 import { syncBuiltinESMExports } from "node:module"
 import os from "node:os"
 import v8 from "node:v8"
+// Before Node 25 the permission model leaves the network open and says nothing: such a Node must not run a guest.
+if (!process.allowedNodeEnvironmentFlags.has("--allow-net")) process.exit(1)
 const withheld = () => { throw Object.assign(new Error("withheld by @bridger/process"), { code: "ERR_ACCESS_DENIED" }) }
 for (const k of ["kill", "_kill", "_debugProcess", "_debugEnd"]) Object.defineProperty(process, k, { value: withheld })
 // What describes the machine or its user; a guest needs none of it.

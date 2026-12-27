@@ -1076,7 +1076,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-RM-049 | Prototyped | src/net.ts:12 | — |
 | BEH-RM-050 | Specified | — | — |
 | BEH-RM-051 | Specified | — | — |
-| BEH-RM-052 | Prototyped | src/process-adapter.ts:54 | — |
+| BEH-RM-052 | Prototyped | src/process-adapter.ts:56 | — |
 | BEH-RM-053 | Prototyped | src/isolation-conformance.ts:2 | — |
 | BEH-RM-054 | Specified | — | — |
 | BEH-RM-055 | Specified | — | — |
@@ -1096,7 +1096,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-RM-072 | Specified | — | — |
 | BEH-RM-073 | Tested | src/isolation-conformance.ts:1 | test/sec-isolation.test.ts:2 |
 | BEH-RM-074 | Tested | src/process-adapter.ts:1 | test/locked-process.test.ts:1 |
-| BEH-RM-075 | Tested | src/errors.catalog.ts:72 | test/locked-process.test.ts:126 “a frame above the limit closes the connection” |
+| BEH-RM-075 | Tested | src/errors.catalog.ts:72 | test/locked-process.test.ts:132 “a frame above the limit closes the connection” |
 | BEH-SQ-001 | Specified | — | — |
 | BEH-SQ-002 | Tested | src/sequence.ts:31 | test/h3h6-scenarios.test.ts:22 “a missing or different call fails with ReplayDiverged” |
 | BEH-SQ-003 | Specified | — | — |

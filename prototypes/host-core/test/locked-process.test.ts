@@ -68,6 +68,12 @@ describe("a guest in a locked process (BEH-RM-074)", () => {
     expect(Object.keys(r).length).toBe(27)
     expect(readdirSync(dir)).toEqual(["outside.mjs"])
   })), 30_000)
+  it("does not run a guest on a Node whose permission model leaves the network open (before 25)", async () => {
+    const older = "data:text/javascript," + encodeURIComponent(`Object.defineProperty(process, "allowedNodeEnvironmentFlags", { value: new Set() })`)
+    const answer = (process: ProcessOptions) => Effect.runPromise(Effect.scoped(Effect.flatMap(openProcess(`export default (c) => c.send("ran")`, process), (c) => Effect.raceFirst(c.receive, Effect.as(c.closed!, "closed")))))
+    expect(await answer({})).toBe("ran")
+    expect(await answer({ launcher: (c, a) => [c, ["--import", older, ...a]] })).toBe("closed")
+  })
   it("the same routes are open without the lock, so the list above measures something", async () => {
     const code = `export default (c) => { const o = []; const t = (n, f) => { try { f(); o.push(n) } catch {} }; t("fs", () => process.getBuiltinModule("node:fs").readdirSync("/")); t("sqlite", () => new (process.getBuiltinModule("node:sqlite").DatabaseSync)(${JSON.stringify(join(dir, "open.db"))}).exec("create table t(a)")); c.send(o.join()) }`
     const reached = await Effect.runPromise(Effect.scoped(Effect.flatMap(openProcess(code, { launcher: (c, a) => [c, a.filter((x) => x !== "--permission" && x !== "--no-experimental-sqlite")] }), (c) => c.receive)))
