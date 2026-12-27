@@ -54,8 +54,8 @@ describe("SPK-08-07: qadi as a Layer-provided plugin service", () => {
     await Effect.runPromise(Scope.close(scope2, Exit.void))
     expect(log).toEqual(["acquire", "release"])
     // two independent builds => two independent caches (per-execution layer semantics noted in qadi roadmap)
-    const c1: any = await Effect.runPromise(Effect.scoped(Layer.build(decisionCacheLayer())) as any)
-    const c2: any = await Effect.runPromise(Effect.scoped(Layer.build(decisionCacheLayer())) as any)
+    const c1: any = await Effect.runPromise(Effect.scoped(Layer.build(decisionCacheLayer({ maxStaleness: "1 minute" }))) as any)
+    const c2: any = await Effect.runPromise(Effect.scoped(Layer.build(decisionCacheLayer({ maxStaleness: "1 minute" }))) as any)
     expect(Context.get(c1, DecisionCache as any)).not.toBe(Context.get(c2, DecisionCache as any))
   })
 

@@ -1,6 +1,6 @@
 # Bridger readiness spikes
 
-Throwaway code that answers one question: **is Effect v4.1.4, plus qadi and awthaq, ready to build the Bridger ecosystem on, and what is missing?** Nothing here is product code or evidences a requirement.
+Throwaway code that answers one question: **is Effect v4.2.1, plus qadi and awthaq, ready to build the Bridger ecosystem on, and what is missing?** Nothing here is product code or evidences a requirement.
 
 Run everything: `npm install && npm test` (Node 22+). Type-check: `npm run check`. One area: `npx vitest run 01-cluster`.
 
@@ -15,7 +15,7 @@ Run everything: `npm install && npm test` (Node 22+). Type-check: `npm run check
 | `04-http-mcp-cli` | HttpApi, runtime routes, security, OpenAPI, HttpClient, SSE, MCP, CLI, Atom |
 | `05-platform-packaging` | NodeRuntime, ChildProcess, FileSystem, Path, Tar/Zip, Ndjson/Csv/Yaml, OpenTelemetry |
 | `06-crypto-rpc-eventlog` | Crypto, jose, Rpc/Socket/Worker, EventLog, HashRing, SemVerRange, Cron, TextDiff |
-| `07-core-primitives` | ScopedRef, leases, PubSub, Stream, Layer, Scope; host-core prototype on 4.1.4 |
+| `07-core-primitives` | ScopedRef, leases, PubSub, Stream, Layer, Scope; host-core prototype on 4.2.1 |
 | `08-qadi` | qadi authorization against Bridger access and entitlement needs |
 | `09-awthaq` | awthaq authentication against Bridger identity and plugin needs |
 | `FINDINGS.md` | Merged verdicts, missing pieces, what to improve and what to fix |

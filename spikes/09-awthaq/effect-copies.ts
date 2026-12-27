@@ -1,6 +1,6 @@
 // @ts-nocheck -- awthaq's .d.ts resolve their own effect@4.1.2 types: type-level dual copy (see RESULT.md SPK-09-02)
 // Diagnostics for the dual-copy hazard. awthaq (and its published @qadi/* deps) resolve effect@4.1.2
-// from ../../awthaq/node_modules/.pnpm; the spikes workspace has 4.1.4. Vitest's resolve.dedupe collapses
+// from ../../awthaq/node_modules/.pnpm; the spikes workspace has 4.2.1. Vitest's resolve.dedupe collapses
 // inlined awthaq code onto ours, but externalized node_modules (qadi, @effect/platform-node 4.1.2) load
 // through Node and keep their own copy. This hook records every effect package root Node actually loads.
 // Default: rewrite the awthaq copy onto ours (mitigation). SPIKE_DEDUPE=0 disables it and shows the break (SPK-09-01 returns 500).

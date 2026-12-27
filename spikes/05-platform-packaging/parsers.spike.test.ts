@@ -29,20 +29,18 @@ describe("SPK-05-07 parser safety", () => {
     expect([...(await E(csv({ maxRecordSize: Infinity })))].length).toBe(1) // opt-out exists
   })
   it("SPK-05-07d: Yaml: merge key `<<` is always on; no size/depth/alias limits (alias expansion characterized)", () => {
-    const merged = Yaml.parse("base: &b {role: admin}\nuser:\n  <<: *b\n  name: bob\n") as any
+    const merged = Result.getOrThrow(Yaml.parse("base: &b {role: admin}\nuser:\n  <<: *b\n  name: bob\n")) as any
     expect(merged.user).toEqual({ role: "admin", name: "bob" })
-    const quoted = Yaml.parse('x:\n  "<<": 1\n') as any
+    const quoted = Result.getOrThrow(Yaml.parse('x:\n  "<<": 1\n')) as any
     expect(quoted.x["<<"]).toBe(1)
     // depth: 5000 nested flow sequences: no maxDepth option exists
-    let threw: unknown = null
-    try { Yaml.parse("[".repeat(5000) + "]".repeat(5000)) } catch (e) { threw = e }
-    console.log("yaml 5000-deep:", threw instanceof RangeError ? "RangeError stack overflow" : threw ? String(threw).slice(0, 80) : "parsed")
+    // since 4.2 `parse` returns a Result: too deep is a typed failure, no longer a thrown RangeError
+    const deep = Yaml.parse("[".repeat(5000) + "]".repeat(5000))
+    expect(Result.isFailure(deep) && deep.failure._tag).toBe("EncodingError")
     // exponential alias fan-out (billion laughs shape)
     const lines = ["a0: &a0 [x,x,x,x,x,x,x,x,x,x]"]
     for (let i = 1; i <= 6; i++) lines.push(`a${i}: &a${i} [${Array(10).fill(`*a${i - 1}`).join(",")}]`)
-    let out: unknown, err: unknown
-    try { out = Yaml.parse(lines.join("\n") + "\n") } catch (e) { err = e }
-    console.log("yaml alias fanout:", err ? String(err).slice(0, 100) : "parsed, shared refs: " + (JSON.stringify(out).length) + " bytes when serialized")
+    expect(JSON.stringify(Result.getOrThrow(Yaml.parse(lines.join("\n") + "\n"))).length).toBeGreaterThan(4_000_000) // parsed via shared refs, large only when serialized
     expect(Yaml.parse.length).toBe(1) // single arg: no options (maxDepth, maxAliases, maxBytes) can be passed
   })
   it("SPK-05-07e: Json5.parse keeps `__proto__` as an OWN property (no prototype pollution at parse, but unsafe merge/spread sinks are Bridger's concern)", () => {

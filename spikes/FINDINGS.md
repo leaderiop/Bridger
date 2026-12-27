@@ -6,6 +6,18 @@ Merged from the nine area `RESULT.md` files. Effect **4.1.4** (npm), qadi 0.12.0
 
 Detailed per-area write-ups, the backlog by owner, risks and decisions are in [`docs/resources/readiness-spikes/`](../docs/resources/readiness-spikes/README.md).
 
+## Re-run on Effect 4.2.1 (2026-12-27)
+
+The workspace is now on **4.2.1**. 4.2.2 was four days old and waits for the two-week rule. The rest of this file is the 2026-11-14 record on 4.1.4; only what follows changed. 394 tests pass. `tsc` reports 25 errors, all in `../../qadi` sources. The host-core copy passes its 340 tests on 4.2.1 with no source change.
+
+| Changed | Now | Spike |
+|---|---|---|
+| Effect: `Yaml.parse` | Returns a `Result`; 5000-deep nesting is a typed `EncodingError`, no longer a thrown `RangeError`. Merge keys stay on and there are still no limit options | 05-07d |
+| Effect: `ClusterCron` | Also exports `CronSchedule` (a job's effective schedule). Still no entity export and no pause or status API | 01-08b |
+| qadi: `:` in a permission segment | Refused at runtime with `InvalidPermissionSegment`; the qadi item below is done | 08-02 |
+| qadi: `decisionCacheLayer` | `maxStaleness` is required | 08-02, 08-07 |
+| qadi: Effect range | Peer is `^4.2.0`, so 4.1.x no longer satisfies it. Its core suite (5688 tests) passes on 4.2.1 | 08-01, 08-08 |
+
 ## Recommendation
 
 **Start, in stages.** Nothing found blocks the Bridger core or the ERP layer. Several things must be built before the layers that depend on them, and Cluster should wait for its failure model.

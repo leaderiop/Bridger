@@ -1,5 +1,5 @@
-// Run qadi's OWN core tests against the spikes' effect@4.1.4 (read-only on qadi):
-//   npx vitest run --config 08-qadi/qadi-core-on-4.1.4.config.ts
+// Run qadi's OWN core tests against the spikes' effect (read-only on qadi):
+//   npx vitest run --config 08-qadi/qadi-core-on-spikes-effect.config.ts
 import { defineConfig } from "vitest/config"
 const S = "/Users/mohammadalmechkor/Projects/Perso/Bridger/spikes/node_modules"
 export default defineConfig({

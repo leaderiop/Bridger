@@ -45,7 +45,7 @@ File map (all in `spikes/08-qadi/`):
 | `08-health.spike.test.ts` | SPK-08-08 |
 | `q.ts`, `q-sql.ts`, `q-audit.ts` | Re-export qadi core, predicate-sql, audit sources by relative path; `q.ts` also exports the `QADI` path constant |
 | `vitest.config.ts` | Optional local config: dedupe plus alias of `effect/*` and `@qadi/core` to source |
-| `qadi-core-on-4.1.4.config.ts` | Runs qadi's own core tests (root = qadi/packages/core) with `effect` and `@effect/vitest` aliased to the spikes copies |
+| `qadi-core-on-spikes-effect.config.ts` | Runs qadi's own core tests (root = qadi/packages/core) with `effect` and `@effect/vitest` aliased to the spikes copies |
 | `RESULT.md` | Verdict table |
 
 All test files start with `// @ts-nocheck`: qadi source is typed against its own effect copy and my helper wrappers use `any`. `tsc --noEmit` reports nothing for 08-qadi.
@@ -230,7 +230,7 @@ awthaq
 ## 8. Reproduction notes
 
 - `cd /Users/mohammadalmechkor/Projects/Perso/Bridger/spikes && npx vitest run 08-qadi` runs all 35 tests. Verbose output prints the SQL text, refusal reasons, spans and audit entry keys via `console.log`.
-- qadi's own core suite on 4.1.4: `npx vitest run --config 08-qadi/qadi-core-on-4.1.4.config.ts` from `spikes/`.
+- qadi's own core suite on 4.1.4: `npx vitest run --config 08-qadi/qadi-core-on-spikes-effect.config.ts` from `spikes/`.
 - qadi's full suite: from `/Users/mohammadalmechkor/Projects/Perso/qadi`, `node_modules/.bin/vitest run --reporter=dot` (read-only on source; may create caches).
 - Optional local config with aliases: `npx vitest run --config 08-qadi/vitest.config.ts`. I did not run this config; only the root config and the 4.1.4 suite config were run.
 - The spikes root config must keep `resolve.dedupe: ["effect"]`. Nothing was installed or edited outside `spikes/08-qadi/` and this file.
