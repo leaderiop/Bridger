@@ -46,3 +46,7 @@ entries:
     file: "011-isolation-claims-are-conformance-evidence.md"
     title: "An adapter's isolation claims are conformance evidence, not an enum"
     status: "Proposed"
+  - id: "ADR-RM-012"
+    file: "012-locked-process-adapter.md"
+    title: "A guest process starts with nothing, and the host makes its requests"
+    status: "Proposed"

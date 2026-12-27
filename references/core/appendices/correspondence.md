@@ -37,7 +37,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-KT | 24 | 45 |
 | BEH-LD | 20 | 71 |
 | BEH-MC | 0 | 26 |
-| BEH-RM | 19 | 64 |
+| BEH-RM | 24 | 66 |
 | BEH-SQ | 1 | 20 |
 | INV-AC | 1 | 7 |
 | INV-AG | 0 | 8 |
@@ -174,7 +174,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-037 | Tested | src/host.ts:1343 | test/children.test.ts:260 “BEH-BR-128: a member that fails its install checks fails the group's activation and leaves no member mounted” |
 | BEH-BR-038 | Tested | src/host.ts:1179 | test/lifecycle.test.ts:46 “check 11 / BEH-BR-038: two key objects with one ServiceId fail the activation with KeyMismatch” |
 | BEH-BR-039 | Tested | src/host.ts:105 | test/confluence-faults.test.ts:1 |
-| BEH-BR-040 | Prototyped | src/errors.catalog.ts:92 | — |
+| BEH-BR-040 | Prototyped | src/errors.catalog.ts:94 | — |
 | BEH-BR-041 | Prototyped | src/host.ts:1643 | — |
 | BEH-BR-042 | Tested | src/host.ts:1857 | test/ordering.test.ts:32 “check 43 / BEH-BR-078, 088: a lease holder's calls never wait on the drain its lease blocks” |
 | BEH-BR-043 | Tested | src/host.ts:668 | test/lifecycle.test.ts:104 “check 1 / BEH-BR-043, 044: dependents stop first and can use their provider in their finalizers” |
@@ -183,7 +183,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-046 | Tested | src/errors.ts:19 | test/children.test.ts:291 “report 03 R2 (BEH-BR-046, 047): every failing finalizer is reported, last acquired first, on the error, the snapshot and the leak record” |
 | BEH-BR-047 | Tested | src/errors.catalog.ts:39 | test/r3-retry-cleanup.test.ts:1 |
 | BEH-BR-048 | Prototyped | src/host.ts:2476 | — |
-| BEH-BR-049 | Prototyped | src/errors.catalog.ts:86 | — |
+| BEH-BR-049 | Prototyped | src/errors.catalog.ts:88 | — |
 | BEH-BR-050 | Tested | src/host.ts:2459 | test/children.test.ts:97 “BEH-BR-121: a mount edge closes a cycle only through the parent's own definition — a replace that requires its child's service” |
 | BEH-BR-051 | Specified | — | — |
 | BEH-BR-052 | Specified | — | — |
@@ -220,7 +220,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-085 | Tested | src/errors.ts:24 | test/leases.test.ts:10 “check 2 / BEH-BR-085, 086: removal waits for a lease, fails with DrainTimeout, succeeds with force” |
 | BEH-BR-086 | Prototyped | src/host.ts:1667 | — |
 | BEH-BR-087 | Tested | — | test/leases.test.ts:62 “BEH-BR-087: a per-call timeout interrupts the callback and fails with LeaseTimeout” |
-| BEH-BR-088 | Tested | src/errors.catalog.ts:108 | test/leases.test.ts:29 “check 3 / BEH-BR-088: a callback that removes its own provider fails at once with WouldDeadlock” |
+| BEH-BR-088 | Tested | src/errors.catalog.ts:110 | test/leases.test.ts:29 “check 3 / BEH-BR-088: a callback that removes its own provider fails at once with WouldDeadlock” |
 | BEH-BR-089 | Prototyped | src/host.ts:966 | — |
 | BEH-BR-090 | Tested | src/host.ts:1399 | test/p2.test.ts:71 “check 5 / BEH-BR-090, 094, 096: a failing background fiber stops dependents first and ends failed(runtime), sticky until retry” |
 | BEH-BR-091 | Tested | src/host.ts:315 | test/p2.test.ts:131 “BEH-BR-091: a failure reported during the build fails the activation and publishes nothing” |
@@ -368,7 +368,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-233 | Prototyped | src/broker.ts:15 | — |
 | BEH-BR-234 | Specified | — | — |
 | BEH-BR-235 | Tested | src/contract.ts:31 | test/proposals.test.ts:1 |
-| BEH-BR-236 | Tested | src/errors.catalog.ts:81 | test/proposals.test.ts:139 “an ordinary contract registry is unchanged, and `withheld` on it is a defect” |
+| BEH-BR-236 | Tested | src/errors.catalog.ts:83 | test/proposals.test.ts:139 “an ordinary contract registry is unchanged, and `withheld` on it is a defect” |
 | BEH-BR-241 | Tested | src/host.ts:1026 | test/dx-manifest.test.ts:1 |
 | BEH-BR-242 | Prototyped | src/host.ts:349 | — |
 | BEH-BR-243 | Prototyped | src/manifest.ts:152 | — |
@@ -435,7 +435,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-316 | Prototyped | src/gate.ts:56 | — |
 | BEH-BR-317 | Prototyped | src/host.ts:875 | — |
 | BEH-BR-318 | Tested | src/host.ts:154 | test/sec-declared-access.test.ts:1 |
-| BEH-BR-319 | Prototyped | src/errors.catalog.ts:76 | — |
+| BEH-BR-319 | Prototyped | src/errors.catalog.ts:78 | — |
 | BEH-BR-320 | Specified | — | — |
 | BEH-BR-321 | Prototyped | src/gate.ts:38 | — |
 | BEH-BR-322 | Tested | src/host.ts:140 | test/r4-rollback.test.ts:70 “without `settle` the same apply succeeds and leaves `bad` failed (BEH-BR-322)” |
@@ -508,8 +508,8 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-DB-005 | Specified | — | — |
 | BEH-DB-006 | Specified | — | — |
 | BEH-DB-007 | Specified | — | — |
-| BEH-DB-008 | Prototyped | src/errors.catalog.ts:75 | — |
-| BEH-DB-009 | Prototyped | src/errors.catalog.ts:75 | — |
+| BEH-DB-008 | Prototyped | src/errors.catalog.ts:77 | — |
+| BEH-DB-009 | Prototyped | src/errors.catalog.ts:77 | — |
 | BEH-DB-010 | Specified | — | — |
 | BEH-DB-011 | Specified | — | — |
 | BEH-DB-012 | Specified | — | — |
@@ -546,7 +546,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-DB-045 | Specified | — | — |
 | BEH-DB-046 | Specified | — | — |
 | BEH-DB-047 | Specified | — | — |
-| BEH-DB-048 | Prototyped | src/errors.catalog.ts:97 | — |
+| BEH-DB-048 | Prototyped | src/errors.catalog.ts:99 | — |
 | BEH-DB-049 | Specified | — | — |
 | BEH-DB-050 | Specified | — | — |
 | BEH-DB-051 | Specified | — | — |
@@ -620,7 +620,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-ES-029 | Specified | — | — |
 | BEH-ES-030 | Specified | — | — |
 | BEH-ES-031 | Specified | — | — |
-| BEH-ES-032 | Prototyped | src/errors.catalog.ts:74 | — |
+| BEH-ES-032 | Prototyped | src/errors.catalog.ts:76 | — |
 | BEH-ES-033 | Specified | — | — |
 | BEH-ES-034 | Specified | — | — |
 | BEH-ES-035 | Specified | — | — |
@@ -647,7 +647,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-FD-016 | Specified | — | — |
 | BEH-FD-017 | Tested | — | test/links.test.ts:1 |
 | BEH-FD-018 | Tested | src/handshake.ts:2 | test/handshake.test.ts:1 |
-| BEH-FD-019 | Prototyped | src/wire.ts:69 | — |
+| BEH-FD-019 | Prototyped | src/wire.ts:73 | — |
 | BEH-FD-020 | Tested | src/handshake.ts:29 | test/handshake.test.ts:33 “judges a welcome without schemas by version alone” |
 | BEH-FD-021 | Specified | — | — |
 | BEH-FD-022 | Tested | src/federation.ts:2 | test/federation.test.ts:95 “only the host the fence names may serve; an unfenced export is served by anyone” |
@@ -861,12 +861,12 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-KR-009 | Specified | — | — |
 | BEH-KR-010 | Specified | — | — |
 | BEH-KR-011 | Specified | — | — |
-| BEH-KR-012 | Prototyped | src/errors.catalog.ts:74 | — |
+| BEH-KR-012 | Prototyped | src/errors.catalog.ts:76 | — |
 | BEH-KR-013 | Prototyped | src/keyring.ts:48 | — |
 | BEH-KR-014 | Specified | — | — |
 | BEH-KR-015 | Specified | — | — |
 | BEH-KR-016 | Specified | — | — |
-| BEH-KR-017 | Tested | src/errors.catalog.ts:75 | test/sec-shred-gate.test.ts:1 |
+| BEH-KR-017 | Tested | src/errors.catalog.ts:77 | test/sec-shred-gate.test.ts:1 |
 | BEH-KR-018 | Specified | — | — |
 | BEH-KR-019 | Specified | — | — |
 | BEH-KR-020 | Tested | src/shred.ts:1 | test/sec-shred-gate.test.ts:1 |
@@ -919,7 +919,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-KT-052 | Tested | — | test/dx-error-catalog.test.ts:25 “a tag with no row in BEH-KT-052 fails” |
 | BEH-KT-053 | Specified | — | — |
 | BEH-KT-057 | Specified | — | — |
-| BEH-LD-001 | Tested | src/errors.catalog.ts:72 | test/release.test.ts:1 |
+| BEH-LD-001 | Tested | src/errors.catalog.ts:74 | test/release.test.ts:1 |
 | BEH-LD-002 | Tested | src/loader.ts:42 | test/release.test.ts:41 |
 | BEH-LD-003 | Prototyped | src/loader.ts:48 | — |
 | BEH-LD-004 | Specified | — | — |
@@ -983,7 +983,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-LD-062 | Specified | — | — |
 | BEH-LD-063 | Specified | — | — |
 | BEH-LD-064 | Specified | — | — |
-| BEH-LD-065 | Prototyped | src/errors.catalog.ts:96 | — |
+| BEH-LD-065 | Prototyped | src/errors.catalog.ts:98 | — |
 | BEH-LD-066 | Specified | — | — |
 | BEH-LD-067 | Specified | — | — |
 | BEH-LD-068 | Prototyped | src/kit-release.ts:69 | — |
@@ -1019,15 +1019,15 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-RM-001 | Specified | — | — |
 | BEH-RM-002 | Specified | — | — |
 | BEH-RM-003 | Specified | — | — |
-| BEH-RM-004 | Specified | — | — |
+| BEH-RM-004 | Tested | src/remoteproxy.ts:42 | test/guest-session.test.ts:34 “a host call reaches the SDK handlers through the session child; a typed failure crosses as RemoteError with the failure as detail; the SDK still checks the input” |
 | BEH-RM-005 | Specified | — | — |
 | BEH-RM-006 | Specified | — | — |
 | BEH-RM-007 | Specified | — | — |
 | BEH-RM-009 | Tested | src/handshake.ts:2 | test/handshake.test.ts:1 |
 | BEH-RM-010 | Tested | src/session.ts:2 | test/session.test.ts:2 |
 | BEH-RM-011 | Tested | src/handshake.ts:13 | test/handshake.test.ts:14 |
-| BEH-RM-012 | Specified | — | — |
-| BEH-RM-013 | Specified | — | — |
+| BEH-RM-012 | Prototyped | src/session.ts:166 | — |
+| BEH-RM-013 | Tested | src/session.ts:92 | test/net.test.ts:44 “a connection the far end destroys ends the session at once, as transport-closed (BEH-RM-013)” |
 | BEH-RM-014 | Specified | — | — |
 | BEH-RM-017 | Specified | — | — |
 | BEH-RM-018 | Specified | — | — |
@@ -1041,8 +1041,8 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-RM-026 | Tested | src/remoteproxy.ts:1 | test/remoteproxy.test.ts:1 |
 | BEH-RM-027 | Specified | — | — |
 | BEH-RM-028 | Tested | — | test/children.test.ts:468 “BEH-BR-121: a sub-scope close takes over a draining stop of the child begun outside the parent: one stop, no rebuild” |
-| BEH-RM-029 | Tested | src/session.ts:169 | test/session.test.ts:209 “mounts no child for a session that ends before stableFor, and counts withdrawals only for mounted ones (BEH-RM-029)” |
-| BEH-RM-030 | Prototyped | src/remoteproxy.ts:18 | — |
+| BEH-RM-029 | Tested | src/session.ts:176 | test/session.test.ts:209 “mounts no child for a session that ends before stableFor, and counts withdrawals only for mounted ones (BEH-RM-029)” |
+| BEH-RM-030 | Prototyped | src/remoteproxy.ts:22 | — |
 | BEH-RM-033 | Tested | src/handshake.ts:51 | test/handshake.test.ts:52 “never picks another major: two majors are two imports” |
 | BEH-RM-034 | Specified | — | — |
 | BEH-RM-035 | Specified | — | — |
@@ -1058,10 +1058,10 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-RM-046 | Tested | src/callback.ts:1 | test/callback-wire.test.ts:1 |
 | BEH-RM-047 | Tested | src/session.ts:36 | test/callback-wire.test.ts:105 “works over loopback TCP too” |
 | BEH-RM-048 | Specified | — | — |
-| BEH-RM-049 | Prototyped | src/worker-adapter.ts:11 | — |
+| BEH-RM-049 | Prototyped | src/net.ts:12 | — |
 | BEH-RM-050 | Specified | — | — |
 | BEH-RM-051 | Specified | — | — |
-| BEH-RM-052 | Prototyped | src/worker-adapter.ts:1 | — |
+| BEH-RM-052 | Prototyped | src/process-adapter.ts:47 | — |
 | BEH-RM-053 | Prototyped | src/isolation-conformance.ts:2 | — |
 | BEH-RM-054 | Specified | — | — |
 | BEH-RM-055 | Specified | — | — |
@@ -1080,6 +1080,8 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-RM-071 | Specified | — | — |
 | BEH-RM-072 | Specified | — | — |
 | BEH-RM-073 | Tested | src/isolation-conformance.ts:1 | test/sec-isolation.test.ts:2 |
+| BEH-RM-074 | Tested | src/process-adapter.ts:1 | test/locked-process.test.ts:1 |
+| BEH-RM-075 | Tested | src/errors.catalog.ts:72 | test/locked-process.test.ts:119 “a frame above the limit closes the connection” |
 | BEH-SQ-001 | Specified | — | — |
 | BEH-SQ-002 | Tested | src/sequence.ts:31 | test/h3h6-scenarios.test.ts:22 “a missing or different call fails with ReplayDiverged” |
 | BEH-SQ-003 | Specified | — | — |
@@ -1263,10 +1265,10 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | INV-RM-006 | Specified | — | — |
 | INV-RM-007 | Specified | — | — |
 | INV-RM-008 | Specified | — | — |
-| INV-RM-009 | Prototyped | src/session.ts:127 | — |
+| INV-RM-009 | Prototyped | src/session.ts:128 | — |
 | INV-RM-010 | Specified | — | — |
 | INV-RM-011 | Specified | — | — |
-| INV-RM-012 | Tested | src/session.ts:34 | test/guest-session.test.ts:38 “the identity claims a link discloses reach the handler as ctx.claims; a claim it does not list never crosses (INV-RM-012)” |
+| INV-RM-012 | Tested | src/session.ts:34 | test/guest-session.test.ts:39 “the identity claims a link discloses reach the handler as ctx.claims; a claim it does not list never crosses (INV-RM-012)” |
 | INV-SQ-001 | Specified | — | — |
 | INV-SQ-002 | Specified | — | — |
 | INV-SQ-003 | Specified | — | — |

@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `remote/README.md`
 
+- 0.6 (2026-11-08): CCR-RM-003 extended with the resolutions of the round-2 agent review (CCR-RM-003)
 - 0.5 (2026-11-08): CCR-RM-003 extended: epoch back in offered call-log entries (core CCR-BR-027), BEH-RM-002 provides the contract itself (core CCR-BR-028), epoch open question closed (CCR-RM-003)
 - 0.4 (2026-11-08): round 2: recheck items 20, 23 and 25 — file 09, ADR-RM-010, core seams of CCR-BR-024–026, open questions refreshed, register row CCR-RM-003 (CCR-RM-003)
 - 0.3 (2026-11-08): resolutions of the agent review of 2026-11-08; register row added (CCR-RM-002)
@@ -81,6 +82,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `remote/behaviors/08-test-transport-and-acceptance.md`
 
+- 0.6 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03) — checks 38 (M13), 42 (M15, Low) and 44 (H8) restated; check 50 added: callback placement and budget after the duplicate check (M14); BEH-RM-060 note: check 3 covers a guest callback of `restart(P)` during P's build (core `CurrentTransition`) (CCR-RM-006)
 - 0.5 (2026-11-09): Specification audit of 2026-11-09: check 34 amended (`org` on the wire only when disclosed); checks 45–48 added — disclosure, mount refusal, `Transport.fromBundle`, the loader's `RevokedDigests` view and the link manifest; check 48 covers the call-log `disclosed` names; check 49 local contracts (BEH-RM-007) (core CCR-BR-033); check 48: view answers are consulted live and never kept (independent review) (CCR-RM-004)
 - 0.4 (2026-11-08): Round-2 agent review (R4 F14, F15, F17, F19, F20, F23, F28) — checks 36, 38, 39 restated; checks 43 (wire negotiation, revocation epoch) and 44 (endpoint residency) added (CCR-RM-003)
 - 0.3 (2026-11-08): round 2: recheck items 20, 23 and 25 — checks 34–42 (CCR-RM-003)

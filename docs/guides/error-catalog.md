@@ -1550,6 +1550,22 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Example.** `Remote.define(EventStore, …)`, where `EventStore` was made with `Contract.local`.
 - **Fix.** Use the contract in-process only. To cross a boundary, declare a `Contract.make` contract under a new major (core BEH-BR-225).
 
+### OutboundRefused
+
+*error* · origin: remote/09 · raised by: the outbound broker, called back by a guest
+
+- **Cause.** No rule of the link allows the request (`reason`: "origin", "path", "method", "header" or "size"); nothing was sent (BEH-RM-075).
+- **Example.** A supplier connector allowed to POST to `/orders/` asks for `/admin`.
+- **Fix.** Correct the request, or ask the application to add a rule for it.
+
+### OutboundUnknown
+
+*error* · origin: remote/09 · raised by: the outbound broker, called back by a guest
+
+- **Cause.** The request was sent and no usable answer came back in time or within the size limit; the far end may have acted on it (BEH-RM-075).
+- **Example.** The supplier's server accepts an order and the connection drops before its answer.
+- **Fix.** Ask the far end what it recorded before sending again, or use an idempotency key it honours.
+
 ### RemoteBudgetExceeded
 
 *error* · origin: remote/09 · raised by: calls through a link

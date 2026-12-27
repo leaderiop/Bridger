@@ -1,6 +1,6 @@
 // The remote session over a `Connection` (remote 02 and 04): an epoch per session, calls and results carrying it, a stale epoch
 // refused at both ends (BEH-RM-011), heartbeat (BEH-RM-025) and a link that opens a fresh session after one ends (BEH-RM-010, 029).
-import { Clock, Deferred, Effect, Fiber, Option, Queue, Ref } from "effect"
+import { Clock, Deferred, Effect, Fiber, Option, Queue, Ref, type Scope } from "effect"
 import type { WireSide } from "./handshake.js"
 import { inProcess, type TokenAuthority } from "./tokens.js"
 import { randomBytes } from "node:crypto"
@@ -10,9 +10,9 @@ import { guestServe, linkHandshake, type Connection, type LinkOutcome } from "./
 
 const parse = (s: string): { readonly t?: string; readonly [k: string]: unknown } | undefined => { try { const v = JSON.parse(s); return typeof v === "object" && v !== null && !Array.isArray(v) ? v : undefined } catch { return undefined } }
 
-export type EndReason = "heartbeat-missed" | "guest-reset" | "closed" | "unavailable"
+export type EndReason = "heartbeat-missed" | "transport-closed" | "guest-reset" | "closed" | "unavailable"
 /** A call that did not complete normally: `outcome` says whether the guest may have run it (ADR-RM-008). */
-export interface CallFailure { readonly _tag: "StaleEpoch" | "SessionLost" | "MethodNotServed" | "RemoteError" | "RemoteUnavailable" | "RemoteTimeout" | "Overloaded"; readonly outcome: "not-executed" | "unknown"; readonly detail?: unknown }
+export interface CallFailure { readonly _tag: "StaleEpoch" | "SessionLost" | "MethodNotServed" | "RemoteError" | "RemoteUnavailable" | "RemoteTimeout" | "Overloaded" | "WireDecodeError"; readonly outcome: "not-executed" | "unknown"; readonly detail?: unknown }
 export interface Session {
   readonly epoch: string; readonly version: string
   /** `identity` is the caller's identity claims; only those the link lists in `disclose` and the call has cross, in the frame's `claims` (BEH-RM-024). */
@@ -89,6 +89,7 @@ export const openSession = (conn: Connection, o: SessionOptions): Effect.Effect<
       yield* conn.send(JSON.stringify({ t: "ping", epoch: o.epoch, n: ++n }))
     }
   })))
+  if (conn.closed) fibers.push(yield* Effect.forkDetach(Effect.andThen(conn.closed, finish("transport-closed"))))      // a dead guest is known at once, not at a missed heartbeat (BEH-RM-013)
   const call = (method: string, payload: unknown, identity: Identity = {}): Effect.Effect<unknown, CallFailure> => Effect.gen(function* () {
     if (yield* Deferred.isDone(endedD)) return yield* Effect.fail({ _tag: "SessionLost", outcome: "not-executed" } satisfies CallFailure)
     if (pending.size >= (o.maxInFlight ?? 64)) return yield* Effect.fail({ _tag: "Overloaded", outcome: "not-executed" } satisfies CallFailure)
@@ -154,7 +155,7 @@ export interface LinkStatus { readonly state: "active" | "partitioned" | "stoppe
  * A link that keeps one session open: after a session ends it dials again and handshakes with a new epoch, never reusing one
  * (BEH-RM-010, 029). `dial` yields a connection to a guest that has already been started on its end.
  */
-export const startLink = (dial: Effect.Effect<Connection>, o: Omit<SessionOptions, "epoch"> & { readonly backoff: number; readonly stableFor?: number | undefined; readonly flapWarning?: number; readonly flapWindow?: number; readonly onSession?: (s: Session) => Effect.Effect<void>; readonly onEnd?: (s: Session, why: EndReason) => Effect.Effect<void> }) => Effect.gen(function* () {
+export const startLink = (dial: Effect.Effect<Connection, never, Scope.Scope>, o: Omit<SessionOptions, "epoch"> & { readonly backoff: number; readonly handshakeTimeout?: number | undefined; readonly stableFor?: number | undefined; readonly flapWarning?: number; readonly flapWindow?: number; readonly onSession?: (s: Session) => Effect.Effect<void>; readonly onEnd?: (s: Session, why: EndReason) => Effect.Effect<void> }) => Effect.gen(function* () {
   const status = yield* Ref.make<LinkStatus>({ state: "partitioned", sessions: [], withdrawals: 0 })
   const withdrawn: Array<number> = []
   const current = yield* Ref.make<Option.Option<Session>>(Option.none())
@@ -162,7 +163,13 @@ export const startLink = (dial: Effect.Effect<Connection>, o: Omit<SessionOption
   const loop = Effect.gen(function* () {
     while (true) {
       const epoch = `epoch-${++seq}`
-      const out = yield* openSession(yield* dial, { ...o, epoch })
+      // The connection lives as long as its attempt: a session that ends, or a peer that never answers, releases it (BEH-RM-012, 049).
+      yield* Effect.scoped(Effect.gen(function* () {
+      const conn = yield* dial
+      const opened = openSession(conn, { ...o, epoch }).pipe(Effect.timeoutOption(o.handshakeTimeout ?? 10_000))
+      const got = yield* conn.closed ? Effect.raceFirst(opened, Effect.as(conn.closed, Option.none())) : opened
+      if (Option.isNone(got)) return
+      const out = got.value
       if ("call" in out) {
         yield* Ref.update(status, (s) => ({ ...s, state: "active" as const, sessions: [...s.sessions, { epoch }] }))
         yield* Ref.set(current, Option.some(out))
@@ -182,6 +189,7 @@ export const startLink = (dial: Effect.Effect<Connection>, o: Omit<SessionOption
         }
         yield* Ref.update(status, (s) => ({ ...s, state: "partitioned" as const, sessions: s.sessions.map((x) => x.epoch === epoch ? { ...x, ended: reason } : x) }))
       }
+      }))
       yield* Effect.sleep(o.backoff)
     }
   })

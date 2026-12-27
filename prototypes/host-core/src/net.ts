@@ -1,34 +1,46 @@
 // A `Connection` over a Node socket (net or tls): length-prefixed UTF-8 frames. The transport of remote 07 reduced to what the
-// handshake and session need. A closed socket ends the connection's input: the session's heartbeat then ends the session.
-import { Effect, Queue } from "effect"
+// handshake and session need. A closed socket completes `closed`, which ends the session at once.
+import { Deferred, Effect, Exit, Queue } from "effect"
 import { createServer as netServer, connect as netConnect, type Server, type Socket } from "node:net"
 import { createServer as tlsServer, connect as tlsConnect, type ConnectionOptions, type TlsOptions } from "node:tls"
+import type { Readable, Writable } from "node:stream"
 import type { Connection } from "./wire.js"
 
 const MAX_FRAME = 1 << 20      // shortcut: a frame above 1 MiB closes the socket; a streaming codec belongs to the real transport
 
-export const fromSocket = (sock: Socket): Connection => {
-  const frames = Effect.runSync(Queue.unbounded<string>())
-  let buf = Buffer.alloc(0)
-  sock.on("data", (chunk) => {
+const MAX_WAITING = 256        // frames read and not yet taken: beyond it the peer waits, not this process's memory
+const MAX_UNSENT = 8 << 20     // bytes the peer has not read: beyond it the connection closes (BEH-RM-049)
+
+/** Frames over any pair of byte streams: a socket is both, a child process is its `stdout` and `stdin`. */
+export const fromStreams = (input: Readable, output: Writable): Connection => {
+  const frames = Effect.runSync(Queue.unbounded<string>()), closed = Deferred.makeUnsafe<void>()
+  let buf = Buffer.alloc(0), waiting = 0
+  const stop = () => { input.destroy(); output.destroy() }
+  input.on("data", (chunk) => {
     buf = Buffer.concat([buf, chunk])
     while (buf.length >= 4) {
       const n = buf.readUInt32BE(0)
-      if (n > MAX_FRAME) { sock.destroy(); return }
+      if (n > MAX_FRAME) return stop()
       if (buf.length < 4 + n) break
       Queue.offerUnsafe(frames, buf.subarray(4, 4 + n).toString("utf8"))
       buf = buf.subarray(4 + n)
+      if (++waiting === MAX_WAITING) input.pause()
     }
   })
-  sock.on("error", () => {})
+  input.on("error", () => {}); output.on("error", () => {})
+  input.once("close", () => { output.destroy(); Deferred.doneUnsafe(closed, Exit.void) })
   return {
     send: (frame) => Effect.sync(() => {
       const body = Buffer.from(frame, "utf8"), head = Buffer.alloc(4); head.writeUInt32BE(body.length, 0)
-      if (!sock.destroyed) sock.write(Buffer.concat([head, body]))      // never awaits the peer (remote 07, Connection.send)
+      if (output.destroyed) return
+      output.write(Buffer.concat([head, body]))      // never awaits the peer (remote 07, Connection.send)
+      if (output.writableLength > MAX_UNSENT) stop()
     }),
-    receive: Queue.take(frames)
+    receive: Effect.tap(Queue.take(frames), () => Effect.sync(() => { if (waiting-- === MAX_WAITING) input.resume() })),
+    closed: Deferred.await(closed)
   }
 }
+export const fromSocket = (sock: Socket): Connection => fromStreams(sock, sock)
 
 export interface Listener { readonly port: number; readonly close: Effect.Effect<void> }
 /** Accepts connections and hands each to `onConnection`; with `tls` the server speaks TLS. */

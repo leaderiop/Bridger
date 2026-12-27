@@ -60,4 +60,9 @@ export const ProposalFailure = Schema.Struct({ id: Schema.String, reason: Schema
 export type ProposalFailure = typeof ProposalFailure.Type
 export class ProposalsFailed extends Schema.TaggedError<ProposalsFailed>()("ProposalsFailed", { registry: Schema.String, method: Schema.String, failures: Schema.Array(ProposalFailure) }) {}
 
+/** The outbound broker (remote BEH-RM-075): nothing was sent. */
+export class OutboundRefused extends Schema.TaggedError<OutboundRefused>()("OutboundRefused", { reason: Schema.Literals(["origin", "path", "method", "header", "size"]) }) {}
+/** The outbound broker: the request may have been received; the caller asks the far end before sending it again. */
+export class OutboundUnknown extends Schema.TaggedError<OutboundUnknown>()("OutboundUnknown", {}) {}
+
 export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.String) }) {}

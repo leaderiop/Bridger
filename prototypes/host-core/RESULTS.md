@@ -24,6 +24,13 @@ The React and FoldKit adapters (`src/react.ts`, `src/foldkit.ts`) and their depe
 Removing any one of 15 safeguards from the sources makes a test fail. The refusal of a participant that can write reads
 its declarations; code in the same process is not confined.
 
+**Locked process (2026-12-27, CCR-RM-013).** `src/process-adapter.ts` and `src/outbound.ts` prototype BEH-RM-074 and 075 with
+real processes and loopback HTTP. On Node 26.13 and macOS, Node's permission model alone left three ways to harm the host: opening
+and writing any SQLite file, signalling the host, and changing its priority; the adapter closes them. Two routes stay open: reading
+the user name (and network interfaces), and memory outside the V8 heap. Linux and Windows were not run. Under `sandbox-exec` the
+operating system refused signals and priorities on its own. Removing any one of 23 safeguards makes a test fail.
+Not modelled: residency, usage reports, and a boundary other than `sandbox-exec`; an error detail a guest returns is not decoded.
+
 **Entry condition for `packages/core`.** The property suites of report 07 (`test/pbt/`) run through the `TestHost`
 interface; the real package runs the same suites against its own host and any difference is a finding.
 

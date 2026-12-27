@@ -4,7 +4,11 @@ import { Effect, Queue } from "effect"
 import type { ContractDescriptor } from "./contract.js"
 import { guestAnswer, importCheck, welcomeCheck, type ImportVerdict, type Mismatch, type WireSide } from "./handshake.js"
 
-export interface Connection { readonly send: (frame: string) => Effect.Effect<void>; readonly receive: Effect.Effect<string> }
+export interface Connection {
+  readonly send: (frame: string) => Effect.Effect<void>; readonly receive: Effect.Effect<string>
+  /** Completes when either end closed (BEH-RM-049); absent on the in-memory wire, which never closes. */
+  readonly closed?: Effect.Effect<void>
+}
 /** Two connected ends: what one sends the other receives, in order. */
 export const duplex = Effect.gen(function* () {
   const ab = yield* Queue.unbounded<string>(), ba = yield* Queue.unbounded<string>()
