@@ -31,6 +31,11 @@ the user name (and network interfaces), and memory outside the V8 heap. Linux an
 operating system refused signals and priorities on its own. Removing any one of 23 safeguards makes a test fail.
 Not modelled: residency, usage reports, and a boundary other than `sandbox-exec`; an error detail a guest returns is not decoded.
 
+**Requests that wait (2026-12-27, CCR-CM-012).** `src/requests.ts` prototypes BEH-CM-057–063 with SQLite files on both sides: eight
+seeded runs of three computers, one on an older version, over a channel that loses 30% each way and repeats 20%, end with each
+request decided once and the same answer on both sides. Removing any one of 34 safeguards makes a test fail. Not modelled: the full
+dispatcher of command 02 (a small gate and handler stand in), a real network between the two sides, two authority processes, a power cut.
+
 **Entry condition for `packages/core`.** The property suites of report 07 (`test/pbt/`) run through the `TestHost`
 interface; the real package runs the same suites against its own host and any difference is a finding.
 

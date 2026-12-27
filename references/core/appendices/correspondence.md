@@ -27,8 +27,8 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-AC | 14 | 40 |
 | BEH-AG | 1 | 36 |
 | BEH-BR | 246 | 329 |
-| BEH-CM | 1 | 37 |
-| BEH-DB | 3 | 56 |
+| BEH-CM | 6 | 44 |
+| BEH-DB | 4 | 56 |
 | BEH-EN | 7 | 32 |
 | BEH-ES | 2 | 40 |
 | BEH-FD | 26 | 42 |
@@ -42,7 +42,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | INV-AC | 1 | 7 |
 | INV-AG | 0 | 8 |
 | INV-BR | 10 | 52 |
-| INV-CM | 0 | 8 |
+| INV-CM | 1 | 9 |
 | INV-DB | 1 | 11 |
 | INV-EN | 1 | 7 |
 | INV-ES | 0 | 6 |
@@ -501,6 +501,13 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-CM-052 | Specified | — | — |
 | BEH-CM-053 | Specified | — | — |
 | BEH-CM-054 | Specified | — | — |
+| BEH-CM-057 | Tested | src/requests.ts:1 | test/requests.test.ts:1 |
+| BEH-CM-058 | Tested | — | test/requests.test.ts:184 “a request that depends on another waits for it, and falls with it” |
+| BEH-CM-059 | Tested | — | test/requests.test.ts:79 |
+| BEH-CM-060 | Specified | — | — |
+| BEH-CM-061 | Tested | — | test/requests.test.ts:130 “interruption leaves neither an order nor a record” |
+| BEH-CM-062 | Tested | — | test/requests.test.ts:161 “two people deciding at the same moment: the later write loses and reads the earlier decision” |
+| BEH-CM-063 | Specified | — | — |
 | BEH-DB-001 | Specified | — | — |
 | BEH-DB-002 | Specified | — | — |
 | BEH-DB-003 | Specified | — | — |
@@ -525,7 +532,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-DB-022 | Specified | — | — |
 | BEH-DB-023 | Specified | — | — |
 | BEH-DB-024 | Specified | — | — |
-| BEH-DB-025 | Specified | — | — |
+| BEH-DB-025 | Prototyped | src/requests.ts:21 | — |
 | BEH-DB-026 | Specified | — | — |
 | BEH-DB-027 | Specified | — | — |
 | BEH-DB-028 | Specified | — | — |
@@ -1177,6 +1184,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | INV-CM-006 | Specified | — | — |
 | INV-CM-007 | Specified | — | — |
 | INV-CM-008 | Specified | — | — |
+| INV-CM-009 | Tested | src/requests.ts:1 | test/requests.test.ts:1 |
 | INV-DB-001 | Specified | — | — |
 | INV-DB-002 | Specified | — | — |
 | INV-DB-003 | Prototyped | src/durablebus.ts:18 | — |

@@ -30,3 +30,7 @@ entries:
     id: "BRIDGER-CM-BEH-07"
     title: "Batches and long commands"
     range: "BEH-CM-049..056"
+  - file: "08-requests-that-wait.md"
+    id: "BRIDGER-CM-BEH-08"
+    title: "Requests That Wait for the Authority"
+    range: "BEH-CM-057..064"

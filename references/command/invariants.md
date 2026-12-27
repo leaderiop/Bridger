@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-INV                                               |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-08): INV-CM-003 covers replayed receipts; INV-CM-006 scoped to commands not declared `readOnly` (retitled); INV-CM-007 compares actor, input and digest, and voided receipts; INV-CM-008 admission phases (round-2 agent review A-01, A-02, A-04, A-05) (CCR-CM-003)<br>0.3 (2026-11-08): INV-CM-001 and INV-CM-003 follow the new step numbers and `expectDigest`; INV-CM-007 (completed receipts) and INV-CM-008 (batch admission) added (CCR-CM-003, round 2: recheck items 1, 5, 6)<br>0.2 (2026-11-08): INV-CM-006 added (taint floor) (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.6 (2026-12-27): INV-CM-009 (CCR-CM-012)<br>0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-08): INV-CM-003 covers replayed receipts; INV-CM-006 scoped to commands not declared `readOnly` (retitled); INV-CM-007 compares actor, input and digest, and voided receipts; INV-CM-008 admission phases (round-2 agent review A-01, A-02, A-04, A-05) (CCR-CM-003)<br>0.3 (2026-11-08): INV-CM-001 and INV-CM-003 follow the new step numbers and `expectDigest`; INV-CM-007 (completed receipts) and INV-CM-008 (batch admission) added (CCR-CM-003, round 2: recheck items 1, 5, 6)<br>0.2 (2026-11-08): INV-CM-006 added (taint floor) (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -267,4 +267,35 @@ scope: No evidence is cited, so no prototype file names it, which does not rule 
 evidence: none
 status: Planned
 unchecked: No prototype file citing this id checks it, so every path of the claim is unchecked, including rejection or deferral of one item and release of receipt claims and probe slots; the residual after a partial batch is reported as CommandBatchPartial, which is also unchecked.
+```
+
+## INV-CM-009: A request is decided once, and only a recorded decision is told
+
+For one request identifier the authority commits at most one effect. An
+`Accepted`, `Refused` or `Held` answer is given only when the record holding it
+is committed, an acceptance in the same transaction as its effect; accepted and
+refused never change afterwards, at the authority or at the sender.
+
+**Source**: `packages/command/src/Requests.ts` *(Planned)*.
+
+**Implication**: a lost answer, a repeated request, two approvers or a crash
+between any two steps cannot produce a second order, nor tell an author of a
+decision that does not exist. It holds as far as the store's transaction does,
+for writes that join it, and while the record is kept (BEH-CM-059).
+
+**Verification** *(Planned)*: seeded runs over a lossy channel and a fault at
+each write (acceptance check 20).
+
+**Related**: BEH-CM-058, BEH-CM-059, BEH-CM-060, BEH-CM-061; ADR-CM-008.
+
+**Check**:
+
+```yaml
+predicate: none
+scope: The cited requests.test.ts runs both sides over real SQLite files, with races, failed writes, an interruption, two approvers and eight seeded runs over a lossy channel, and compares both sides' answers with the orders written.
+evidence:
+  - prototypes/host-core/src/requests.ts
+  - prototypes/host-core/test/requests.test.ts
+status: Tested
+unchecked: The dispatcher of command 02 is replaced by a small one with a gate and a handler; two authority processes on one store, a power cut, and a store other than SQLite are not run.
 ```
