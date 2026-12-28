@@ -1,6 +1,6 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 import { Schema } from "effect"
-import { Causes, FailureFields, HostSnapshot, PluginId } from "./Snapshot.js"
+import { Causes, FailureFields, HostSnapshot, Operation, PluginId } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -18,6 +18,19 @@ export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("Depe
 /** No plugin of that name is installed. */
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {}
 export type InstallError = InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle
+/** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
+export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
+  ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle])
+}) {}
+/**
+ * Not possible now, and nothing changed. `pending` is what stands in the way: the operation in flight, "disabled",
+ * "cleanup-failure" (only `remove` is left) or "dependency-loss" (a stop that a provider's removal left unfinished).
+ */
+export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
+  ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss"])
+}) {}
+/** A later, stronger operation took this one over: what this call asked for will not happen. */
+export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", Plugin) {}
 
 /** Closing the plugin failed: it stays installed as `failed`, and something may have leaked. `message` is the first cause. */
 export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupError", { ...Plugin, message: Schema.String, causes: Causes }) {}
@@ -43,3 +56,7 @@ export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout"
 /** The caller holds a lease on, or runs a build or finalizer of, a plugin that the call would wait for. Names the plugin the call was refused for. */
 export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDeadlock", Plugin) {}
 export type RemoveError = UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+/** Of `restart` and `disable`. */
+export type StopError = RemoveError | Conflict | Superseded
+/** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
+export type OperationError = StopError | ReplaceError | InstallError

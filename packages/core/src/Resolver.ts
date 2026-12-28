@@ -1,9 +1,9 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
 import type { Context, Deferred, Effect, Scope } from "effect"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type RemoveError } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
-import type { Failure, PluginId, StopNext, StopReason } from "./Snapshot.js"
+import type { Failure, Operation, PluginId } from "./Snapshot.js"
 
 export const REALM = "default"
 
@@ -17,7 +17,7 @@ export interface Lease {
   revoked?: string
 }
 
-/** One `remove`, or the shutdown: under its limits its own stop and those of all dependents run (BEH-BR-079). */
+/** One operation, or the shutdown: under its limits its own stop and those of all dependents run (BEH-BR-079). */
 export interface Drive {
   /** The plugin the call named; absent for the shutdown. */
   readonly target?: Registration
@@ -25,9 +25,15 @@ export interface Drive {
   readonly expiry: Effect.Effect<void>
   /** Then: take the leases back, or give up and park what has not stopped. */
   readonly force: boolean
-  readonly over: Deferred.Deferred<void, RemoveError>
+  readonly over: Deferred.Deferred<void, OperationError>
   /** Its outcome is decided; `over` follows once a snapshot shows it. */
   settled: boolean
+}
+/** An operation in flight on a plugin. */
+export interface Flight extends Drive {
+  readonly operation: Operation
+  /** What a `replace` puts in place. */
+  readonly def?: Plugin.Any
 }
 
 /** One run of a plugin, from the start of its build to the close of its scope. */
@@ -46,12 +52,12 @@ export interface Activation {
 export interface Stopping {
   readonly state: "stopping"
   readonly running: Activation
-  readonly reason: StopReason
-  readonly next: StopNext
   /** Waits for a call, a provider's stop or the shutdown to take it up again (BEH-BR-074). */
   readonly parked: boolean
-  /** The scope has begun to close: nothing changes the course of the stop any more. */
+  /** The scope has begun to close: the stop can no longer park. */
   readonly closing: boolean
+  /** Begun because a provider left. An operation that took it up is decided only when it is over (BEH-BR-073). */
+  readonly system: boolean
   /** Absent for a build that was discarded: nobody ever held it, so it closes at once. */
   readonly drive?: Drive
 }
@@ -66,12 +72,12 @@ export type Status =
   | { readonly state: "disabled" }
 
 export interface Registration {
-  readonly def: Plugin.Any
-  readonly override?: { readonly raw: unknown }
+  def: Plugin.Any
+  override?: { readonly raw: unknown }
   status: Status
   lastBuildMs?: number
   /** The operation in flight on this plugin, also while it is parked. */
-  pending?: Drive
+  pending?: Flight
   /** The `seq` of the event that told its latest stop. */
   stopSeq?: number
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
@@ -108,27 +114,34 @@ export const resolve = ({ base, plugins }: Registry, serviceId: string): Provide
 export const missing = (registry: Registry, def: Plugin.Any): ReadonlyArray<string> =>
   def.requires.map((key) => key.key).filter((id) => resolve(registry, id) === undefined)
 
-/** A provider in any state but `disabled` holds its services, so that timing never decides who provides one (BEH-BR-019). */
-const holderOf = ({ plugins }: Registry, serviceId: string): Plugin.Any | undefined => {
-  for (const { def, status } of plugins.values()) if (status.state !== "disabled" && def.provides.some((k) => k.key === serviceId)) return def
+/** The definition that a `replace` will put in place, unless it waits for a stop that is not its own (BEH-BR-074). */
+export const incoming = ({ pending, status }: Registration): Plugin.Any | undefined => status.state === "stopping" && status.system ? undefined : pending?.def
+
+/**
+ * What a plugin holds the services and dependencies of. Any state but `disabled` counts, so that timing never decides who
+ * provides a service (BEH-BR-019), and a `replace` in flight holds those of both definitions (BEH-BR-050).
+ */
+const held = (r: Registration): ReadonlyArray<Plugin.Any> => r.status.state === "disabled" ? [] : [r.def, incoming(r)].filter((def) => def !== undefined)
+const holderOf = ({ plugins }: Registry, serviceId: string, except: string): Registration | undefined => {
+  for (const r of plugins.values()) if (r.def.id !== except && held(r).some(({ provides }) => provides.some((k) => k.key === serviceId))) return r
   return undefined
 }
 
 /** The ids along a cycle that `def` would close. The registered plugins have none, so every new cycle passes through `def`. */
 const cycleThrough = (registry: Registry, def: Plugin.Any): ReadonlyArray<string> | undefined => {
   const seen = new Set<string>()
-  const visit = (at: Plugin.Any, path: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
-    for (const { key } of at.requires) {
+  const visit = (at: ReadonlyArray<Plugin.Any>, path: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+    for (const { key } of at.flatMap(({ requires }) => requires)) {
       if (def.provides.some((k) => k.key === key)) return path
-      const next = holderOf(registry, key)
-      if (next === undefined || seen.has(next.id)) continue
-      seen.add(next.id)
-      const cycle = visit(next, [...path, next.id])
+      const next = holderOf(registry, key, def.id)
+      if (next === undefined || seen.has(next.def.id)) continue
+      seen.add(next.def.id)
+      const cycle = visit(held(next), [...path, next.def.id])
       if (cycle) return cycle
     }
     return undefined
   }
-  return visit(def, [def.id])
+  return visit([def], [def.id])
 }
 
 /** The first failing check, in the order of BEH-BR-018. A disabled plugin holds no service, so the last two wait for `enable`. */
@@ -136,11 +149,16 @@ export const checkInstall = (registry: Registry, def: Plugin.Any, disabled: bool
   const invalid = checkDefinition(def)
   if (invalid) return invalid
   if (registry.plugins.has(def.id)) return new DuplicatePlugin({ id: def.id, realm: REALM })
-  if (disabled) return undefined
+  return checkAgain(registry, def, disabled)
+}
+/** For a plugin that is installed: the checks that do not concern its name, against all other plugins (BEH-BR-050, 062). */
+export const checkAgain = (registry: Registry, def: Plugin.Any, disabled: boolean): InstallError | undefined => {
+  const invalid = checkDefinition(def)
+  if (invalid || disabled) return invalid
   for (const { key: serviceId } of def.provides) {
     if (registry.base.mapUnsafe.has(serviceId)) return new DuplicateProvider({ serviceId, provider: "base" })
-    const holder = holderOf(registry, serviceId)
-    if (holder) return new DuplicateProvider({ serviceId, provider: { id: holder.id, realm: REALM } })
+    const holder = holderOf(registry, serviceId, def.id)
+    if (holder) return new DuplicateProvider({ serviceId, provider: nameOf(holder) })
   }
   const cycle = cycleThrough(registry, def)
   return cycle && new DependencyCycle({ path: cycle.map((id) => ({ id, realm: REALM })) })

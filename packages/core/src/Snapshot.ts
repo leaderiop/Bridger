@@ -41,11 +41,14 @@ const Common = {
 }
 const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderId) }
 
+/** The operations that stop a plugin which runs. */
+export const Operation = Schema.Literals(["remove", "replace", "restart", "disable"])
+export type Operation = typeof Operation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, or the end of the host. */
-export const StopReason = Schema.Literals(["remove", "dependency-loss", "shutdown"])
+export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "shutdown"])
 export type StopReason = typeof StopReason.Type
-/** Where the plugin goes once it has stopped. */
-export const StopNext = Schema.Literals(["waiting", "gone"])
+/** Where the plugin goes once it has stopped, as things are now. */
+export const StopNext = Schema.Literals(["waiting", "starting", "disabled", "gone"])
 export type StopNext = typeof StopNext.Type
 
 /** Each state carries only the fields that mean something in it. */
@@ -57,7 +60,7 @@ export const PluginSnapshot = Schema.Union([
   Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running }),
   Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running }),
   Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: StopNext,
-    /** A `remove` ran out of time: the plugin stays like this until the call is repeated, a provider of it is removed or the host closes. */
+    /** A call ran out of time: the plugin stays like this until the call is repeated, a provider of it is removed or the host closes. */
     parked: Schema.Boolean
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("failed"), failure: Failure, missingServiceIds: Strings }),
@@ -87,7 +90,7 @@ export const PluginInspection = Schema.Struct({
   leases: Schema.Number,
   parked: Schema.Boolean,
   /** The operation in flight on it, also while parked. */
-  pending: Schema.optionalKey(Schema.Struct({ operation: Schema.Literal("remove") })),
+  pending: Schema.optionalKey(Schema.Struct({ operation: Operation })),
   /** How long its latest finished build took, successful or not. */
   lastBuildMs: Schema.optionalKey(Schema.Number)
 })
