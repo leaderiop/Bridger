@@ -1,9 +1,10 @@
 // Plugins that a plugin mounts, and groups of them (references/core behaviour 14).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { type AuditRecord, type Bridger, CurrentTransition, HeldPlugins, HostSnapshot, Plugin, PluginInspection, type PluginHandle } from "../src/index.js"
 import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, broken } from "./support.js"
+import { it } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 /** Provides D; closes last of all it has, and says so. */

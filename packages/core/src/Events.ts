@@ -5,13 +5,13 @@ import { Failure, Operation, PluginId, PluginState, StopReason } from "./Snapsho
 const Common = {
   hostId: Schema.String,
   /** From 1, one step per event. A jump, or a first event above 1, means this subscriber missed events. */
-  seq: Schema.Number,
+  seq: Schema.Natural,
   /** ISO 8601, UTC. */
   timestamp: Schema.String,
   /** The snapshot revision that shows the change; for an event that changes no snapshot, the current one. */
-  revision: Schema.Number
+  revision: Schema.Natural
 }
-const OfPlugin = { ...Common, plugin: PluginId, activation: Schema.optionalKey(Schema.Number) }
+const OfPlugin = { ...Common, plugin: PluginId, activation: Schema.optionalKey(Schema.Natural) }
 
 export const HostEvent = Schema.Union([
   /** `state` is the first state; every later one is a `state-changed`. */
@@ -23,20 +23,20 @@ export const HostEvent = Schema.Union([
   /** The host took up the build step: it reads the configuration, then runs the plugin's build. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-started") }),
   /** "interrupted": the build exceeded its limit. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-finished"), durationMs: Schema.Number, outcome: Schema.Literals(["success", "failure", "interrupted"]),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-finished"), durationMs: Schema.Natural, outcome: Schema.Literals(["success", "failure", "interrupted"]),
     /** The result was discarded: while it was built a provider left, an operation came or the host closed. */
     stale: Schema.optionalKey(Schema.Literal(true)),
     /** With a stale failure: how many there were in a row. */
-    discardedFailures: Schema.optionalKey(Schema.Number)
+    discardedFailures: Schema.optionalKey(Schema.Natural)
   }),
   /** `staleFailureLimit` builds in a row failed and were discarded: the plugin itself is likely broken. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-flapping"), discardedFailures: Schema.Number }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-flapping"), discardedFailures: Schema.Natural }),
   Schema.Struct({
     ...OfPlugin, type: Schema.Literal("state-changed"), from: PluginState, to: PluginState,
     /** "system": a build or a stop of the host itself ended. "provider-return": the last missing service appeared. */
     trigger: Schema.Literals(["operator", "system", "provider-return", "dependency-loss", "runtime-failure", "shutdown"]),
     /** The `seq` of the event that caused this one. */
-    causeSeq: Schema.optionalKey(Schema.Number),
+    causeSeq: Schema.optionalKey(Schema.Natural),
     /** Exactly when `to` is "stopping". */
     reason: Schema.optionalKey(StopReason),
     /** Exactly when `to` is "failed". */
@@ -47,20 +47,20 @@ export const HostEvent = Schema.Union([
   /** Once for each time the plugin waits longer than `stallWarning`. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String) }),
   /** A call gave up waiting for the leases, or the running build, of `plugin`. `target`: the plugin the call named, when another. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Number, target: Schema.optionalKey(PluginId) }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Natural, target: Schema.optionalKey(PluginId) }),
   /** One for each stop that call left unfinished. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-parked"), leases: Schema.Number, target: Schema.optionalKey(PluginId) }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-parked"), leases: Schema.Natural, target: Schema.optionalKey(PluginId) }),
   /** `endsIntent`: the parked operation that will now not be completed. "sub-scope" and "unmount": a parent removes its child. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-resumed"), by: Schema.Literals(["operator", "cascade", "shutdown", "sub-scope", "unmount"]), endsIntent: Schema.optionalKey(Operation) }),
   /** An `abort` ended the stop: the plugin runs on. `endsIntent` is absent for a dependent, whose stop was no operation of its own. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-aborted"), endsIntent: Schema.optionalKey(Operation) }),
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("lease-revoked"), leases: Schema.Number }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("lease-revoked"), leases: Schema.Natural }),
   /** A caller's own limit passed. No `plugin` when the application provides the service. */
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("lease-timeout"), serviceId: Schema.String }),
   /** A listener under `emit` failed, or one of several under `parallel`, or an observer did not run `next`. `event` is the id of its event. No `plugin` for a listener of the application. */
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("listener-failed"), event: Schema.String, listenerId: Schema.String, message: Schema.String }),
   /** A listener had `bound` calls in flight, and `emit` dropped the next. Once more with `ended` when it has room again, and `dropped` then counts them all. */
-  Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("listener-overflow"), event: Schema.String, listenerId: Schema.String, bound: Schema.Number, dropped: Schema.Number, ended: Schema.optionalKey(Schema.Literal(true)) }),
+  Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("listener-overflow"), event: Schema.String, listenerId: Schema.String, bound: Schema.Natural, dropped: Schema.Natural, ended: Schema.optionalKey(Schema.Literal(true)) }),
   /** From now on changes are refused: a record was not written in time, or lost. */
   Schema.Struct({ ...Common, type: Schema.Literal("audit-degraded"), message: Schema.String }),
   Schema.Struct({ ...Common, type: Schema.Literal("audit-acknowledged") }),

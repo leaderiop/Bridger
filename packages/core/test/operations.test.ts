@@ -1,10 +1,11 @@
 // Behaviours 07 and 08: replace, restart, reconfigure, disable, enable, retry, abort and retryCleanup, seen only through the host's own members.
 import { readFileSync } from "node:fs"
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Plugin, type RemoveOptions } from "../src/index.js"
 import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing } from "./support.js"
+import { it, plants } from "./watched.js"
 
 /** `service`, told apart by its version. */
 const versioned = (version: string, ...args: Parameters<typeof service>): Plugin.Any => ({ ...service(...args), config: Schema.String, meta: { version } })
@@ -854,6 +855,7 @@ it.effect("BEH-BR-074: retryCleanup runs only the finalizers that failed, in the
 }))
 
 it.effect("BEH-BR-074: what a failed build leaked can be cleaned up as well; what a recovered layer leaked is not the plugin's failure", () => Effect.gen(function* () {
+  yield* plants("defects")
   const log: Array<string> = []
   // One message for all: each is still told apart.
   const finalizer = (name: string, failures: number) => Effect.addFinalizer(() => { log.push(name); return failures-- > 0 ? Effect.die("busy") : Effect.void })
@@ -874,6 +876,7 @@ it.effect("BEH-BR-074: what a failed build leaked can be cleaned up as well; wha
 }))
 
 it.effect("BEH-BR-074: a finalizer that fails for several reasons runs once, and one that still runs is never run beside itself", () => Effect.gen(function* () {
+  yield* plants("fibers")
   const log: Array<string> = []
   let runs = 0
   const { host } = yield* installed([Plugin.define({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => {

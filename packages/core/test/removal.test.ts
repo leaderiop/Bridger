@@ -1,9 +1,10 @@
 // Behaviours 06, 08 and 09: removing plugins while others use them, seen only through the host's own members.
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Annotation, AuditWriteFailed, Bridger, Event, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told } from "./support.js"
+import { it } from "./watched.js"
 
 // ---- removal (behaviour 06)
 const Step = Annotation.key<number>("test/step", { schema: Schema.Number, combine: (_, b) => b, monotonic: false, flows: ["audit"] })

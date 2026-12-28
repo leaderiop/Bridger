@@ -1,9 +1,10 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22, BEH-BR-185 to 192).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Fiber, Layer, Option, Stream, Tracer, type Context } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann } from "./support.js"
+import { it } from "./watched.js"
 
 const by = (actor: Actor, reason?: string): OperationOptions => ({ context: { actor, ...(reason !== undefined && { reason }) } })
 const correlate = (correlationId: string): { readonly context: OperationContext } => ({ context: { actor: ann, correlationId } })

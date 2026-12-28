@@ -1,9 +1,10 @@
 // What a host tells the application's metrics, traces and logs (references/core behaviour 13, BEH-BR-116 and 117).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schema, Scope, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { Plugin } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass } from "./support.js"
+import { it } from "./watched.js"
 
 /** Keeps every span, with the path of names above it. */
 const traces = () => {

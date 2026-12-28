@@ -3,6 +3,7 @@ import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Op
 import { correlatedBy, CurrentCorrelation } from "./Attribution.js"
 import { closedContext } from "./internal/closedContext.js"
 import { detached } from "./internal/detached.js"
+import { limitOf } from "./internal/duration.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
 import { ActivePlugin, REALM, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration } from "./Resolver.js"
@@ -28,9 +29,11 @@ export const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<str
   Exit.isSuccess(exit) ? [] : exit.cause.reasons.flatMap((r) => r._tag === "Fail" ? [messageOf(r.error)] : r._tag === "Die" ? [messageOf(r.defect)] : [])
 
 /** Bounds the wait, not the fiber: a finalizer cannot be interrupted, so past the limit it is left running and reported. */
-export const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Input | "forever"): Effect.Effect<Option.Option<Exit.Exit<A, E>>> =>
-  limit === "forever" ? Effect.asSome(Fiber.await(fiber)) : Effect.timeoutOption(Fiber.await(fiber), limit)
-const stillRunning = (limit: Duration.Input | "forever") => `a finalizer is still running after ${Duration.toMillis(limit as Duration.Input)} ms`
+export const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Duration): Effect.Effect<Option.Option<Exit.Exit<A, E>>> =>
+  Effect.timeoutOption(Fiber.await(fiber), limit)
+const stillRunning = (limit: Duration.Duration) => `a finalizer is still running after ${Duration.toMillis(limit)} ms`
+/** How long a cleanup of the plugin may take: its own limit, or else the host's. */
+const closeLimit = ({ closeTimeout }: Plugin.Any, host: Duration.Duration) => closeTimeout === undefined ? host : limitOf(closeTimeout)
 
 /** Runs plugin code with nothing of its caller's but References, marked as this plugin's own step. */
 const asStepOf = (id: string) => <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(
@@ -115,7 +118,7 @@ const leaksOf = (messages: ReadonlyArray<string>, { failed }: Activation): Reado
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, running: Activation, runtime: Plugin.RuntimeShape, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Input | "forever" }
+  registration: Registration, running: Activation, runtime: Plugin.RuntimeShape, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration }
 ): Effect.Effect<Exit.Exit<Context.Context<never>, BuildFailure>> => Effect.gen(function* () {
   const { def } = registration, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -139,7 +142,7 @@ export const build = (
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)
   if (Option.isNone(inTime)) {
-    const limit = def.closeTimeout ?? options.closeTimeout
+    const limit = closeLimit(def, options.closeTimeout)
     return yield* fail({ phase: "build", code: "BuildTimeout", message: `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms` }, (clear) => Effect.gen(function* () {
       yield* Effect.forkDetach(Fiber.interrupt(fiber))
       yield* clear
@@ -178,21 +181,21 @@ export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Ef
 })
 
 /** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */
-const finalize = (id: string, finalizers: Effect.Effect<void>, limit: Duration.Input | "forever") => Effect.gen(function* () {
+const finalize = (id: string, finalizers: Effect.Effect<void>, limit: Duration.Duration) => Effect.gen(function* () {
   const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(id)(finalizers)), limit)
   if (Option.isNone(end)) return undefined
   if (Exit.isFailure(end.value)) yield* Effect.logError(`Bridger: plugin ${id}: a finalizer failed`, end.value.cause)
   return messagesOf(end.value)
 }).pipe(identified(id))
 /** Closes the activation's scope; returns one leak for each finalizer that failed, in the order they ran. */
-export const close = ({ def }: Registration, running: Activation, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<Leak>> => Effect.suspend(() => {
-  const limit = def.closeTimeout ?? hostTimeout
+export const close = ({ def }: Registration, running: Activation, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => Effect.suspend(() => {
+  const limit = closeLimit(def, hostTimeout)
   running.finalizers.watch()
   return Effect.map(finalize(def.id, Scope.close(running.scope, Exit.void), limit), (messages) => leaksOf(messages ?? [stillRunning(limit)], running))
 })
 /** Runs the kept finalizers again, each under its own limit; returns what is left. */
-export const closeAgain = ({ def }: Registration, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<Leak>> => Effect.gen(function* () {
-  const limit = def.closeTimeout ?? hostTimeout, left: Array<Leak> = [], tried = new Set<Effect.Effect<void>>()
+export const closeAgain = ({ def }: Registration, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => Effect.gen(function* () {
+  const limit = closeLimit(def, hostTimeout), left: Array<Leak> = [], tried = new Set<Effect.Effect<void>>()
   for (const leak of leaks) {
     const { again } = leak
     if (again === undefined) { left.push(leak); continue }

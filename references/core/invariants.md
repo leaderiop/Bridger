@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.39                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -1263,7 +1263,10 @@ exemption. `packages/core/src/Host.ts` draws the `hostId`, every
 `recordId` and every generated `correlationId` from it, and reads every
 timestamp, duration, timeout and schedule from `Clock`; ordering counters
 (`revision`, event `seq`, `auditSeq`, registry revisions) are host-owned
-deterministic counters. `packages/core/src/testing/TestHost.ts` *(Planned)*
+deterministic counters. Durations and limits use the monotonic time of
+`Clock`, timestamps its wall time. A generator that fails after construction
+is logged and the default supplies that value.
+`packages/core/src/testing/TestHost.ts` *(Planned)*
 supplies `TestClock` and a counter-backed `IdGenerator`. An automated static
 check in the core's build is to reject `Date.now()`, `performance.now()`,
 `crypto.randomUUID()`, `crypto.getRandomValues()`, `Math.random()` and

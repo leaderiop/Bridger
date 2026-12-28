@@ -2,6 +2,7 @@
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
+import { closeAfter } from "./watched.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
 export class B extends Context.Service<B, string>()("test/B") {}
@@ -21,8 +22,9 @@ export const by = (correlationId: string, reason?: string): OperationOptions & {
 export const states = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [p.id, p.state]))
 export const entry = (host: Bridger.Host, name: string) => Effect.map(host.snapshot, (s) => s.plugins.find((p) => p.id === name))
 export const closable = (options?: Bridger.BridgerOptions) => Effect.gen(function* () {
-  const scope = yield* Scope.make()
-  return { host: yield* Scope.provide(Bridger.make(options), scope), close: Scope.close(scope, Exit.void) }
+  const scope = yield* Scope.make(), close = Scope.close(scope, Exit.void)
+  yield* closeAfter(close)
+  return { host: yield* Scope.provide(Bridger.make(options), scope), close }
 })
 /** Provides `key`; its finalizer logs, after reading everything the plugin requires. */
 export const service = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys, log: Array<string> = [], onClose: Effect.Effect<void> = Effect.void): Plugin.Any => Plugin.define({

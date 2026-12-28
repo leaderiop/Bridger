@@ -1,8 +1,9 @@
 // What stands for a configuration value in a request and a record (references/core behaviours 22, step 4a of BEH-BR-188, and 23, BEH-BR-197).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
 import { ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Bridger } from "../src/index.js"
 import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next } from "./support.js"
+import { it, plants } from "./watched.js"
 
 const Config = Schema.Struct({ n: Schema.Number, db: Schema.optionalKey(Schema.Struct({ host: Schema.String, pool: Schema.Number })), secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })
 const seen: Array<typeof Config.Type> = []
@@ -141,6 +142,7 @@ it.effect.each<readonly [string, string, () => Effect.Effect<never, never>, (() 
 }))
 
 it.effect("BEH-BR-011, 188: a port that takes too long is stopped, and holds nobody up; a caller that leaves leaves nothing", () => Effect.gen(function* () {
+  yield* plants("fibers")
   let stopped = 0
   const slow = Effect.onInterrupt(Effect.never, () => Effect.sync(() => { stopped++ })), answers = [slow, Effect.uninterruptible(Effect.never), slow]
   const { host, records, requests } = yield* stampedHost(() => answers.shift()!)

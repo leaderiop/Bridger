@@ -53,7 +53,7 @@ export const ask = (gate: OperationGate["Service"], request: OperationRequest, {
   const limit = yield* withinDeadline(request.undo ? Annotations.empty : request.annotations, timeout)
   if (limit === "past") return host("gate-timeout")
   const decided = Effect.raceFirst(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations), Effect.as(closing, host("host-closed")))
-  const answer = yield* Effect.exit(waits(limit === Infinity ? decided : Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed(host("gate-timeout")) })))
+  const answer = yield* Effect.exit(waits(Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed(host("gate-timeout")) })))
   if (Exit.isFailure(answer)) return host("caller-interrupted")
   if (!Exit.isExit(answer.value)) return answer.value
   if (Exit.isSuccess(answer.value)) return undefined

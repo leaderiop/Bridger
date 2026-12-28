@@ -1,6 +1,7 @@
 // Typed labels that travel with a chain of calls (references/core behaviour 30).
 import { Clock, Context, Duration, Effect, Exit, Option, Redacted, Schema } from "effect"
 import { DuplicateAnnotationKey, MonotonicAnnotation } from "./Errors.js"
+import { limitOf } from "./internal/duration.js"
 
 /** Where the host may carry a label: to listeners of events, to the gate, to the capability policy, into the call log, into the audit trail, or, for a companion, to another host. */
 export type Flow = "events" | "gate" | "policy" | "callLog" | "audit" | "wire"
@@ -58,7 +59,7 @@ const key = <A>(id: string, options: Omit<AnnotationKey<A>, "id">): AnnotationKe
 /** Those of `a`, then what `b` adds, up to `limit`. */
 const appended = <A>(same: (x: A, y: A) => boolean, limit: number) => (a: ReadonlyArray<A>, b: ReadonlyArray<A>): ReadonlyArray<A> =>
   b.reduce((all, x) => all.length >= limit || all.some((y) => same(x, y)) ? all : [...all, x], a)
-const Deadline = key<{ readonly at: number }>("bridger:deadline", { schema: Schema.Struct({ at: Schema.Number }), combine: (a, b) => b.at < a.at ? b : a, monotonic: true, flows: ["events", "gate", "policy", "callLog"] })
+const Deadline = key<{ readonly at: number }>("bridger:deadline", { schema: Schema.Struct({ at: Schema.Finite }), combine: (a, b) => b.at < a.at ? b : a, monotonic: true, flows: ["events", "gate", "policy", "callLog"] })
 const Taint = key<ReadonlySet<string>>("bridger:taint", { schema: Schema.ReadonlySet(Schema.String), combine: (a, b) => new Set([...a, ...b]), monotonic: true, flows: ["events", "gate", "policy", "callLog", "audit", "wire"] })
 const Source = Schema.Struct({ source: Schema.String, ref: Schema.optionalKey(Schema.String) })
 const Provenance = key<ReadonlyArray<typeof Source.Type>>("bridger:provenance", { schema: Schema.Array(Source), combine: appended((x, y) => x.source === y.source && x.ref === y.ref, 32), monotonic: true, flows: ["events", "gate", "policy", "callLog", "audit", "wire"] })
@@ -172,6 +173,6 @@ export const recorded = (bag: Annotations) => {
 
 /** What is left of `timeout` before the deadline of `bag`, in milliseconds; "past" when that has gone by. */
 export const withinDeadline = (bag: Annotations, timeout: Duration.Input | "forever"): Effect.Effect<number | "past"> => Effect.map(Clock.currentTimeMillis, (now) => {
-  const own = timeout === "forever" ? Infinity : Duration.toMillis(timeout), left = Option.match(bag.get(Deadline), { onNone: () => Infinity, onSome: ({ at }) => at - now })
+  const own = Duration.toMillis(limitOf(timeout)), left = Option.match(bag.get(Deadline), { onNone: () => Infinity, onSome: ({ at }) => at - now })
   return left <= 0 ? "past" : left < own ? left : own
 })

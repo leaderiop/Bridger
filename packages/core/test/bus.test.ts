@@ -1,8 +1,9 @@
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { Annotation, type AroundOptions, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, type EventMode, HeldPlugins, HostEvent, type ListenerOptions, Plugin } from "../src/index.js"
 import { A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states } from "./support.js"
+import { it, plants } from "./watched.js"
 
 const Told = Event.make<[n: number]>()("test/told", { mode: "emit" })
 const Asked = Event.make<[n: number], string, string>()("test/asked", { mode: "parallel" })
@@ -362,6 +363,7 @@ it.effect("BEH-BR-141: the end of the host interrupts what emit started, and tel
 }))
 
 it.effect("BEH-BR-141: a listener that cannot be interrupted does not hold up the end of the host for ever", () => Effect.gen(function* () {
+  yield* plants("fibers")
   const { host, close } = yield* closable({ closeTimeout: "3 seconds" })
   const events = yield* host.use(Bridger.Events, Effect.succeed), scope = yield* Scope.make()
   yield* Scope.provide(events.on(Told, () => Effect.uninterruptible(Effect.never)), scope)
@@ -511,6 +513,7 @@ it.effect("BEH-BR-143: waterfall runs its listeners around the end, each with a 
 }))
 
 it.effect("BEH-BR-143: next runs once, whatever the listener does with a second", () => Effect.gen(function* () {
+  yield* plants("defects")
   const { events } = yield* bus()
   let ends = 0
   const run = events.waterfall(Wrapped, [1], Effect.sync(() => { ends++; return "end" })), twice = "Error: a listener of test/wrapped ran `next` twice"

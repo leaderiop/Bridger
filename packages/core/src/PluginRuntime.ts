@@ -100,7 +100,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
           return exit && Exit.isFailure(exit) ? exit.cause : undefined
         })).pipe(Effect.ensuring(Effect.sync(() => { work.running = false })))).pipe(
           // Never granted, or taken back at the limit of a stop: the service has left.
-          Effect.catch(() => Effect.succeed(undefined)))
+          Effect.catch(() => Effect.void))
         return { failure, left }
       })
       yield* beside(Effect.gen(function* () {

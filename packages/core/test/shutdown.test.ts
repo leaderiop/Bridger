@@ -1,8 +1,9 @@
 // Closing a host and what it reports (references/core behaviour 12). The order of the stops themselves is in removal.test.ts.
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
 import { Bridger, CloseReport, Plugin } from "../src/index.js"
 import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass } from "./support.js"
+import { it } from "./watched.js"
 
 const leaky = (name: string, key: typeof A, message = "busy") => service(name, key, [], [], Effect.die(message))
 

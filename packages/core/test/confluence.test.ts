@@ -1,0 +1,47 @@
+// Random histories against the model of the specification (references/core/formal/model.ts), and random values through JSON.
+import { expect, it } from "@effect/vitest"
+import { Arbitrary, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { quiescent, type Desired } from "../../../references/core/formal/model.js"
+import { HostEvent, HostSnapshot, Plugin } from "../src/index.js"
+import { A, B, C, D, closable, settle, states } from "./support.js"
+
+/** One that takes a while to build, so that the next call finds it under way. */
+const slow = <I>(id: string, key: Plugin.Keys[number] & { readonly key: string }, requires: Plugin.Keys) => Plugin.define({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id as never)) as Layer.Layer<I> as never }) as Plugin.Any
+const defs = { a: slow("a", A, []), b: slow("b", B, [A]), c: slow("c", C, [A]), d: slow("d", D, [B, C]) }
+const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Schema.Literals(["a", "b", "c", "d"]), wait: Schema.Boolean })
+/** Long enough to have several plugins there: of what a Schema gives by itself, most install nothing. */
+const History = Arbitrary.array(Arbitrary.schema(Step), { minLength: 6, maxLength: 24 })
+
+/** A host that never comes to rest is a finding with a history, not a test that runs out of time. */
+const rests = (idle: Effect.Effect<void, unknown>) => Effect.gen(function* () {
+  const waiting = yield* Effect.forkChild(idle)
+  for (let i = 0; i < 20 && waiting.pollUnsafe() === undefined; i++) yield* settle
+  if (waiting.pollUnsafe() === undefined) return yield* Effect.andThen(Fiber.interrupt(waiting), Effect.die(new Error("the host does not come to rest")))
+})
+
+it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives", [History], ([steps]) => Effect.gen(function* () {
+  const { close, host } = yield* closable({ concurrency: 1 }), enabled = new Map<keyof typeof defs, boolean>()
+  for (const { at, op, wait } of steps) {
+    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? host.install(defs[at]) : host[op](at))
+    if (Exit.isSuccess(exit)) switch (op) {
+      case "install": case "enable": enabled.set(at, true); break
+      case "disable": enabled.set(at, false); break
+      case "remove": enabled.delete(at); break
+      case "restart": break
+    }
+    if (wait) yield* rests(host.awaitIdle())
+  }
+  yield* rests(host.awaitIdle())
+  const desired: Desired = Array.from(enabled, ([id, on]) => ({ enabled: on, reg: { id, realm: "default", requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
+  expect(states(yield* host.snapshot)).toEqual(Object.fromEntries(quiescent(desired, {}).map(({ id, state }) => [id, state])))
+  yield* close
+}), { timeout: 30_000, arbitrary: { runs: 100, size: 24 } })
+
+it.effect.prop("BEH-BR-029: a snapshot and an event come back from JSON as they were", [HostSnapshot, HostEvent], ([snapshot, event]) => Effect.gen(function* () {
+  const through = <X>(schema: Schema.Codec<X, unknown>, value: X) => Effect.gen(function* () {
+    const json = Schema.toCodecJson(schema)
+    expect(yield* Schema.decodeEffect(json)(JSON.parse(JSON.stringify(yield* Schema.encodeEffect(json)(value))))).toEqual(value)
+  })
+  yield* through(HostSnapshot, snapshot)
+  yield* through(HostEvent, event)
+}), { arbitrary: { runs: 100 } })

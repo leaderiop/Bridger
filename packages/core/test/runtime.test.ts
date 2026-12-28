@@ -1,8 +1,9 @@
 // What a running plugin does beside answering calls, and how it fails (references/core behaviour 10).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
 import { Bridger, CurrentTransition, HeldPlugins, Plugin } from "../src/index.js"
 import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass } from "./support.js"
+import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 /** Provides A; `run` gets the runtime inside the build. */
@@ -260,6 +261,7 @@ it.effect("BEH-BR-089, 090: when the build fails, work ends before what that bui
 }))
 
 it.effect("BEH-BR-046, 090: work that fails to clean up after itself is a failed cleanup of the plugin", () => Effect.gen(function* () {
+  yield* plants("defects")
   const { host } = yield* installed([working(({ background }) => background("loop", Effect.andThen(Effect.addFinalizer(() => Effect.die("still locked")), Effect.never)))])
   expect(yield* Effect.flip(host.disable("a"))).toMatchObject({ _tag: "CleanupError", causes: [{ message: "background loop: still locked" }] })
 }))
