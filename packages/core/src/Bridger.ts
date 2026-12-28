@@ -1,5 +1,6 @@
 // How a host comes into existence (references/core behaviour 02).
 import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, type Scope } from "effect"
+import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
 import { ConfigFingerprinter } from "./ConfigFingerprinter.js"
@@ -15,6 +16,9 @@ import { Mutation, type CloseReport } from "./Snapshot.js"
 /** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
 export const Host = Context.Service<HostInterface>("@bridger/core/Host")
 export type Host = HostInterface
+
+/** The event bus, which every host provides to its plugins. */
+export const Events = EventsKey
 
 /** The other options of BEH-BR-011 arrive with the behaviours they bound. */
 export interface BridgerOptions<EBase = never> {
@@ -54,6 +58,10 @@ export interface BridgerOptions<EBase = never> {
   readonly staleFailureLimit?: number
   /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
   readonly eventBuffer?: number
+  /** How many calls of one listener may be in flight under `emit`, and how many listeners `parallel` runs at once, unless the listener or the event says otherwise. Default 64. */
+  readonly listenerConcurrency?: number
+  /** How deep dispatches from within listeners may nest. Default 16. */
+  readonly emitDepthCap?: number
   /** How long a plugin may wait for a provider before a `plugin-stalled` event reports it. Default 30 seconds. */
   readonly stallWarning?: Duration.Input | "never"
 }
@@ -70,6 +78,8 @@ const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" 
   fingerprintTimeout: [isPositiveFinite, "a positive finite duration"],
   staleFailureLimit: [isCount, "a positive integer"],
   eventBuffer: [isCount, "a positive integer"],
+  listenerConcurrency: [isCount, "a positive integer"],
+  emitDepthCap: [isCount, "a positive integer"],
   stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
 }
 
@@ -117,6 +127,8 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     onClose: options.onClose ?? (() => Effect.void),
     staleFailureLimit,
     eventBuffer: options.eventBuffer ?? 1024,
+    listenerConcurrency: options.listenerConcurrency ?? 64,
+    emitDepthCap: options.emitDepthCap ?? 16,
     stallWarning: options.stallWarning ?? "30 seconds"
   })
 })

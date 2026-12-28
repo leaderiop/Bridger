@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-024                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-052                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-08): Amended by ADR-BR-052 (CCR-BR-025)<br>0.2 (2026-10-03): A forced Generation drain interrupts `acquire` holders (G26) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.4 (2026-12-28): The event bus is not built on `ContributionRegistry` (CCR-BR-061)<br>0.3 (2026-11-08): Amended by ADR-BR-052 (CCR-BR-025)<br>0.2 (2026-10-03): A forced Generation drain interrupts `acquire` holders (G26) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -43,11 +43,11 @@ The core provides two helpers beside the `Host`, neither part of the `Host` inte
 - `drain(options)` and `awaitDrained(options)` are bounded and fail with `DrainTimeout`; with `force` they interrupt the fiber of each `acquire` holder, fail each `use` callback with `LeaseRevoked`, and wait for their finalizers (BEH-BR-174). Several retired values may drain at once.
 - Ordering rule: the owner publishes the replacement generation, drains the old one, and only then removes plugins whose resources the old generation referenced.
 
-The event bus is built on `ContributionRegistry` ([ADR-BR-020](../decisions/020-typed-event-bus.md)).
+The event bus is not built on `ContributionRegistry`: its listeners are leases on their plugin ([ADR-BR-020](../decisions/020-typed-event-bus.md); CCR-BR-061).
 
 ## Alternatives considered
 
-- **Leave both to applications.** Rejected: the drain-and-revoke rules are the same as the host's leases and are the hard part; each application would get them subtly wrong, and the event bus needs the registry anyway.
+- **Leave both to applications.** Rejected: the drain-and-revoke rules are the same as the host's leases and are the hard part; each application would get them subtly wrong.
 - **Allow several providers per key instead of a registry.** Rejected in ADR-BR-003: dependents capture one provider identity, and removal ordering needs an unambiguous owner.
 - **Make `Generation` a `Host` operation.** Rejected: it would tie a value-level switch to plugin state and to the per-plugin linearisation of [ADR-BR-012](../decisions/012-intent-and-linearization.md), although the switch spans no single plugin.
 - **Leased `get`/`view`.** Rejected: most reads are momentary; forcing a lease on every read would make removal wait on renderers that only looked. Callers who need a contribution to outlive a read use `use`/`useAll` or a scoped lease.
@@ -65,7 +65,7 @@ The event bus is built on `ContributionRegistry` ([ADR-BR-020](../decisions/020-
 - A reference obtained from `get`, `view` or a lease that escapes its callback is unprotected, as with `use`.
 - Registry and generation calls are not host `Operation`s. They are not attributed, gated or audited by the core; an application that switches regulated behaviour through a `Generation` records that switch itself.
 
-**Trade-off accepted**: two more public helpers in core, at the cost of a larger surface, in exchange for one correct implementation of the drain-and-revoke rules that the event bus, routes and model registries all depend on.
+**Trade-off accepted**: two more public helpers in core, at the cost of a larger surface, in exchange for one correct implementation of the drain-and-revoke rules that routes and model registries all depend on.
 
 ## References
 

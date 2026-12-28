@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.23                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)<br>0.16 (2026-11-22): BEH-BR-143 an `around` listener declares a role, `observe` or `decide`; an observer that returns without running `next` does not veto: the bus runs the tail and reports `listener-failed` ("observer skipped next"); `next` is once-only, a second call is a defect; BEH-BR-142 states why `serial` is the decision pattern and that it is first-answer-wins, not audited (improvement report 04, R3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -22,6 +22,12 @@ SPEC.md "Typed events and hooks": the `Bridger.Events` base service, typed
 `EventKey`s, listener registration and order, the four dispatch modes, the
 context listeners run in, and the absence of veto hooks over host
 operations. This file owns BEH-BR-137–144 and uses all eight.
+
+Source: `packages/core/src/EventBus.ts`, with `packages/core/src/Lease.ts` for the
+lease of a running listener and `packages/core/src/Host.ts`, which makes the
+bus, reports its events and lists listeners in `inspect`. Not implemented, as
+what they concern does not exist: the `AccessPolicy`, `CurrentPlugin`, the
+`OnEvent` triggers and held events of BEH-BR-141, and `defineRealm`.
 
 Lifecycle observation is not on this bus; it is `Host.events`
 ([13 — Observability and Diagnostics](./13-observability-and-diagnostics.md)).
@@ -59,20 +65,21 @@ fiber (`"fail-plugin"`, `"restart"` or `"ignore"`,
 interface EventBus {
   // Registers for the lifetime of the caller's Scope; closing the scope removes the listener.
   readonly on: <Args extends readonly unknown[], Result, E>(
-    event: EventKey<Args, Result, E>,
+    event: EventKey<Args, Result, E, "emit" | "parallel" | "serial">,
     listener: (...args: Args) => Effect.Effect<Result, E>,
-    options?: { readonly priority?: number; readonly prepend?: boolean }
+    options?: { readonly priority?: number; readonly prepend?: boolean
+      readonly maxInFlight?: number; readonly serialised?: boolean }   // `emit` only (BEH-BR-141)
   ) => Effect.Effect<void, never, Scope.Scope>
   readonly around: <Args extends readonly unknown[], Result, E>(          // waterfall listener (middleware)
-    event: EventKey<Args, Result, E>,
+    event: EventKey<Args, Result, E, "waterfall">,
     listener: (args: Args, next: Effect.Effect<Result, E>) => Effect.Effect<Result, E>,
-    options?: { readonly priority?: number; readonly prepend?: boolean }
+    options: { readonly role: "observe" | "decide"; readonly priority?: number; readonly prepend?: boolean }
   ) => Effect.Effect<void, never, Scope.Scope>
-  readonly emit: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E>, ...args: Args) => Effect.Effect<void>
-  readonly parallel: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E>, ...args: Args) => Effect.Effect<readonly R[], E>
-  readonly serial: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E>, ...args: Args) => Effect.Effect<Option.Option<R>, E>
+  readonly emit: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E, "emit">, ...args: Args) => Effect.Effect<void>
+  readonly parallel: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E, "parallel">, ...args: Args) => Effect.Effect<readonly R[], E>
+  readonly serial: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E, "serial">, ...args: Args) => Effect.Effect<Option.Option<Exclude<R, undefined | void>>, E>
   readonly waterfall: <Args extends readonly unknown[], R, E>(
-    event: EventKey<Args, R, E>, args: Args, final: Effect.Effect<R, E>) => Effect.Effect<R, E>
+    event: EventKey<Args, R, E, "waterfall">, args: Args, final: Effect.Effect<R, E>) => Effect.Effect<R, E>
 }
 ```
 
@@ -224,28 +231,40 @@ REQUIREMENT: Listeners MUST be ordered by `priority` ascending (default 0),
 ```
 
 ```
-REQUIREMENT: The listener list of each event MUST be stored in a
-             `ContributionRegistry`, with each listener given a zero-padded,
-             monotonically increasing contribution ID (descending for
-             `prepend`), so that the registry's priority-then-ID order is
-             exactly the order above. Each such registry MUST be made with
-             `drainTimeout` equal to the host's `BridgerOptions.drainTimeout`
-             (02 — Host Construction), so that a removed plugin's running
-             listeners are waited for no longer than a stop with no caller
-             waits (19 — Contribution Registry, BEH-BR-167), and with
-             `report: false`, so that it reports none of its entries
-             through `ActivePlugin.report` (BEH-BR-163; CCR-BR-038): the
-             bus reports each listener once, as a `listener` registration
-             (BEH-BR-139; 13 — Observability and Diagnostics, BEH-BR-119),
-             so that `inspect` lists it under `listeners` and never also
-             under `contributions` (CCR-BR-037).
+REQUIREMENT: A listener that a plugin's code registered MUST be called only
+             while that activation is `starting` or `active`: from its
+             registration on, so that a plugin which listens before it reads
+             a state misses no change of it, and no longer once the plugin
+             stops or has reported itself broken. A stop that is aborted
+             makes it heard again. This MUST hold too for a listener that
+             the plugin registered in a scope which outlives it
+             (CCR-BR-061).
+```
+
+```
+REQUIREMENT: A running listener MUST count as a lease (09 — Leases) on the
+             activation of the plugin that registered it. The stop of that
+             plugin therefore waits for it before its scope closes, under
+             the limits of the operation, and parks, reports or revokes as
+             it does for a `use` (BEH-BR-085; CCR-BR-061).
+```
+
+```
+REQUIREMENT: When the scope of a listener closes while its plugin runs on,
+             or that of a listener outside any plugin, the close MUST wait
+             for its running calls up to `BridgerOptions.drainTimeout` (02 —
+             Host Construction), and then interrupt them and await their
+             finalizers. It MUST NOT wait first when the plugin's build has
+             failed, and MUST NOT wait at all when the scope is closed from
+             within a call of that very listener, which could never end
+             (CCR-BR-061).
 ```
 
 ```
 REQUIREMENT: A dispatch MUST use the listener list as of its start. A
              listener whose plugin is removed during a dispatch MUST either
-             already have completed or be interrupted under the registry's
-             `drainTimeout`.
+             already have completed or be interrupted at the limit of that
+             removal.
 ```
 
 **Settled here.** (1) `priority` orders first, and `prepend` only orders
@@ -258,9 +277,12 @@ keys, which BEH-BR-146 defines, not the bus). An application that wants a
 listener to hear only some emitters filters on the arguments, or on
 `CurrentPlugin` (BEH-BR-144).
 
-Reusing the registry means the bus inherits its snapshot and removal rules
-([19 — Contribution Registry](./19-contribution-registry.md)) instead of
-defining a second, subtly different set. A dispatch that saw listeners added
+(3) The bus keeps its lists itself. An earlier revision stored them in a
+`ContributionRegistry` ([19](./19-contribution-registry.md)), whose removal
+waits inside the closing scope: there a stop can no longer park, be aborted
+or report who holds it, and its wait competes with `closeTimeout`. As a
+lease, a running listener is waited for where every other user of the plugin
+is, by the one mechanism that core has for it (CCR-BR-061). A dispatch that saw listeners added
 mid-flight would make its results depend on timing.
 
 ## BEH-BR-141: emit is fire and forget
@@ -374,9 +396,11 @@ through the durable bus (`@bridger/durable-bus`, a separate contract). The
 bound is per listener, so one slow listener cannot starve the others.
 (1) `emit` completes once every listener fiber has been
 started, not when they finish. (2) The listener fibers are supervised by the
-bus, so they are interrupted when the host closes, and each running listener
-holds its registry contribution as a `use` does, so its plugin's removal
-waits for it under the registry's `drainTimeout`. A listener fiber does not
+bus, so they are interrupted when the host's scope closes, after the plugins
+have stopped and for no longer than `closeTimeout`, and each running listener
+holds its plugin as a `use` does (BEH-BR-140). A `shutdown` ends the
+listeners of plugins; those of the application end with the scope they are
+registered in, or the host's. A listener fiber does not
 belong to the emitter, so interrupting the emitter does not interrupt the
 listeners it started. (3) A listener interrupted because its plugin was
 removed (BEH-BR-140) has not failed: it is not reported as `listener-failed`
@@ -478,7 +502,16 @@ REQUIREMENT: When an `observe` listener returns without having run `next`,
 REQUIREMENT: `next` MUST run the rest of the chain at most once per listener
              invocation. A second run, sequential or concurrent, MUST NOT run
              the tail again and MUST fail the dispatch with a defect naming
-             the event identifier.
+             the event identifier, also when the listener has caught what
+             the second run failed with. A `next` that is run after the
+             listener has returned MUST fail the same way (CCR-BR-061).
+```
+
+```
+REQUIREMENT: `final` MUST run in the dispatcher's own context, its actor
+             and services included, with the plugins of the listeners around
+             it added to `HeldPlugins`: it is the dispatcher's code, and
+             those listeners wait for it (CCR-BR-061).
 ```
 
 **Settled here.** (1) `waterfall` runs only `around` listeners, and `emit`,
@@ -523,6 +556,12 @@ REQUIREMENT: `serial`, `parallel` and `waterfall` MUST run listeners in the
              (30 — Operation Context Annotations, BEH-BR-292). Each listener
              MUST run with the dispatcher's `CurrentCorrelation`, taken when
              the dispatch starts (22 — Attributable Operations, BEH-BR-187).
+             The listener's own plugin MUST be added to `HeldPlugins`, as it
+             holds it (BEH-BR-140), and `@bridger/core/ActivePlugin` MUST
+             name that plugin. Nothing else of the dispatcher's context
+             than Effect's own references MUST be visible to a listener: a
+             service of the caller would be reachable without being declared
+             (05, BEH-BR-036; CCR-BR-061).
 ```
 
 ```

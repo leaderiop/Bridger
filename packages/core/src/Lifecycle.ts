@@ -4,7 +4,7 @@ import { correlatedBy, CurrentCorrelation } from "./Attribution.js"
 import { closedContext } from "./internal/closedContext.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { REALM, type Activation, type Leak, type Override, type Registration } from "./Resolver.js"
+import { ActivePlugin, REALM, type Activation, type Leak, type Override, type Registration } from "./Resolver.js"
 import type { Failure, PluginId } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
 
@@ -27,7 +27,7 @@ export const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<str
   Exit.isSuccess(exit) ? [] : exit.cause.reasons.flatMap((r) => r._tag === "Fail" ? [messageOf(r.error)] : r._tag === "Die" ? [messageOf(r.defect)] : [])
 
 /** Bounds the wait, not the fiber: a finalizer cannot be interrupted, so past the limit it is left running and reported. */
-const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Input | "forever"): Effect.Effect<Option.Option<Exit.Exit<A, E>>> =>
+export const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Input | "forever"): Effect.Effect<Option.Option<Exit.Exit<A, E>>> =>
   limit === "forever" ? Effect.asSome(Fiber.await(fiber)) : Effect.timeoutOption(Fiber.await(fiber), limit)
 const stillRunning = (limit: Duration.Input | "forever") => `a finalizer is still running after ${Duration.toMillis(limit as Duration.Input)} ms`
 
@@ -140,7 +140,7 @@ export const build = (
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
   return services
-}).pipe(correlatedBy(() => Option.fromUndefinedOr(registration.correlation)), asStepOf(registration.def.id), traced("build", registration.def.id, running.number), Effect.exit)
+}).pipe(correlatedBy(() => Option.fromUndefinedOr(registration.correlation)), Effect.provideService(ActivePlugin, Option.some({ registration, running })), asStepOf(registration.def.id), traced("build", registration.def.id, running.number), Effect.exit)
 
 /** Runs a build or a close of `r`, which tells the plugin's code meanwhile what it is part of. What the plugin leaves running afterwards is part of nothing. */
 export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Effect<A> => Effect.flatMap(CurrentCorrelation.get, (id) => {

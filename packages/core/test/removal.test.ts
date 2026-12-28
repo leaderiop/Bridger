@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, AuditWriteFailed, Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
+import { Annotation, AuditWriteFailed, Bridger, Event, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told } from "./support.js"
 
 // ---- removal (behaviour 06)
@@ -17,7 +17,7 @@ it.effect("BEH-BR-041, 043, 044: dependents close first and may use their provid
   expect(log[3]).toBe("a closed")
   const after = yield* host.snapshot
   expect(after.plugins).toMatchObject([{ id: "b", state: "waiting", missingServiceIds: ["test/A"] }, { id: "c", state: "waiting" }, { id: "d", state: "waiting", missingServiceIds: ["test/B", "test/C"] }])
-  expect(after.availableServiceIds).toEqual(["@bridger/core/Host"])
+  expect(after.availableServiceIds).toEqual(["@bridger/core/Events", "@bridger/core/Host"])
   yield* settle
   // Hidden together, in one revision, and each told what made it stop.
   const stops = seen.filter((e) => e.type === "state-changed" && e.to === "stopping")
@@ -625,13 +625,17 @@ it.effect("INV-BR-006, BEH-BR-074: the stop after an aborted one waits for the l
 const random = (seed: number) => (below: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % below }
 const RUNS = Number(process.env["RACE_RUNS"] ?? 150), FROM = Number(process.env["RACE_FROM"] ?? 1)
 
+const Told = Event.make<[]>()("random/told", { mode: "emit" }), Asked = Event.make<[]>()("random/asked", { mode: "parallel" }), Found = Event.make<[]>()("random/found", { mode: "serial" }), Wrapped = Event.make<[]>()("random/wrapped", { mode: "waterfall" })
 it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest", () => Effect.gen(function* () {
   const keys: Plugin.Keys = [A, B, C, D], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]]
   for (let seed = FROM; seed < FROM + RUNS; seed++) {
     const pick = random(seed), wrong: Array<string> = [], open = [0, 0, 0, 0], users = [0, 0, 0, 0]
     const pause = Effect.suspend(() => pick(3) === 0 ? Effect.sleep(pick(400)) : Effect.yieldNow)
+    // What a plugin does when it hears an event: it may last, fail, or dispatch another.
+    const hear = (n: number): Effect.Effect<void> => Effect.acquireUseRelease(
+      Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} heard an event while closed`); users[n]!++ }), () => Effect.andThen(pause, Effect.suspend(() => pick(10) === 0 ? Effect.interrupt : pick(4) === 0 ? Effect.sleep(pick(400)) : Effect.void)), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- })))
     const plugin = (n: number): Plugin.Any => Plugin.define({
-      id: `p${n}`, requires: needs[n]!.map((k) => keys[k]!), provides: [keys[n]!] as const, config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
+      id: `p${n}`, requires: [Bridger.Events, ...needs[n]!.map((k) => keys[k]!)], provides: [keys[n]!] as const, config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
       health: { every: 1 + pick(400), timeout: 1 + pick(100), failureThreshold: 1 + pick(2), check: Effect.suspend(() => {
         if (open[n] !== 1) wrong.push(`p${n} checked while closed`)
         users[n]!++
@@ -648,6 +652,11 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         for (const k of needs[n]!) users[k]!++
         if ((yield* Annotation.current).keys.length > 0) wrong.push(`p${n} sees the labels of a call`)
         if (++open[n]! > 1) wrong.push(`p${n} runs twice`)
+        const events = yield* Bridger.Events, hears = hear(n)
+        yield* events.on(Told, () => hears, { maxInFlight: 1 + pick(3), serialised: pick(2) === 0 })
+        yield* events.on(Asked, () => hears)
+        yield* events.on(Found, () => hears)
+        yield* events.around(Wrapped, (_, next) => pick(5) === 0 ? hears : Effect.andThen(hears, Effect.ensuring(next, hears)), { role: "observe" })
         const runtime = yield* Plugin.Runtime
         yield* runtime.background("loop", Effect.ensuring(
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
@@ -671,6 +680,8 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const use = (n: number) => host.use(keys[n]!, () => Effect.acquireUseRelease(
       Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} leased while closed`); users[n]!++ }), () => Effect.andThen(pause, Effect.sleep(pick(300))), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- }))
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
+    // A listener that had to go is missed, and one that gave up was told to: neither is the host's fault.
+    const bus = yield* host.use(Bridger.Events, Effect.succeed), dispatch = (run: Effect.Effect<unknown>) => Effect.catchCause(run, (cause) => cause.reasons.every((r) => Cause.isInterruptReason(r) || String((r as Cause.Die).defect).includes("was removed during the dispatch")) ? Effect.void : Effect.failCause(cause))
     const limits = (): RemoveOptions => ({ drain: pick(300), force: pick(2) === 0 })
     for (const n of [0, 1, 2, 3]) yield* host.install(plugin(n))
     busy = true
@@ -683,7 +694,8 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         () => host.reconfigure(`p${n}`, pick(3) === 0 ? undefined : { a: pick(2), b: pick(2) }), () => host.replace(plugin(n), { ...limits(), onFailure: { rollback: plugin(n) } }),
         // Each with what it recovers from: by chance alone they would hardly ever meet it.
         () => Effect.andThen(Effect.exit(host.restart(`p${n}`, { drain: pick(20) })), Effect.andThen(pause, host.abort(`p${n}`))),
-        () => Effect.andThen(Effect.exit(host.disable(`p${n}`)), Effect.andThen(host.retryCleanup(`p${n}`), host.enable(`p${n}`)))][pick(17)]!()
+        () => Effect.andThen(Effect.exit(host.disable(`p${n}`)), Effect.andThen(host.retryCleanup(`p${n}`), host.enable(`p${n}`)))
+        , () => dispatch(bus.emit(Told)), () => dispatch(bus.emit(Told)), () => dispatch(bus.parallel(Asked)), () => dispatch(bus.serial(Found)), () => dispatch(bus.waterfall(Wrapped, [], pause))][pick(22)]!()
     })))
     const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0

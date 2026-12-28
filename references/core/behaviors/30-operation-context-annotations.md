@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-30                                               |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-12-28): Source: exists without the flows "events", "policy" and "callLog", and without `Via` being set; what `Annotations.add` refuses also holds for `replace`; entries are JSON; one label that does not fit keeps no other out; the gate runs with the labels it is shown; a deadline and `gateTimeout: "forever"`, a deadline that is past, and one during a rollback (CCR-BR-060)<br>0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019) |
+> | Change History | 0.9 (2026-12-28): Source: the flow "events" exists (CCR-BR-061)<br>0.8 (2026-12-28): Source: exists without the flows "events", "policy" and "callLog", and without `Via` being set; what `Annotations.add` refuses also holds for `replace`; entries are JSON; one label that does not fit keeps no other out; the gate runs with the labels it is shown; a deadline and `gateTimeout: "forever"`, a deadline that is past, and one during a rollback (CCR-BR-060)<br>0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019) |
 
 ---
 
@@ -49,9 +49,9 @@ owns and uses BEH-BR-289–296.
 Source: `packages/core/src/Annotations.ts` (keys, bags, encoding, the
 deadline), with `packages/core/src/Attribution.ts` (`CallerContext`, the
 labels of a call), `packages/core/src/OperationGate.ts`,
-`packages/core/src/Lease.ts` and `packages/core/src/Host.ts` for where they
+`packages/core/src/Lease.ts`, `packages/core/src/EventBus.ts` and `packages/core/src/Host.ts` for where they
 go. Not implemented, as what they concern does not exist: the flows
-"events", "policy" and "callLog", the deadline of `useOptional`, of a
+"policy" and "callLog", the deadline of `useOptional`, of a
 capability policy and of a hook point, the records of a `reconcile`,
 `whenAvailable` runs and handoffs. `Annotation.Via` is defined and nothing
 sets it yet.

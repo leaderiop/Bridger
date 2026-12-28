@@ -28,7 +28,7 @@ it.effect("BEH-BR-094, 096: a plugin that breaks is hidden, stops after its depe
   yield* settle
   yield* Deferred.fail(breaks, new Error("socket closed"))
   yield* settle
-  expect(yield* host.snapshot).toMatchObject({ availableServiceIds: ["@bridger/core/Host"], plugins: [
+  expect(yield* host.snapshot).toMatchObject({ availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host"], plugins: [
     { id: "a", state: "stopping", reason: "runtime-failure", next: "failed", parked: false }, { id: "b", state: "stopping", reason: "dependency-loss", next: "waiting" }] })
   expect(yield* host.inspect("a")).toMatchObject({ parked: false, background: [{ name: "loop", policy: "fail-plugin", restarts: 0, running: false }] })
   yield* Deferred.succeed(gate, undefined)
