@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-15                                               |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.6 (2026-11-10): BEH-BR-131 `useOptional` takes `options.timeout`, without which `LeaseTimeout` cannot occur (CL6); BEH-BR-134 a `whenAvailable` re-run under "restart" consults the `RefusalList` as a background restart does (C11); BEH-BR-136 `HeldPlugins` and `CurrentTransition` carry canonical keys `JSON.stringify([realm, id])` (C1) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-136 a `whenAvailable` run carries no plugin in `CurrentTransition` (H1) (CCR-BR-035)<br>0.4 (2026-11-09): BEH-BR-130 a key is declared for the optional members only when listed in `optional`; BEH-BR-132 `whenAvailable` with an undeclared key never runs and warns once (U-13); BEH-BR-134 a failing `wrap` fails the run under `onFailure` (U-06) (CCR-BR-032)<br>0.3 (2026-11-08): BEH-BR-129 an incompatible optional contract provider is absent; optional keys never trigger a lazy plugin (CCR-BR-017)<br>0.2 (2026-10-02): A `whenAvailable` run is drained as a lease on its provider; P's stop does not stop the run's plugin on account of the run; a run carries only the leases it holds (CCR-BR-008)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.6 (2026-11-10): BEH-BR-131 `useOptional` takes `options.timeout`, without which `LeaseTimeout` cannot occur (CL6); BEH-BR-134 a `whenAvailable` re-run under "restart" consults the `RefusalList` as a background restart does (C11); BEH-BR-136 `HeldPlugins` and `CurrentTransition` carry canonical keys `JSON.stringify([realm, id])` (C1) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-136 a `whenAvailable` run carries no plugin in `CurrentTransition` (H1) (CCR-BR-035)<br>0.4 (2026-11-09): BEH-BR-130 a key is declared for the optional members only when listed in `optional`; BEH-BR-132 `whenAvailable` with an undeclared key never runs and warns once (U-13); BEH-BR-134 a failing `wrap` fails the run under `onFailure` (U-06) (CCR-BR-032)<br>0.3 (2026-11-08): BEH-BR-129 an incompatible optional contract provider is absent; optional keys never trigger a lazy plugin (CCR-BR-017)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
 
 ---
 
@@ -23,6 +23,13 @@ not needed. This file converts SPEC.md "Optional and reactive dependencies":
 the `optional` definition field, `Plugin.Runtime.optional`, `useOptional`,
 and the reactive `whenAvailable`. This file owns BEH-BR-129–136 and uses all
 eight.
+
+Source: `packages/core/src/PluginRuntime.ts`, with `packages/core/src/Lease.ts` for the
+leases and for when a provider starts leaving, and `packages/core/src/Host.ts`
+for `inspect`. Not implemented: the binding of a service to its provider's
+activation (`InactiveAccess`, BEH-BR-130), and, as what they concern does not
+exist, contract ranges, `dormant` providers, interceptions, realms and the
+`RefusalList`.
 
 ## BEH-BR-129: Optional dependencies never gate activation
 
@@ -183,9 +190,9 @@ the service was present and was taken away mid-call — so they stay errors.
 ```ts
 readonly whenAvailable: <const Keys extends readonly Context.Key<any, any>[], A, E, R>(
   keys: Keys,
-  run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R | Scope.Scope>,
+  run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R>,
   options?: { readonly name?: string; readonly onFailure?: "fail-plugin" | "restart" | "ignore" }
-) => Effect.Effect<void, never, Scope.Scope>
+) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
 ```
 
 ```
@@ -202,13 +209,23 @@ REQUIREMENT: When the provider of any of the keys starts leaving, the host
 ```
 
 ```
+REQUIREMENT: The child scope and the lease MUST stay open after `run` has
+             returned, until a provider starts leaving or the registration
+             ends: a run that registers a listener and returns keeps it for
+             as long as the keys are available. `run` MUST NOT be called
+             again before that. The run counts as in progress meanwhile
+             (BEH-BR-135; CCR-BR-062).
+```
+
+```
 REQUIREMENT: A run, its completion and its interruption MUST NOT change the
              plugin's own state.
 ```
 
 ```
 REQUIREMENT: A registration MUST end when the plugin's activation scope
-             closes.
+             closes, and when the scope it was made in closes, if that is
+             earlier; `inspect` then no longer lists it (CCR-BR-062).
 ```
 
 ```
@@ -318,6 +335,16 @@ REQUIREMENT: An interception `wrap` that throws or dies when a run's
              with the lease released and the child scope closed, and the
              failure MUST be handled by `options.onFailure` like a failure
              of `run` (17 — Realms and Interception, BEH-BR-152).
+```
+
+```
+REQUIREMENT: After a failure under "ignore", `run` MUST NOT be called again
+             before a provider has left and all keys are available again. A
+             finalizer of the child scope that fails when the host ends a
+             run MUST be logged as an error and MUST NOT change the plugin's
+             state; when it is the plugin's own stop that ends the run, it
+             MUST be a cleanup failure of that stop, as for `background`
+             (10, BEH-BR-090; CCR-BR-062).
 ```
 
 **Settled here.** `whenAvailable` options carry no `restart` schedule. Under

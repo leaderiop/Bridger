@@ -1,6 +1,6 @@
 // Behaviours 06, 08 and 09: removing plugins while others use them, seen only through the host's own members.
 import { expect, it } from "@effect/vitest"
-import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schedule, Schema, Scope, Stream } from "effect"
+import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Annotation, AuditWriteFailed, Bridger, Event, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told } from "./support.js"
@@ -620,6 +620,43 @@ it.effect("INV-BR-006, BEH-BR-074: the stop after an aborted one waits for the l
   expect(log).toEqual(["a closed"])
 }))
 
+/** Runs `effect` in a fiber that gives way to others after every `ops` steps: with 1, 2, 3 and so on it is caught between any two. */
+const givingWay = (ops: number) => <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.forkChild(Effect.andThen(Effect.withFiber((fiber) => Effect.sync(() => fiber.setContext(Context.add(fiber.context, References.MaxOpsBeforeYield, ops)))), effect))
+it.effect("INV-BR-006, BEH-BR-140: a plugin that closes as an event reaches it does not hear it any more", () => Effect.gen(function* () {
+  let closed = false, late = 0
+  const { host } = yield* installed([]), bus = yield* host.use(Bridger.Events, Effect.succeed)
+  const ear = Plugin.define({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    closed = false
+    yield* Effect.addFinalizer(() => Effect.sync(() => { closed = true }))
+    yield* (yield* Bridger.Events).on(Asked, () => Effect.sync(() => { if (closed) late++ }))
+  })) })
+  for (let ops = 1; ops <= 4; ops++) for (let turns = 0; turns < 60; turns++) {
+    yield* host.install(ear)
+    yield* host.awaitIdle()
+    const asking = yield* givingWay(ops)(Effect.exit(bus.parallel(Asked)))
+    for (let i = 0; i < turns; i++) yield* Effect.yieldNow
+    const removing = yield* Effect.forkChild(host.remove("ear"))
+    yield* Fiber.join(removing)
+    yield* Fiber.join(asking)
+  }
+  expect(late).toBe(0)
+}))
+
+it.effect("BEH-BR-086: a lease that is taken back before its callback has begun ends all the same", () => Effect.gen(function* () {
+  const { host } = yield* installed([])
+  for (let ops = 1; ops <= 60; ops++) for (let turns = 0; turns < 4; turns++) {
+    yield* host.install(service("a", A, []))
+    yield* host.awaitIdle()
+    const using = yield* givingWay(ops)(Effect.exit(host.use(A, () => Effect.never)))
+    for (let i = 0; i < turns; i++) yield* Effect.yieldNow
+    const removing = yield* Effect.forkChild(host.remove("a", { drain: 0, force: true }))
+    yield* TestClock.adjust(1)
+    for (let i = 0; i < 5 && removing.pollUnsafe() === undefined; i++) yield* settle
+    expect([ops, turns, removing.pollUnsafe()]).toEqual([ops, turns, Exit.void])
+    yield* Fiber.join(using)
+  }
+}))
+
 // ---- all of it at once
 /** Small, seeded and repeatable: a failure names its seed. */
 const random = (seed: number) => (below: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % below }
@@ -627,7 +664,7 @@ const RUNS = Number(process.env["RACE_RUNS"] ?? 150), FROM = Number(process.env[
 
 const Told = Event.make<[]>()("random/told", { mode: "emit" }), Asked = Event.make<[]>()("random/asked", { mode: "parallel" }), Found = Event.make<[]>()("random/found", { mode: "serial" }), Wrapped = Event.make<[]>()("random/wrapped", { mode: "waterfall" })
 it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest", () => Effect.gen(function* () {
-  const keys: Plugin.Keys = [A, B, C, D], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]]
+  const keys: Plugin.Keys = [A, B, C, D], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]], likes = [3, 2, 3, 0]
   for (let seed = FROM; seed < FROM + RUNS; seed++) {
     const pick = random(seed), wrong: Array<string> = [], open = [0, 0, 0, 0], users = [0, 0, 0, 0]
     const pause = Effect.suspend(() => pick(3) === 0 ? Effect.sleep(pick(400)) : Effect.yieldNow)
@@ -635,7 +672,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const hear = (n: number): Effect.Effect<void> => Effect.acquireUseRelease(
       Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} heard an event while closed`); users[n]!++ }), () => Effect.andThen(pause, Effect.suspend(() => pick(10) === 0 ? Effect.interrupt : pick(4) === 0 ? Effect.sleep(pick(400)) : Effect.void)), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- })))
     const plugin = (n: number): Plugin.Any => Plugin.define({
-      id: `p${n}`, requires: [Bridger.Events, ...needs[n]!.map((k) => keys[k]!)], provides: [keys[n]!] as const, config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
+      id: `p${n}`, requires: [Bridger.Events, ...needs[n]!.map((k) => keys[k]!)], provides: [keys[n]!] as const, optional: [keys[likes[n]!]!], config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
       health: { every: 1 + pick(400), timeout: 1 + pick(100), failureThreshold: 1 + pick(2), check: Effect.suspend(() => {
         if (open[n] !== 1) wrong.push(`p${n} checked while closed`)
         users[n]!++
@@ -661,6 +698,11 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         yield* runtime.background("loop", Effect.ensuring(
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
           Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), { onFailure: (["fail-plugin", "restart", "ignore"] as const)[pick(3)]!, restart: Schedule.upTo(Schedule.spaced(50), { times: 2 }) })
+        // It uses what it likes while that is there: now and then, and for as long as it lasts.
+        const liked = likes[n]!, liking = (work: Effect.Effect<void, string>) => Effect.acquireUseRelease(Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} uses p${liked} while one is closed`); users[liked]!++ }),
+          () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); users[liked]!-- })))
+        yield* runtime.whenAvailable([keys[liked]!], () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: (["fail-plugin", "restart", "ignore"] as const)[pick(3)]! })
+        yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(runtime.useOptional(keys[liked]!, () => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
         if (pick(20) === 0) yield* runtime.reportFailure(Cause.fail("stillborn"))
         yield* pause
         if (pick(8) === 0) return yield* Effect.fail("unlucky")

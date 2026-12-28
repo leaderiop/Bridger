@@ -124,6 +124,8 @@ export const PluginInspection = Schema.Struct({
   parked: Schema.Boolean,
   /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Number, running: Schema.Boolean })),
+  /** What it does while services of `optional` are there; `running` is false while one of `keys` is missing. */
+  whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
   listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Number, dropped: Schema.Number })),
   /** The operation in flight on it, also while parked. */

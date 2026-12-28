@@ -115,7 +115,9 @@ export interface Activation extends Held {
   health: Health
   /** In a row. */
   failedChecks: number
-  /** Done when a plugin with a health check stops being active. */
+  /** What it does while other services are there. `running`: from the start of a run until what that acquired is released. */
+  reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
+  /** Done when the plugin stops being active; another one when that is aborted. Absent until it is active. */
   leaving?: Deferred.Deferred<void>
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }

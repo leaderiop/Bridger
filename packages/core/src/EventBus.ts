@@ -200,9 +200,8 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. */
   const invoke = (dispatch: Dispatch, listener: Listener, call: (run: Run) => Effect.Effect<unknown, unknown>): Effect.Effect<unknown, unknown> => Effect.suspend(() => {
     const gone = Effect.die(new Removed(`a listener of ${dispatch.event} was removed during the dispatch`)), { owner } = listener
-    if (!admits(listener)) return gone
     const of = { serviceId: "", ...(owner && { plugin: nameOf(owner.registration) }) }
-    return Effect.flatMap(underLease(new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]),
+    return Effect.flatMap(underLease(new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]), () => admits(listener),
       Effect.suspend(() => call(listener.run)).pipe(CurrentCorrelation.with(dispatch.correlationId), Effect.updateContext(inside(dispatch, listener)))), Option.match({ onNone: () => gone, onSome: (exit) => exit }))
   })
 

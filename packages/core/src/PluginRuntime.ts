@@ -1,9 +1,10 @@
-// What a running plugin does beside answering calls: its background work and its health check (references/core behaviour 10).
-import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, HashSet, Option, Schedule } from "effect"
+// What a running plugin does beside answering calls: its background work, what it does while other services are there, and its health check (references/core behaviours 10 and 15).
+import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, HashSet, Option, Schedule, Stream } from "effect"
 import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
+import { ServiceUnavailable } from "./Errors.js"
 import { closedContext } from "./internal/closedContext.js"
-import { HeldPlugins, holding } from "./Lease.js"
+import { HeldPlugins, holding, type Leases } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, nameOf, type Activation, type Background, type Registration } from "./Resolver.js"
@@ -17,40 +18,101 @@ const messageOf = (cause: Cause.Cause<unknown>) => messagesOf(Exit.failCause(cau
 /** 1, 2, 4, 8 and 16 seconds after a failure; the sixth is the plugin's. */
 const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 
-export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, { def } = registration): Plugin.RuntimeShape => ({
-  reportFailure: (cause) => fail(messageOf(cause), cause),
-  background: (name, effect, { onFailure: policy = "fail-plugin", restart = RESTARTS } = {}) => {
-    const work: Background = { name, policy, restarts: 0, running: true, over: false }
-    // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
-    const supervise = Effect.gen(function* () {
-      const next = yield* Schedule.toStepWithSleep(restart)
-      while (true) {
-        const fiber = yield* Effect.forkChild(Effect.scoped(effect))
-        work.running = true
-        // Interrupted itself only when the activation closes: what then fails is part of that cleanup.
-        const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) =>
-          Effect.sync(() => { running.failed.push(...messagesOf(end).map((message) => ({ message: `background ${name}: ${message}` }))) }))))
-        work.running = false
-        if (Exit.isSuccess(exit)) return
-        const { cause } = exit
-        if (policy === "fail-plugin") return yield* fail(`background ${name}: ${messageOf(cause)}`, cause)
-        if (policy === "ignore") return yield* Effect.logError(`Bridger: plugin ${def.id}: background ${name} failed: ${messageOf(cause)}`, cause)
-        yield* Effect.logWarning(`Bridger: plugin ${def.id}: background ${name} failed: ${messageOf(cause)}`, cause)
-        if (Exit.isFailure(yield* Effect.exit(next(Cause.squash(cause))))) return yield* fail(`background ${name}, after ${work.restarts} restarts: ${messageOf(cause)}`, cause)
-        work.restarts++
-      }
-    }).pipe(Effect.ensuring(Effect.sync(() => { work.over = true })), Effect.provideService(CurrentTransition, Option.none()),
+export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, leases: Leases, changes: Stream.Stream<unknown>, { def } = registration): Plugin.RuntimeShape => {
+  /** Runs `work` until it ends, or this scope or the activation does. */
+  const beside = <E, R>(work: Effect.Effect<void, E, R>) => Effect.gen(function* () {
+    const fiber = yield* Effect.forkIn(work.pipe(Effect.provideService(CurrentTransition, Option.none()),
       // A service may start it as it answers a call, which it then outlives.
-      Effect.provideService(ActivePlugin, Option.some({ registration, running })), Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
-    return Effect.gen(function* () {
-      // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
-      running.background = [...running.background.filter((x) => !x.over || x.name !== name), work]
-      const fiber = yield* Effect.forkIn(supervise, running.scope)
-      // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
-      yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Fiber.interrupt(fiber)), { startImmediately: true })
+      Effect.provideService(ActivePlugin, Option.some({ registration, running })), Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with("")), running.scope)
+    // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
+    yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Fiber.interrupt(fiber)), { startImmediately: true })
+  })
+  /** What a failed run leads to: true when it is to run again, once its time has come. */
+  const failedRun = (what: string, policy: Background["policy"], next: (input: unknown) => Effect.Effect<unknown, unknown>, restarts: () => number) => (cause: Cause.Cause<unknown>) => Effect.gen(function* () {
+    if (policy === "fail-plugin") return yield* Effect.as(fail(`${what}: ${messageOf(cause)}`, cause), false)
+    if (policy === "ignore") return yield* Effect.as(Effect.logError(`Bridger: plugin ${def.id}: ${what} failed: ${messageOf(cause)}`, cause), false)
+    yield* Effect.logWarning(`Bridger: plugin ${def.id}: ${what} failed: ${messageOf(cause)}`, cause)
+    if (Exit.isSuccess(yield* Effect.exit(next(Cause.squash(cause))))) return true
+    return yield* Effect.as(fail(`${what}, after ${restarts()} restarts: ${messageOf(cause)}`, cause), false)
+  })
+  const leaks = (what: string, messages: ReadonlyArray<string>) => { running.failed.push(...messages.map((message) => ({ message: `${what}: ${message}` }))) }
+
+  /** Whether `optional` lists all of them; says so when not. */
+  const declared = (keys: Plugin.Keys) => {
+    const missing = keys.filter(({ key }) => !def.optional?.some((k) => k.key === key))
+    return Effect.as(Effect.forEach(missing, ({ key }) => identified(def.id)(Effect.logWarning(`Bridger: plugin ${def.id} asks for ${key}, which its definition does not list in \`optional\`: it counts as not there`)), { discard: true }), missing.length === 0)
+  }
+  let registered = 0
+
+  return {
+    reportFailure: (cause) => fail(messageOf(cause), cause),
+    background: (name, effect, { onFailure: policy = "fail-plugin", restart = RESTARTS } = {}) => {
+      const work: Background = { name, policy, restarts: 0, running: true, over: false }, what = `background ${name}`
+      // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
+      const supervise = Effect.gen(function* () {
+        const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(restart), () => work.restarts)
+        while (true) {
+          const fiber = yield* Effect.forkChild(Effect.scoped(effect))
+          work.running = true
+          // Interrupted itself only when the activation closes: what then fails is part of that cleanup.
+          const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => leaks(what, messagesOf(end)))))
+          work.running = false
+          if (Exit.isSuccess(exit) || !(yield* handle(exit.cause))) return
+          work.restarts++
+        }
+      }).pipe(Effect.ensuring(Effect.sync(() => { work.over = true })))
+      return Effect.suspend(() => {
+        // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
+        running.background = [...running.background.filter((x) => !x.over || x.name !== name), work]
+        return beside(supervise)
+      })
+    },
+    optional: (key) => Effect.map(declared([key]), (listed) => listed && leases.available([key]) ? Option.some(undefined) : Option.none()),
+    useOptional: (key, run, options) => Effect.flatMap(declared([key]), (listed) => {
+      if (!listed) return Effect.succeedNone
+      // `run` may itself fail because some other service is not there.
+      let granted = false
+      return Effect.catchIf(Effect.asSome(leases.useAll([key], ([service]) => { granted = true; return run(service) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
+    }),
+    whenAvailable: (keys, run, { name, onFailure: policy = "fail-plugin" } = {}) => Effect.gen(function* () {
+      const work = { name: name ?? `whenAvailable#${++registered}`, keys: keys.map(({ key }) => key), running: false }, what = `whenAvailable ${work.name}`
+      running.reactive = [...running.reactive, work]
+      yield* Effect.addFinalizer(() => Effect.sync(() => { running.reactive = running.reactive.filter((x) => x !== work) }))
+      if (!(yield* declared(keys))) return
+      /** What failed as a run was made to end. */
+      let unclean: ReadonlyArray<string> = [], restarts = 0
+      /** One run, until it fails or a service leaves; the lease ends after what the run acquired is released. */
+      const once = Effect.gen(function* () {
+        // Asked before the lease is: if a provider is exchanged in between, the run ends early instead of holding the old one.
+        const left = leases.leaving(keys)
+        const failure = yield* leases.useAll(keys, (services) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+          work.running = true
+          const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(Effect.suspend(() => run(services)), Effect.never)))
+          const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { unclean = messagesOf(exit) })
+          const exit = yield* Effect.onInterrupt(restore(Effect.raceFirst(Fiber.await(fiber), Effect.as(left, undefined))), () => end)
+          if (exit === undefined) yield* end
+          return exit && Exit.isFailure(exit) ? exit.cause : undefined
+        })).pipe(Effect.ensuring(Effect.sync(() => { work.running = false })))).pipe(
+          // Never granted, or taken back at the limit of a stop: the service has left.
+          Effect.catch(() => Effect.succeed(undefined)))
+        return { failure, left }
+      })
+      yield* beside(Effect.gen(function* () {
+        const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(RESTARTS), () => restarts)
+        while (true) {
+          yield* Stream.runHead(Stream.filter(changes, () => leases.available(keys)))
+          const { failure, left } = yield* once
+          for (const message of unclean) yield* Effect.logError(`Bridger: plugin ${def.id}: ${what}: a finalizer failed: ${message}`)
+          unclean = []
+          if (failure === undefined) continue
+          if (yield* handle(failure)) restarts++
+          else if (policy === "ignore") yield* left
+          else return
+        }
+      }).pipe(Effect.onInterrupt(() => Effect.sync(() => { leaks(what, unclean) }))))
     })
   }
-})
+}
 
 /** Checks the plugin until `leaving` is done, which is when it stops being active: a check that runs then ends and does not count. */
 export const watchHealth = (r: Registration, running: Activation, services: Context.Context<never>, leaving: Deferred.Deferred<void>, host: { readonly show: (health: Health) => Effect.Effect<void>; readonly fail: Fail }): Effect.Effect<void> => {
