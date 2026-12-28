@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { violations } from "./check-house-style.mjs"
+import { violations } from "./check-house-style.js"
 
 it("reports ambient time and identifiers, and nothing else", () => {
   for (const bad of ["Date.now()", "new Date()", "performance.now()", "crypto.randomUUID()", "Math.random()"])

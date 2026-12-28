@@ -7,8 +7,7 @@ const AMBIENT = /\bDate\.now\(|\bnew Date\(\s*\)|\bperformance\.now\(|\brandomUU
 /** The one default allowed to be ambient (ADR-BR-025). */
 const EXEMPT = new Set(["packages/core/src/IdGenerator.ts"])
 
-/** @type {(path: string, source: string) => Array<string>} */
-export const violations = (path, source) => EXEMPT.has(path) ? [] : source.split("\n").flatMap((line, i) => {
+export const violations = (path: string, source: string): Array<string> => EXEMPT.has(path) ? [] : source.split("\n").flatMap((line, i) => {
   const found = AMBIENT.exec(line.replace(/\/\/.*$/, ""))
   return found ? [`${path}:${i + 1}: ambient ${found[0]}…) (INV-BR-024)`] : []
 })
