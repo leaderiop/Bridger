@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["packages/*/src", "packages/*/test", "scripts/*.test.ts", "vitest.config.ts"],
-  "compilerOptions": { "noEmit": true, "types": ["node"] }
+  "include": ["packages/*/src", "packages/*/test", "scripts", "vitest.config.ts"],
+  "compilerOptions": { "noEmit": true, "allowJs": true, "checkJs": true, "types": ["node"] }
 }

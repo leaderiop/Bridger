@@ -2,7 +2,7 @@
   "options": { "typeAware": true },
   "rules": { "require-yield": "off", "no-explicit-any": "error" },
   "overrides": [{
-    "files": ["packages/*/src/**", "packages/*/test/**"],
+    "files": ["packages/*/src/**", "packages/*/test/**", "scripts/**"],
     "rules": {
       "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
       "typescript/no-non-null-assertion": "error",
