@@ -593,7 +593,7 @@ it.effect("BEH-BR-086: a lease on two plugins is taken back once, and a callback
   yield* Fiber.join(first)
   yield* Fiber.join(second)
   yield* settle
-  expect(yield* Fiber.join(using)).toEqual(Exit.fail("mine"))
+  expect(failureOf(yield* Fiber.join(using))).toBe("mine")
   expect(seen.map(brief).filter((e) => e.startsWith("lease"))).toEqual(["lease-revoked a 1"])
 }))
 

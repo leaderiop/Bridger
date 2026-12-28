@@ -25,6 +25,8 @@ export interface Leases {
 }
 
 const release = (lease: Lease) => {
+  lease.over?.()
+  delete lease.over
   for (const activation of lease.on.keys())
     if (activation.leases.delete(lease) && activation.leases.size === 0 && activation.drained) {
       Deferred.doneUnsafe(activation.drained, Effect.void)
@@ -57,7 +59,7 @@ export const holding = <A, E>(running: Activation, plugin: PluginId, mayStart: (
   }))
 
 export const makeLeases = (
-  registry: Registry, isClosing: () => boolean, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
+  registry: Registry, isClosing: () => boolean, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): Leases => {
   /** All or none, in one step, so two calls cannot each hold what the other waits for. Ascending ids fix which missing one is named. */
   const admit = <K extends Plugin.Keys>(keys: K, interrupt: Effect.Effect<void>) => {
@@ -73,7 +75,8 @@ export const makeLeases = (
       if (status.state === "active" && !lease.on.has(status.running)) lease.on.set(status.running, { serviceId, plugin: nameOf(registration) })
     }
     for (const activation of lease.on.keys()) activation.leases.add(lease)
-    return { lease, first: ids[0], services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(lease.on.values(), ({ plugin }) => plugin) }
+    lease.over = begin()
+    return { lease, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(lease.on.values(), ({ plugin }) => plugin.id) } }, services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(lease.on.values(), ({ plugin }) => plugin) }
   }
 
   /** What a fiber held before its first scoped lease, and its scoped leases since: they may overlap, and end in any order. */
@@ -86,7 +89,7 @@ export const makeLeases = (
       let child: Fiber.Fiber<unknown, unknown> | undefined
       const granted = admit(keys, Effect.suspend(() => child ? Fiber.interrupt(child) : Effect.void))
       if (granted instanceof ServiceUnavailable) return Effect.fail(granted)
-      const { lease, first, services, plugins } = granted
+      const { lease, first, services, plugins, span } = granted
       const held = plugins.reduce((set, plugin) => HashSet.add(set, plugin), caller.getRef(HeldPlugins))
       return Effect.gen(function* () {
         const running = yield* Effect.forkChild(Effect.suspend(() => run(services)).pipe(Effect.provideService(HeldPlugins, held)))
@@ -106,7 +109,7 @@ export const makeLeases = (
           return yield* own.length > 0 ? Effect.failCause(Cause.fromReasons(own)) : Effect.fail(new LeaseRevoked({ serviceId: lease.revoked }))
         }
         return yield* end.value
-      }).pipe(Effect.ensuring(Effect.sync(() => release(lease))))
+      }).pipe(Effect.ensuring(Effect.sync(() => release(lease))), Effect.withSpan("bridger.lease", span, { captureStackTrace: false })) as Effect.Effect<A, E | LeaseRevoked | LeaseTimeout, R>
     })),
     // The holder has no child to end, so revoking interrupts the fiber that took the lease.
     lease: (keys) => Effect.uninterruptible(Effect.flatMap(Effect.scope, (scope) => Effect.withFiber((fiber) => {
@@ -114,19 +117,19 @@ export const makeLeases = (
       const interrupt: Effect.Effect<void> = Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))
       const granted = admit(keys, Effect.suspend(() => interrupt))
       if (granted instanceof ServiceUnavailable) return Effect.fail(granted)
-      const { lease, services, plugins } = granted
+      const { lease, services, plugins, span } = granted
       const holder = holders.get(fiber) ?? { before: fiber.getRef(HeldPlugins), own: new Set() }
       holders.set(fiber, holder)
       holder.own.add(lease)
       const stillHeld = (plugin: PluginId) => HashSet.has(holder.before, plugin) || [...holder.own].some(({ on }) => Array.from(on.values()).some((x) => Equal.equals(x.plugin, plugin)))
       const carry = (change: (held: HashSet.HashSet<PluginId>) => HashSet.HashSet<PluginId>) => fiber.setContext(Context.add(fiber.context, HeldPlugins, change(fiber.getRef(HeldPlugins))))
       carry((held) => plugins.reduce((set, plugin) => HashSet.add(set, plugin), held))
-      return Effect.as(Scope.addFinalizer(scope, Effect.sync(() => {
+      return Effect.andThen(Effect.makeSpanScoped("bridger.lease", span), Effect.as(Scope.addFinalizer(scope, Effect.sync(() => {
         release(lease)
         holder.own.delete(lease)
         if (holder.own.size === 0) holders.delete(fiber)
         carry((held) => plugins.reduce((set, plugin) => stillHeld(plugin) ? set : HashSet.remove(set, plugin), held))
-      })), services)
+      })), services))
     })))
   }
 }

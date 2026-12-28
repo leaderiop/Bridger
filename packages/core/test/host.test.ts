@@ -271,7 +271,7 @@ it.effect("BEH-BR-027: a snapshot alone says who should provide a missing servic
 it.effect("BEH-BR-037: a build that supplies a service it does not list says so in the log, and only then", () => Effect.gen(function* () {
   const lines: Array<string> = []
   const host = yield* Bridger.make()
-  const log = Logger.layer([Logger.make(({ message }) => { lines.push(String(message)) })])
+  const log = Logger.layer([Logger.make(({ logLevel, message }) => { if (logLevel !== "Info") lines.push(String(message)) })])
   yield* Effect.gen(function* () {
     yield* host.install(Plugin.define({ id: "p", requires: [], provides: [A], build: Layer.merge(Layer.succeed(A, "a"), Layer.succeed(B, "b")) }))
     yield* host.install(Plugin.define({ id: "q", requires: [A], provides: [C], build: Layer.provideMerge(Layer.succeed(C, "c"), Layer.effect(A, A)) }))

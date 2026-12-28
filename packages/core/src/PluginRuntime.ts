@@ -6,6 +6,7 @@ import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
 import { nameOf, type Activation, type Background, type Registration } from "./Resolver.js"
 import type { Health } from "./Snapshot.js"
+import { identified } from "./Telemetry.js"
 
 /** Tells the host that the activation can no longer do its work. The cause goes to the log, the message to whoever watches. */
 export type Fail = (message: string, cause: Cause.Cause<unknown>) => Effect.Effect<void>
@@ -66,5 +67,5 @@ export const watchHealth = (r: Registration, running: Activation, services: Cont
     // Counted before it has ended: a check that cannot be interrupted would otherwise never fail.
     yield* count(Option.getOrElse(end, () => Exit.fail(`no answer in ${Duration.toMillis(timeout)} ms`)))
   }))
-  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving))
+  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(identified(r.def.id))
 }
