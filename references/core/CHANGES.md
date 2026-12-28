@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.33 (2026-11-11): CCR-BR-038 registered (round-6 audit findings, core side, and the companion records of the round); CCR-BR-037 C9 text corrected (C6); companion specifications table CCR ranges brought up to date (CCR-BR-038)
 - 0.32 (2026-11-11): CCR-BR-037 registered (round-5 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-037)
 - 0.31 (2026-11-10): CCR-BR-036 registered (round-4 audit findings, core side); CCR-BR-035 impact entry names the reconcile parent record lost at shutdown (C4); CCR-BR-036 completed with the findings of files 01, 03–07, 15–20 and 25–34 and the integration edits (the canonical key `JSON.stringify([realm, id])`); companion specifications table CCR ranges brought up to date (round-4 companion CCRs) (CCR-BR-036)
 - 0.30 (2026-11-10): CCR-BR-035 registered (phase 4 of the specification audit: the round-3 findings of 2026-11-10, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-035)
@@ -251,6 +252,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.5 (2026-11-08): BEH-BR-007 Settled: the distribution-layer reference points to behaviours 26 and 27 and the loader companion instead of docs/ERP-DISTRIBUTION.md (CCR-BR-027)
+- 0.4 (2026-11-08): BEH-BR-001: every generic install overload takes the branded `Plugin` (compatibility change stated) (CCR-BR-022)
 - 0.3 (2026-11-08): Plugin.Any and the phantom brand (CCR-BR-020); contract references in Keys, manifest field, contract rules in BEH-BR-006/007, lazy load note in BEH-BR-008 (CCR-BR-017); handoff field and rule (i) (CCR-BR-019); loader companion wording (CCR-BR-021)
 - 0.2 (2026-10-02): IdentifiersOf made distributive (prototype finding G10) (CCR-BR-004)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)                
@@ -375,6 +378,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/10-runtime-failure-and-health.md`
 
+- 0.9 (2026-11-10): BEH-BR-095 a refused background restart is a cascade with no caller and revokes at the drain limit (C3) (CCR-BR-035)
+- 0.8 (2026-11-08): BEH-BR-089 `Plugin.Runtime.unmount` for an attributed child removal (14, BEH-BR-126); BEH-BR-090 a wired `RefusalList` is consulted before each background restart (CCR-BR-026)
 - 0.7 (2026-11-08): BEH-BR-089: `EntitlementView` failure modes (one `watch` per activation, shared latest-wins, unbounded first element, ended port yields a stale state once); unwired mode `unmetered`, core-only mode `unknown` (CCR-BR-022)
 - 0.6 (2026-11-08): BEH-BR-089 `Plugin.Runtime` gains `principal` and `asSelf` and `install` may fail with `ChildNotAllowed` (CCR-BR-018); `install` takes `Plugin.Any`, and the optional `EntitlementView` port with `Plugin.Runtime.entitled` (CCR-BR-020)
 - 0.5 (2026-10-03): A phase-"cleanup" failure is left only by `remove` (consistency pass) (CCR-BR-013)

@@ -1,6 +1,6 @@
 // Behaviours 06, 08 and 09: removing plugins while others use them, seen only through the host's own members.
 import { expect, it } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, Scope, Stream } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, Plugin, type RemoveOptions } from "../src/index.js"
 import { A, B, brief, C, chain, closable, D, diamond, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states } from "./support.js"
@@ -609,6 +609,11 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const pause = Effect.suspend(() => pick(3) === 0 ? Effect.sleep(pick(400)) : Effect.yieldNow)
     const plugin = (n: number): Plugin.Any => Plugin.define({
       id: `p${n}`, requires: needs[n]!.map((k) => keys[k]!), provides: [keys[n]!] as const, config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
+      health: { every: 1 + pick(400), timeout: 1 + pick(100), failureThreshold: 1 + pick(2), check: Effect.suspend(() => {
+        if (open[n] !== 1) wrong.push(`p${n} checked while closed`)
+        users[n]!++
+        return Effect.ensuring(Effect.andThen(pause, Effect.suspend(() => pick(8) === 0 ? Effect.fail("ill") : Effect.void)), Effect.andThen(pause, Effect.sync(() => { users[n]!-- })))
+      }) },
       build: Layer.effect(keys[n]!, Effect.gen(function* () {
         yield* Effect.addFinalizer(() => Effect.andThen(pause, Effect.sync(() => {
           if (users[n]! > 0) wrong.push(`p${n} closed under a lease or a dependent`)
@@ -619,6 +624,11 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         yield* Effect.addFinalizer(() => Effect.andThen(pause, Effect.suspend(() => leaks-- > 0 ? Effect.die("busy") : Effect.void)))
         for (const k of needs[n]!) users[k]!++
         if (++open[n]! > 1) wrong.push(`p${n} runs twice`)
+        const runtime = yield* Plugin.Runtime
+        yield* runtime.background("loop", Effect.ensuring(
+          Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
+          Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), { onFailure: (["fail-plugin", "restart", "ignore"] as const)[pick(3)]!, restart: Schedule.upTo(Schedule.spaced(50), { times: 2 }) })
+        if (pick(20) === 0) yield* runtime.reportFailure(Cause.fail("stillborn"))
         yield* pause
         if (pick(8) === 0) return yield* Effect.fail("unlucky")
         return `p${n}`

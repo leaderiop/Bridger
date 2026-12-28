@@ -1,5 +1,5 @@
 // BEH-BR-001, 002: what the compiler must refuse. A build may need only what `requires` declares.
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
 import { Plugin } from "../../src/index.js"
 
@@ -50,4 +50,16 @@ test("fromEffect keeps the requirements of its Effect, without the scope", () =>
     return Context.make(Mailer, { send: Effect.void })
   }))
   expect(build).type.toBe<Layer.Layer<Mailer, never, Db>>()
+})
+
+test("a health check may use what the plugin requires and provides, and nothing else", () => {
+  const checking = <R>(check: Effect.Effect<void, unknown, R>) => ({ check, every: 1, timeout: 1, failureThreshold: 1 })
+  const definition = { id: "mailer", requires: [Db], provides: [Mailer], build: mailer } as const
+  expect(Plugin.define).type.toBeCallableWith({ ...definition, health: checking(Effect.andThen(Db, Mailer)) })
+  expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], build: empty, health: checking(Db) })
+})
+
+test("background work keeps its requirements; its own scope is given, the one it is started in is asked for", () => {
+  const start = (runtime: Plugin.RuntimeShape) => runtime.background("loop", Effect.andThen(Effect.scope, Db))
+  expect(start).type.toBe<(runtime: Plugin.RuntimeShape) => Effect.Effect<void, never, Db | Scope.Scope>>()
 })

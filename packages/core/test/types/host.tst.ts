@@ -20,8 +20,8 @@ test("a handle is not a reference: only its name can be given to an operation of
 })
 
 test("the phase and code of a failure are closed lists", () => {
-  expect<ActivationFailed["phase"]>().type.toBe<"build" | "activation" | "cleanup">()
-  expect<ActivationFailed["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "NotProvided" | "CleanupFailed">()
+  expect<ActivationFailed["phase"]>().type.toBe<"build" | "activation" | "runtime" | "cleanup">()
+  expect<ActivationFailed["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
 })
 
 class Db extends Context.Service<Db, { readonly query: () => number }>()("types/Db") {}

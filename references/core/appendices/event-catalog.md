@@ -61,7 +61,7 @@ The `HostEventBody` tags of the prototype. "Specified in" lists the behaviour fi
 | `plugin-triggered` | `trigger, _tag` | 13, 27 |
 | `reconcile-partial` | `scope, correlationId, notUndone, id, realm, action` | 13, 21, 22, 32 |
 | `runtime-failure` | `message` | 10, 13, 22, 23, 25 |
-| `state-changed` | `from, to, reason?, trigger?` | 13 |
+| `state-changed` | `from, to, reason?, trigger?` | 10, 13 |
 | `stop-aborted` | `endsIntent?` | 08, 13 |
 | `stop-parked` | `leases, target?` | 08, 09, 13 |
 | `stop-resumed` | `by, endsIntent?` | 08, 12, 13, 14, 21 |

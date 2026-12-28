@@ -1,13 +1,32 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import { Context, Layer, type Duration, type Effect, type Schema, type Stream } from "effect"
+import { Context, Layer, type Cause, type Duration, type Effect, type Schedule, type Schema, type Scope, type Stream } from "effect"
 
 export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 
 /** Distributive, so that an empty tuple yields `never` (BEH-BR-002). */
 export type IdentifiersOf<K extends Keys> = K[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? I : never) : never
 
-/** The host's services for one activation. Its members arrive with behaviours 10, 14, 15 and 28. */
-export class Runtime extends Context.Service<Runtime, Readonly<Record<never, never>>>()("@bridger/core/Plugin.Runtime") {}
+export interface BackgroundOptions {
+  /**
+   * After a failure, a defect, or an interruption because the host took back a lease the work held. "fail-plugin", the
+   * default: the plugin stops and is `failed`. "restart": the work runs again, and once `restart` gives up the plugin fails.
+   * "ignore": it is logged.
+   */
+  readonly onFailure?: "fail-plugin" | "restart" | "ignore"
+  /** One schedule for all restarts of this activation. Default: five, after 1, 2, 4, 8 and 16 seconds. */
+  readonly restart?: Schedule.Schedule<unknown, unknown>
+}
+/** The host's services for one activation; the members of behaviours 14, 15 and 28 arrive with them. */
+export interface RuntimeShape {
+  /**
+   * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
+   * before the plugin's resources close. Each run has a scope of its own. Use this rather than `Effect.forkScoped`, whose failures nobody sees.
+   */
+  readonly background: <A, E, R>(name: string, effect: Effect.Effect<A, E, R>, options?: BackgroundOptions) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
+  /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
+  readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
+}
+export class Runtime extends Context.Service<Runtime, RuntimeShape>()("@bridger/core/Plugin.Runtime") {}
 
 declare const ConfigTypeId: unique symbol
 /** The identifier of a plugin's decoded configuration, by its type. */
@@ -31,6 +50,16 @@ export interface Meta {
   readonly tags?: ReadonlyArray<string>
 }
 
+export interface HealthCheck<R> {
+  /** Fails when the plugin is not well. It may use what the plugin requires and what it provides. */
+  readonly check: Effect.Effect<void, unknown, R>
+  /** From the end of one check, or the start of the plugin, to the next. */
+  readonly every: Duration.Input
+  /** A check that takes longer has failed. */
+  readonly timeout: Duration.Input
+  readonly failureThreshold: number
+}
+
 export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void> {
   readonly id: string
   readonly requires: Requires
@@ -42,12 +71,8 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   /** Used when present; never holds back activation (behaviour 15). */
   readonly optional?: Keys
   readonly meta?: Meta
-  readonly health?: {
-    readonly check: Effect.Effect<void, unknown, IdentifiersOf<Requires>>
-    readonly every: Duration.Input
-    readonly timeout: Duration.Input
-    readonly failureThreshold: number
-  }
+  /** Asked while the plugin is active; `failureThreshold` failures in a row stop it, and it is `failed`. */
+  readonly health?: HealthCheck<IdentifiersOf<Requires> | IdentifiersOf<Provides>>
   /** Overrides the host's `closeTimeout` for this plugin (BEH-BR-046). */
   readonly closeTimeout?: Duration.Input | "forever"
   /**
@@ -72,7 +97,7 @@ export interface Any extends Brand {
   readonly volatile?: ReadonlyArray<string>
   readonly optional?: Keys
   readonly meta?: Meta
-  readonly health?: unknown
+  readonly health?: HealthCheck<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
   readonly build: Layer.Layer<never, unknown, unknown>
 }
