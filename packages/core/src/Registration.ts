@@ -205,8 +205,8 @@ export interface Registration {
 }
 
 /**
- * The one way into another state or phase. What a snapshot shows changes only as part of a commit; outside of one, the fiber
- * that ends a run goes on to its next phase, or leaves what is true when nothing can be published any more.
+ * The one way into another state or phase, only by the fiber that has the lock of `Revisions`. What a snapshot shows changes as
+ * part of a commit, except for what is true when nothing can be published any more; "closing" and "cleaning" are not shown.
  */
 export const become = (r: { status: Status }, status: Status) => { r.status = status }
 
