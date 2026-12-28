@@ -12,7 +12,7 @@ import type { PluginId } from "./Snapshot.js"
 export type Life =
   | { readonly state: "open" }
   | { readonly state: "closing"; readonly origin: Origin }
-  | { readonly state: "closed"; readonly origin: Origin; readonly revision: number }
+  | { readonly state: "closed"; readonly origin: Origin }
 
 export interface Registry {
   /** The application's services, which belong to the "default" realm. */

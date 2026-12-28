@@ -3,7 +3,7 @@ import { Context, Deferred, Effect, Scope } from "effect"
 import type { Plugin } from "../src/index.js"
 import { keeping } from "../src/Lifecycle.js"
 import { DEFAULT, keyOf, realmOf, type Realm } from "../src/Realm.js"
-import type { Activation, Drive, Flight, Registration, Stopping } from "../src/Registration.js"
+import { become, type Activation, type Drive, type Flight, type Registration, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
 import { service } from "./support.js"
 
@@ -34,5 +34,7 @@ export const world = () => {
 export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
   if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)
   const { running, services } = r.status
-  return r.status = { state: "stopping", running, services, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
+  const status: Stopping = { state: "stopping", running, services, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
+  become(r, status)
+  return status
 }

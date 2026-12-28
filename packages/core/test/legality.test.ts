@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "@effect/vitest"
 import { Deferred } from "effect"
 import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
-import type { Flight, Registration, Status } from "../src/Registration.js"
+import { become, type Flight, type Registration, type Status } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service } from "./support.js"
 import { drive, everywhere, flight, stop, world } from "./world.js"
@@ -35,7 +35,7 @@ const runningOf = ({ status }: Registration) => { if (status.state !== "active")
 /** The plugin `a`, and an operation in flight on it, which for a `reconfigure` brings `value`. */
 const given = (standing: Standing, inFlight?: Flight["operation"], value?: unknown) => {
   const { add, registry } = world(), r = add("a", A)
-  r.status = PUT[standing](r)
+  become(r, PUT[standing](r))
   if (inFlight) r.pending = { ...flight(r, inFlight, drive()), ...(inFlight === "reconfigure" && { config: { override: { raw: value } } }) }
   return { registry, r }
 }
@@ -124,7 +124,7 @@ it("BEH-BR-074: abort names the provider that stops before the child that is gon
   const provider = a.status
   stop(a, drive())
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "provider-stopping" })
-  a.status = provider
+  become(a, provider)
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "child-removed" })
   const parked = stop(b, drive(), { phase: "parked" })
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "returns", back: new Map([[b, parked]]) })

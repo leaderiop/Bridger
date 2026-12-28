@@ -18,7 +18,7 @@ const providerIds = (registry: Registry, { def, realm }: Registration, captured?
   return [...owners.values()]
 }
 /** Derived, so that a stop always says what it is for now, whoever has taken it over meanwhile (BEH-BR-027). */
-export const reasonOf = (registry: Registry, r: Registration, { drive, failure }: Stopping): StopReason => {
+export const reasonOf = (registry: Registry, r: Registration, { drive, failure }: Omit<Stopping, "seq">): StopReason => {
   const fate = fateOf(registry, r)
   if (fate.kind === "host-closes") return "shutdown"
   if (fate.kind === "removed" && fate.drive === drive) return "remove"

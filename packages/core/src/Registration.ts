@@ -191,7 +191,8 @@ export interface Registration {
   override?: Override
   /** Held for a `replace` that still waits to see whether `def` starts. */
   fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }
-  status: Status
+  /** Written by `become` alone. */
+  readonly status: Status
   lastBuildMs?: number
   /** Of the build or close that runs now. */
   correlation?: string | undefined
@@ -202,6 +203,12 @@ export interface Registration {
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
   discardedFailures: number
 }
+
+/**
+ * The one way into another state or phase. What a snapshot shows changes only as part of a commit; outside of one, the fiber
+ * that ends a run goes on to its next phase, or leaves what is true when nothing can be published any more.
+ */
+export const become = (r: { status: Status }, status: Status) => { r.status = status }
 
 /** One run of one plugin. */
 export interface Owner { readonly registration: Registration; readonly running: Activation }

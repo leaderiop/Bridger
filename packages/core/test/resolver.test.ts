@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { HashSet } from "effect"
 import { snapshotOf } from "../src/Observation.js"
 import { realmOf } from "../src/Realm.js"
-import type { Registration } from "../src/Registration.js"
+import { become, type Registration } from "../src/Registration.js"
 import { availableIn, dependentsOf, fateOf, isBereft, isRequiredBy, leavingProvider, missing, returnsWith, waitsFor } from "../src/Resolver.js"
 import { A, B, C, D, id } from "./support.js"
 import { drive, everywhere, flight, origin, stop, world } from "./world.js"
@@ -76,7 +76,7 @@ it("a realm sees a service only while the provider that it means is active", () 
   expect(missing(registry, tenant, user.def)).toEqual(["test/A"])
   // It goes on with what it captured.
   expect(snapshotOf(registry, user, 3)).toMatchObject({ state: "active", providerIds: [{ id: "a", realm: "tenant" }] })
-  user.status = { state: "waiting" }
+  become(user, { state: "waiting" })
   user.discardedFailures = 3
   expect(snapshotOf(registry, user, 3)).toMatchObject({ state: "waiting", missingServiceIds: ["test/A"], flapping: { discardedFailures: 3 } })
 })
