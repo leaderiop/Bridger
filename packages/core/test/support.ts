@@ -1,4 +1,5 @@
 // What the tests of a running host share.
+import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Predicate, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
@@ -62,6 +63,12 @@ export const holding = <I>(host: Bridger.Host, key: Context.Key<I, string>, gate
 export const failureOf = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
 /** What a call fails with, whichever call it is. */
 export const errorOf = (call: Effect.Effect<unknown, unknown>) => Effect.flip(call)
+/** What vitest matches in part. Its own functions return `any`. */
+export const containing = (text: string): unknown => expect.stringContaining(text)
+export const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern)
+export const including = (fields: object): unknown => expect.objectContaining(fields)
+/** `x`, but for what `change` says otherwise. */
+export const changed = <X extends object>(x: X, change: Partial<X>): X => new Proxy(x, { get: (target, name): unknown => Reflect.get(Object.hasOwn(change, name) ? change : target, name) })
 /** A field of something of which nothing is known. */
 export const field = (x: unknown, name: string): unknown => Predicate.hasProperty(x, name) ? x[name] : undefined
 /** The events from here on, by type, plugin and what sets them apart. */

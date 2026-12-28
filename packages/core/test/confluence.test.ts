@@ -69,7 +69,7 @@ it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last 
 it.effect.prop("BEH-BR-029: a snapshot and an event come back from JSON as they were", [HostSnapshot, HostEvent], ([snapshot, event]) => Effect.gen(function* () {
   const through = <X>(schema: Schema.Codec<X, unknown>, value: X) => Effect.gen(function* () {
     const json = Schema.toCodecJson(schema)
-    expect(yield* Schema.decodeEffect(json)(JSON.parse(JSON.stringify(yield* Schema.encodeEffect(json)(value))))).toEqual(value)
+    expect(yield* Schema.decodeUnknownEffect(json)(JSON.parse(JSON.stringify(yield* Schema.encodeEffect(json)(value))))).toEqual(value)
   })
   yield* through(HostSnapshot, snapshot)
   yield* through(HostEvent, event)

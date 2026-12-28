@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Annotation, AuditWriteFailed, Bridger, Event, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field } from "./support.js"
+import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
 import { it } from "./watched.js"
 
 // ---- removal (behaviour 06)
@@ -79,7 +79,7 @@ it.effect("BEH-BR-046, 047: a failed cleanup keeps the plugin, with every cause;
     expect(closes).toBe(1)
     expect(states(yield* host.snapshot)).toEqual({ b: "waiting" })
   }).pipe(Effect.provide(layer))
-  expect(lines.filter((l) => l.startsWith("Warn"))).toEqual([expect.stringMatching(/leaky.*acknowledged, not released: socket stuck; disk full/)])
+  expect(lines.filter((l) => l.startsWith("Warn"))).toEqual([matching(/leaky.*acknowledged, not released: socket stuck; disk full/)])
 }))
 
 it.effect("BEH-BR-046: a dependent whose cleanup fails keeps its own failure and does not fail its provider's removal", () => Effect.gen(function* () {

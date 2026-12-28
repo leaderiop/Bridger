@@ -2,6 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { Bridger, HostControlsData, IdGenerator, Plugin } from "../src/index.js"
+import { containing } from "./support.js"
 
 class Db extends Context.Service<Db, string>()("test/Db") {}
 
@@ -83,6 +84,6 @@ it.effect.each<readonly [string, unknown]>([
   let built = false
   const base = Layer.effect(Db, Effect.sync(() => { built = true; return "x" }))
   const exit = yield* Effect.exit(snapshotOf({ base, [name]: value }))
-  expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ message: expect.stringContaining(`BridgerOptions.${name} `) })
+  expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ message: containing(`BridgerOptions.${name} `) })
   expect(built).toBe(false)
 }))

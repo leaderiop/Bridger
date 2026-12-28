@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Clock, Deferred, Effect, Exit, type Fiber, Layer, Logger, Scope } from "effect"
 import { Bridger, Plugin } from "../src/index.js"
-import { A, audit, B, broken, C, fork, holding, pass, service, settle } from "./support.js"
+import { A, audit, B, broken, C, fork, holding, pass, service, settle, changed } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const failing = Effect.map(Clock.Clock, (clock) => {
@@ -14,7 +14,7 @@ const failing = Effect.map(Clock.Clock, (clock) => {
     throw new Error("out of order")
   }
   const using = <X>(real: Effect.Effect<X>) => Effect.andThen(Effect.sync(use), real)
-  const here: Clock.Clock = Object.assign(Object.create(clock), { currentTimeMillis: using(clock.currentTimeMillis), monotonicTimeNanos: using(clock.monotonicTimeNanos) })
+  const here = changed(clock, { currentTimeMillis: using(clock.currentTimeMillis), monotonicTimeNanos: using(clock.monotonicTimeNanos) })
   return {
     here: <X, E, R>(effect: Effect.Effect<X, E, R>) => effect.pipe(Effect.provideService(Clock.Clock, here), Effect.provide(Logger.layer([Logger.make(use)]))),
     arm: (at: number, forGood: boolean) => { left = at; stays = forGood; uses = 0 }, uses: () => uses, heal: () => { left = Infinity }

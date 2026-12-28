@@ -4,7 +4,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Conflict, HeldPlugins, Plugin, type RemoveOptions } from "../src/index.js"
-import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing, the, errorOf, field } from "./support.js"
+import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing, the, errorOf, field, matching, including } from "./support.js"
 import { it, plants } from "./watched.js"
 
 /** `service`, told apart by its version. */
@@ -522,7 +522,7 @@ it.effect("BEH-BR-101, 103: a value that does not fit, or a source that fails, c
   const { host } = yield* closable({ config: () => source, buildTimeout: "5 seconds" })
   yield* host.install(tunable(built), { config: { port: 7, level: "own" } })
   const before = yield* host.awaitIdle(), seen = yield* recorder(host)
-  expect(yield* Effect.flip(host.reconfigure("a", { port: "s3cret", level: "info" }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), message: expect.stringMatching(/^port: /) })
+  expect(yield* Effect.flip(host.reconfigure("a", { port: "s3cret", level: "info" }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), message: matching(/^port: /) })
   source = Effect.fail("s3cret")
   expect(yield* Effect.flip(host.reconfigure("a"))).toMatchObject({ _tag: "ConfigInvalid", message: "the source failed" })
   source = Effect.never
@@ -580,7 +580,7 @@ it.effect("BEH-BR-072: of two reconfigures the later value wins, an equal one jo
     const later = yield* Effect.forkChild(step(second))
     yield* settle
     yield* release
-    expect(failureOf(yield* Fiber.join(earlier))).toEqual(outcome && expect.objectContaining({ _tag: outcome }))
+    expect(failureOf(yield* Fiber.join(earlier))).toEqual(outcome && including({ _tag: outcome }))
     yield* Fiber.join(later)
     yield* host.awaitIdle()
     expect([first, second, built]).toEqual([first, second, [value]])
@@ -745,7 +745,7 @@ it.effect("BEH-BR-049, 067: the host rolls back even without its caller, but nev
     yield* settle
     yield* Deferred.fail(gate, "late")
     yield* Fiber.join(next)
-    if (other !== "none") expect(failureOf(yield* Fiber.join(calling))).toEqual(other === "close" ? expect.objectContaining({ _tag: "HostClosed" }) : undefined)
+    if (other !== "none") expect(failureOf(yield* Fiber.join(calling))).toEqual(other === "close" ? including({ _tag: "HostClosed" }) : undefined)
     if (other !== "close") yield* host.awaitIdle()
     yield* settle
     expect([other, states(yield* host.snapshot)]).toEqual([other, other === "none" ? { a: "active" } : other === "replace" ? { a: "failed" } : {}])

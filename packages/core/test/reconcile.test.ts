@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect"
 import { Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, OperationRejected, Plugin, type ReconcileReport } from "../src/index.js"
-import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the } from "./support.js"
+import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the, including } from "./support.js"
 import { it } from "./watched.js"
 
 const one = (id: string) => ({ id, realm: "default" })
@@ -73,7 +73,7 @@ it.effect("BEH-BR-155: a scope changes only what it installed itself, for as lon
   yield* host.install(a)
   yield* host.reconcile([listing(b)], { scope: "site" })
   const report = yield* host.reconcile([listing(a, { disabled: true }), listing(b, { disabled: true }), listing(c)])
-  expect(report).toEqual({ ...lists, installed: [one("c")], rejected: [{ ...one("a"), reason: expect.objectContaining({ _tag: "DuplicatePlugin", ...one("a") }) }, { ...one("b"), reason: expect.objectContaining({ _tag: "DuplicatePlugin" }) }] })
+  expect(report).toEqual({ ...lists, installed: [one("c")], rejected: [{ ...one("a"), reason: including({ _tag: "DuplicatePlugin", ...one("a") }) }, { ...one("b"), reason: including({ _tag: "DuplicatePlugin" }) }] })
   expect(shown(yield* host.reconcile([]))).toEqual({ removed: ["c"] })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
   // Once it has gone and somebody installs it by hand, it is theirs.

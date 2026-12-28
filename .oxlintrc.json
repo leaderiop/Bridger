@@ -1,8 +1,17 @@
 {
+  "options": { "typeAware": true },
   "rules": { "require-yield": "off", "no-explicit-any": "error" },
   "overrides": [{
     "files": ["packages/*/src/**", "packages/*/test/**"],
-    "rules": { "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }], "typescript/no-non-null-assertion": "error" }
+    "rules": {
+      "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+      "typescript/no-non-null-assertion": "error",
+      "typescript/no-unsafe-argument": "error",
+      "typescript/no-unsafe-assignment": "error",
+      "typescript/no-unsafe-call": "error",
+      "typescript/no-unsafe-member-access": "error",
+      "typescript/no-unsafe-return": "error"
+    }
   }],
   "ignorePatterns": [".ua/**", "prototypes/**", "spikes/**", "references/**", "docs/**", "packages/*/lib/**"]
 }

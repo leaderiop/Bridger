@@ -5,7 +5,7 @@ import type { RecordDraft } from "../src/AuditWriter.js"
 import type { HostSnapshot } from "../src/index.js"
 import { become } from "../src/Registration.js"
 import { makeRevisions, type Locked, type Revisions, type Writer } from "../src/Revisions.js"
-import { A, failureOf, id, settle } from "./support.js"
+import { A, failureOf, id, settle, changed } from "./support.js"
 import { world } from "./world.js"
 
 const installed = (name: string) => ({ type: "plugin-installed", plugin: id(name), state: "waiting" } as const)
@@ -65,7 +65,7 @@ it.effect("a writer that outlives its change throws", () => Effect.gen(function*
 
 it.effect("BEH-BR-107: when telling of a change dies, what it began goes on, and the next one tells of both", () => Effect.gen(function* () {
   const { log, revisions } = yield* made(), clock = yield* Clock.Clock
-  const broken: Clock.Clock = Object.assign(Object.create(clock), { currentTimeMillis: Effect.die("out of order") })
+  const broken = changed(clock, { currentTimeMillis: Effect.die("out of order") })
   const exit = yield* Effect.exit(Effect.provideService(revisions.commit((w) => Effect.sync(() => {
     w.event(installed("a"))
     w.after(Effect.sync(() => { log.push("after") }))

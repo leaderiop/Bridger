@@ -180,7 +180,7 @@ it.effect("BEH-BR-108: whenever the close comes, what the caller is told is what
     yield* host.shutdown()
     yield* settle
     const failure = field(failureOf(exit), "_tag"), own = records.filter((r) => r.operation === "remove").map((r) => `${r.phase}${r.error ? ` ${r.error.message}` : ""}`)
-    ends.add(`${failure ?? "done"}: ${own.join()}`)
+    ends.add(`${typeof failure === "string" ? failure : "done"}: ${own.join()}`)
   }
   expect([...ends].sort()).toEqual(["HostClosed: rejected host-closed", "HostClosed: requested,failed HostClosed", "OperationRejected: rejected not today", "done: requested,completed"])
 }))

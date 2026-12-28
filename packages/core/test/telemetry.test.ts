@@ -3,13 +3,13 @@ import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schema, Scope, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { CurrentAnnotations, Plugin } from "../src/index.js"
-import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass, the } from "./support.js"
+import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass, the, containing } from "./support.js"
 import { it } from "./watched.js"
 
 /** Keeps every span, with the path of names above it. */
 const traces = () => {
   const spans: Array<Tracer.Span> = []
-  const path = (span: Tracer.AnySpan): string => span._tag === "Span" ? `${Option.match(span.parent, { onNone: () => "", onSome: (p) => `${path(p)} / ` })}${span.name}${span.attributes.has("plugin") ? ` ${span.attributes.get("plugin")}` : ""}` : "external"
+  const path = (span: Tracer.AnySpan): string => span._tag === "Span" ? `${Option.match(span.parent, { onNone: () => "", onSome: (p) => `${path(p)} / ` })}${span.name}${span.attributes.has("plugin") ? ` ${String(span.attributes.get("plugin"))}` : ""}` : "external"
   return { spans, paths: () => spans.map(path), tracer: Tracer.make({ span: (options) => { const span = new Tracer.NativeSpan(options); spans.push(span); return span } }) }
 }
 interface Line { readonly level: string; readonly text: string; readonly plugin: unknown; readonly realm: unknown; readonly cause: string; readonly span: string | undefined }
@@ -164,7 +164,7 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
     const own = lines.map(({ text }) => text)
     expect(own).toEqual([
       "Bridger: plugin a is installed, starting", "building", "Bridger: plugin a went from starting to active (system)", "syncing",
-      "checking", expect.stringContaining("health check failed: ill"), "Bridger: plugin a went from active to stopping (operator)", "closing", "Bridger: plugin a is removed"
+      "checking", containing("health check failed: ill"), "Bridger: plugin a went from active to stopping (operator)", "closing", "Bridger: plugin a is removed"
     ])
     expect(lines.filter((l) => l.plugin !== "a" || l.realm !== "default")).toEqual([])
     expect(lines.filter((l) => ["building", "syncing", "closing"].includes(l.text)).map((l) => l.span)).toEqual(["bridger.plugin.build", "bridger.plugin.build", "bridger.plugin.build"])
@@ -217,5 +217,5 @@ it.effect("BEH-BR-081, 291: a missing service is told before the caller's labels
   expect(failureOf(yield* use(B))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "test/B" })
   expect(lines).toEqual([])
   expect(yield* use(A)).toEqual(Exit.succeed("a"))
-  expect(lines).toMatchObject([{ level: "Error", text: expect.stringContaining("CurrentAnnotations holds something"), span: "bridger.lease" }])
+  expect(lines).toMatchObject([{ level: "Error", text: containing("CurrentAnnotations holds something"), span: "bridger.lease" }])
 }))

@@ -7,7 +7,7 @@ const { Context } = Everything
 const LEFT_OUT = ["effect/ExecutionPlan/CurrentMetadata", "effect/Schedule/CurrentMetadata"]
 
 it("BEH-BR-036: every Reference that `effect` exports survives in a closed context, or is left out on purpose", () => {
-  const ids = Object.values(Everything).flatMap((module) => Object.values(module)).flatMap((x) => Context.isKey(x) && Context.isReference(x) ? [x.key] : [])
+  const ids = Object.values(Everything).flatMap((module): Array<unknown> => Object.values(module)).flatMap((x) => Context.isKey(x) && Context.isReference(x) ? [x.key] : [])
   const kept = closedContext(Context.makeUnsafe(new Map(ids.map((id) => [id, 0]))))
   expect(ids.length).toBeGreaterThan(20)
   expect(ids.filter((id) => !kept.mapUnsafe.has(id)).sort()).toEqual(LEFT_OUT)
