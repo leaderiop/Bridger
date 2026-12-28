@@ -70,10 +70,16 @@ export interface Call {
   readonly config?: Change["config"]
   configChange?: ConfigChange | undefined
   /** Beyond success or failure. "joined": it shares the outcome of the call `by`. "overtaken": the request on record as `by` took over. */
+  /** Of a `reconcile`: how many of its changes have a record of their own. */
+  children?: number
+  /** The trail of the host has ended without its outcome, which must not follow. */
+  lost?: true
   special?: { readonly as: "noop" } | { readonly as: "joined"; readonly by: Origin } | { readonly as: "overtaken"; readonly by: string | undefined }
   /** The record of the parked request that it carries on. */
   resumes?: string | undefined
 }
+/** What a call belongs to: it takes back a change of the host's own, or is one of the changes of a `reconcile`. */
+export type Within = { readonly as: "undo"; readonly of: Origin } | { readonly as: "entry"; readonly of: Call }
 /** An operation in flight on a plugin. */
 export interface Flight extends Drive, Change {
   /** The plugin the call named. */
@@ -205,6 +211,8 @@ export interface Registration {
   readonly parent?: Owner & { readonly mounted: Origin; bond: Bond }
   /** Given with its own installation, or with that of the plugin that mounted it. */
   readonly intercept: { readonly source: "install" | "inherited"; readonly list: Interceptions }
+  /** Of one that a `reconcile` installed: the scope of that. */
+  readonly scope?: string
   override?: Override
   /** Held for a `replace` that still waits to see whether `def` starts. */
   fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }

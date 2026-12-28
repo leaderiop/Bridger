@@ -1,0 +1,161 @@
+// What a host has to do to match a list of plugins, and in which order (references/core behaviour 18). Reads the registrations; changes nothing.
+import { Equal, type Duration } from "effect"
+import { targetOf, type DesiredPlugin } from "./Desired.js"
+import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, type AuditUnavailable, type HostClosed, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
+import { checkDefinition } from "./internal/definition.js"
+import type * as Plugin from "./Plugin.js"
+import { keyOf, scopeOf, type Realm } from "./Realm.js"
+import { checkAgain, checkInstall, nameOf, type Registration, type Registry } from "./Resolver.js"
+import type { PluginId } from "./Snapshot.js"
+
+export interface ReconcileOptions {
+  /** Whose plugins these are. A list changes and removes only those that its own scope has installed. Default: "default". */
+  readonly scope?: string
+  /** Removes the plugins of the scope that the list does not name. Default: true. */
+  readonly prune?: boolean
+  /** `drain` and `force` of those removals, as for `remove`. */
+  readonly pruneDrain?: Duration.Input | "forever"
+  readonly pruneForce?: boolean
+}
+/** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
+export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
+export type EntryError = Exclude<OperationError, ReconcileError | ReplaceError | ReplaceRolledBack> | Superseded
+/** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. Whether one that was started also runs is its state, not part of this. */
+export interface ReconcileReport {
+  readonly installed: ReadonlyArray<PluginId>
+  readonly replaced: ReadonlyArray<PluginId>
+  readonly reconfigured: ReadonlyArray<PluginId>
+  readonly enabled: ReadonlyArray<PluginId>
+  readonly disabled: ReadonlyArray<PluginId>
+  readonly removed: ReadonlyArray<PluginId>
+  readonly unchanged: ReadonlyArray<PluginId>
+  /** The first thing that went wrong with it; nothing more was done to it then. Changes made before that stay, and are listed. */
+  readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
+}
+
+export type Action =
+  | { readonly do: "install"; readonly def: Plugin.Any; readonly config: unknown; readonly disabled: boolean }
+  | { readonly do: "replace"; readonly def: Plugin.Any }
+  /** Without a value the plugin gives up the one it has. */
+  | { readonly do: "reconfigure"; readonly config: unknown }
+  | { readonly do: "disable" | "enable" | "remove" }
+/** All that one plugin needs, in this order. */
+export interface Step {
+  readonly target: PluginId
+  readonly realm: Realm
+  readonly actions: ReadonlyArray<Action>
+  /** What is there afterwards. */
+  readonly leaves: "nothing" | { readonly def: Plugin.Any; readonly disabled: boolean }
+}
+export interface Diff {
+  readonly steps: ReadonlyArray<Step>
+  readonly unchanged: ReadonlyArray<PluginId>
+  readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
+}
+
+/** Without a digest, equal versions prove nothing: that may be another build of it. */
+const isSame = (a: Plugin.Any, b: Plugin.Any) => a === b
+  || (a.meta?.version !== undefined && a.meta.digest !== undefined && a.meta.version === b.meta?.version && a.meta.digest === b.meta.digest)
+
+/** What the plugin needs to become what the entry says. What an operation in flight will still make of it counts as well as what it is now. */
+const actionsFor = ({ def, override, pending, status }: Registration, { config, disabled = false, plugin }: DesiredPlugin): ReadonlyArray<Action> => {
+  const replaced = !isSame(def, plugin) || (pending?.def !== undefined && !isSame(pending.def, plugin))
+  // A `replace` drops the configuration that the plugin had.
+  const reconfigured = replaced ? config !== undefined : !Equal.equals(override?.raw, config) || (pending?.config !== undefined && !Equal.equals(pending.config.override?.raw, config))
+  const isOff = status.state === "disabled", changes: ReadonlyArray<Action> = [...(replaced ? [{ do: "replace", def: plugin } as const] : []), ...(reconfigured ? [{ do: "reconfigure", config } as const] : [])]
+  // Off first and on last, so that nothing is built that would stop again at once.
+  if (disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
+  return isOff || pending?.operation === "disable" ? [...changes, { do: "enable" }] : changes
+}
+
+type Defined = Pick<Registration, "def" | "realm">
+/** By what the definitions declare: the ones that provide what `x` requires, as it means it in its realm. */
+const providersAmong = <X extends Defined>(all: ReadonlyArray<X>) => {
+  const slot = (realm: Realm, serviceId: string) => keyOf({ id: serviceId, realm: scopeOf(realm, serviceId) }), bySlot = new Map<string, Array<X>>()
+  for (const x of all) for (const { key } of x.def.provides) bySlot.set(slot(x.realm, key), [...bySlot.get(slot(x.realm, key)) ?? [], x])
+  return (x: Defined): ReadonlyArray<X> => x.def.requires.flatMap(({ key }) => bySlot.get(slot(x.realm, key)) ?? [])
+}
+/** All that `next` leads to from there, however far. */
+const reachable = <X>(from: X, next: (x: X) => ReadonlyArray<X>): ReadonlySet<X> => {
+  const found = new Set(next(from))
+  // Grows as it goes.
+  for (const x of found) for (const y of next(x)) found.add(y)
+  return found
+}
+/** Each after those that go before it, and otherwise as they were. Those on a cycle do not wait for each other. */
+const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyArray<X> => {
+  const waitsFor = new Map(items.map((x) => [x, before(x).filter((y) => !reachable(y, before).has(x))])), left = new Set(items), result: Array<X> = []
+  while (left.size > 0) for (const x of left) if (!waitsFor.get(x)!.some((y) => left.has(y))) {
+    left.delete(x)
+    result.push(x)
+    // One that comes earlier in the list may have waited for this one.
+    break
+  }
+  return result
+}
+
+/** Goes through the steps without taking them: says what each would be refused for once those before it are done. */
+const rehearsal = (registry: Registry) => {
+  const plugins = new Map(registry.plugins), then: Registry = { ...registry, plugins }
+  /** Children go with the run that mounted them. */
+  const withoutChildren = (parent: Registration) => {
+    for (const [name, r] of plugins) if (r.parent?.registration === parent) {
+      plugins.delete(name)
+      withoutChildren(r)
+    }
+  }
+  return ({ actions, leaves, realm, target }: Step): InstallError | undefined => {
+    const name = keyOf(target), r = plugins.get(name)
+    if (leaves !== "nothing") {
+      const { def, disabled } = leaves, isNew = actions.some((x) => x.do === "replace" || x.do === "enable")
+      const error = r === undefined ? checkInstall(then, { realm }, def, disabled) : isNew ? checkAgain(then, { realm }, def, disabled) : undefined
+      if (error) return error
+    }
+    if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
+    if (leaves === "nothing") plugins.delete(name)
+    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, discardedFailures: 0, status: { state: leaves.disabled ? "disabled" : "waiting" } })
+    return undefined
+  }
+}
+
+/** A step for an entry of the list. */
+type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
+const inCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+
+/** A function of the list and the registrations alone, so that the same two always give the same steps. */
+export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: string, prune: boolean): Diff => {
+  const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = []
+  for (const entry of desired) listed.set(keyOf(targetOf(entry)), (listed.get(keyOf(targetOf(entry))) ?? 0) + 1)
+  const refusalOf = ({ id, plugin }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
+    if (id !== plugin.id) return new InvalidDefinition({ id, reason: `the entry holds the definition of ${plugin.id}` })
+    if (listed.get(keyOf(target))! > 1) return new InvalidDefinition({ id, reason: "the list names it more than once" })
+    if (!registry.realms.has(target.realm)) return new UnknownRealm({ id: target.realm })
+    if (r && r.scope !== scope) return new DuplicatePlugin(target)
+    return checkDefinition(plugin) ?? (r?.pending?.operation === "remove" ? new Conflict({ ...target, pending: "remove" }) : undefined)
+  }
+  for (const entry of desired) {
+    const target = targetOf(entry), r = registry.plugins.get(keyOf(target)), reason = refusalOf(entry, target, r), { config, disabled = false, plugin: def } = entry
+    if (reason) { rejected.push({ ...target, reason }); continue }
+    const actions: ReadonlyArray<Action> = r ? actionsFor(r, entry) : [{ do: "install", def, config, disabled }]
+    if (actions.length === 0) unchanged.push(target)
+    else entries.push({ target, realm: registry.realms.get(target.realm)!, actions, leaves: { def, disabled } })
+  }
+
+  // First what stops, dependents before their providers: that makes room for what comes.
+  const all = [...registry.plugins.values()], providers = providersAmong(all)
+  const pruned = prune ? all.filter((r) => r.scope === scope && !listed.has(keyOf(nameOf(r)))).map((r): Step => ({ target: nameOf(r), realm: r.realm, actions: [{ do: "remove" }], leaves: "nothing" })) : []
+  pruned.sort(({ target: a }, { target: b }) => inCodeUnits(a.realm, b.realm) || inCodeUnits(a.id, b.id))
+  const stopsFirst = ({ actions }: Step) => actions[0]?.do === "disable", stops = [...pruned, ...entries.filter(stopsFirst)]
+  const uses = new Map(stops.map((step) => [step, reachable(registry.plugins.get(keyOf(step.target))!, providers)]))
+  const inUseBy = new Map(stops.map((step) => [step, stops.filter((x) => x !== step && uses.get(x)!.has(registry.plugins.get(keyOf(step.target))!))]))
+  // Then what changes, providers before their dependents, as the list describes them.
+  const changes = entries.filter((step) => !stopsFirst(step)).map((step) => ({ step, realm: step.realm, def: step.leaves.def })), providersOf = providersAmong(changes)
+
+  const refuses = rehearsal(registry)
+  const steps = [...ordered(stops, (step) => inUseBy.get(step)!), ...ordered(changes, providersOf).map(({ step }) => step)].filter((step) => {
+    const reason = refuses(step)
+    if (reason) rejected.push({ ...step.target, reason })
+    return !reason
+  })
+  return { steps, unchanged, rejected }
+}

@@ -89,12 +89,19 @@ export interface AttributionPolicy {
   readonly requireReason?: ReadonlyArray<Mutation>
 }
 
+/** The first of the operations that needs a `reason`, when none is given. */
+export const lacksReason = ({ requireReason = [] }: AttributionPolicy, reason: string | undefined, operations: () => ReadonlyArray<Mutation>): ReasonRequired | undefined => {
+  const operation = requireReason.length > 0 && isBlank(reason) ? operations().find((x) => requireReason.includes(x)) : undefined
+  return operation && new ReasonRequired({ operation })
+}
 const isBlank = (text: string | undefined) => text === undefined || text.trim() === ""
-/** Who asks, why, and with which labels. Fails before anything is looked at or changed (BEH-BR-189). */
-export const checkAttribution = (operation: Mutation, given: OperationContext | undefined, { require = false, requireReason = [] }: AttributionPolicy) => Effect.gen(function* () {
+/** Who asks, why, and with which labels; `alsoFor` are the changes that the operation would bring about. Fails before anything is looked at or changed (BEH-BR-189). */
+export const checkAttribution = (operation: Mutation, given: OperationContext | undefined, policy: AttributionPolicy, alsoFor: () => ReadonlyArray<Mutation> = () => []) => Effect.gen(function* () {
   const { actor, reason }: OperationContext = given ?? { actor: yield* CurrentActor }
+  const { require = false } = policy
   // The default stands for "nobody" and is honest about it; any other reserved id would pass for the host.
   if (isBlank(actor.id) || (actor.id.startsWith("bridger:") && (require || actor.id !== Actor.unattributed.id))) return yield* new Unattributed({ operation })
-  if (requireReason.includes(operation) && isBlank(reason)) return yield* new ReasonRequired({ operation })
+  const lacking = lacksReason(policy, reason, () => [operation, ...alsoFor()])
+  if (lacking) return yield* lacking
   return { actor, reason, annotations: yield* annotationsOf(given?.annotations) }
 })
