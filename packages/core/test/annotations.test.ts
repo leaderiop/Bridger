@@ -1,9 +1,10 @@
 // Labels that travel with a chain of calls (references/core behaviour 30: BEH-BR-289 to 296).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Option, Redacted, Schema, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Annotation, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, OperationRejected, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
 import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next } from "./support.js"
+import { it } from "./watched.js"
 
 const text = (id: string, flows: ReadonlyArray<Flow> = ["audit"], monotonic = false) => Annotation.key<string>(id, { schema: Schema.String, combine: (a, b) => `${a}+${b}`, monotonic, flows })
 const Ticket = text("acme/ticket", ["gate", "audit", "wire"]), Site = text("acme/site", ["gate"], true), Quiet = text("acme/quiet", [])

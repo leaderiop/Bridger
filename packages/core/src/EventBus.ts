@@ -126,7 +126,7 @@ export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "host
 export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope, tell }: {
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
-  readonly drainTimeout: Duration.Input | "forever"
+  readonly drainTimeout: Duration.Duration
   readonly scope: Scope.Scope
   readonly tell: Tell
 }): EventBus => {
@@ -182,7 +182,6 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     }))
   }))
   const drained = (listener: Listener) => Effect.gen(function* () {
-    if (drainTimeout === "forever") return yield* Effect.as(noLeases(listener), true)
     if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
     yield* Effect.logWarning(`Bridger: a listener of ${listener.event} is interrupted: it was removed, and still runs at the host's drainTimeout`)
     return false

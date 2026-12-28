@@ -13,7 +13,7 @@
       "inputs": ["packages/*/{src,test}/**", "packages/*/{package,tsconfig}.json", "tsconfig.test.json", "tstyche.json"]
     },
     "//#lint": {
-      "inputs": ["packages/*/{src,test}/**", "scripts/**", "*.ts", ".oxlintrc.json"]
+      "inputs": ["packages/*/{src,test}/**", "packages/*/{package,tsconfig}.json", "scripts/**", "*.ts", ".oxlintrc.json"]
     },
     "//#circular": {
       "inputs": ["packages/*/src/**"]

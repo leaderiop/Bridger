@@ -15,7 +15,7 @@ export const PluginState = Schema.Literals(["waiting", "starting", "active", "st
 export type PluginState = typeof PluginState.Type
 
 /** A plugin and the activation that was captured, or a service of the application. */
-export const ProviderId = Schema.Union([Schema.Struct({ ...Id, activation: Schema.Number }), Schema.Literal("base")])
+export const ProviderId = Schema.Union([Schema.Struct({ ...Id, activation: Schema.Natural }), Schema.Literal("base")])
 export type ProviderId = typeof ProviderId.Type
 
 /** One per finalizer that failed, in the order they ran. */
@@ -51,7 +51,7 @@ const Common = {
   ...Declared,
   meta: Schema.optionalKey(Schema.Struct({ version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), description: Schema.optionalKey(Schema.String) }))
 }
-const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderId) }
+const Running = { activation: Schema.Natural, providerIds: Schema.Array(ProviderId) }
 
 /** The operations that stop a plugin which runs. */
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
@@ -74,7 +74,7 @@ export type Health = typeof Health.Type
 export const PluginSnapshot = Schema.Union([
   Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings,
     /** Its builds keep failing while its providers come and go; see `staleFailureLimit`. */
-    flapping: Schema.optionalKey(Schema.Struct({ discardedFailures: Schema.Number }))
+    flapping: Schema.optionalKey(Schema.Struct({ discardedFailures: Schema.Natural }))
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running }),
   Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running, health: Health }),
@@ -90,7 +90,7 @@ export type PluginSnapshot = typeof PluginSnapshot.Type
 export const HostSnapshot = Schema.Struct({
   hostId: Schema.String,
   /** Increases on every change to any field; two snapshots of one host with one revision are equal (BEH-BR-029). */
-  revision: Schema.Number,
+  revision: Schema.Natural,
   /** In registration order. */
   plugins: Schema.Array(PluginSnapshot),
   /** The services a plugin can use now, sorted. */
@@ -100,7 +100,7 @@ export const HostSnapshot = Schema.Struct({
   /** Records may be missing: every change is refused until `acknowledgeAuditDegraded`. */
   auditDegraded: Schema.Boolean,
   /** Records lost because too many waited for the sink. */
-  auditDropped: Schema.Number
+  auditDropped: Schema.Natural
 })
 export type HostSnapshot = typeof HostSnapshot.Type
 
@@ -116,11 +116,11 @@ export const CloseReport = Schema.Struct({
   })),
   /** Those whose callers the host interrupted when the time was up. */
   forced: Schema.Array(PluginId),
-  durationMs: Schema.Number,
+  durationMs: Schema.Natural,
   /** Changes may be missing from the audit trail, as far as was known when this was made. Without an audit sink: false. */
   auditDegraded: Schema.Boolean,
   /** The last record the sink had taken by then; that of the close itself comes later (`HostControls.closed`). Only with an audit sink. */
-  auditLastSeq: Schema.optionalKey(Schema.Number)
+  auditLastSeq: Schema.optionalKey(Schema.Natural)
 })
 export type CloseReport = typeof CloseReport.Type
 
@@ -128,23 +128,23 @@ export type CloseReport = typeof CloseReport.Type
 export const PluginInspection = Schema.Struct({
   ...Id,
   /** Of the snapshot this describes: compare it to know whether two reads show one moment. */
-  revision: Schema.Number,
+  revision: Schema.Natural,
   state: PluginState,
   ...Declared,
   /** Calls and scopes that hold one of its services now. */
-  leases: Schema.Number,
+  leases: Schema.Natural,
   parked: Schema.Boolean,
   /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */
-  background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Number, running: Schema.Boolean })),
+  background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Natural, running: Schema.Boolean })),
   /** What it does while services of `optional` are there; `running` is false while one of `keys` is missing. */
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
   /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
-  listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Number, dropped: Schema.Number })),
+  listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Finite, dropped: Schema.Natural })),
   /** The operation in flight on it, also while parked. */
   pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
   /** How long its latest finished build took, successful or not. */
-  lastBuildMs: Schema.optionalKey(Schema.Number)
+  lastBuildMs: Schema.optionalKey(Schema.Natural)
 })
 export type PluginInspection = typeof PluginInspection.Type

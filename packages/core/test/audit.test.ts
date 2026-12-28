@@ -1,9 +1,10 @@
 // The record of every change (references/core behaviours 22 to 24: BEH-BR-188, 190, 193 to 208 and 212 to 215).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { AuditRecord, AuditWriteFailed, Bridger, IdGenerator, Plugin, verifyAuditSequence } from "../src/index.js"
 import { A, B, C, audit, brief, chain, failureOf, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, next, pass, digested } from "./support.js"
+import { it, plants } from "./watched.js"
 
 const counted = Effect.suspend(() => { let n = 0; return Effect.succeed({ next: Effect.sync(() => `id-${++n}`) }) })
 /** A host whose records are kept; the first ones, of what is installed, are dropped. */
@@ -263,6 +264,7 @@ it.effect("INV-BR-023, 027, BEH-BR-202, 203: a request that cannot be written ch
 }))
 
 it.effect("BEH-BR-202, 204: a sink that dies or does not answer counts as failing", () => Effect.gen(function* () {
+  yield* plants("defects")
   let answer: Effect.Effect<void, AuditWriteFailed> = Effect.void, tries = 0
   const { host, records } = yield* audited([service("a", A, [])], { auditTimeout: "1 second" }, audit(() => { tries++; return answer }))
   for (const [bad, at] of [[Effect.die("bug"), 100], [Effect.never, 1100], [Effect.interrupt, 100]] as const) {

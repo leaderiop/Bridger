@@ -54,8 +54,8 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
       }
     },
     time: (what) => {
-      const began = clock.currentTimeMillisUnsafe()
-      return () => { times[what].updateUnsafe(Duration.millis(clock.currentTimeMillisUnsafe() - began), context) }
+      const began = clock.monotonicTimeNanosUnsafe()
+      return () => { times[what].updateUnsafe(Duration.nanos(clock.monotonicTimeNanosUnsafe() - began), context) }
     }
   }
 }

@@ -7,7 +7,7 @@ const Text = Schema.optionalKey(Schema.String)
 const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
 const Version = { version: Text, digest: Text }
 /** A plugin at one moment; `revision` is that of the host's snapshot. */
-const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Number })
+const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Natural })
 
 /** What the host does as a consequence, not because a call asked for that very thing. */
 export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged"])
@@ -32,7 +32,7 @@ export const AuditRecord = Schema.Struct({
   recordId: Schema.String,
   hostId: Schema.String,
   /** 1, 2, 3, ... for each host, without a gap. */
-  auditSeq: Schema.Number,
+  auditSeq: Schema.Natural,
   /** ISO 8601, UTC: when it happened, not when it was written. */
   timestamp: Schema.String,
   /** As the caller named itself: the host does not authenticate. */
@@ -60,7 +60,7 @@ export const AuditRecord = Schema.Struct({
   definition: Schema.optionalKey(Schema.Struct(Version)),
   error: Schema.optionalKey(Schema.Struct({ _tag: Schema.String, message: Schema.String })),
   /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
-  droppedSinceAck: Schema.optionalKey(Schema.Number),
+  droppedSinceAck: Schema.optionalKey(Schema.Natural),
   /** Of "intent-ended": the request, parked until now, that will not be carried out. */
   endsIntentOf: Text,
   /** The request that this one takes back: the fallback of a `replace` that failed. */
@@ -70,7 +70,7 @@ export const AuditRecord = Schema.Struct({
   /** Of "unmount-requested": for whom the parent removes its child. */
   requestedBy: Schema.optionalKey(Schema.Struct({ actor: ActorRef, reason: Text })),
   /** How many records had been lost to a full queue when this one got its number. */
-  auditDropped: Schema.Number,
+  auditDropped: Schema.Natural,
   /** Half a surrogate pair somewhere in this record was replaced with U+FFFD. */
   sanitized: Schema.optionalKey(Schema.Literal(true))
 })

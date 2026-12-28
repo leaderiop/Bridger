@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-025                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-27): The house-style check exists (CCR-BR-044)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.3 (2026-12-28): Durations use monotonic time; a generator that fails is replaced by the default for that value (CCR-BR-065)<br>0.2 (2026-12-27): The house-style check exists (CCR-BR-044)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -26,8 +26,8 @@ For a regulated user the cost is higher. Operational qualification reruns script
 
 ## Decision
 
-- **Time comes from Effect's `Clock`.** Every timestamp (events, audit records), every duration and every timeout in the core reads `Clock`. Audit timestamps are ISO-8601 UTC with milliseconds.
-- **Identifiers come from `IdGenerator`** (service `@bridger/core/IdGenerator`). Its default implementation is backed by `crypto.randomUUID`; that default is the single sanctioned location for the call.
+- **Time comes from Effect's `Clock`.** Every timestamp (events, audit records), every duration and every timeout in the core reads `Clock`: a timestamp its wall time, a duration its monotonic time, which setting the clock does not change. Audit timestamps are ISO-8601 UTC with milliseconds.
+- **Identifiers come from `IdGenerator`** (service `@bridger/core/IdGenerator`). Its default implementation is backed by `crypto.randomUUID`; that default is the single sanctioned location for the call. It also stands in for one value when a provided generator fails after construction, and the failure is logged: a plugin set that cannot move because an identifier service is down is worse than an identifier in another format.
 - **Ambient sources are prohibited in core.** `Date.now()`, `new Date()` without an argument, `performance.now()` and `crypto.randomUUID()` outside the `IdGenerator` default are forbidden in `packages/core/src/`, and the house-style check (`scripts/check-house-style.mjs`) fails the build on them.
 - **Tests replace both.** `TestHost` runs under `TestClock` and an `IdGenerator` that yields a counter sequence ([ADR-BR-026](../decisions/026-deterministic-test-host.md)), so a scripted scenario produces the same timestamps and IDs on every run.
 - **Order is not time.** Where order matters (the audit trail), the authority is `auditSeq`, not the clock ([ADR-BR-037](../decisions/037-audit-sequence-separate-from-event-seq.md)); a wall-clock step under NTP cannot reorder records.

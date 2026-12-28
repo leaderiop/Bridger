@@ -13,14 +13,14 @@ export const HostControlsData = Schema.Struct({
   gateTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
   /** The effective limit of one build, defaults applied. */
   buildTimeout: Schema.DurationFromMillis,
-  staleFailureLimit: Schema.Number,
+  staleFailureLimit: Schema.Natural,
   /** Whether the application supplied an `IdGenerator`. */
   idGenerator: Schema.Literals(["default", "provided"]),
   /**
    * The highest number the sink has taken and the highest given out, now. Only with an audit sink. A store whose last
    * record of this host is below `lastWritten` has lost some.
    */
-  auditPosition: Schema.optionalKey(Schema.Struct({ lastWritten: Schema.Number, lastNumbered: Schema.Number }))
+  auditPosition: Schema.optionalKey(Schema.Struct({ lastWritten: Schema.Natural, lastNumbered: Schema.Natural }))
 })
 export type HostControlsData = typeof HostControlsData.Encoded
 

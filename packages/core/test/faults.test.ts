@@ -1,8 +1,9 @@
 // Faults that a review of the whole core found, each as the caller sees it.
-import { expect, it } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { expect } from "@effect/vitest"
+import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { Bridger, Event, IdGenerator, Plugin } from "../src/index.js"
 import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork } from "./support.js"
+import { it, plants } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 const plugin = (name: string, build: Build, more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, build)) }), ...more })
@@ -60,6 +61,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
 }))
 
 it.effect("BEH-BR-098, CCR-BR-046: a configuration source that cannot be interrupted holds up neither its build nor the close", () => Effect.gen(function* () {
+  yield* plants("fibers")
   const { host } = yield* closable({ config: () => Effect.uninterruptible(Effect.never), buildTimeout: "10 seconds" })
   yield* host.install(Plugin.define({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.empty }))
   yield* pass("10 seconds")
@@ -171,6 +173,7 @@ it.effect("BEH-BR-037, 046: a second failure of a build is no leak, and what a f
 }))
 
 it.effect("BEH-BR-046, 074: a close that runs out of time still tells what had failed before, and that can be tried again", () => Effect.gen(function* () {
+  yield* plants("fibers")
   let stuck: Effect.Effect<void> = Effect.die("busy"), tries = 0
   const { host } = yield* installed([plugin("a", () => Effect.andThen(Effect.addFinalizer(() => Effect.never), Effect.addFinalizer(() => Effect.suspend(() => { tries++; return stuck }))))], { closeTimeout: "2 seconds" })
   const disabling = yield* fork(host.disable("a"))
@@ -184,6 +187,7 @@ it.effect("BEH-BR-046, 074: a close that runs out of time still tells what had f
 it.effect("BEH-BR-090, 119: work that ends with a scope inside the plugin is over, and what then failed is no leak of a later stop", () => {
   const { layer, lines } = logged()
   return Effect.gen(function* () {
+    yield* plants("defects")
     const { host, runtime } = yield* running(), scope = yield* Scope.make()
     yield* Scope.provide(runtime.background("job", Effect.andThen(Effect.addFinalizer(() => Effect.die("lost its file")), Effect.never)), scope)
     yield* settle
@@ -198,11 +202,12 @@ it.effect("BEH-BR-090, 119: work that ends with a scope inside the plugin is ove
 })
 
 it.effect("BEH-BR-034: a build that has failed holds no other back while it is cleaned up", () => Effect.gen(function* () {
-  const { host } = yield* closable({ concurrency: 1, closeTimeout: "forever" })
-  yield* host.install(plugin("bad", ({ reportFailure }) => Effect.andThen(Effect.addFinalizer(() => Effect.never), reportFailure(Cause.fail("broken")))))
+  const until = yield* Deferred.make<void>(), { host } = yield* closable({ concurrency: 1, closeTimeout: "forever" })
+  yield* host.install(plugin("bad", ({ reportFailure }) => Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), reportFailure(Cause.fail("broken")))))
   yield* host.install(service("next", A, []))
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ bad: "starting", next: "active" })
+  yield* Deferred.succeed(until, undefined)
 }))
 
 it.effect("BEH-BR-037: only a missing service is an undeclared access, whatever else a failure says", () => Effect.gen(function* () {
@@ -283,6 +288,7 @@ it.effect("BEH-BR-087: a call that asks for no service has its limit too", () =>
 }))
 
 it.effect("BEH-BR-084: what a callback itself fails with is its caller's to see, whoever ended it", () => Effect.gen(function* () {
+  yield* plants("defects")
   const { host } = yield* installed([service("a", A, [])])
   const calling = yield* fork(host.use(A, () => Effect.onInterrupt(Effect.never, () => Effect.die("rollback failed")), { timeout: "1 second" }))
   yield* pass("1 second")
@@ -388,4 +394,90 @@ it.effect("BEH-BR-074, 091: a dependent that broke while its stop was parked com
   yield* settle
   yield* host.awaitIdle()
   expect(yield* host.snapshot).toMatchObject({ plugins: [{ id: "p", state: "active" }, { id: "d", state: "failed", failure: { phase: "runtime", message: "lost" } }] })
+}))
+
+// ---- time that the wall clock does not tell
+/** A wall clock that somebody can set, over the clock of the test. */
+const settable = Effect.map(Clock.Clock, (clock) => {
+  let offset = 0
+  const millis = () => clock.currentTimeMillisUnsafe() + offset, nanos = () => clock.currentTimeNanosUnsafe() + BigInt(offset) * 1_000_000n
+  const wall: Clock.Clock = Object.assign(Object.create(clock), { currentTimeMillisUnsafe: millis, currentTimeMillis: Effect.sync(millis), currentTimeNanosUnsafe: nanos, currentTimeNanos: Effect.sync(nanos) })
+  return { set: (by: Duration.Input) => Effect.sync(() => { offset += Duration.toMillis(by) }), here: Effect.provideService(Clock.Clock, wall) }
+})
+for (const [way, hour] of [["back", "-1 hour"], ["forward", "1 hour"]] as const) {
+  it.effect(`BEH-BR-209: a build takes as long as it takes, though the wall clock is set ${way} meanwhile`, () => Effect.gen(function* () {
+    const { here, set } = yield* settable
+    yield* here(Effect.gen(function* () {
+      const { host } = yield* closable()
+      yield* host.install(plugin("a", () => Effect.sleep("2 seconds")))
+      yield* pass("1 second")
+      yield* set(hour)
+      yield* pass("1 second")
+      expect(yield* host.inspect("a")).toMatchObject({ state: "active", lastBuildMs: 2000 })
+    }))
+  }))
+  it.effect(`BEH-BR-107, 209: a shutdown keeps to its one limit, though the wall clock is set ${way} meanwhile`, () => Effect.gen(function* () {
+    const { here, set } = yield* settable, log: Array<string> = [], until = yield* Deferred.make<void>()
+    yield* here(Effect.gen(function* () {
+      // "b" stops in a second, and only then does "a" begin to wait for its lease: with what is left of the limit.
+      const { host } = yield* installed([service("a", A, []), service("b", B, [A], [], Effect.sleep("1 second"))])
+      yield* holding(host, A, until, log)
+      yield* settle
+      const closing = yield* fork(host.shutdown({ timeout: "3 seconds" }))
+      yield* set(hour)
+      yield* pass("2900 millis")
+      expect(log).toEqual([])
+      yield* pass("100 millis")
+      expect(log).toEqual(["callback interrupted"])
+      expect(yield* Fiber.join(closing)).toMatchObject({ value: { durationMs: 3000, forced: [id("a")] } })
+    }))
+  }))
+}
+
+// ---- a decision that takes longer than anybody waits
+it.effect("BEH-BR-045: whether a call would wait for itself is decided at once, however many ways lead there", () => Effect.gen(function* () {
+  // Two plugins a layer, each of which uses both below it: 2^30 ways from the first to the last.
+  const keys = Array.from({ length: 60 }, (_, i) => Context.Service<A, string>(`test/L${i}`))
+  const { host } = yield* installed(keys.map((key, i) => { const layer = i - i % 2; return service(`p${i}`, key, layer === 0 ? [] : [keys[layer - 2]!, keys[layer - 1]!]) }))
+  yield* host.remove("p0")
+  expect((yield* host.snapshot).plugins).toHaveLength(59)
+}))
+
+// ---- what kills a step of the host
+it.effect("BEH-BR-210: an IdGenerator that dies is reported, and the default takes its place", () => Effect.gen(function* () {
+  const store = audit(), { layer, lines } = logged()
+  let down = false
+  const ids = { next: Effect.suspend(() => down ? Effect.die(new Error("the id store is down")) : Effect.succeed("given")) }
+  yield* Effect.gen(function* () {
+    const { host } = yield* store.wired(installed([service("a", A, [], [], Effect.sync(() => { down = true })), service("b", B, [A])]))
+    yield* host.remove("a")
+    yield* settle
+    expect(states(yield* host.snapshot)).toEqual({ b: "waiting" })
+    yield* host.awaitIdle()
+    yield* host.disable("b")
+    yield* settle
+    expect(store.records.at(-1)).toMatchObject({ operation: "disable", phase: "completed" })
+    expect(store.records.at(-1)!.recordId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4/)
+    expect(lines).toContain("Error Bridger: the IdGenerator failed; the default gives this identifier")
+  }).pipe(Effect.provideService(IdGenerator, ids), Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-116: what kills a step of the host that nobody joins is logged with its cause", () => Effect.gen(function* () {
+  yield* plants("defects")
+  const { layer, lines } = logged(), clock = yield* Clock.Clock, until = yield* Deferred.make<void>()
+  let breaks = false
+  const once: Clock.Clock = Object.assign(Object.create(clock), { currentTimeMillis: Effect.suspend(() => { if (!breaks) return clock.currentTimeMillis; breaks = false; return Effect.die(new Error("no time")) }) })
+  yield* Effect.gen(function* () {
+    // Not closed: the step that dies was to stop the plugin, and nobody else does.
+    const host = yield* Scope.provide(Bridger.make(), yield* Scope.make())
+    yield* (yield* host.install(service("a", A, []))).awaitActive()
+    yield* holding(host, A, until)
+    yield* settle
+    const removing = yield* fork(host.remove("a"))
+    breaks = true
+    yield* Deferred.succeed(until, undefined)
+    yield* settle
+    expect(lines).toEqual(["Error Bridger: a step of the host died; what it was doing is not finished"])
+    yield* Fiber.interrupt(removing)
+  }).pipe(Effect.provideService(Clock.Clock, once), Effect.provide(layer))
 }))

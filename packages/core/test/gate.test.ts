@@ -1,8 +1,9 @@
 // The gate that may refuse a change before it happens (references/core behaviour 25: BEH-BR-217 to 224).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { Annotations, AuditWriteFailed, OperationGate, OperationRejected, Plugin, type Bridger } from "../src/index.js"
 import { A, B, audit, chain, closable, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, pass, digested, next } from "./support.js"
+import { it, plants } from "./watched.js"
 
 const no = (reason: string) => Effect.fail(new OperationRejected({ operation: "remove", reason }))
 const tunable = () => Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number, secret: Schema.optionalKey(Schema.String) }), build: Layer.succeed(A, "a") })
@@ -98,6 +99,7 @@ it.effect("BEH-BR-221: a gate that takes too long has refused, and is stopped; `
 }))
 
 it.effect("BEH-BR-221: a gate that does not let itself be interrupted holds up nobody", () => Effect.gen(function* () {
+  yield* plants("fibers")
   const { host } = yield* guardedHost(chain(), () => Effect.uninterruptible(Effect.never), { options: { gateTimeout: "1 second" } })
   const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
   yield* pass("1 second")

@@ -1,8 +1,9 @@
 // Using a service when it is there, without requiring it (references/core behaviour 15).
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { Actor, Bridger, CurrentActor, CurrentTransition, Event, HeldPlugins, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
 import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass } from "./support.js"
+import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, never, Scope.Scope>
 /** Provides D; `run` gets the runtime inside the build. */
@@ -230,6 +231,7 @@ it.effect("BEH-BR-134: being ended by the host is no failure, but losing another
 it.effect("BEH-BR-132, 134: a finalizer of a run that fails is told: as a leak when the plugin stops, else in the log", () => {
   const { layer, lines } = logged()
   return Effect.gen(function* () {
+    yield* plants("defects")
     const { host } = yield* installed([service("a", A, []), feature(({ whenAvailable }) => whenAvailable([A], () => Effect.addFinalizer(() => Effect.die("stuck")), { name: "x" }))])
     yield* settle
     yield* host.restart("a")

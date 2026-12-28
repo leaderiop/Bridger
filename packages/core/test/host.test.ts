@@ -1,9 +1,10 @@
 // Behaviours 03 to 05: installing plugins and activating them, seen only through the host's own members.
-import { expect, it } from "@effect/vitest"
+import { expect } from "@effect/vitest"
 import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, Plugin, PluginInspection } from "../src/index.js"
 import { A, B, C, closable, settle, states } from "./support.js"
+import { it, plants } from "./watched.js"
 
 const noop = Layer.effectDiscard(Effect.void)
 const a = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") })
@@ -172,6 +173,7 @@ it.effect("BEH-BR-040: a build over its limit is interrupted, closed and failed"
 }))
 
 it.effect("BEH-BR-037, 040: a build that hangs in its own cleanup is given up after both limits, and frees its slot", () => Effect.gen(function* () {
+  yield* plants("fibers")
   const host = yield* Bridger.make({ concurrency: 1, buildTimeout: "5 seconds", closeTimeout: "2 seconds" })
   const stuck = (id: string, finalizer: Effect.Effect<void>, then: Effect.Effect<void, string>) => Plugin.define({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => finalizer), then)) })
   yield* host.install(stuck("hangs", Effect.never, Effect.fail("broken")))
@@ -383,6 +385,7 @@ it.effect("BEH-BR-039, 105: a build that runs when the host closes is left to en
 }))
 
 it.effect("BEH-BR-046, 105: a plugin whose cleanup fails or hangs stays visible as failed, and does not hold up the host for ever", () => Effect.gen(function* () {
+  yield* plants("fibers")
   const closes = (id: string, finalizer: Effect.Effect<void>, closeTimeout?: Plugin.Any["closeTimeout"]) => Plugin.define({
     id, requires: [], provides: [], ...(closeTimeout !== undefined && { closeTimeout }), build: Layer.effectDiscard(Effect.addFinalizer(() => finalizer))
   })
