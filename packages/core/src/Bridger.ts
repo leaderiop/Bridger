@@ -1,6 +1,8 @@
 // How a host comes into existence (references/core behaviour 02).
 import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, type Scope } from "effect"
 import type { AttributionPolicy } from "./Attribution.js"
+import { AuditSink } from "./Audit.js"
+import { makeAuditWriter } from "./AuditWriter.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
@@ -38,6 +40,10 @@ export interface BridgerOptions<EBase = never> {
   readonly onClose?: (report: CloseReport) => Effect.Effect<void>
   /** What a call must say about who asks for a change, and why. Default: nothing. */
   readonly attribution?: AttributionPolicy
+  /** How long a change waits for the audit sink to take the record of its request before it is refused. Default 10 seconds. */
+  readonly auditTimeout?: Duration.Input
+  /** Rewrites every text that a plugin's own failure puts into an audit record, which may quote a secret. Default: as it is. */
+  readonly auditMessage?: (message: string) => string
   /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
   readonly staleFailureLimit?: number
   /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
@@ -47,12 +53,13 @@ export interface BridgerOptions<EBase = never> {
 }
 
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) > 0
-const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" | "onClose" | "attribution">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
+const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" | "onClose" | "attribution" | "auditMessage">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   drainTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   shutdownTimeout: [isPositiveFinite, "a positive finite duration"],
+  auditTimeout: [isPositiveFinite, "a positive finite duration"],
   staleFailureLimit: [isCount, "a positive integer"],
   eventBuffer: [isCount, "a positive integer"],
   stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
@@ -73,17 +80,19 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
-  // Added first, so it runs last: after the plugins have stopped and the base is released.
-  const closed = yield* Deferred.make<CloseTail>()
-  yield* Effect.addFinalizer(() => Deferred.succeed(closed, { auditDegraded: false, lastNumbered: 0, lastWritten: 0 }))
-  const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
-  const generator = yield* Effect.serviceOption(IdGenerator)
+  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
+  const auditTimeout = Duration.fromInputUnsafe(options.auditTimeout ?? "10 seconds")
+  // Added before all else, so they run last: once the plugins have stopped and the base is released, the sink gets what is left.
+  const closed = yield* Deferred.make<CloseTail>()
+  yield* Effect.addFinalizer(() => Deferred.succeed(closed, { auditDegraded: audit?.degraded !== undefined, lastNumbered: audit?.lastNumbered ?? 0, lastWritten: audit?.lastWritten ?? 0 }))
+  const audit = Option.isSome(sink) ? yield* makeAuditWriter({ sink: sink.value, hostId, nextId: next, timeout: Duration.toMillis(auditTimeout) }) : undefined
+  const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
@@ -93,6 +102,8 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     shutdownTimeout: Duration.fromInputUnsafe(options.shutdownTimeout ?? "60 seconds"),
     nextId: next,
     attribution: options.attribution ?? {},
+    audit,
+    auditMessage: options.auditMessage ?? ((message) => message),
     onClose: options.onClose ?? (() => Effect.void),
     staleFailureLimit,
     eventBuffer: options.eventBuffer ?? 1024,

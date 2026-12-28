@@ -13,7 +13,7 @@ it.effect("BEH-BR-009: make and layer give the same host, under its exact key", 
   const made = yield* snapshotOf({ base: Context.make(Db, "x") }).pipe(Effect.provide(counter()))
   const layered = yield* Effect.flatMap(Bridger.Host, (host) => host.snapshot).pipe(
     Effect.provide(Bridger.layer({ base: Context.make(Db, "x") }).pipe(Layer.provide(counter()))))
-  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Host", "test/Db"] })
+  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Host", "test/Db"], audit: "unwired", auditDegraded: false, auditDropped: 0 })
   expect(layered).toEqual(made)
 }))
 
@@ -46,8 +46,8 @@ it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode t
   const plain = yield* Bridger.make()
   const { hostId } = yield* plain.snapshot
   expect(yield* plain.controls).toMatchObject({ hostId, buildTimeout: Duration.seconds(60), idGenerator: "default" })
-  const set = yield* Bridger.make({ buildTimeout: "2 minutes" }).pipe(Effect.provide(counter()))
-  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
+  const set = yield* Bridger.make({ buildTimeout: "2 minutes", auditTimeout: "5 seconds", attribution: { requireReason: ["remove"] } }).pipe(Effect.provide(counter()))
+  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
 })))
 
 it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls stay readable after it", () => Effect.gen(function* () {

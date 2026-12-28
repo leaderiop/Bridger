@@ -9,8 +9,13 @@ const Service = { serviceId: Schema.String }
 export class Unattributed extends Schema.TaggedError<Unattributed>()("Unattributed", { operation: Mutation }) {}
 /** The host requires a `reason` for this operation. Nothing changed. */
 export class ReasonRequired extends Schema.TaggedError<ReasonRequired>()("ReasonRequired", { operation: Mutation }) {}
-/** Of every call that changes something. */
-export type Refusal = Unattributed | ReasonRequired
+/**
+ * The audit sink did not take the record of this request in time, or earlier records may be missing and nobody has
+ * acknowledged that yet (`HostSnapshot.auditDegraded`). Nothing changed. Only with an audit sink.
+ */
+export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("AuditUnavailable", { operation: Mutation, message: Schema.String }) {}
+/** Of every call that changes something, except that a missing record does not keep a host from closing. */
+export type Refusal = Unattributed | ReasonRequired | AuditUnavailable
 
 /** The definition breaks a rule of BEH-BR-003; `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}

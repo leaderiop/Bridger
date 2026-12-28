@@ -72,6 +72,14 @@ export const changedFields = (before: unknown, after: unknown): ReadonlyArray<st
   return fields.length > 0 ? fields : undefined
 }
 
+/** Every field that differs, as "db.pool.max": what a record says of a change instead of the values. */
+export const changedPaths = (before: unknown, after: unknown, at = ""): ReadonlyArray<string> => {
+  if (Equal.equals(before, after)) return []
+  const hasFields = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && (at === "" || Array.isArray(x) || Object.getPrototypeOf(x) === Object.prototype)
+  const paths = hasFields(before) && hasFields(after) ? [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((name) => changedPaths(before[name], after[name], at === "" ? name : `${at}.${name}`)) : []
+  return paths.length > 0 || at === "" ? paths : [at]
+}
+
 /** The failure of a cleanup, after what made the host close the activation, if anything had failed before. */
 export const leaked = (leaks: ReadonlyArray<Leak>, after?: string): Failure =>
   ({ phase: "cleanup", code: "CleanupFailed", message: after === undefined ? leaks[0]!.message : `${after}; then its cleanup failed: ${leaks[0]!.message}`, causes: leaks.map(({ message }) => ({ message })) })

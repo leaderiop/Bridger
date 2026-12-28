@@ -1,6 +1,6 @@
 // What the tests of a running host share.
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Scope, Stream } from "effect"
-import { Bridger, HostEvent, HostSnapshot, Plugin } from "../src/index.js"
+import { AuditSink, Bridger, HostEvent, HostSnapshot, Plugin, type AuditRecord, type AuditWriteFailed } from "../src/index.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
 export class B extends Context.Service<B, string>()("test/B") {}
@@ -59,6 +59,13 @@ export const brief = (e: HostEvent) => {
   if (type === "build-flapping") return `${type}${name} ${e.discardedFailures}`
   return `${type}${name}`
 }
+/** Collects what a host hands over; `take` stands in for the store and may refuse, wait or die. */
+export const audit = (take: (record: AuditRecord) => Effect.Effect<void, AuditWriteFailed> = () => Effect.void) => {
+  const records: Array<AuditRecord> = []
+  return { records, wired: Effect.provideService(AuditSink, { record: (r) => Effect.andThen(Effect.suspend(() => take(r)), Effect.sync(() => { records.push(r) })) }) }
+}
+/** "remove b completed", and what sets it apart. */
+export const told = (r: AuditRecord) => [r.operation, r.target?.id, r.phase === "system" ? undefined : r.phase, r.noop && "noop", r.after?.state !== undefined && r.phase === "system" ? `>${r.after.state}` : undefined, r.configChange && `{${r.configChange.paths.join()}}`, r.error?._tag].filter((x) => x).join(" ")
 /** Without the lines that tell the ordinary course of things. */
 export const logged = () => {
   const lines: Array<string> = []

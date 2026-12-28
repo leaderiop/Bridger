@@ -45,7 +45,7 @@ const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderI
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
 /** Everything a caller can ask the host to change. */
-export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "shutdown"])
+export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "shutdown"])
@@ -82,7 +82,13 @@ export const HostSnapshot = Schema.Struct({
   /** In registration order. */
   plugins: Schema.Array(PluginSnapshot),
   /** The services a plugin can use now, sorted. */
-  availableServiceIds: Strings
+  availableServiceIds: Strings,
+  /** Whether changes are handed to an audit sink at all; it never changes. */
+  audit: Schema.Literals(["wired", "unwired"]),
+  /** Records may be missing: every change is refused until `acknowledgeAuditDegraded`. */
+  auditDegraded: Schema.Boolean,
+  /** Records lost because too many waited for the sink. */
+  auditDropped: Schema.Number
 })
 export type HostSnapshot = typeof HostSnapshot.Type
 
@@ -99,8 +105,10 @@ export const CloseReport = Schema.Struct({
   /** Those whose callers the host interrupted when the time was up. */
   forced: Schema.Array(PluginId),
   durationMs: Schema.Number,
-  /** Changes may be missing from the audit trail. Without an audit sink: false. */
-  auditDegraded: Schema.Boolean
+  /** Changes may be missing from the audit trail, as far as was known when this was made. Without an audit sink: false. */
+  auditDegraded: Schema.Boolean,
+  /** The last record the sink had taken by then; that of the close itself comes later (`HostControls.closed`). Only with an audit sink. */
+  auditLastSeq: Schema.optionalKey(Schema.Number)
 })
 export type CloseReport = typeof CloseReport.Type
 

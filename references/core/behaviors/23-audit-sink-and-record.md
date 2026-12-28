@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)<br>0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)<br>0.25 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)<br>0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -41,8 +41,16 @@ BEH-BR-193–208 and uses all sixteen.
 > [`references/gxp/`](../../gxp/README.md). A host with no
 > sink wired has no audit trail at all, and says so (BEH-BR-194).
 
-Planned source: `packages/core/src/Audit.ts` and
-`packages/core/src/AuditWriter.ts` *(Planned)*. The order in which a call is
+Source: `packages/core/src/Audit.ts` (the port, the record and its errors) and
+`packages/core/src/AuditWriter.ts` (the one writer, the latch and the counts),
+with `packages/core/src/Host.ts` for what is recorded and when. They implement
+this file for the operations and transitions that exist. Without a meaning
+yet, and so absent from the type: the phase "rejected" and `fingerprints`
+(they need a gate and a fingerprinter), `children`, `undoes`, `cold`,
+`trigger`, `onBehalfOf`, `annotations`, `annotationsOmitted`, `requestedBy`,
+`error.causes`, the state "dormant" and the transitions "lazy-triggered",
+"lazy-idle", "handoff", "start-refused", "unmount-requested" and
+"leak-acknowledged". The order in which a call is
 checked, gated and recorded is [BEH-BR-188](./22-attributable-operations.md)
 in 22 — Attributable Operations; sequence numbers and time are in
 [24 — Time, Identifiers and Sequence](./24-time-ids-and-sequence.md).
@@ -775,6 +783,16 @@ REQUIREMENT: A child mounted through `Plugin.Runtime.install` MUST produce
 ```
 
 ```
+REQUIREMENT: An activation attempt that fails and then does not clean up
+             settles in `failed` with phase "cleanup". It MUST get a
+             `system-start` record with `error` `CleanupError`, also under
+             shutdown, as something is left open (12 — Shutdown and Hosting,
+             BEH-BR-106). A build that is discarded MUST get no
+             `system-start`; when it had succeeded, its stop is a stop like
+             any other and gets a `system-stop` (CCR-BR-057).
+```
+
+```
 REQUIREMENT: System records MUST be written in the order of the state
              changes they describe. A transition MUST NOT wait for its own
              system record to be written; the order is kept by the writer
@@ -883,6 +901,12 @@ cross-links let a reviewer see that the second operator's `remove` completed
 *because* the first one's did, and that the first operator's `replace` did
 not take effect because someone else's did.
 
+```
+REQUIREMENT: A `completed` or `failed` record of a call MUST carry no
+             `causationId`. It belongs to the `requested` record with the
+             same `correlationId`, `operation` and `target` (CCR-BR-057).
+```
+
 The `joined` record is the one place where `causationId` holds a correlation
 rather than a record id: the record belongs, by `correlationId`, to the
 operation that actually ran, and points back to the joining call's own
@@ -989,12 +1013,11 @@ REQUIREMENT: When a write attempt fails — `AuditWriteFailed`, a defect, or
 ```
 REQUIREMENT: When the failure is an `AuditWriteFailed` with `permanent: true`,
              the writer MUST NOT retry that record. It MUST at once try,
-             once, a stub that keeps the record's `schemaVersion`,
-             `recordId`, `hostId`, `auditSeq`, `timestamp`, `operation`,
-             `phase`, `target` and `actor` and carries
-             `error: { _tag: "UnrepresentableRecord" }`, with `reason`,
-             `annotations`, `configChange` and `trigger` removed and
-             `sanitized` true, so the numbering has no gap and the writer
+             once, a stub: the record with
+             `error: { _tag: "UnrepresentableRecord", message }`, the message
+             being core's own, in place of its `error`, with `reason`,
+             `annotations`, `configChange` and `trigger` removed,
+             `sanitized` true and every other field as it was, so the numbering has no gap and the writer
              proceeds. A stub refused the same way is retried as any record.
              A sink SHOULD answer `permanent` only for a record it can never
              encode, not for an outage.
@@ -1087,7 +1110,10 @@ REQUIREMENT: The unwritten `requested` record of such a call remains in the
              writer and is retried (BEH-BR-202). When it is eventually
              written, the host MUST follow it with a `failed` terminal record
              for that call, with `error` `AuditUnavailable`, so the trail
-             shows that the request was made and did nothing. A `requested`
+             shows that the request was made and did nothing. That record
+             MUST take its place in the queue when the call fails, so it
+             follows the `requested` record as soon as that one is written
+             (CCR-BR-057). A `requested`
              record dropped because the writer's queue is full is not in the
              writer: its call fails at once and receives no terminal record
              (BEH-BR-202).

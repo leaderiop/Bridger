@@ -1,0 +1,106 @@
+// The record of every change and the port that takes it (references/core behaviours 23 and 24).
+import { Context, Schema, type Effect } from "effect"
+import { Mutation, PluginId, PluginState } from "./Snapshot.js"
+
+const Text = Schema.optionalKey(Schema.String)
+const Version = { version: Text, digest: Text }
+/** A plugin at one moment; `revision` is that of the host's snapshot. */
+const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Number })
+
+/** What the host does as a consequence, not because a call asked for that very thing. */
+export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended"])
+export type SystemTransition = typeof SystemTransition.Type
+
+/**
+ * One fact about one change. A call writes "requested" before it changes anything and exactly one of "completed", "failed",
+ * "superseded" and "joined" after; what follows from it is "system". A field that does not apply is absent.
+ *
+ * Order is `auditSeq` alone: `timestamp` is what the clock said, and a clock can step back or be wrong. Keeping its
+ * accuracy, like storing, retaining, protecting and reviewing the records, is the application's part.
+ */
+export const AuditRecord = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  recordId: Schema.String,
+  hostId: Schema.String,
+  /** 1, 2, 3, ... for each host, without a gap. */
+  auditSeq: Schema.Number,
+  /** ISO 8601, UTC: when it happened, not when it was written. */
+  timestamp: Schema.String,
+  /** As the caller named itself: the host does not authenticate. */
+  actor: Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text }),
+  reason: Text,
+  /** Of "joined": that of the call it joined. */
+  correlationId: Schema.String,
+  /** The `recordId` this follows from. Of "superseded": the request that took over. Of "joined": this call's own `correlationId`. */
+  causationId: Text,
+  operation: Schema.Union([Mutation, SystemTransition]),
+  /** Absent when the change concerns the whole host. */
+  target: Schema.optionalKey(PluginId),
+  phase: Schema.Literals(["requested", "completed", "failed", "superseded", "joined", "system"]),
+  /** The call succeeded and changed nothing. */
+  noop: Schema.optionalKey(Schema.Literal(true)),
+  /** Absent when the plugin was not installed. */
+  before: Schema.optionalKey(Described),
+  after: Schema.optionalKey(Described),
+  /** Which fields of the configuration the change concerns, as "db.pool.max". Never a value. */
+  configChange: Schema.optionalKey(Schema.Struct({ paths: Schema.Array(Schema.String) })),
+  /** On "requested" for a plugin: what the call would install, or acts on. Empty when that declares neither. */
+  definition: Schema.optionalKey(Schema.Struct(Version)),
+  error: Schema.optionalKey(Schema.Struct({ _tag: Schema.String, message: Schema.String })),
+  /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
+  droppedSinceAck: Schema.optionalKey(Schema.Number),
+  /** Of "intent-ended": the request, parked until now, that will not be carried out. */
+  endsIntentOf: Text,
+  /** The request, parked until then, that this call carried on. */
+  resumes: Text,
+  /** How many records had been lost to a full queue when this one got its number. */
+  auditDropped: Schema.Number,
+  /** Half a surrogate pair somewhere in this record was replaced with U+FFFD. */
+  sanitized: Schema.optionalKey(Schema.Literal(true))
+})
+export type AuditRecord = typeof AuditRecord.Type
+
+/** `permanent`: this record can never be stored, whatever happens. The host then hands over a stub with its number. Not for an outage. */
+export class AuditWriteFailed extends Schema.TaggedError<AuditWriteFailed>()("AuditWriteFailed", { message: Schema.String, permanent: Schema.optionalKey(Schema.Boolean) }) {}
+
+/**
+ * Takes the records of a host, one at a time and in order. Optional: without it nothing is recorded, and
+ * `HostSnapshot.audit` says so. With it no change is made whose request could not be written.
+ *
+ * Success means that the sink answers for the record from now on: the host keeps no copy. Storing, retaining, protecting,
+ * exporting and reviewing records is the application's part. A failed or late write is repeated with the same record, so a
+ * sink must accept again what it already has, by `recordId`, without storing it twice; a different record under a known
+ * `recordId` it must keep as well, or refuse. It must not call operations of the host that change something: they would
+ * wait for the very write they are part of.
+ */
+export class AuditSink extends Context.Service<AuditSink, { readonly record: (record: AuditRecord) => Effect.Effect<void, AuditWriteFailed> }>()("@bridger/core/AuditSink") {}
+
+/**
+ * Finds what a store lost, doubled or put in another order, for each host among the records. Not evidence against
+ * tampering: records that were altered, renumbered or removed from the end pass.
+ */
+export const verifyAuditSequence = (records: Iterable<AuditRecord>): {
+  /** Missing: all numbers strictly between the two. `after` is 0 when the start is missing. */
+  readonly gaps: ReadonlyArray<{ readonly hostId: string; readonly after: number; readonly before: number }>
+  readonly duplicates: ReadonlyArray<{ readonly hostId: string; readonly auditSeq: number; readonly recordIds: ReadonlyArray<string> }>
+  /** Those that follow a record of the same host with a higher number; `index` is the place among `records`. */
+  readonly outOfOrder: ReadonlyArray<{ readonly hostId: string; readonly auditSeq: number; readonly index: number }>
+} => {
+  const hosts = new Map<string, { highest: number; readonly ids: Map<number, Array<string>> }>()
+  const outOfOrder: Array<{ hostId: string; auditSeq: number; index: number }> = []
+  let index = 0
+  for (const { auditSeq, hostId, recordId } of records) {
+    let host = hosts.get(hostId)
+    if (!host) hosts.set(hostId, host = { highest: 0, ids: new Map() })
+    if (auditSeq < host.highest) outOfOrder.push({ hostId, auditSeq, index })
+    host.highest = Math.max(host.highest, auditSeq)
+    host.ids.set(auditSeq, [...host.ids.get(auditSeq) ?? [], recordId])
+    index++
+  }
+  const each = Array.from(hosts, ([hostId, { ids }]) => ({ hostId, ids, sorted: [...ids.keys()].sort((a, b) => a - b) }))
+  return {
+    gaps: each.flatMap(({ hostId, sorted }) => sorted.flatMap((before, i) => { const after = sorted[i - 1] ?? 0; return before > after + 1 ? [{ hostId, after, before }] : [] })),
+    duplicates: each.flatMap(({ hostId, ids, sorted }) => sorted.flatMap((auditSeq) => { const recordIds = ids.get(auditSeq)!; return recordIds.length > 1 ? [{ hostId, auditSeq, recordIds }] : [] })),
+    outOfOrder
+  }
+}
