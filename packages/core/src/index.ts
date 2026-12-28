@@ -1,4 +1,5 @@
-export { Actor, CurrentActor, CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
+export { Annotation, AnnotationEntry, Annotations, CurrentAnnotations, type AnnotationKey, type Flow } from "./Annotations.js"
+export { Actor, CallerContext, CurrentActor, CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 export { ConfigFingerprinter, ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery } from "./ConfigFingerprinter.js"
 export { AuditRecord, AuditSink, AuditWriteFailed, ConfigChange, verifyAuditSequence } from "./Audit.js"
 export * as Bridger from "./Bridger.js"

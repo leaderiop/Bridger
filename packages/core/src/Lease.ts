@@ -1,5 +1,6 @@
 // Keeping a provider open while something calls it (references/core behaviour 09).
-import { Cause, Context, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, Option, Scope } from "effect"
+import { Cause, Context, Deferred, type Duration, Effect, Equal, Exit, Fiber, HashSet, Option, Scope } from "effect"
+import { Annotation, withinDeadline } from "./Annotations.js"
 import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
 import { nameOf, resolve, type Activation, type Lease, type Registry } from "./Resolver.js"
@@ -14,7 +15,7 @@ export const HeldPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridge
 export type ServicesOf<K extends Plugin.Keys> = { readonly [I in keyof K]: K[I] extends Context.Key<infer _, infer S> ? S : never }
 
 export interface UseOptions {
-  /** From the moment the lease is granted. On expiry the callback is interrupted, and its finalizers run, before the call fails. */
+  /** From the moment the lease is granted. On expiry the callback is interrupted, and its finalizers run, before the call fails. An earlier `Annotation.Deadline` of the caller counts instead. */
   readonly timeout?: Duration.Input
 }
 
@@ -92,16 +93,20 @@ export const makeLeases = (
       const { lease, first, services, plugins, span } = granted
       const held = plugins.reduce((set, plugin) => HashSet.add(set, plugin), caller.getRef(HeldPlugins))
       return Effect.gen(function* () {
+        const limit = timeout === undefined ? undefined : yield* withinDeadline(yield* Annotation.current, timeout)
+        const expired = (millis: number) => Effect.andThen(Effect.suspend(() => {
+          release(lease)
+          return timedOut(first!, Array.from(lease.on.values()).find(({ serviceId }) => serviceId === first)?.plugin)
+        }), Effect.fail(new LeaseTimeout({ serviceId: first!, timeout: millis })))
+        if (limit === "past") return yield* expired(0)
         const running = yield* Effect.forkChild(Effect.suspend(() => run(services)).pipe(Effect.provideService(HeldPlugins, held)))
         child = running
         // Without this the lease would end first and the callback's finalizers would find a closed provider (BEH-BR-084).
-        const end = yield* restore(timeout === undefined ? Effect.asSome(Fiber.await(running)) : Effect.timeoutOption(Fiber.await(running), timeout)).pipe(
+        const end = yield* restore(limit === undefined ? Effect.asSome(Fiber.await(running)) : Effect.timeoutOption(Fiber.await(running), limit)).pipe(
           Effect.onInterrupt(() => Fiber.interrupt(running)))
         if (Option.isNone(end)) {
           yield* Fiber.interrupt(running)
-          release(lease)
-          yield* timedOut(first!, Array.from(lease.on.values()).find(({ serviceId }) => serviceId === first)?.plugin)
-          return yield* new LeaseTimeout({ serviceId: first!, timeout: Duration.toMillis(timeout!) })
+          return yield* expired(limit!)
         }
         if (lease.revoked !== undefined && Exit.isFailure(end.value) && Cause.hasInterrupts(end.value.cause)) {
           // The interruption is the host's; what the callback or its finalizers failed with is the caller's to see.

@@ -1,5 +1,6 @@
 // The port that may refuse a change before it happens (references/core behaviour 25).
 import { Context, Effect, Exit, Option, type Duration } from "effect"
+import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.js"
 import type { Actor } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { OperationRejected } from "./Errors.js"
@@ -18,6 +19,8 @@ export interface OperationRequest {
   readonly definition?: { readonly version?: string; readonly digest?: string }
   /** The fields of the configuration that would change, with the fingerprints that a `ConfigFingerprinter` gave. */
   readonly configChange?: ConfigChange
+  /** The labels of the call whose key declares "gate". `authorize` runs with these alone. */
+  readonly annotations: Annotations
   /** The host asks for this one, to take back a change that it asked about before: the fallback of a `replace` that failed. */
   readonly undo?: true
 }
@@ -27,7 +30,7 @@ export interface OperationRequest {
  * Optional, and there is no default. What the host does as a consequence is not asked about.
  *
  * To refuse, fail with `OperationRejected`; the host fills in its `target`. A gate that dies, or needs longer than
- * `gateTimeout`, refuses. It must not call operations of the host that change something: they would be asked about in turn.
+ * `gateTimeout`, or than the caller's `Annotation.Deadline` leaves, refuses. It must not call operations of the host that change something: they would be asked about in turn.
  *
  * It guards one host. Another host, code that acts without the host and what a plugin's own code does are out of its reach.
  * Approvals and electronic signatures connect here: storing them, and proving who gave them, is the application's part.
@@ -43,8 +46,11 @@ export const ask = (gate: OperationGate["Service"], request: OperationRequest, {
   readonly timeout: Duration.Duration | "forever"
   readonly waits: <A>(wait: Effect.Effect<A>) => Effect.Effect<A>
 }): Effect.Effect<string | undefined> => Effect.gen(function* () {
-  const decided = Effect.raceFirst(detached(() => gate.authorize(request)), Effect.as(closing, "host-closed"))
-  const answer = yield* Effect.exit(waits(timeout === "forever" ? decided : Effect.timeoutOrElse(decided, { duration: timeout, orElse: () => Effect.succeed("gate-timeout") })))
+  // Nobody's deadline keeps the host from taking back what it began.
+  const limit = yield* withinDeadline(request.undo ? Annotations.empty : request.annotations, timeout)
+  if (limit === "past") return "gate-timeout"
+  const decided = Effect.raceFirst(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations), Effect.as(closing, "host-closed"))
+  const answer = yield* Effect.exit(waits(limit === Infinity ? decided : Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed("gate-timeout") })))
   if (Exit.isFailure(answer)) return "caller-interrupted"
   if (typeof answer.value === "string") return answer.value
   if (Exit.isSuccess(answer.value)) return undefined

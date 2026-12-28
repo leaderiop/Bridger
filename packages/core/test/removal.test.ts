@@ -1,11 +1,12 @@
 // Behaviours 06, 08 and 09: removing plugins while others use them, seen only through the host's own members.
 import { expect, it } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schedule, Schema, Scope, Stream } from "effect"
+import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditWriteFailed, Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
+import { Annotation, AuditWriteFailed, Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told } from "./support.js"
 
 // ---- removal (behaviour 06)
+const Step = Annotation.key<number>("test/step", { schema: Schema.Number, combine: (_, b) => b, monotonic: false, flows: ["audit"] })
 it.effect("BEH-BR-041, 043, 044: dependents close first and may use their providers meanwhile; they stay installed and start again with a new provider", () => Effect.gen(function* () {
   const log: Array<string> = []
   const { host } = yield* installed(diamond(log))
@@ -645,6 +646,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         let leaks = pick(5) === 0 ? 1 + pick(2) : 0
         yield* Effect.addFinalizer(() => Effect.andThen(pause, Effect.suspend(() => leaks-- > 0 ? Effect.die("busy") : Effect.void)))
         for (const k of needs[n]!) users[k]!++
+        if ((yield* Annotation.current).keys.length > 0) wrong.push(`p${n} sees the labels of a call`)
         if (++open[n]! > 1) wrong.push(`p${n} runs twice`)
         const runtime = yield* Plugin.Runtime
         yield* runtime.background("loop", Effect.ensuring(
@@ -672,7 +674,9 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const limits = (): RemoveOptions => ({ drain: pick(300), force: pick(2) === 0 })
     for (const n of [0, 1, 2, 3]) yield* host.install(plugin(n))
     busy = true
-    const steps = Array.from({ length: 40 }, () => Effect.suspend((): Effect.Effect<unknown, unknown> => {
+    // Every seventh labels its calls, now and then with little time left.
+    const labelled = (n: number) => <X, E>(call: Effect.Effect<X, E>) => seed % 7 !== 0 ? call : Effect.flatMap(Clock.currentTimeMillis, (now) => Annotation.add(Step, n)(pick(4) === 0 ? Annotation.add(Annotation.Deadline, { at: now + pick(400) })(call) : call))
+    const steps = Array.from({ length: 40 }, (_, step) => labelled(step)(Effect.suspend((): Effect.Effect<unknown, unknown> => {
       const n = pick(4)
       return [() => host.install(plugin(n)), () => use(n), () => use(n), () => use(n), () => host.install(plugin(n)), () => host.remove(`p${n}`), () => host.remove(`p${n}`, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(`p${n}`), pick(100)),
         () => host.replace(plugin(n), limits()), () => host.restart(`p${n}`, limits()), () => host.disable(`p${n}`, limits()), () => host.enable(`p${n}`), () => host.retry(`p${n}`),
@@ -680,7 +684,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         // Each with what it recovers from: by chance alone they would hardly ever meet it.
         () => Effect.andThen(Effect.exit(host.restart(`p${n}`, { drain: pick(20) })), Effect.andThen(pause, host.abort(`p${n}`))),
         () => Effect.andThen(Effect.exit(host.disable(`p${n}`)), Effect.andThen(host.retryCleanup(`p${n}`), host.enable(`p${n}`)))][pick(17)]!()
-    }))
+    })))
     const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0
     if (early) { yield* TestClock.adjust(pick(2000)); yield* settle }
@@ -703,8 +707,12 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     for (const { id } of report.stopped) if (left.some((p) => p.id === id)) wrong.push(`${id} is reported as stopped and as a leak`)
     for (const p of left) if (p.state !== "failed" || p.failure.phase !== "cleanup") wrong.push(`${p.id} is left ${p.state}`)
     if (seed % 2 === 0) {
-      const tail = yield* (yield* host.controls).closed, owed = new Map<string, string>(), known = new Map<string, string>(), open: Record<string, string> = {}
+      const tail = yield* (yield* host.controls).closed, owed = new Map<string, string>(), known = new Map<string, string>(), labels = new Map<string, unknown>(), open: Record<string, string> = {}
       for (const x of records) {
+        // The labels of a call are its own, and nothing that follows has any.
+        const label = x.annotations?.[0]?.value, whose = x.phase === "joined" ? x.causationId! : x.correlationId
+        if (x.phase === "system" ? label !== undefined : labels.has(whose) && labels.get(whose) !== label) wrong.push(`${x.auditSeq}: ${told(x)} has the labels of another`)
+        if (x.phase !== "system") labels.set(whose, label)
         const call = `${x.phase === "joined" ? x.causationId : x.correlationId} ${x.undoes}`
         if (x.phase === "requested") owed.set(call, x.operation)
         else if (x.phase === "rejected") { if (owed.has(call)) wrong.push(`${x.auditSeq}: ${told(x)} after its request`) }
@@ -722,8 +730,8 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         }
       }
       if (seed % 3 === 0) {
-        // Whoever leaves in time leaves before the gate has heard of it.
-        const questions = asked.map((x) => `${x.operation} ${x.correlationId} ${x.undo ?? false}`), left = ["caller-interrupted", "host-closed"]
+        // Whoever leaves in time leaves before the gate has heard of it; one with no time left never asks.
+        const questions = asked.map((x) => `${x.operation} ${x.correlationId} ${x.undo ?? false}`), left = ["caller-interrupted", "host-closed", ...seed % 7 === 0 ? ["gate-timeout"] : []]
         const answers = records.filter((x) => x.operation !== "shutdown" && (x.phase === "requested" || x.phase === "rejected")).map((x) => ({ x, question: `${x.operation} ${x.correlationId} ${x.undoes !== undefined}` }))
           .filter(({ question, x }) => questions.includes(question) || !left.includes(x.error?.message ?? ""))
         if (String(answers.map((a) => a.question).sort()) !== String(questions.sort())) wrong.push("the gate was asked of something else than what is on record")

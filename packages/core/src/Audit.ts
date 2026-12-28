@@ -1,5 +1,6 @@
 // The record of every change and the port that takes it (references/core behaviours 23 and 24).
 import { Context, Schema, type Effect } from "effect"
+import { AnnotationEntry } from "./Annotations.js"
 import { Mutation, PluginId, PluginState } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
@@ -50,6 +51,10 @@ export const AuditRecord = Schema.Struct({
   before: Schema.optionalKey(Described),
   after: Schema.optionalKey(Described),
   configChange: Schema.optionalKey(ConfigChange),
+  /** Of a call: its labels whose key declares "audit", by id. */
+  annotations: Schema.optionalKey(Schema.Array(AnnotationEntry)),
+  /** The ids of those left out: they have no JSON form, hold a `Redacted`, or found no room among 16 labels and 4096 bytes. */
+  annotationsOmitted: Schema.optionalKey(Schema.Array(Schema.String)),
   /** On "requested" and "rejected" for a plugin: what the call would install, or acts on. Empty when that declares neither. */
   definition: Schema.optionalKey(Schema.Struct(Version)),
   error: Schema.optionalKey(Schema.Struct({ _tag: Schema.String, message: Schema.String })),

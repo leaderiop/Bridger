@@ -1,5 +1,6 @@
 // The port that stands a string for a configuration value (references/core behaviour 22, step 4a of BEH-BR-188).
 import { Context, Effect, Exit, Option, Schema, type Duration } from "effect"
+import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { ConfigFingerprintUnavailable } from "./Errors.js"
@@ -49,7 +50,7 @@ export const describeChange = (port: ConfigFingerprinter["Service"] | undefined,
     if (given.length !== chosen.length || chosen.some(({ path }) => { const x: unknown = byPath.get(path); return typeof x !== "string" || !FORMAT.test(x) })) return yield* refused("malformed answer")
     return { paths, fingerprints: chosen.map(({ path }) => ({ path, fingerprint: byPath.get(path)! })) }
   // It sees values, so it does not learn whose they are.
-  })).pipe(Effect.provideService(CurrentActor, Actor.unattributed), CurrentCorrelation.with(""))
+  })).pipe(Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
   return Effect.flatMap(Effect.timeoutOption(answer, timeout), (ended): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
     if (Option.isNone(ended)) return refused("timeout")
     if (Exit.isSuccess(ended.value)) return Effect.succeed(ended.value.value)

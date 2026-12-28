@@ -69,7 +69,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
       if (tries === 1) yield* Effect.logWarning(`Bridger: the audit sink did not take ${nameOf(pending)}, number ${record.auditSeq}; it is tried again`, exit.cause)
       const error = Cause.squash(exit.cause)
       if (!stub && error instanceof AuditWriteFailed && error.permanent) {
-        const { configChange: _, reason: __, ...rest } = record
+        const { annotations: _, configChange: __, reason: ___, ...rest } = record
         record = Object.freeze({ ...rest, error: { _tag: "UnrepresentableRecord", message: "the sink cannot store the record as it was" }, sanitized: true })
         stub = true
         continue

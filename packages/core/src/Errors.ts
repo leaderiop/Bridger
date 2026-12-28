@@ -90,3 +90,8 @@ export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout 
 export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
+
+/** A defect: two annotation keys with one id met, or the id begins with "bridger:" and the key is not the host's. */
+export class DuplicateAnnotationKey extends Schema.TaggedError<DuplicateAnnotationKey>()("DuplicateAnnotationKey", { id: Schema.String }) {}
+/** A defect: a value of this annotation key can only be combined, never replaced or removed. */
+export class MonotonicAnnotation extends Schema.TaggedError<MonotonicAnnotation>()("MonotonicAnnotation", { id: Schema.String }) {}

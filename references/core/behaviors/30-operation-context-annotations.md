@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-30                                               |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019) |
+> | Change History | 0.8 (2026-12-28): Source: exists without the flows "events", "policy" and "callLog", and without `Via` being set; what `Annotations.add` refuses also holds for `replace`; entries are JSON; one label that does not fit keeps no other out; the gate runs with the labels it is shown; a deadline and `gateTimeout: "forever"`, a deadline that is past, and one during a rollback (CCR-BR-060)<br>0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019) |
 
 ---
 
@@ -46,7 +46,15 @@ owns and uses BEH-BR-289–296.
 > [`references/agent/`](../../agent/README.md)), and a label is only as reliable as the code that set
 > it ([ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md)).
 
-Planned source: `packages/core/src/Annotations.ts` *(Planned)*.
+Source: `packages/core/src/Annotations.ts` (keys, bags, encoding, the
+deadline), with `packages/core/src/Attribution.ts` (`CallerContext`, the
+labels of a call), `packages/core/src/OperationGate.ts`,
+`packages/core/src/Lease.ts` and `packages/core/src/Host.ts` for where they
+go. Not implemented, as what they concern does not exist: the flows
+"events", "policy" and "callLog", the deadline of `useOptional`, of a
+capability policy and of a hook point, the records of a `reconcile`,
+`whenAvailable` runs and handoffs. `Annotation.Via` is defined and nothing
+sets it yet.
 
 ## BEH-BR-289: Annotation keys and the annotation bag
 
@@ -89,7 +97,7 @@ declare const Annotations: {
   readonly decode: (entries: readonly AnnotationEntry[], keys: readonly AnnotationKey<any>[]) =>
     { readonly bag: Annotations; readonly rejected: readonly string[] }
 }
-interface AnnotationEntry { readonly key: string; readonly value: unknown }   // value: the schema's encoded form (JSON)
+interface AnnotationEntry { readonly key: string; readonly value: Json }      // value: in the JSON form of the schema
 
 interface OperationContext { /* 22 */ readonly annotations?: Annotations }
 // Context.Reference "@bridger/core/CurrentAnnotations", default Annotations.empty
@@ -100,7 +108,10 @@ REQUIREMENT: An annotation key MUST be identified by its `id`. Two key
              objects with the same `id` in one bag MUST make
              `Annotations.add` die with `DuplicateAnnotationKey { id }`; ids
              beginning with "bridger:" MUST be accepted only for the keys
-             core defines (BEH-BR-290).
+             core defines (BEH-BR-290). The same MUST hold for
+             `Annotation.replace`: a second key of that `id`, declared
+             without `monotonic`, could otherwise remove what the first
+             protects (CCR-BR-060).
 ```
 
 ```
@@ -198,13 +209,17 @@ REQUIREMENT: When the calling fiber carries `Deadline`, the effective bound
                when `options.timeout` is given (15 — Optional and Reactive,
                BEH-BR-131), as for `Host.use`, with outcome `LeaseTimeout`;
              - `OperationGate.authorize` (a refusal with reason
-               "gate-timeout", 25 — Operation Gate, BEH-BR-221);
+               "gate-timeout", 25 — Operation Gate, BEH-BR-221), where the
+               deadline is that of the call's resolved annotations
+               (BEH-BR-292) and counts under `gateTimeout: "forever"` too;
              - `CapabilityPolicy.resolve` ("policy-timeout",
                29 — Capability Grants and Call Log, BEH-BR-274);
              - a hook point's dispatch (its effective deadline,
                31 — Hook Points, BEH-BR-303).
              A deadline already past when the wait begins MUST produce that
-             outcome at once.
+             outcome at once: the callback is not begun and the gate is not
+             asked (CCR-BR-060). A `LeaseTimeout` states the bound that
+             counted.
 ```
 
 ```
@@ -219,7 +234,9 @@ REQUIREMENT: A deadline MUST NOT bound anything that has no timeout of its
 REQUIREMENT: A deadline MUST NOT shorten `auditTimeout`, `drainTimeout`,
              `buildTimeout`, `shutdownTimeout`, `fingerprintTimeout` or
              `callLogTimeout`, and MUST NOT interrupt a transition after its
-             intent is recorded (INV-BR-010).
+             intent is recorded (INV-BR-010). It MUST NOT bound the gate's
+             answer to a request with `undo`: the way back of a `replace`
+             that failed is part of what was begun (CCR-BR-060).
 ```
 
 A deadline is a caller's budget. It may end the caller's waiting, as a
@@ -286,7 +303,9 @@ REQUIREMENT: `OperationRequest` MUST carry `annotations`: the call's
              gate request MUST carry them under the same rule.
              `ResolutionRequest.annotations` MUST be the capturing fiber's
              annotations filtered to flow "policy" — empty for activation
-             captures, which run in no caller's fiber.
+             captures, which run in no caller's fiber. The gate itself MUST
+             run with `CurrentAnnotations` set to those of its request
+             (CCR-BR-060).
 ```
 
 ```
@@ -397,8 +416,10 @@ REQUIREMENT: A value MUST be omitted, and its key id listed in
              `annotationsOmitted`, when its encoding fails, when its decoded
              value contains a `Redacted` at any depth, or when adding it
              would exceed 16 entries or 4096 bytes of UTF-8 JSON for the
-             record's `annotations`. Keys MUST be admitted in id order until
-             a limit is reached.
+             record's `annotations`. Keys MUST be admitted in id order, each
+             that still fits: a label that is too long keeps no other out
+             (CCR-BR-060). `Annotations.encode` MUST omit for the first two
+             reasons as well, so that no `Redacted` is sent either.
 ```
 
 ```
