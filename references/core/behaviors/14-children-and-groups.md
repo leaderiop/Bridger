@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>0.16 (2026-11-11): BEH-BR-121 "begun" also from the parent's activation failing, removed as the parent's stop with no caller; a parent's cascade waits for a removal or take-over begun earlier; the take-over waits only for the owning stop step (drain under `drainTimeout`, an export under `handoffTimeout`), never a build or slot, begins the removal as that step ends, and the owning operation and every waiting or queued call are decided against it (bound `drainTimeout` + `handoffTimeout` + the removal's steps); a removal begun on a `starting` child abandons a build still queued for a slot; a child whose cleanup fails outside shutdown is recorded `failed(cleanup)` and unregistered at once, the leak logged as acknowledged by the system, `unmount` failing `CleanupError`, a later mount succeeding (re-mount `DuplicatePlugin` removed), a system removal meeting a `failed(cleanup)` child unregistering it likewise; CCR-BR-039 rationale gives the current "begun"; BEH-BR-125 a failed activation in the list, with no-caller limits, and the cleanup rule; BEH-BR-126 a retried `unmount` after `CleanupError` fails `UnknownPlugin` (H1, C1–C6, C10, CL2); second pass (cleanest design): BEH-BR-121, BEH-BR-125 and BEH-BR-126 cite the one system acknowledgement of 06, BEH-BR-047 (with its `leak-acknowledged` record) instead of restating it (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>0.16 (2026-11-11): BEH-BR-121 "begun" also from the parent's activation failing, removed as the parent's stop with no caller; a parent's cascade waits for a removal or take-over begun earlier; the take-over waits only for the owning stop step (drain under `drainTimeout`, an export under `handoffTimeout`), never a build or slot, begins the removal as that step ends, and the owning operation and every waiting or queued call are decided against it (bound `drainTimeout` + `handoffTimeout` + the removal's steps); a removal begun on a `starting` child abandons a build still queued for a slot; a child whose cleanup fails outside shutdown is recorded `failed(cleanup)` and unregistered at once, the leak logged as acknowledged by the system, `unmount` failing `CleanupError`, a later mount succeeding (re-mount `DuplicatePlugin` removed), a system removal meeting a `failed(cleanup)` child unregistering it likewise; CCR-BR-039 rationale gives the current "begun"; BEH-BR-125 a failed activation in the list, with no-caller limits, and the cleanup rule; BEH-BR-126 a retried `unmount` after `CleanupError` fails `UnknownPlugin` (H1, C1–C6, C10, CL2); second pass (cleanest design): BEH-BR-121, BEH-BR-125 and BEH-BR-126 cite the one system acknowledgement of 06, BEH-BR-047 (with its `leak-acknowledged` record) instead of restating it (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -26,6 +26,14 @@ removal with the parent, and `Plugin.group`. `PluginHandle` and
 [03 — Installation](./03-installation.md). This file owns BEH-BR-121–128 and
 uses all eight.
 
+Source: `packages/core/src/Host.ts` for mounting, removal and the
+places of builds, `packages/core/src/Resolver.ts` for the cycle check and for
+when an activation is over, `packages/core/src/Plugin.ts` for `Plugin.group`,
+and `packages/core/src/Handle.ts` for the handle. Not implemented, as what
+they concern does not exist: `ChildNotAllowed` and the `RefusalList` (28),
+lazy definitions (27), realms and interceptions (17), handoffs (34) and
+`reconcile` (18).
+
 ## BEH-BR-121: A child lives for the parent's activation
 
 > **Invariant:** [INV-BR-005](../invariants.md#inv-br-005-dependents-stop-before-their-providers)
@@ -36,11 +44,12 @@ uses all eight.
 // illustrative — not type-checked
 // Plugin.Runtime member (behaviour 10); the second overload takes any definition (Plugin.Any, 01)
 readonly install: {
-  <R extends Keys, P extends Keys, E, C>(child: Plugin<R, P, E, C>, options?: InstallOptions):
+  <R extends Keys, P extends Keys, E, C>(child: Plugin<R, P, E, C>, options?: MountOptions):
     Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
-  (child: Plugin.Any, options?: InstallOptions):
+  (child: Plugin.Any, options?: MountOptions):
     Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
 }
+type MountOptions = Omit<InstallOptions, "context">   // nobody asks for a mount (BEH-BR-126)
 ```
 
 ```
@@ -341,7 +350,9 @@ REQUIREMENT: Once the parent's stop has begun — the parent is `stopping`,
              `Plugin.Runtime.install` MUST fail with
              `Conflict { id: <parent ID>, pending }`, `pending` naming the
              stop's reason, and once shutdown has begun with `HostClosed`;
-             in both cases it MUST register nothing.
+             in both cases it MUST register nothing. When the calling
+             activation has failed or has ended, whatever the parent does
+             now, `pending` MUST be "activation-over" (CCR-BR-063).
 ```
 
 Tying the child to the activation means there is no separate list of
@@ -478,6 +489,18 @@ the leak is still reported, never hidden (BEH-BR-046). A failed activation
 removes its children as the parent's stop, with no caller, so that a
 sub-scope close in that window starts no second removal.
 
+**Settled here (CCR-BR-063).** (1) The options of a mount have no `context`:
+a mount is recorded as the system's, so an actor given there would be
+dropped without a word. (2) A layer that fails is closed by Effect, inside
+the build and in reverse order of what it acquired, before the host learns
+of the failure. A child mounted there goes when the turn of its mount comes,
+by the rule for a sub-scope: what the build acquired after the mount closes
+before the child, what it acquired before the mount closes after it. Every
+other end of an activation removes the children first. (3) An operator's
+`abort` is refused with "child-removed" also when the stop has removed a
+child of a dependent that would come back with the plugin
+(08, BEH-BR-074): it would run on without its child.
+
 ## BEH-BR-122: A child is an ordinary plugin with a prefixed identity
 
 > **Invariant:** [INV-BR-001](../invariants.md#inv-br-001-one-provider-per-service-key-per-realm)
@@ -564,6 +587,22 @@ REQUIREMENT: A build that awaits a child's `awaitActive` MUST give its build
              BEH-BR-034), so that parents waiting on children cannot
              occupy every slot (URS gap G21; report 01, R9). The
              `buildTimeout` keeps running through the wait.
+```
+
+```
+REQUIREMENT: A build that waits for several children at once MUST take a slot
+             again only when the last of these waits has ended; what follows
+             an earlier one goes on without a slot, since a child still
+             awaited may need it. A build MUST never hold more than one
+             slot. A build that waits for the removal of a child — by the
+             close of a sub-scope or `unmount` — MUST give its slot back
+             too, and MUST NOT wait for a slot afterwards: it counts again
+             as soon as one is free (CCR-BR-063).
+```
+
+```
+REQUIREMENT: A build that comes back MUST get a slot before any build that
+             has not begun: it holds resources already (CCR-BR-063).
 ```
 
 A parent that awaits `awaitActive` *inside its own build* on a child that
@@ -789,6 +828,17 @@ REQUIREMENT: With an `AuditSink` wired, an unmount that begins the child's
              `OperationGate`, and MUST NOT fail for missing attribution.
              A sub-scope closed after its child was unmounted finds the
              child gone and removes nothing.
+```
+
+```
+REQUIREMENT: A child that does not run when it is removed — `waiting`,
+             `disabled`, `failed`, or `starting` with its build not begun or
+             failed meanwhile — MUST be recorded as one `system-stop`
+             record, or as one `leak-acknowledged` record when its cleanup
+             had failed. A removal that took a stop over MUST write its own
+             `system-stop` record after the one of that stop, which is
+             another's. A child whose cleanup fails MUST be shown `failed`
+             in one revision and unregistered in the next (CCR-BR-063).
 ```
 
 **Settled here (CCR-BR-026).** A companion that removes a child on

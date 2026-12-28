@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.23                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -27,8 +27,7 @@ limit. This file owns BEH-BR-081–088 and uses all eight.
 
 Source: `packages/core/src/Lease.ts` for admission, the callback's child, the
 revocation and `HeldPlugins`, and `packages/core/src/Host.ts` for the drain.
-Not implemented: the `realm` option, and what concerns
-children and sub-scopes.
+Not implemented: the `realm` option.
 
 Removal ordering itself (dependents first, hide from new consumers) is in
 [06 — Removal](./06-removal.md); the state × operation table is in

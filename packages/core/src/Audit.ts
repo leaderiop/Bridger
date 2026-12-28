@@ -4,12 +4,13 @@ import { AnnotationEntry } from "./Annotations.js"
 import { Mutation, PluginId, PluginState } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
+const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
 const Version = { version: Text, digest: Text }
 /** A plugin at one moment; `revision` is that of the host's snapshot. */
 const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Number })
 
 /** What the host does as a consequence, not because a call asked for that very thing. */
-export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended"])
+export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged"])
 export type SystemTransition = typeof SystemTransition.Type
 
 /** Which fields of the configuration a change concerns, as "db.pool.max", and what a `ConfigFingerprinter` gave for some of them. Never a value. */
@@ -35,7 +36,7 @@ export const AuditRecord = Schema.Struct({
   /** ISO 8601, UTC: when it happened, not when it was written. */
   timestamp: Schema.String,
   /** As the caller named itself: the host does not authenticate. */
-  actor: Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text }),
+  actor: ActorRef,
   reason: Text,
   /** Of "joined": that of the call it joined. */
   correlationId: Schema.String,
@@ -66,6 +67,8 @@ export const AuditRecord = Schema.Struct({
   undoes: Text,
   /** The request, parked until then, that this call carried on. */
   resumes: Text,
+  /** Of "unmount-requested": for whom the parent removes its child. */
+  requestedBy: Schema.optionalKey(Schema.Struct({ actor: ActorRef, reason: Text })),
   /** How many records had been lost to a full queue when this one got its number. */
   auditDropped: Schema.Number,
   /** Half a surrogate pair somewhere in this record was replaced with U+FFFD. */

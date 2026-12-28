@@ -18,7 +18,7 @@ const messageOf = (cause: Cause.Cause<unknown>) => messagesOf(Exit.failCause(cau
 /** 1, 2, 4, 8 and 16 seconds after a failure; the sixth is the plugin's. */
 const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 
-export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, leases: Leases, changes: Stream.Stream<unknown>, { def } = registration): Plugin.RuntimeShape => {
+export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, leases: Leases, changes: Stream.Stream<unknown>, children: Pick<Plugin.RuntimeShape, "install" | "unmount">, { def } = registration): Plugin.RuntimeShape => {
   /** Runs `work` until it ends, or this scope or the activation does. */
   const beside = <E, R>(work: Effect.Effect<void, E, R>) => Effect.gen(function* () {
     const fiber = yield* Effect.forkIn(work.pipe(Effect.provideService(CurrentTransition, Option.none()),
@@ -45,6 +45,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
   let registered = 0
 
   return {
+    ...children,
     reportFailure: (cause) => fail(messageOf(cause), cause),
     background: (name, effect, { onFailure: policy = "fail-plugin", restart = RESTARTS } = {}) => {
       const work: Background = { name, policy, restarts: 0, running: true, over: false }, what = `background ${name}`

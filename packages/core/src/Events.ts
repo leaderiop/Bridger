@@ -50,8 +50,8 @@ export const HostEvent = Schema.Union([
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Number, target: Schema.optionalKey(PluginId) }),
   /** One for each stop that call left unfinished. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-parked"), leases: Schema.Number, target: Schema.optionalKey(PluginId) }),
-  /** `endsIntent`: the parked operation that will now not be completed. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-resumed"), by: Schema.Literals(["operator", "cascade", "shutdown"]), endsIntent: Schema.optionalKey(Operation) }),
+  /** `endsIntent`: the parked operation that will now not be completed. "sub-scope" and "unmount": a parent removes its child. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-resumed"), by: Schema.Literals(["operator", "cascade", "shutdown", "sub-scope", "unmount"]), endsIntent: Schema.optionalKey(Operation) }),
   /** An `abort` ended the stop: the plugin runs on. `endsIntent` is absent for a dependent, whose stop was no operation of its own. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-aborted"), endsIntent: Schema.optionalKey(Operation) }),
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("lease-revoked"), leases: Schema.Number }),

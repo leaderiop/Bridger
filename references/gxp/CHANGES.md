@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.14 (2026-12-27): CCR-GX-014 registered (coupling answer to core CCR-BR-043) (CCR-GX-014)
 - 0.13 (2026-12-27): CCR-GX-013 registered (coupling answer to core CCR-BR-042)
 - 0.12 (2026-11-11): CCR-GX-012 registered (round 9 findings of the specification audit of 2026-11-11, GxP side: G1, PL10–PL15); coupling answer to core CCR-BR-041; second pass (cleanest design): the CCR-GX-012 row restates G1 as the `packageSelf` evidence with `resolve` withdrawn and `package-unverified` for `effect`, and the coupling answer assesses core's system acknowledgement (`leak-acknowledged`, `pruneAcknowledgeLeaks`) and `PackageSelf` (CCR-GX-012)
 - 0.11 (2026-11-11): CCR-GX-011 registered (round 8 findings of the specification audit of 2026-11-11, GxP side: G1, G2, PL4–PL8); CCR-GX-009 and CCR-GX-010 limit "only" to the close-flush log (PL8); coupling answer to core CCR-BR-040 and audit-chain CCR-AC-010, core interface map re-pinned (CCR-GX-011)
@@ -41,6 +42,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.22 (2026-12-27): §6 re-pinned six core documents and §8 assesses CCR-BR-042 (CCR-GX-013); no behaviour the companion uses changed
 - 0.21 (2026-12-01): §6 re-pinned core URS for the URS-BR-018 example (ADR-KT-006); no requirement the companion uses changed
 - 0.20 (2026-11-22): §6 re-pinned core invariants (Check blocks) and traceability (generated evidence column); no behaviour the companion uses changed (improvement report 07, R8)
 - 0.19 (2026-11-22): §6 re-pinned core 28 for child mounts bound to the parent's manifest (improvement report 06 S70); no behaviour the companion uses changed

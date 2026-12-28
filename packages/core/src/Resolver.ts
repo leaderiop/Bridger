@@ -119,6 +119,16 @@ export interface Activation extends Held {
   reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
   /** Done when the plugin stops being active; another one when that is aborted. Absent until it is active. */
   leaving?: Deferred.Deferred<void>
+  /** What began it. Set once the build begins. */
+  cause?: Origin
+  /** Its own place among the builds that may run at once; one that waits for a child gives it back (BEH-BR-124). */
+  hasPlace: boolean
+  /** How many times at once its build waits for a child: it needs no place until the last of them ends. */
+  awaiting: number
+  /** Set when it goes without ever having been active: under this its children stop. */
+  clearing?: Drive
+  /** Its stop has removed a child, so it can no longer be taken back. */
+  childGone?: true
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
 }
@@ -151,6 +161,10 @@ export type Status =
 
 export interface Registration {
   def: Plugin.Any
+  /** Of a child: the run of the plugin that mounted it, for which it lives, and the record of that. */
+  readonly parent?: Owner & { readonly mounted: Origin }
+  /** Set once the host removes this child though its parent runs on. */
+  removal?: { readonly by: "sub-scope" | "unmount"; readonly drive: Drive }
   override?: Override
   /** Held for a `replace` that still waits to see whether `def` starts. */
   fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }
@@ -174,6 +188,9 @@ export interface Registration {
 export interface Owner { readonly registration: Registration; readonly running: Activation }
 /** Whose code the fiber runs: for whatever registers something in the name of a plugin. It proves nothing about who asks. */
 export const ActivePlugin = Context.Reference<Option.Option<Owner>>("@bridger/core/ActivePlugin", { defaultValue: Option.none })
+
+/** The run has ended or begun to: it mounts nothing any more, and what it mounted goes (BEH-BR-121). */
+export const isOver = ({ registration: { status }, running }: Owner) => running.clearing !== undefined || status.state === "stopping" || !("running" in status) || status.running !== running
 
 export const nameOf = ({ def }: Registration): PluginId => ({ id: def.id, realm: REALM })
 
@@ -218,32 +235,32 @@ const holderOf = ({ plugins }: Registry, serviceId: string, except: string): Reg
   return undefined
 }
 
-/** The ids along a cycle that `def` would close. The registered plugins have none, so every new cycle passes through `def`. */
-const cycleThrough = (registry: Registry, def: Plugin.Any): ReadonlyArray<string> | undefined => {
+/** The ids along a cycle that `def` would close, as a child also depends on its parent. The registered plugins have none, so every new cycle passes through `def`. */
+const cycleThrough = (registry: Registry, def: Plugin.Any, parent: Registration | undefined): ReadonlyArray<string> | undefined => {
   const seen = new Set<string>()
-  const visit = (at: ReadonlyArray<Plugin.Any>, path: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
-    for (const { key } of at.flatMap(({ requires }) => requires)) {
-      if (def.provides.some((k) => k.key === key)) return path
-      const next = holderOf(registry, key, def.id)
+  const visit = (at: ReadonlyArray<Plugin.Any>, parent: Registration | undefined, path: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+    const required = at.flatMap(({ requires }) => requires)
+    if (parent?.def.id === def.id || required.some(({ key }) => def.provides.some((k) => k.key === key))) return path
+    for (const next of [...required.map(({ key }) => holderOf(registry, key, def.id)), parent]) {
       if (next === undefined || seen.has(next.def.id)) continue
       seen.add(next.def.id)
-      const cycle = visit(held(next), [...path, next.def.id])
+      const cycle = visit(held(next), next.parent?.registration, [...path, next.def.id])
       if (cycle) return cycle
     }
     return undefined
   }
-  return visit([def], [def.id])
+  return visit([def], parent, [def.id])
 }
 
 /** The first failing check, in the order of BEH-BR-018. A disabled plugin holds no service, so the last two wait for `enable`. */
-export const checkInstall = (registry: Registry, def: Plugin.Any, disabled: boolean): InstallError | undefined => {
+export const checkInstall = (registry: Registry, def: Plugin.Any, disabled: boolean, parent?: Registration): InstallError | undefined => {
   const invalid = checkDefinition(def)
   if (invalid) return invalid
   if (registry.plugins.has(def.id)) return new DuplicatePlugin({ id: def.id, realm: REALM })
-  return checkAgain(registry, def, disabled)
+  return checkAgain(registry, def, disabled, parent)
 }
 /** For a plugin that is installed: the checks that do not concern its name, against all other plugins (BEH-BR-050, 062). */
-export const checkAgain = (registry: Registry, def: Plugin.Any, disabled: boolean): InstallError | undefined => {
+export const checkAgain = (registry: Registry, def: Plugin.Any, disabled: boolean, parent = registry.plugins.get(def.id)?.parent?.registration): InstallError | undefined => {
   const invalid = checkDefinition(def)
   if (invalid || disabled) return invalid
   for (const { key: serviceId } of def.provides) {
@@ -251,6 +268,6 @@ export const checkAgain = (registry: Registry, def: Plugin.Any, disabled: boolea
     const holder = holderOf(registry, serviceId, def.id)
     if (holder) return new DuplicateProvider({ serviceId, provider: nameOf(holder) })
   }
-  const cycle = cycleThrough(registry, def)
+  const cycle = cycleThrough(registry, def, parent)
   return cycle && new DependencyCycle({ path: cycle.map((id) => ({ id, realm: REALM })) })
 }
