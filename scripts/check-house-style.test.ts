@@ -1,5 +1,4 @@
 import { expect, it } from "vitest"
-// @ts-expect-error a plain script, without types
 import { violations } from "./check-house-style.mjs"
 
 it("reports ambient time and identifiers, and nothing else", () => {
