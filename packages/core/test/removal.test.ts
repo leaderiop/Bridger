@@ -1,68 +1,9 @@
 // Behaviours 06, 08 and 09: removing plugins while others use them, seen only through the host's own members.
 import { expect, it } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Schema, Scope, Stream } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, Plugin, type RemoveOptions } from "../src/index.js"
-
-class A extends Context.Service<A, string>()("test/A") {}
-class B extends Context.Service<B, string>()("test/B") {}
-class C extends Context.Service<C, string>()("test/C") {}
-class D extends Context.Service<D, string>()("test/D") {}
-
-const id = (name: string) => ({ id: name, realm: "default" })
-const settle = Effect.gen(function* () { for (let i = 0; i < 40; i++) yield* Effect.yieldNow })
-const states = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [p.id, p.state]))
-const entry = (host: Bridger.Host, name: string) => Effect.map(host.snapshot, (s) => s.plugins.find((p) => p.id === name))
-const closable = (options?: Bridger.BridgerOptions) => Effect.gen(function* () {
-  const scope = yield* Scope.make()
-  return { host: yield* Scope.provide(Bridger.make(options), scope), close: Scope.close(scope, Exit.void) }
-})
-/** Provides `key`; its finalizer logs, after reading everything the plugin requires. */
-const service = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys, log: Array<string> = [], onClose: Effect.Effect<void> = Effect.void): Plugin.Any => Plugin.define({
-  id: name, requires, provides: [key] as const,
-  build: Layer.effect(key, Effect.gen(function* () {
-    const used: Array<string> = []
-    for (const k of requires) used.push(yield* k as Context.Key<never, string>)
-    yield* Effect.addFinalizer(() => Effect.andThen(onClose, Effect.sync(() => { log.push(`${name} closed${used.length > 0 ? ` before ${used.join()}` : ""}`) })))
-    return name
-  })) as never
-})
-/** b and c use a; d uses both. */
-const diamond = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log), service("c", C, [A], log), service("d", D, [B, C], log)]
-const chain = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log)]
-const installed = (plugins: ReadonlyArray<Plugin.Any>, options?: Bridger.BridgerOptions) => Effect.gen(function* () {
-  const { close, host } = yield* closable(options)
-  for (const plugin of plugins) yield* host.install(plugin)
-  yield* host.awaitIdle()
-  return { host, close }
-})
-/** Holds a lease on `key` until `gate` opens; logs how the callback ended. */
-const holding = <I>(host: Bridger.Host, key: Context.Key<I, string>, gate: Deferred.Deferred<void>, log: Array<string> = []) =>
-  Effect.forkChild(Effect.exit(host.use(key, (x) => Effect.as(Deferred.await(gate), x).pipe(Effect.onExit((exit) => Effect.sync(() => { log.push(Exit.isSuccess(exit) ? "callback done" : "callback interrupted") }))))))
-const failureOf = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
-/** The events from here on, by type, plugin and what sets them apart. */
-const recorder = (host: Bridger.Host) => Effect.gen(function* () {
-  const seen: Array<HostEvent> = []
-  yield* Effect.forkChild(Stream.runForEach(host.events, (e) => Effect.sync(() => { seen.push(e) })))
-  yield* settle
-  seen.length = 0
-  return seen
-})
-const brief = (e: HostEvent) => {
-  const { type } = e, name = "plugin" in e && e.plugin ? ` ${e.plugin.id}` : ""
-  if (type === "state-changed") return `${e.from}>${e.to}${name} ${e.trigger}`
-  if (type === "stop-resumed") return `${type}${name} ${e.by}${e.endsIntent ? ` ends ${e.endsIntent}` : ""}`
-  if (type === "drain-timeout" || type === "stop-parked") return `${type}${name} ${e.leases}${e.target ? ` for ${e.target.id}` : ""}`
-  if (type === "lease-revoked") return `${type}${name} ${e.leases}`
-  if (type === "lease-timeout") return `${type}${name} ${e.serviceId}`
-  if (type === "build-finished") return `${type}${name} ${e.outcome}${e.stale ? " stale" : ""}${e.discardedFailures ? ` ${e.discardedFailures}` : ""}`
-  if (type === "build-flapping") return `${type}${name} ${e.discardedFailures}`
-  return `${type}${name}`
-}
-const logged = () => {
-  const lines: Array<string> = []
-  return { lines, layer: Logger.layer([Logger.make(({ logLevel, message }) => { lines.push(`${logLevel} ${String(message)}`) })]) }
-}
+import { A, B, brief, C, chain, closable, D, diamond, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states } from "./support.js"
 
 // ---- removal (behaviour 06)
 it.effect("BEH-BR-041, 043, 044: dependents close first and may use their providers meanwhile; they stay installed and start again with a new provider", () => Effect.gen(function* () {
@@ -659,11 +600,11 @@ it.effect("BEH-BR-086: a lease on two plugins is taken back once, and a callback
 // ---- all of it at once
 /** Small, seeded and repeatable: a failure names its seed. */
 const random = (seed: number) => (below: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % below }
-const RUNS = Number(process.env["RACE_RUNS"] ?? 150)
+const RUNS = Number(process.env["RACE_RUNS"] ?? 150), FROM = Number(process.env["RACE_FROM"] ?? 1)
 
 it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest", () => Effect.gen(function* () {
   const keys: Plugin.Keys = [A, B, C, D], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]]
-  for (let seed = 1; seed <= RUNS; seed++) {
+  for (let seed = FROM; seed < FROM + RUNS; seed++) {
     const pick = random(seed), wrong: Array<string> = [], open = [0, 0, 0, 0], users = [0, 0, 0, 0]
     const pause = Effect.suspend(() => pick(3) === 0 ? Effect.sleep(pick(400)) : Effect.yieldNow)
     const plugin = (n: number): Plugin.Any => Plugin.define({
@@ -685,11 +626,13 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const use = (n: number) => host.use(keys[n]!, () => Effect.acquireUseRelease(
       Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} leased while closed`); users[n]!++ }), () => Effect.andThen(pause, pause), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- }))
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
-    const steps = Array.from({ length: 30 }, () => Effect.suspend((): Effect.Effect<unknown, unknown> => {
+    const limits = (): RemoveOptions => ({ drain: pick(300), force: pick(2) === 0 })
+    const steps = Array.from({ length: 40 }, () => Effect.suspend((): Effect.Effect<unknown, unknown> => {
       const n = pick(4)
-      return [() => host.install(plugin(n)), () => use(n), () => host.remove(`p${n}`), () => host.remove(`p${n}`, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(`p${n}`), pick(100))][pick(5)]!()
+      return [() => host.install(plugin(n)), () => use(n), () => host.remove(`p${n}`), () => host.remove(`p${n}`, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(`p${n}`), pick(100)),
+        () => host.replace(plugin(n), limits()), () => host.restart(`p${n}`, limits()), () => host.disable(`p${n}`, limits()), () => host.enable(`p${n}`)][pick(9)]!()
     }))
-    const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.exit(step)), { concurrency: 6 }))
+    const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0
     if (early) { yield* TestClock.adjust(pick(2000)); yield* settle }
     else { for (let i = 0; i < 60 && all.pollUnsafe() === undefined; i++) { yield* TestClock.adjust(500); yield* settle } expect(all.pollUnsafe(), `seed ${seed}: a call never ended`).toBeDefined() }
@@ -705,4 +648,4 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     }
     expect({ seed, wrong, open, users, folded, left: (yield* host.snapshot).plugins }).toEqual({ seed, wrong: [], open: [0, 0, 0, 0], users: [0, 0, 0, 0], folded: {}, left: [] })
   }
-}), 30_000)
+}), 30_000 + RUNS * 50)

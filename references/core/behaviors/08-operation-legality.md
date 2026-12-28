@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.23                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>0.23 (2026-11-22): BEH-BR-074 `abort`: no WouldDeadlock, leases, replayed swallowed signal (improvement report 01 audit)<br>0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.21 (2026-11-21): BEH-BR-071 and BEH-BR-072 gain the `abort` column; BEH-BR-074 abort of a parked stop (improvement report 01, L5, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>0.23 (2026-11-22): BEH-BR-074 `abort`: no WouldDeadlock, leases, replayed swallowed signal (improvement report 01 audit)<br>0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.21 (2026-11-21): BEH-BR-071 and BEH-BR-072 gain the `abort` column; BEH-BR-074 abort of a parked stop (improvement report 01, L5, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -58,10 +58,11 @@ is an operator operation's stop, a *parked system
 stop* a dependency-loss stop (BEH-BR-074). Only stops driven by an operator
 call — its own stop, or a cascade whose root is an operator call — park.
 
-Source: `packages/core/src/Host.ts` implements this file for `install` and
-`remove`, the only operations that exist, and for shutdown: the column
-`remove` of both tables, and BEH-BR-073, 074, 079 and 080 without `abort`,
-children and audit records.
+Source: `packages/core/src/Host.ts` implements this file for `install`,
+`remove`, `replace`, `restart`, `disable`, `enable` and shutdown: their rows
+and columns of both tables, and BEH-BR-073, 074, 079 and 080 without `abort`,
+children and audit records. `packages/core/test/operations.test.ts` checks
+each of those cells against [`transitions.yaml`](../transitions.yaml).
 
 ## BEH-BR-065: Operations on one plugin are linearized in call order
 
@@ -586,6 +587,15 @@ REQUIREMENT: A joining call MUST NOT change the `drain` or `force` options of
 ```
 
 ```
+REQUIREMENT: From the revision in which a call supersedes an operation whose
+             stop still drains, that stop and every dependency-loss stop the
+             superseded operation drove MUST go on under the superseding
+             call's own `drain` and `force`, the limit counted from then. A
+             scope that has begun to close MUST NOT be closed again
+             (CCR-BR-050).
+```
+
+```
 REQUIREMENT: A join MUST require equal `cold` (absent counts as false): an
              incoming call whose cell is a join, or that would resume a
              parked operation by joining it, and whose `cold` differs from
@@ -628,6 +638,14 @@ caller to share a result with or to tell `Superseded`, and a `joined` record
 would link the new call to one that writes nothing more, leaving the new
 call's outcome unrecorded. The incoming call therefore owns the resumed
 operation and records its own outcome.
+
+**Settled here (CCR-BR-050).** The text said that a joining call keeps the
+limits of the stop in progress and was silent on a superseding one. Kept
+limits would fail a `remove` with the `DrainTimeout` of a `restart` it had
+overtaken, or leave a `remove` with `force` waiting behind a
+`drain: "forever"` it never asked for. A call that supersedes owns the
+outcome, so BEH-BR-085 holds for it as for any other: it waits for at most
+its own `drain`.
 
 ## BEH-BR-073: A stop the system began settles before an operation applies
 

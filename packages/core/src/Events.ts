@@ -1,6 +1,6 @@
 // The diagnostic feed (references/core behaviour 13). Lossy by design: it is not an audit trail.
 import { Schema } from "effect"
-import { Failure, PluginId, PluginState, StopReason } from "./Snapshot.js"
+import { Failure, Operation, PluginId, PluginState, StopReason } from "./Snapshot.js"
 
 const Common = {
   hostId: Schema.String,
@@ -22,7 +22,7 @@ export const HostEvent = Schema.Union([
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-started") }),
   /** "interrupted": the build exceeded its limit. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-finished"), durationMs: Schema.Number, outcome: Schema.Literals(["success", "failure", "interrupted"]),
-    /** The result was discarded: while it was built a provider left, the plugin was removed or the host closed. */
+    /** The result was discarded: while it was built a provider left, an operation came or the host closed. */
     stale: Schema.optionalKey(Schema.Literal(true)),
     /** With a stale failure: how many there were in a row. */
     discardedFailures: Schema.optionalKey(Schema.Number)
@@ -47,7 +47,7 @@ export const HostEvent = Schema.Union([
   /** One for each stop that call left unfinished. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-parked"), leases: Schema.Number, target: Schema.optionalKey(PluginId) }),
   /** `endsIntent`: the parked operation that will now not be completed. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-resumed"), by: Schema.Literals(["operator", "cascade", "shutdown"]), endsIntent: Schema.optionalKey(Schema.Literal("remove")) }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-resumed"), by: Schema.Literals(["operator", "cascade", "shutdown"]), endsIntent: Schema.optionalKey(Operation) }),
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("lease-revoked"), leases: Schema.Number }),
   /** A caller's own limit passed. No `plugin` when the application provides the service. */
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("lease-timeout"), serviceId: Schema.String }),

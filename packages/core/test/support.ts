@@ -1,0 +1,63 @@
+// What the tests of a running host share.
+import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Scope, Stream } from "effect"
+import { Bridger, HostEvent, HostSnapshot, Plugin } from "../src/index.js"
+
+export class A extends Context.Service<A, string>()("test/A") {}
+export class B extends Context.Service<B, string>()("test/B") {}
+export class C extends Context.Service<C, string>()("test/C") {}
+export class D extends Context.Service<D, string>()("test/D") {}
+
+export const id = (name: string) => ({ id: name, realm: "default" })
+export const settle = Effect.gen(function* () { for (let i = 0; i < 40; i++) yield* Effect.yieldNow })
+export const states = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [p.id, p.state]))
+export const entry = (host: Bridger.Host, name: string) => Effect.map(host.snapshot, (s) => s.plugins.find((p) => p.id === name))
+export const closable = (options?: Bridger.BridgerOptions) => Effect.gen(function* () {
+  const scope = yield* Scope.make()
+  return { host: yield* Scope.provide(Bridger.make(options), scope), close: Scope.close(scope, Exit.void) }
+})
+/** Provides `key`; its finalizer logs, after reading everything the plugin requires. */
+export const service = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys, log: Array<string> = [], onClose: Effect.Effect<void> = Effect.void): Plugin.Any => Plugin.define({
+  id: name, requires, provides: [key] as const,
+  build: Layer.effect(key, Effect.gen(function* () {
+    const used: Array<string> = []
+    for (const k of requires) used.push(yield* k as Context.Key<never, string>)
+    yield* Effect.addFinalizer(() => Effect.andThen(onClose, Effect.sync(() => { log.push(`${name} closed${used.length > 0 ? ` before ${used.join()}` : ""}`) })))
+    return name
+  })) as never
+})
+/** b and c use a; d uses both. */
+export const diamond = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log), service("c", C, [A], log), service("d", D, [B, C], log)]
+export const chain = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log)]
+export const installed = (plugins: ReadonlyArray<Plugin.Any>, options?: Bridger.BridgerOptions) => Effect.gen(function* () {
+  const { close, host } = yield* closable(options)
+  for (const plugin of plugins) yield* host.install(plugin)
+  yield* host.awaitIdle()
+  return { host, close }
+})
+/** Holds a lease on `key` until `gate` opens; logs how the callback ended. */
+export const holding = <I>(host: Bridger.Host, key: Context.Key<I, string>, gate: Deferred.Deferred<void>, log: Array<string> = []) =>
+  Effect.forkChild(Effect.exit(host.use(key, (x) => Effect.as(Deferred.await(gate), x).pipe(Effect.onExit((exit) => Effect.sync(() => { log.push(Exit.isSuccess(exit) ? "callback done" : "callback interrupted") }))))))
+export const failureOf = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
+/** The events from here on, by type, plugin and what sets them apart. */
+export const recorder = (host: Bridger.Host) => Effect.gen(function* () {
+  const seen: Array<HostEvent> = []
+  yield* Effect.forkChild(Stream.runForEach(host.events, (e) => Effect.sync(() => { seen.push(e) })))
+  yield* settle
+  seen.length = 0
+  return seen
+})
+export const brief = (e: HostEvent) => {
+  const { type } = e, name = "plugin" in e && e.plugin ? ` ${e.plugin.id}` : ""
+  if (type === "state-changed") return `${e.from}>${e.to}${name} ${e.trigger}`
+  if (type === "stop-resumed") return `${type}${name} ${e.by}${e.endsIntent ? ` ends ${e.endsIntent}` : ""}`
+  if (type === "drain-timeout" || type === "stop-parked") return `${type}${name} ${e.leases}${e.target ? ` for ${e.target.id}` : ""}`
+  if (type === "lease-revoked") return `${type}${name} ${e.leases}`
+  if (type === "lease-timeout") return `${type}${name} ${e.serviceId}`
+  if (type === "build-finished") return `${type}${name} ${e.outcome}${e.stale ? " stale" : ""}${e.discardedFailures ? ` ${e.discardedFailures}` : ""}`
+  if (type === "build-flapping") return `${type}${name} ${e.discardedFailures}`
+  return `${type}${name}`
+}
+export const logged = () => {
+  const lines: Array<string> = []
+  return { lines, layer: Logger.layer([Logger.make(({ logLevel, message }) => { lines.push(`${logLevel} ${String(message)}`) })]) }
+}

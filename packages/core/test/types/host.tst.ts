@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, type ActivationFailed, type CleanupError, type DrainTimeout, type Host, type HostClosed, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ServiceUnavailable, type UnknownPlugin, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, type ActivationFailed, type CleanupError, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ReplaceError, type ServiceUnavailable, type Superseded, type UnknownPlugin, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -47,4 +47,14 @@ test("a scoped lease needs a scope and cannot time out; a removal says all that 
   expect(lease.r).type.toBe<Scope.Scope>()
   expect(effectOf(host.remove("a")).e).type.toBe<UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
   expect(host.remove).type.not.toBeCallableWith(handle)
+})
+
+test("an operation fails only with what its row of the legality tables allows", () => {
+  type Stop = UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | Conflict | Superseded
+  expect(effectOf(host.restart("a")).e).type.toBe<Stop>()
+  expect(effectOf(handle.restart()).e).type.toBe<Stop>()
+  expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
+  expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError>()
+  expect(effectOf(host.enable("a")).e).type.toBe<UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | WouldDeadlock | HostClosed>()
+  expect(host.replace).type.not.toBeCallableWith("a")
 })
