@@ -4,6 +4,7 @@ import type { OperationContext, Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, InvalidDefinition, type InstallError, type OperationError, type UnknownRealm } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
+import type { Interception, Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type * as Plugin from "./Plugin.js"
 import { DEFAULT, keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
@@ -104,6 +105,8 @@ export interface Activation extends Held {
   readonly number: number
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
+  /** The services it requires, as it was given them: wrapped for it. Empty until its build has begun. */
+  captured: Context.Context<never>
   readonly scope: Scope.Closeable
   readonly finalizers: KeptFinalizers
   /** The finalizers that have failed and are not reported yet. */
@@ -200,6 +203,8 @@ export interface Registration {
   readonly realm: Realm
   /** Of a child: the run of the plugin that mounted it, and the record of that. */
   readonly parent?: Owner & { readonly mounted: Origin; bond: Bond }
+  /** Given with its own installation, or with that of the plugin that mounted it. */
+  readonly intercept: { readonly source: "install" | "inherited"; readonly list: Interceptions }
   override?: Override
   /** Held for a `replace` that still waits to see whether `def` starts. */
   fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }
@@ -274,6 +279,15 @@ export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
 export const runOf = ({ status }: Registration): Activation | undefined => "running" in status ? status.running : undefined
 
 export const nameOf = ({ def, realm }: Pick<Registration, "def" | "realm">): PluginId => ({ id: def.id, realm: realm.id })
+
+/** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
+export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [
+  ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })),
+  ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
+]
+/** The service as `r` gets it. Throws what a `wrap` throws. */
+export const wrappedFor = (r: Registration, { key }: Context.Key<unknown, unknown>, service: unknown): unknown => interceptionsOf(r).reduce((inner, { interception }) =>
+  interception.key.key === key ? interception.wrap(inner, { pluginId: r.def.id, realm: r.realm.id }) : inner, service)
 
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */

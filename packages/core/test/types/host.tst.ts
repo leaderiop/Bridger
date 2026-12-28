@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, type Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -21,7 +21,7 @@ test("a handle is not a reference: only its name can be given to an operation of
 
 test("the phase and code of a failure are closed lists", () => {
   expect<ActivationFailed["phase"]>().type.toBe<"build" | "activation" | "runtime" | "cleanup">()
-  expect<ActivationFailed["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
+  expect<ActivationFailed["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
 })
 
 class Db extends Context.Service<Db, { readonly query: () => number }>()("types/Db") {}
@@ -67,4 +67,10 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect<Effect.Error<ReturnType<typeof host.acknowledgeAuditDegraded>>>().type.toBe<Refusal | HostClosed>()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith({})
+})
+
+test("an interception gives back what it was given", () => {
+  expect<Interception<{ readonly query: () => number }>>().type.toBeAssignableFrom({ key: Db, wrap: (db: { readonly query: () => number }) => db })
+  expect<Interception<{ readonly query: () => number }>>().type.not.toBeAssignableFrom({ key: Db, wrap: () => "no database" })
+  expect(host.install).type.toBeCallableWith(Plugin.group("suite", []), { intercept: [{ key: Log, wrap: (log: string) => log }] })
 })

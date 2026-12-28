@@ -6,7 +6,7 @@ import { detached } from "./internal/detached.js"
 import { limitOf } from "./internal/duration.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { ActivePlugin, nameOf, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration } from "./Resolver.js"
+import { ActivePlugin, nameOf, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration, wrappedFor } from "./Resolver.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
 
@@ -124,14 +124,17 @@ export const build = (
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
   const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
     Effect.andThen(Effect.logError(`Bridger: plugin ${def.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
-  const activation = (code: PluginFailure["code"], message: string) => fail({ phase: "activation", code, message }, (clear) => Effect.as(clear, []))
+  const activation = (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase: "activation", code, message }, (clear) => Effect.as(clear, []), cause)
   const captured = new Map<string, unknown>()
   for (const key of def.requires) {
     const provider = providers.get(key.key)!
     if (provider.key !== undefined && provider.key !== key)
       return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
-    captured.set(key.key, provider.service)
+    const wrapped = yield* Effect.exit(Effect.sync(() => wrappedFor(registration, key, provider.service)))
+    if (Exit.isFailure(wrapped)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(wrapped.cause))}`, wrapped.cause)
+    captured.set(key.key, wrapped.value)
   }
+  running.captured = Context.makeUnsafe(new Map(captured))
   const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = running.config = yield* SubscriptionRef.make(config)
   captured.set(Plugin.Runtime.key, runtime)

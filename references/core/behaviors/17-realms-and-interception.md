@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)<br>0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)<br>0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)<br>0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)<br>0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)<br>0.4 (2026-11-09): BEH-BR-145 `defineRealm` refuses a realm that isolates a host-owned key with `InvalidRealm`, Settled (3); BEH-BR-146 Settled (2) a plugin in an isolating realm may provide a base key (C-02); BEH-BR-152 the outcome of a failing `wrap` on an optional or reactive capture, Settled note (U-06) (CCR-BR-032)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)<br>0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)<br>0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)<br>0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)<br>0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)<br>0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -29,9 +29,12 @@ This file owns BEH-BR-145–152 and uses all eight.
 Source: `packages/core/src/Realm.ts` (what a realm is, `scopeOf` and the
 canonical key), `packages/core/src/Resolver.ts` (the provider of a service, the
 slots and the cycle check) and `packages/core/src/Host.ts` (`defineRealm`, the
-`realm` options and the snapshot) implement BEH-BR-145 to 150. Interceptions
-(BEH-BR-151 and 152) and the options `interceptors` and `mandatory` are not
-implemented, nor is `retireRealm`. How `defineRealm` is attributed, gated and audited is in
+`realm` options and the snapshot) implement BEH-BR-145 to 150.
+`packages/core/src/Interception.ts` (the type), `packages/core/src/Resolver.ts`
+(what applies to a plugin, and in which order),
+`packages/core/src/Lifecycle.ts` (required services) and
+`packages/core/src/PluginRuntime.ts` (optional ones) implement BEH-BR-151 and
+152. The option `mandatory` and `retireRealm` are not implemented. How `defineRealm` is attributed, gated and audited is in
 [22 — Attributable Operations](./22-attributable-operations.md),
 [23 — Audit Sink and Record](./23-audit-sink-and-record.md) and
 [25 — Operation Gate](./25-operation-gate.md).
@@ -390,7 +393,7 @@ word `isolate` in `RealmOptions` names the resolution rule, nothing more.
 interface Interception<S> {
   readonly id?: string                       // names it in `inspect` (13, BEH-BR-118); an id only
   readonly key: Context.Key<any, S>
-  readonly wrap: (service: S, consumer: { readonly pluginId: string; readonly realm: string }) => S
+  wrap(service: S, consumer: { readonly pluginId: string; readonly realm: string }): S   // a method, so that one list can hold those of several keys
 }
 ```
 
@@ -399,8 +402,11 @@ REQUIREMENT: When the host captures a provider's service for a consumer
              plugin that is in scope of an interception for that key, the
              consumer MUST receive `wrap(service, consumer)` instead of the
              service. This applies to every capture made for that consumer:
-             required keys at activation, and optional keys read through
-             `Plugin.Runtime.optional`, `useOptional` and `whenAvailable`.
+             required keys at activation, for its build and its health
+             check alike, and optional keys at each `useOptional` and each
+             run of `whenAvailable`. `Plugin.Runtime.optional` hands out no
+             service (15, BEH-BR-130), so it captures and wraps nothing
+             (CCR-BR-068).
 ```
 
 ```
@@ -408,7 +414,8 @@ REQUIREMENT: A consumer is in scope of an interception set by its realm's
              `interceptors`, by its own `InstallOptions.intercept`, or
              inherited from its parent plugin. A child inherits the
              interceptions its parent inherited and those of the parent's
-             own `InstallOptions.intercept` — never the parent's realm
+             own `InstallOptions.intercept`, as they were when the parent
+             was installed — never the parent's realm
              interceptors, which reach a child only through the child's own
              realm — unless the child's install options set `intercept`,
              which then replaces the inherited interceptions. A child's own
@@ -436,7 +443,10 @@ REQUIREMENT: Ordinary interception is an adaptation seam, not an access
 
 ```
 REQUIREMENT: `wrap` MUST be applied once per capture per activation. A
-             restart captures again and therefore wraps again.
+             restart captures again and therefore wraps again. The
+             interceptions belong to the installation: they are those that
+             `intercept` listed at the call, and a `replace`, like any
+             other operation, keeps them (CCR-BR-068).
 ```
 
 ```
@@ -489,8 +499,9 @@ REQUIREMENT: A wrapper MUST be created per consumer. It MUST NOT be shared
 ```
 REQUIREMENT: A `wrap` that throws or dies on a capture made at activation —
              a required key — MUST fail the consumer's activation with phase
-             `activation`; the consumer MUST NOT be published and the
-             provider MUST be unaffected.
+             `activation` and code "InterceptionFailed", the message naming
+             the `ServiceId`; the consumer MUST NOT be published and the
+             provider MUST be unaffected (CCR-BR-068).
 ```
 
 ```
@@ -498,7 +509,6 @@ REQUIREMENT: A `wrap` that throws or dies on an optional or reactive
              capture (BEH-BR-151) MUST NOT deliver the service, wrapped or
              not, and MUST leave the provider and the consumer's state
              unaffected:
-             - `Plugin.Runtime.optional` MUST die with the wrap's defect;
              - `useOptional` MUST release its lease, MUST NOT run `run`,
                and MUST die with the wrap's defect;
              - a `whenAvailable` run MUST fail before `run` starts, with its
@@ -533,7 +543,7 @@ made after activation, when the consumer is already `active`; such a
 capture had no outcome. It now fails the call that made it, as the same
 failure of a mandatory wrap fails `Host.use` (28 — Plugin Principal and
 Mandatory Policy, BEH-BR-262): a throwing `wrap` is a programming defect,
-so it is a defect of the call, not a typed error every caller of `optional`
+so it is a defect of the call, not a typed error every caller of `useOptional`
 would have to handle, and the service is never handed over without the
 decoration its configuration asked for. A `whenAvailable` run has no caller,
 so its failure goes to the policy the registration chose.

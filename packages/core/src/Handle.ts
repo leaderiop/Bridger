@@ -2,6 +2,7 @@
 import type { Duration, Effect } from "effect"
 import type { OperationOptions } from "./Attribution.js"
 import type { ActivationFailed, PluginRemoved, RemoveError, StopError, WaitTimeout } from "./Errors.js"
+import type { Interceptions } from "./Interception.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
 
 export interface InstallOptions extends OperationOptions {
@@ -11,6 +12,11 @@ export interface InstallOptions extends OperationOptions {
   readonly config?: unknown
   /** Registers the plugin without starting it; it holds none of the services it provides. */
   readonly disabled?: boolean
+  /**
+   * Wraps services for this plugin alone, in this order, each around the one before and all around those of its realm. They stay
+   * with the installation. Its children get the same, unless they are installed with a list of their own, even an empty one.
+   */
+  readonly intercept?: Interceptions
 }
 
 export interface RemoveOptions extends OperationOptions {

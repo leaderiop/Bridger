@@ -7,7 +7,7 @@ import { closedContext } from "./internal/closedContext.js"
 import { HeldPlugins, holding, type Leases } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
-import { ActivePlugin, isUp, nameOf, type Activation, type Background, type Registration } from "./Resolver.js"
+import { ActivePlugin, isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Resolver.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -78,7 +78,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
       if (!listed) return Effect.succeedNone
       // `run` may itself fail because some other service is not there.
       let granted = false
-      return Effect.catchIf(Effect.asSome(leases.useAll([key], ([service]) => { granted = true; return run(service) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
+      return Effect.catchIf(Effect.asSome(leases.useAll([key], ([service]) => { granted = true; return run(wrappedFor(registration, key, service) as typeof service) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
     }),
     whenAvailable: (keys, run, { name, onFailure: policy = "fail-plugin" } = {}) => Effect.gen(function* () {
       const work = { name: name ?? `whenAvailable#${++registered}`, keys: keys.map(({ key }) => key), running: false }, what = `whenAvailable ${work.name}`
@@ -93,7 +93,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
         const left = leases.leaving(keys)
         const failure = yield* leases.useAll(keys, (services) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
           work.running = true
-          const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(Effect.suspend(() => run(services)), Effect.never)))
+          const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(Effect.suspend(() => run(keys.map((key, i) => wrappedFor(registration, key, services[i])) as unknown as Plugin.ServicesOf<typeof keys>)), Effect.never)))
           const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { messages = messagesOf(exit) })
           const exit = yield* Effect.onInterrupt(restore(Effect.raceFirst(Fiber.await(fiber), Effect.as(left, undefined))), () => end)
           if (exit === undefined) yield* end
@@ -123,7 +123,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
 /** Checks the plugin until `leaving` is done, which is when it stops being active: a check that runs then ends and does not count. */
 export const watchHealth = (r: Registration, running: Activation, services: Context.Context<never>, leaving: Deferred.Deferred<void>, host: { readonly show: (health: Health) => Effect.Effect<void>; readonly fail: Fail }): Effect.Effect<void> => {
   const { check, every, failureThreshold, timeout } = r.def.health!
-  const captured = Context.makeUnsafe<never>(new Map([...services.mapUnsafe, ...Array.from(running.providers, ([id, { service }]) => [id, service] as const)]))
+  const captured = Context.merge(services, running.captured)
   const probe = (check as Effect.Effect<void, unknown>).pipe(
     Effect.provideService(HeldPlugins, HashSet.make(nameOf(r))),
     Effect.provideService(ActivePlugin, Option.some({ registration: r, running })),
