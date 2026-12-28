@@ -136,6 +136,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.30 (2026-11-22): retry of a finalizer outside `Runtime.acquire` recorded as explicitly not planned, with the reason (improvement report 03, R8)
 - 0.29 (2026-11-11): B4 row: the kill switch removes revoked plugins of its own scope and only reports one outside it (CL8); CCR-BR-040 row impact copied from the README entry (CL9); "Round 2 core fixes" table carried through CCR-BR-041 (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.28 (2026-11-11): CCR-BR-039 row impact names core 04 (CL4); "Round 2 core fixes" table carried through CCR-BR-040 (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.27 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-038 (CL6) and CCR-BR-039; B4 row: the kill switch removes revoked plugins with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)

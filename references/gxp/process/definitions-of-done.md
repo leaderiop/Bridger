@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-PROC-02                                           |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Procedure                                                    |
-> | Change History | 0.2 (2026-11-09): Gate D1 runs eighteen checks, including the pin-freshness check 18 (F-01) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.3 (2026-12-29): Row 4 runs a TypeScript file, as in core (CCR-GX-044)<br>0.2 (2026-11-09): Gate D1 runs eighteen checks, including the pin-freshness check 18 (F-01) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 _Previous: [Requirement Identifier Scheme](./requirement-id-scheme.md)_
 
@@ -45,7 +45,7 @@ runnable* until the package exists; the command is fixed now.
 | 1 | `tsc -b tsconfig.json` | Sources compile against the supported core range | Not yet runnable |
 | 2 | `tsc -p tsconfig.test.json` | Tests compile, including the compile-time failures of `GxpLayer.make` with a missing port | Not yet runnable |
 | 3 | `oxlint` | Lint clean | Not yet runnable |
-| 4 | `node scripts/check-house-style.mjs` | House rules: no ambient clock or randomness, crypto only from the platform, no default port outside `@bridger/gxp/testing` | Not yet runnable |
+| 4 | `node scripts/check-house-style.ts` | House rules: no ambient clock or randomness, crypto only from the platform, no default port outside `@bridger/gxp/testing` | Not yet runnable |
 | 5 | `madge --circular --extensions ts packages/gxp/src` | No circular imports; the main entry point does not import `testing/` | Not yet runnable |
 | 6 | `tstyche` | Type-level tests (`*.tst.ts`) for the port shapes and `GxpLayer.make` | Not yet runnable |
 | 7 | `vitest run --coverage` | Tests pass; coverage ≥ 95% on `packages/gxp` ([NFR-GX-003](../urs.md#nfr-gx-003-coverage)) | Not yet runnable |
