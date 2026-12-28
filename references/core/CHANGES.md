@@ -345,6 +345,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/08-operation-legality.md`
 
+- 0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)
 - 0.21 (2026-11-21): BEH-BR-071 and BEH-BR-072 gain the `abort` column; BEH-BR-074 abort of a parked stop (improvement report 01, L5, R5)
 - 0.20 (2026-11-11): "begun" counts also from the parent's activation failing (C6); BEH-BR-073 a take-over waits only for the stop step (drain, export), begins the removal as it ends, and the owning operation and queued calls are decided against the removal, `remove` completing and any other failing `UnknownPlugin` (H1, C2, C3); BEH-BR-074, BEH-BR-079, BEH-BR-080 a parent's cascade waits for a removal or take-over a sub-scope close or `unmount` began and neither removes nor resumes the child itself, only shutdown taking it over (C1); `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.19 (2026-11-11): Intro, BEH-BR-074 and BEH-BR-080: a sub-scope close or `unmount` resumes a child stop parked outside its parent's stop only before the parent's stop has begun (from the parent becoming `stopping` or shutdown beginning) (C1); BEH-BR-073 the system stops include a child's removal by its sub-scope close or `unmount` (`reason` "remove", `next` "gone", a take-over included), bounded by `drainTimeout`, after the owning operation's stop step and build for a take-over (CL13) (SPEC-AUDIT-08); BEH-BR-071 the `starting` × `replace` cell states the held handoff value's outcome, and the account of when a held value is abandoned names a superseding call with `cold: true` (C6); BEH-BR-069 `Conflict.reason` "cold-mismatch" and BEH-BR-072 the `cold` mismatch fails with it (CL1) (SPEC-AUDIT-08) (CCR-BR-040)
@@ -432,6 +433,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.20 (2026-11-22): `listener-overflow` host event (16, BEH-BR-141) (improvement report 04, R4)
+- 0.19 (2026-11-22): BEH-BR-119 `report` kind `resource`, `Plugin.Runtime.acquire`, `PluginInspection.resources`, `error.resources` of the leak record (improvement report 03, R3, R4)
 - 0.18 (2026-11-22): BEH-BR-118 `PluginInspection.interceptions`, the interceptions a capture passes through in composition order, ids only (report 02 R4, D-09)
 - 0.17 (2026-11-22): `build-flapping` event (improvement report 01, R1)
 - 0.16 (2026-11-22): `causeSeq` of a dependency-loss stop names the causing provider's own `stopping` event (report 01, R7)
@@ -581,6 +584,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.18 (2026-11-11): BEH-BR-199 `unmount-requested` each time an unmount begins or takes over a child's removal, never for a refused or joining unmount (C5); the `lease-revoked` no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked (C4); BEH-BR-199 `handoff` also once per handoff skipped or abandoned by a `cold: true` call (CL5); BEH-BR-208 `shutdown`'s own `requested` record lost in the close flush sets `CloseTail.auditDegraded`, the error log alone covering any other never-numbered `requested` record (CL1) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.17 (2026-11-11): BEH-BR-205 a terminal, `rejected` or system record still unwritten when the close flush ends sets the latch whether numbered or not; BEH-BR-208 the close-flush loss of such a record shown by `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06); BEH-BR-195 `AuditRecord.cold`, on the records of a call that passes `cold: true` and on the `handoff` record of the skip it causes (core 34, BEH-BR-350, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)

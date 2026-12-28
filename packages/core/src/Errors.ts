@@ -54,10 +54,12 @@ export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigIn
  * Not possible now, and nothing changed. `pending` is what stands in the way: the operation in flight, "disabled",
  * "cleanup-failure" (only `retryCleanup` and `remove` are left) or "dependency-loss" (a stop that belongs to a provider's
  * removal, which left it unfinished). For `abort` also "not-parked" (there is no unfinished stop) and "provider-stopping"
- * (it would run without its provider); for `retryCleanup` also "not-cleanup-failed".
+ * (it would run without its provider), and "child-removed" (the stop has already removed a child, which only a new start
+ * brings back); for `retryCleanup` also "not-cleanup-failed". Of `Plugin.Runtime.install`, about the parent: why it stops, or
+ * "activation-over" (that run of it has failed or ended).
  */
 export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
-  ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss", "not-parked", "provider-stopping", "not-cleanup-failed"])
+  ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "child-removed", "not-cleanup-failed", "activation-over"])
 }) {}
 /** A later, stronger operation took this one over: what this call asked for will not happen. */
 export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", Plugin) {}

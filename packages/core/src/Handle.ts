@@ -1,0 +1,32 @@
+// What an installation gives back, and what can be asked of it (references/core behaviours 03 and 06).
+import type { Duration, Effect } from "effect"
+import type { OperationOptions } from "./Attribution.js"
+import type { ActivationFailed, PluginRemoved, RemoveError, StopError, WaitTimeout } from "./Errors.js"
+import type { PluginId, PluginState } from "./Snapshot.js"
+
+export interface InstallOptions extends OperationOptions {
+  /** Replaces the configuration source for this plugin. Decoded at each activation, not here. */
+  readonly config?: unknown
+  /** Registers the plugin without starting it; it holds none of the services it provides. */
+  readonly disabled?: boolean
+}
+
+export interface RemoveOptions extends OperationOptions {
+  /** How long each plugin that has to stop may wait for its leases. Default: the host's `drainTimeout`. */
+  readonly drain?: Duration.Input | "forever"
+  /** After `drain`, interrupt whoever still holds a lease instead of failing. What they did outside the program is not undone. */
+  readonly force?: boolean
+}
+
+/** Bound to one installation: it never speaks for a later plugin with the same id. */
+export interface PluginHandle {
+  /** The name, for the host's own operations: those act on whatever plugin has it by then. */
+  readonly plugin: PluginId
+  readonly state: Effect.Effect<PluginState | "uninstalled">
+  /** Fails at once when the plugin fails. Without `timeout` it waits as long as the plugin waits for a provider. */
+  readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout>
+  /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
+  readonly remove: (options?: RemoveOptions) => Effect.Effect<void, RemoveError>
+  /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */
+  readonly restart: (options?: RemoveOptions) => Effect.Effect<void, StopError>
+}

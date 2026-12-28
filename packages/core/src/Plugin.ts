@@ -1,6 +1,9 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import type { LeaseRevoked, LeaseTimeout } from "./Errors.js"
-import { Context, Layer, type Cause, type Duration, type Effect, type Option, type Schedule, type Schema, type Scope, type Stream } from "effect"
+import type { OperationContext } from "./Attribution.js"
+import type { CleanupError, Conflict, HostClosed, InstallError, LeaseRevoked, LeaseTimeout, UnknownPlugin, WouldDeadlock } from "./Errors.js"
+import type { InstallOptions, PluginHandle } from "./Handle.js"
+import type { PluginRef } from "./Snapshot.js"
+import { Context, Effect, Layer, type Cause, type Duration, type Option, type Schedule, type Schema, type Scope, type Stream } from "effect"
 
 export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 
@@ -25,7 +28,9 @@ export interface WhenAvailableOptions {
   /** As for `background`; "restart" keeps to the default schedule, and "ignore" waits until the services come back. */
   readonly onFailure?: "fail-plugin" | "restart" | "ignore"
 }
-/** The host's services for one activation; the members of behaviours 14 and 28 arrive with them. */
+/** A mount is part of the parent's own start, so it names nobody. */
+export type MountOptions = Omit<InstallOptions, "context">
+/** The host's services for one activation; the members of behaviour 28 arrive with it. */
 export interface RuntimeShape {
   /**
    * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
@@ -45,6 +50,15 @@ export interface RuntimeShape {
    * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`.
    */
   readonly whenAvailable: <const K extends Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
+  /**
+   * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
+   * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
+   * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
+   * must not wait for such a child.
+   */
+  readonly install: (child: Any, options?: MountOptions) => Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed, Scope.Scope>
+  /** Removes a child of this activation as the end of its scope would, and waits for that. `context` says on whose behalf, for the audit trail. */
+  readonly unmount: (child: PluginRef, options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
 }
@@ -121,6 +135,8 @@ export interface Any extends Brand {
   readonly meta?: Meta
   readonly health?: HealthCheck<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
+  /** Made by `group`: it counts as active once its members are. */
+  readonly group?: true
   readonly build: Layer.Layer<never, unknown, unknown>
 }
 
@@ -135,3 +151,12 @@ export const define = <const Requires extends Keys, const Provides extends Keys,
 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext
+
+/**
+ * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
+ * disable and enable them by. `awaitActive` of its handle waits for every member, and fails with the first that has failed.
+ */
+export const group = (id: string, members: ReadonlyArray<Any>): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed, void> => ({
+  ...define({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(members, (member) => install(member), { discard: true }))) }),
+  group: true
+}) as never

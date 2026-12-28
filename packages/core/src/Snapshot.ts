@@ -35,6 +35,8 @@ export type Failure = typeof Failure.Type
 const Declared = { requires: Strings, optional: Strings, provides: Strings }
 const Common = {
   ...Id,
+  /** Of a child: the plugin that mounted it, and with whose activation it goes. */
+  parentId: Schema.optionalKey(PluginId),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,
   meta: Schema.optionalKey(Schema.Struct({ version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), description: Schema.optionalKey(Schema.String) }))
@@ -126,6 +128,8 @@ export const PluginInspection = Schema.Struct({
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Number, running: Schema.Boolean })),
   /** What it does while services of `optional` are there; `running` is false while one of `keys` is missing. */
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
+  /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
+  children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
   listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Number, dropped: Schema.Number })),
   /** The operation in flight on it, also while parked. */
