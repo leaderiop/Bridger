@@ -175,7 +175,7 @@ export const build = (
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
   return services
-}).pipe(correlatedBy(() => Option.fromUndefinedOr(registration.correlation)), Effect.provideService(ActivePlugin, Option.some({ registration, running })), asStepOf(nameOf(registration)), traced("build", nameOf(registration), running.number), Effect.exit)
+}).pipe(askingChange(registration), Effect.provideService(ActivePlugin, Option.some({ registration, running })), asStepOf(nameOf(registration)), traced("build", nameOf(registration), running.number), Effect.exit)
 
 /** Runs a build or a close of `r`, which tells the plugin's code meanwhile what it is part of. What the plugin leaves running afterwards is part of nothing. */
 export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Effect<A> => Effect.flatMap(CurrentCorrelation.get, (id) => {
@@ -183,18 +183,21 @@ export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Ef
   return Effect.ensuring(step, Effect.sync(() => { r.correlation = undefined }))
 })
 
+/** Tells code of `r` what `partOfChange` says, asked each time. */
+const askingChange = (r: Registration) => correlatedBy(() => Option.fromUndefinedOr(r.correlation))
+
 /** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */
-const finalize = (plugin: PluginId, finalizers: Effect.Effect<void>, limit: Duration.Duration) => Effect.gen(function* () {
-  const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(plugin)(finalizers)), limit)
+const finalize = (r: Registration, finalizers: Effect.Effect<void>, limit: Duration.Duration) => Effect.gen(function* () {
+  const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(nameOf(r))(askingChange(r)(finalizers))), limit)
   if (Option.isNone(end)) return undefined
-  if (Exit.isFailure(end.value)) yield* Effect.logError(`Bridger: plugin ${plugin.id}: a finalizer failed`, end.value.cause)
+  if (Exit.isFailure(end.value)) yield* Effect.logError(`Bridger: plugin ${r.def.id}: a finalizer failed`, end.value.cause)
   return messagesOf(end.value)
-}).pipe(identified(plugin))
+}).pipe(identified(nameOf(r)))
 /** Closes the activation's scope; returns one leak for each finalizer that failed, in the order they ran. */
 export const close = (r: Registration, running: Activation, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => Effect.suspend(() => {
   const limit = closeLimit(r.def, hostTimeout)
   running.finalizers.watch()
-  return Effect.map(finalize(nameOf(r), Scope.close(running.scope, Exit.void), limit), (messages) => leaksOf(messages ?? [stillRunning(limit)], running))
+  return Effect.map(finalize(r, Scope.close(running.scope, Exit.void), limit), (messages) => leaksOf(messages ?? [stillRunning(limit)], running))
 })
 /** Runs the kept finalizers again, each under its own limit; returns what is left. */
 export const closeAgain = (r: Registration, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => Effect.gen(function* () {
@@ -205,7 +208,7 @@ export const closeAgain = (r: Registration, leaks: ReadonlyArray<Leak>, hostTime
     // One finalizer can fail for several reasons.
     if (tried.has(again)) continue
     tried.add(again)
-    const messages = yield* finalize(nameOf(r), again, limit)
+    const messages = yield* finalize(r, again, limit)
     left.push(...messages ? messages.map((message) => ({ message, again })) : [{ message: stillRunning(limit) }])
   }
   return left

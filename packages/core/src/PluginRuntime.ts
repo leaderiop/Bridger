@@ -4,7 +4,7 @@ import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import { ServiceUnavailable } from "./Errors.js"
 import { closedContext } from "./internal/closedContext.js"
-import { HeldPlugins, holding, type Leases } from "./Lease.js"
+import { HeldPlugins, holding, ScopedPlugins, type Leases } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Resolver.js"
@@ -22,7 +22,8 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
   /** Runs `work` until it ends, or this scope or the activation does. */
   const beside = <E, R>(work: Effect.Effect<void, E, R>) => Effect.gen(function* () {
     const fiber = yield* Effect.forkIn(work.pipe(Effect.provideService(CurrentTransition, Option.none()),
-      // A service may start it as it answers a call, which it then outlives.
+      // A service may start it as it answers a call, which it then outlives: it has nothing to do with who called, and with what they hold for that call.
+      Effect.provideService(HeldPlugins, yield* ScopedPlugins),
       Effect.provideService(ActivePlugin, Option.some({ registration, running })), Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with("")), running.scope)
     // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
     yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Fiber.interrupt(fiber)), { startImmediately: true })

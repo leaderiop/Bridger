@@ -12,11 +12,16 @@ import type { PluginId } from "./Snapshot.js"
  * Whoever continues a holder's work on another fiber copies the holder's set, never a smaller one.
  */
 export const HeldPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridger/core/HeldPlugins", { defaultValue: HashSet.empty })
+/** Those of them that a scoped lease holds. It may last as long as work that outlives the call it was started from, where a `use` ends with that call. */
+export const ScopedPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridger/core/ScopedPlugins", { defaultValue: HashSet.empty })
+/** Lets code hold what `holder` does, in a context that starts without it. */
+export const holdingAs = (holder: Context.Context<never>) => <R>(context: Context.Context<R>): Context.Context<R> =>
+  context.pipe(Context.add(HeldPlugins, Context.get(holder, HeldPlugins)), Context.add(ScopedPlugins, Context.get(holder, ScopedPlugins))) as Context.Context<R>
 
 /** The scoped leases of each fiber that has taken one: they may overlap, and end in any order. */
 const scopedLeases = new WeakMap<Fiber.Fiber<unknown, unknown>, Map<Lease, ReadonlyArray<PluginId>>>()
 /**
- * From the first of them on, `HeldPlugins` of the fiber follows its scoped leases whatever context it runs in. A plain update
+ * From the first of them on, what the fiber holds follows its scoped leases whatever context it runs in. A plain update
  * would not last: Effect puts an earlier context back at the end of a span, or of anything else that provides something. That
  * would drop a lease taken inside, and bring one back that has ended since. All of it goes through `setContext`.
  */
@@ -26,12 +31,13 @@ const scopedLeasesOf = (fiber: Fiber.Fiber<unknown, unknown>) => {
   const own = new Map<Lease, ReadonlyArray<PluginId>>(), setContext = fiber.setContext.bind(fiber)
   /** For each set made here, the one without the fiber's own leases. */
   const inherited = new WeakMap<HashSet.HashSet<PluginId>, HashSet.HashSet<PluginId>>()
-  fiber.setContext = (context) => {
-    const before = Context.get(context, HeldPlugins), others = inherited.get(before) ?? before
-    const held = [...own.values()].flat().reduce((set, plugin) => HashSet.add(set, plugin), others)
+  const withOwn = (context: Context.Context<never>, set: typeof HeldPlugins) => {
+    const before = Context.get(context, set), others = inherited.get(before) ?? before
+    const held = [...own.values()].flat().reduce((plugins, plugin) => HashSet.add(plugins, plugin), others)
     inherited.set(held, others)
-    setContext(held === before ? context : Context.add(context, HeldPlugins, held))
+    return held === before ? context : Context.add(context, set, held) as Context.Context<never>
   }
+  fiber.setContext = (context) => setContext(withOwn(withOwn(context, HeldPlugins), ScopedPlugins))
   scopedLeases.set(fiber, own)
   return own
 }

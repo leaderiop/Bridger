@@ -1,6 +1,6 @@
 // What a running plugin does beside answering calls, and how it fails (references/core behaviour 10).
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
 import { Bridger, CurrentTransition, HeldPlugins, Plugin } from "../src/index.js"
 import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass } from "./support.js"
 import { it, plants } from "./watched.js"
@@ -334,6 +334,33 @@ it.effect("BEH-BR-088: work is no step of the plugin: it may wait for the host, 
   yield* Deferred.succeed(go, undefined)
   yield* settle
   expect(states(yield* host.awaitIdle())).toEqual({ a: "disabled" })
+}))
+
+it.effect.each(["background", "whenAvailable"] as const)("BEH-BR-083, 088: %s that a call starts holds what the caller has a scoped lease on, and not what the caller only uses", (how) => Effect.gen(function* () {
+  class Starter extends Context.Service<Starter, { readonly start: (work: Effect.Effect<void>) => Effect.Effect<void> }>()("test/Starter") {}
+  const starts = Plugin.define({ id: "starts", requires: [], provides: [Starter], optional: [B], build: Layer.effect(Starter, Effect.gen(function* () {
+    const { background, whenAvailable } = yield* Plugin.Runtime, scope = yield* Effect.scope
+    return { start: (work) => Scope.provide(how === "background" ? background("later", work) : whenAvailable([B], () => work), scope) }
+  })) })
+  const { host } = yield* installed([service("a", A, []), service("b", B, []), service("c", C, []), starts])
+  const own = how === "background" ? [] : ["b"], held: Array<ReadonlyArray<string>> = [], restarted: Array<unknown> = []
+  /** Starts work inside a use of A, and lets it restart the plugin of A once that has ended. */
+  const start = Effect.gen(function* () {
+    const ended = yield* Deferred.make<void>()
+    yield* host.use(A, () => host.use(Starter, (x) => x.start(Effect.gen(function* () {
+      held.push(Array.from(yield* HeldPlugins, (p) => p.id).sort())
+      yield* Deferred.await(ended)
+      restarted.push(failureOf(yield* Effect.exit(host.restart("a"))))
+    }))))
+    yield* Deferred.succeed(ended, undefined)
+    yield* settle
+  })
+  yield* start
+  // The lease is on the fiber that calls `use`, whose callback runs in another.
+  yield* Effect.scoped(Effect.andThen(host.lease([A, C]), start))
+  yield* start
+  expect(held).toEqual([own, ["a", ...own, "c"], own])
+  expect(restarted).toMatchObject([undefined, { _tag: "WouldDeadlock", id: "a" }, undefined])
 }))
 
 it.effect("BEH-BR-118: work that is over gives way to the next of its name; two that run are both shown", () => Effect.gen(function* () {

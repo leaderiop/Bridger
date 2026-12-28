@@ -5,7 +5,7 @@ import { CurrentCorrelation } from "./Attribution.js"
 import type { HostEvent } from "./Events.js"
 import { closedContext } from "./internal/closedContext.js"
 import { isCount } from "./internal/isCount.js"
-import { HeldPlugins, noLeases, revoke, underLease } from "./Lease.js"
+import { HeldPlugins, holdingAs, noLeases, revoke, underLease } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Resolver.js"
 import { identified } from "./Telemetry.js"
@@ -196,9 +196,8 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   })
   /** Of the dispatcher's context, what BEH-BR-144 lists; what the fiber holds, and the plugin of the listener with it. */
   const inside = ({ annotations, chain }: Dispatch, listener: Listener) => (caller: Context.Context<never>): Context.Context<never> => {
-    const held = Context.get(caller, HeldPlugins), { owner } = listener
-    return closedContext(caller).pipe(
-      Context.add(HeldPlugins, owner ? HashSet.add(held, nameOf(owner.registration)) : held),
+    const { owner } = listener, own = closedContext(caller).pipe(holdingAs(caller))
+    return (owner ? Context.add(own, HeldPlugins, HashSet.add(Context.get(own, HeldPlugins), nameOf(owner.registration))) : own).pipe(
       Context.add(CurrentTransition, Context.get(caller, CurrentTransition)),
       Context.add(CurrentAnnotations, annotations),
       Context.add(CurrentDispatchChain, { events: chain, listeners: [...Context.get(caller, CurrentDispatchChain).listeners, listener] }),
@@ -262,7 +261,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       const from = (i: number): Effect.Effect<unknown, unknown> => {
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
-        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => Context.add(dispatcher, HeldPlugins, Context.get(inner, HeldPlugins)))
+        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => holdingAs(inner)(dispatcher))
         return invoke(dispatch, listener, (run) => {
           let next: "unused" | "used" | "used twice" | "too late" = "unused"
           const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))
