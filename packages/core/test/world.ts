@@ -6,7 +6,7 @@ import { DEFAULT, keyOf, realmOf, type Realm } from "../src/Realm.js"
 import { become, type Activation, type Drive, type Flight, type Registration, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
 import type { Locked } from "../src/Revisions.js"
-import { service } from "./support.js"
+import { service, the } from "./support.js"
 
 export const origin = { correlationId: "x", recordId: undefined }, everywhere = realmOf(DEFAULT, { isolate: [] })
 export const drive = (): Drive => ({ expiry: Effect.never, force: false, over: Deferred.makeUnsafe(), origin, settled: false })
@@ -18,7 +18,7 @@ export const world = () => {
   /** Adds an active plugin that provides `key`, with what it requires captured from those that are there. */
   const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere }: { readonly parent?: Registration; readonly realm?: Realm } = {}) => {
     const running: Activation = {
-      number: ++runs, providers: new Map(requires.map(({ key }) => [key, resolve(registry, realm, key)!])), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
+      number: ++runs, providers: new Map(requires.map(({ key }) => [key, the(resolve(registry, realm, key))])), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
       leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {

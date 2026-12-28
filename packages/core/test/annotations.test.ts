@@ -2,8 +2,8 @@
 import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Option, Redacted, Schema, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { Actor, Annotation, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, OperationRejected, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
-import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next } from "./support.js"
+import { Actor, Annotation, AnnotationEntry, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, OperationRejected, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
+import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next, the, field } from "./support.js"
 import { it } from "./watched.js"
 
 const text = (id: string, flows: ReadonlyArray<Flow> = ["audit"], monotonic = false) => Annotation.key<string>(id, { schema: Schema.String, combine: (a, b) => `${a}+${b}`, monotonic, flows })
@@ -14,6 +14,9 @@ const labelled = (annotations: Annotations): OperationOptions => ({ context: { a
 /** All that a bag holds of the keys used here. */
 const shown = (bag: Annotations) => Object.fromEntries([Ticket, Site, Quiet, Annotation.Taint, Annotation.Provenance, Annotation.Deadline].flatMap((key: AnnotationKey<unknown>) => Option.match(bag.get(key), { onNone: () => [], onSome: (value) => [[key.id, value instanceof Set ? [...value] : value]] })))
 
+/** Not made by `Annotations`, which code without types can do. */
+// @ts-expect-error its `get` knows no types
+const forged: Annotations = { get: () => Option.some("x"), keys: ["acme/ticket"] }
 it("BEH-BR-289: a bag never changes, combines as its keys say and keeps to the key objects it was given", () => {
   const first = one(Ticket, "T-1"), both = Annotations.add(first, Ticket, "T-2")
   expect([shown(first), shown(both)]).toEqual([{ "acme/ticket": "T-1" }, { "acme/ticket": "T-1+T-2" }])
@@ -26,7 +29,6 @@ it("BEH-BR-289: a bag never changes, combines as its keys say and keeps to the k
   expect(both.get(twin)).toEqual(Option.none())
   expect(() => Annotations.add(both, twin, "x")).toThrow(expect.objectContaining({ _tag: "DuplicateAnnotationKey", id: "acme/ticket" }))
   expect(() => one(text("bridger:taint"), "x")).toThrow(expect.objectContaining({ _tag: "DuplicateAnnotationKey", id: "bridger:taint" }))
-  const forged = { get: () => Option.some("x"), keys: ["acme/ticket"] } as never
   expect([Annotations.add(forged, Site, "s").keys, Annotations.filter(forged, "gate"), Annotations.encode(forged)]).toEqual([["acme/site"], Annotations.empty, { entries: [], omitted: [] }])
 })
 
@@ -60,7 +62,7 @@ it.effect("BEH-BR-289: a fiber carries what is added around it; what can only be
     expect(failureOf(died)).toMatchObject({ _tag: "DuplicateAnnotationKey" })
   }).pipe(Annotation.add(Ticket, "T-1"), taint("web"))
   const { layer, lines } = logged()
-  expect(yield* now.pipe(Effect.provideService(CurrentAnnotations, { get: () => Option.some("x"), keys: ["x"] } as never), Effect.provide(layer))).toEqual({})
+  expect(yield* now.pipe(Effect.provideService(CurrentAnnotations, forged), Effect.provide(layer))).toEqual({})
   expect(lines).toEqual(["Error Bridger: CurrentAnnotations holds something that Annotations did not make; it counts as empty"])
 }))
 
@@ -75,7 +77,7 @@ it.effect("BEH-BR-292: a change has the labels of its fiber and its context; a c
   // Stating an actor launders nothing.
   expect(yield* asked(around(host.restart("a", labelled(Annotations.empty))))).toEqual([{ "acme/ticket": "T-1", "acme/site": "s1", "bridger:taint": ["web"] }])
   expect(yield* asked(around(host.restart("a", labelled(Annotations.add(Annotations.add(one(Ticket, "T-2"), Site, "s2"), Annotation.Taint, new Set(["mail"]))))))).toEqual([{ "acme/ticket": "T-2", "acme/site": "s1+s2", "bridger:taint": ["web", "mail"] }])
-  expect(yield* asked(host.restart("a", labelled({ keys: ["x"], get: () => Option.some("x") } as never)).pipe(Effect.provide(layer)))).toEqual([{}])
+  expect(yield* asked(host.restart("a", labelled(forged)).pipe(Effect.provide(layer)))).toEqual([{}])
   expect(lines).toEqual(["Error Bridger: a context holds something that Annotations did not make; it counts as empty"])
   yield* next(sink.records)
   const before = yield* host.snapshot
@@ -124,7 +126,7 @@ it.effect("BEH-BR-293: a label that cannot or must not be recorded is named and 
   yield* next(sink.records)
   const recorded = (...labels: ReadonlyArray<readonly [AnnotationKey<unknown>, unknown]>) => Effect.gen(function* () {
     yield* host.restart("a", labelled(labels.reduce((bag, [key, value]) => Annotations.add(bag, key, value), Annotations.empty)))
-    const { annotations, annotationsOmitted } = (yield* next(sink.records))[0]!
+    const { annotations, annotationsOmitted } = the((yield* next(sink.records))[0])
     return [annotations?.map(({ key }) => key), annotationsOmitted]
   })
   const any = (id: string, schema: Schema.Codec<unknown, unknown> = Schema.Any) => Annotation.key<unknown>(id, { schema, combine: (_, b) => b, monotonic: false, flows: ["audit"] })
@@ -168,11 +170,11 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
     yield* runtime.background("start", probe("background"))
     yield* Effect.forkScoped(Effect.andThen(Deferred.await(late), probe("fork")))
     // A service may start work for a call, which outlives it.
-    work = Effect.scoped(Effect.andThen(runtime.background("later", probe("later")), settle)) as never
+    work = Effect.scoped(Effect.andThen(runtime.background("later", probe("later")), settle))
     return "a"
-  })) as never })
+  })) })
   const port = { select: () => Effect.as(probe("select"), ["n"]), fingerprint: () => Effect.as(probe("fingerprint"), [{ path: "n", fingerprint: stamp(1) }]) }
-  const { host } = yield* Effect.provideService(closable({ config: () => Effect.succeed({ n: 1 }) }), ConfigFingerprinter, port as never)
+  const { host } = yield* Effect.provideService(closable({ config: () => Effect.succeed({ n: 1 }) }), ConfigFingerprinter, port)
   const around = <X, E, R>(call: Effect.Effect<X, E, R>) => Effect.provideService(call, CurrentActor, ann).pipe(taint("web"))
   yield* around(host.install(a))
   expect(yield* next(seen)).toEqual([`build: none, ${none}`, `background: none, ${none}`])
@@ -194,8 +196,8 @@ it.effect("BEH-BR-291: a deadline shortens the timeout of a use, and bounds none
     use("deadline", { timeout: "3 seconds" }).pipe(until(start + 1000)), use("timeout", { timeout: "2 seconds" }).pipe(until(start + 4000)), use("none").pipe(until(start + 1000)), use("odd", { timeout: "2 seconds" }).pipe(until(NaN)),
     use("past", { timeout: "3 seconds" }).pipe(until(start)), host.useAll({ A }, () => Effect.never, { timeout: "3 seconds" }).pipe(until(start + 1000)),
     Effect.scoped(Effect.andThen(host.lease({ A }), Effect.sleep("5 seconds"))).pipe(until(start))
-  ] as ReadonlyArray<Effect.Effect<unknown, unknown>>, (call) => Effect.forkChild(Effect.exit(call)))
-  const over = () => calls.map((call) => { const end = call.pollUnsafe(); return end && Exit.isSuccess(end) ? (Exit.isSuccess(end.value) ? "done" : (failureOf(end.value) as { readonly timeout?: number }).timeout) : undefined })
+  ], (call) => Effect.forkChild(Effect.exit(call)))
+  const over = () => calls.map((call) => { const end = call.pollUnsafe(); return end && Exit.isSuccess(end) ? (Exit.isSuccess(end.value) ? "done" : field(failureOf(end.value), "timeout")) : undefined })
   yield* settle
   // One that is past is not even begun.
   expect([over(), ran]).toEqual([[undefined, undefined, undefined, undefined, 0, undefined, undefined], ["deadline", "timeout", "none", "odd"]])
@@ -264,17 +266,18 @@ it.effect("BEH-BR-292: work done for a caller somewhere else is that caller's, o
   expect(nobody).toEqual({ actor: Actor.unattributed, annotations: Annotations.empty })
   expect(yield* CurrentCorrelation.with("mine")(CallerContext.serve(nobody)(CurrentCorrelation.get))).toEqual(Option.some("mine"))
   const { layer, lines } = logged()
-  expect(yield* CallerContext.serve({ actor: ann, annotations: {} as never })(Effect.map(Annotation.current, shown)).pipe(taint("mail"), Effect.provide(layer))).toEqual({ "bridger:taint": ["mail"] })
+  // @ts-expect-error no annotations at all
+  expect(yield* CallerContext.serve({ actor: ann, annotations: {} })(Effect.map(Annotation.current, shown)).pipe(taint("mail"), Effect.provide(layer))).toEqual({ "bridger:taint": ["mail"] })
   expect(lines).toHaveLength(1)
 }))
 
 it("BEH-BR-296: labels cross to another host as entries, for the keys that both know; the deadline stays", () => {
-  let bag = Annotations.add(one(Ticket, "T-1"), Annotation.Taint, new Set(["web"]))
-  for (const [key, value] of [[Site, "s"], [Annotation.Provenance, [{ source: "mail" }]], [Annotation.Deadline, { at: 1 }]] as ReadonlyArray<readonly [AnnotationKey<unknown>, unknown]>) bag = Annotations.add(bag, key, value)
+  const two = Annotations.add(one(Ticket, "T-1"), Annotation.Taint, new Set(["web"]))
+  const bag = Annotations.add(Annotations.add(Annotations.add(two, Site, "s"), Annotation.Provenance, [{ source: "mail" }]), Annotation.Deadline, { at: 1 })
   const { entries, omitted } = Annotations.encode(Annotations.filter(bag, "wire"))
   expect(omitted).toEqual([])
   expect(entries.map(({ key }) => key)).toEqual(["acme/ticket", "bridger:provenance", "bridger:taint"])
-  const sent = JSON.parse(JSON.stringify(entries)) as typeof entries, got = Annotations.decode(sent, [Annotation.Taint, Annotation.Provenance])
+  const sent = Schema.decodeUnknownSync(Schema.Array(AnnotationEntry))(JSON.parse(JSON.stringify(entries))), got = Annotations.decode(sent, [Annotation.Taint, Annotation.Provenance])
   expect([shown(got.bag), got.rejected]).toEqual([{ "bridger:taint": ["web"], "bridger:provenance": [{ source: "mail" }] }, ["acme/ticket"]])
   const picky = Annotation.key<string>("acme/picky", { schema: Schema.String, combine: () => { throw new Error("no") }, monotonic: false, flows: ["wire"] })
   const odd = Annotations.decode([{ key: "acme/ticket", value: 7 }, { key: "bridger:taint", value: ["x"] }, { key: "acme/picky", value: "1" }, { key: "acme/picky", value: "2" }], [Ticket, text("bridger:taint"), picky])

@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema } from "effect"
 import { Plugin } from "../src/index.js"
 import { checkDefinition } from "../src/internal/definition.js"
+import { loaded } from "./support.js"
 
 class A extends Context.Service<A, number>()("test/A") {}
 class B extends Context.Service<B, number>()("test/B") {}
@@ -12,7 +13,7 @@ const Port = Schema.Struct({ port: Schema.Number })
 const health = { check: Effect.void, every: "1 second", timeout: "1 second", failureThreshold: 1 }
 const valid = { id: "p", requires: [A], provides: [B], build: Layer.succeed(B, 1) }
 /** As an untyped loader would hand it over. */
-const reasonOf = (change: object) => checkDefinition({ ...valid, ...change } as unknown as Plugin.Any)?.reason ?? "valid"
+const reasonOf = (change: object) => checkDefinition(loaded({ ...valid, ...change }))?.reason ?? "valid"
 
 it("BEH-BR-001: define returns the same object and builds nothing", () => {
   let builds = 0

@@ -2,12 +2,12 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
 import { ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Bridger } from "../src/index.js"
-import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next } from "./support.js"
+import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next, the } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const Config = Schema.Struct({ n: Schema.Number, db: Schema.optionalKey(Schema.Struct({ host: Schema.String, pool: Schema.Number })), secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })
 const seen: Array<typeof Config.Type> = []
-const tunable = (version = "1"): Plugin.Any => Plugin.define({ id: "a", requires: [], provides: [A], meta: { version }, config: Config, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Config.Type>(), ({ value }) => { seen.push(value); return `n=${value.n}` })) } as never)
+const tunable = (version = "1"): Plugin.Any => Plugin.define({ id: "a", requires: [], provides: [A], meta: { version }, config: Config, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Config.Type>(), ({ value }) => { seen.push(value); return `n=${value.n}` })) })
 const source = () => Effect.succeed({ n: 1, db: { host: "x", pool: 1 } })
 /** A host with a sink, a gate and a fingerprinter; what they saw of the installation is dropped. */
 const stampedHost = (answer?: Parameters<typeof fingerprints>[0], options?: Bridger.BridgerOptions) => Effect.gen(function* () {
@@ -32,9 +32,9 @@ it.effect("BEH-BR-188, 197, 219: a reconfigure is approved and recorded with the
   expect((yield* next(records)).map((r) => [r.phase, r.configChange])).toEqual([["requested", change], ["system", undefined], ["completed", change], ["system", undefined]])
   // Only what changes, and a field that goes has no value.
   yield* host.reconfigure("a", { n: 2, db: { host: "y", pool: 9 } })
-  expect(asked[1]!.entries).toEqual([{ path: "db.host", value: "y" }])
+  expect(the(asked[1]).entries).toEqual([{ path: "db.host", value: "y" }])
   yield* host.reconfigure("a", { n: 2 })
-  expect(asked[2]!.entries).toEqual([{ path: "db", value: undefined }])
+  expect(the(asked[2]).entries).toEqual([{ path: "db", value: undefined }])
 }))
 
 it.effect("BEH-BR-188, 197: an install shows the fields as they were given; without a value to bring nobody is asked", () => Effect.gen(function* () {
@@ -94,14 +94,14 @@ it.effect("BEH-BR-197: a clear after an install names the fields the install gav
   yield* host.awaitIdle()
   yield* next(records)
   yield* host.reconfigure("a")
-  expect((yield* next(records))[0]!.configChange).toEqual({ paths: ["n"] })
+  expect(the((yield* next(records))[0]).configChange).toEqual({ paths: ["n"] })
 }))
 
 it.effect("BEH-BR-188: when the port selects nothing it sees no value, and the paths stay", () => Effect.gen(function* () {
   const { asked, host, records } = yield* stampedHost()
   yield* host.reconfigure("a", { n: 1, db: { host: "x", pool: 1 }, secret: "hunter2" })
   expect(asked).toEqual([])
-  expect((yield* next(records))[0]!.configChange).toEqual({ paths: ["secret"] })
+  expect(the((yield* next(records))[0]).configChange).toEqual({ paths: ["secret"] })
 }))
 
 it.effect("BEH-BR-192: the port does not learn who asks, or for which request", () => Effect.gen(function* () {
@@ -117,19 +117,20 @@ it.effect("BEH-BR-192: the port does not learn who asks, or for which request", 
 it.effect("BEH-BR-188: the answers are ordered like the fields, and carried as they are", () => Effect.gen(function* () {
   const { host, records } = yield* stampedHost(({ entries }) => Effect.succeed(entries.map(({ path }) => ({ path, fingerprint: `k1:${path}`, value: "leak" })).reverse()))
   yield* host.reconfigure("a", { n: 2, db: { host: "y", pool: 2 } })
-  expect((yield* next(records))[0]!.configChange).toEqual({ paths: ["n", "db.host", "db.pool"], fingerprints: [{ path: "n", fingerprint: "k1:n" }, { path: "db.host", fingerprint: "k1:db.host" }, { path: "db.pool", fingerprint: "k1:db.pool" }] })
+  expect(the((yield* next(records))[0]).configChange).toEqual({ paths: ["n", "db.host", "db.pool"], fingerprints: [{ path: "n", fingerprint: "k1:n" }, { path: "db.host", fingerprint: "k1:db.host" }, { path: "db.pool", fingerprint: "k1:db.pool" }] })
 }))
 
-const n = (...given: ReadonlyArray<readonly [string, unknown]>) => () => Effect.succeed(given.map(([path, fingerprint]) => ({ path, fingerprint })) as never)
-it.effect.each<readonly [string, string, () => Effect.Effect<never, never>, (() => Effect.Effect<never, never>)?]>([
+const n = (...given: ReadonlyArray<readonly [string, unknown]>) => () => Effect.succeed(given.map(([path, fingerprint]) => ({ path, fingerprint })))
+it.effect.each<readonly [string, string, () => Effect.Effect<unknown, unknown>, (() => Effect.Effect<unknown, unknown>)?]>([
   ["nothing", "malformed answer", n()], ["another field", "malformed answer", n(["db", "x"])], ["one too many", "malformed answer", n(["n", "x"], ["db", "x"])], ["one twice", "malformed answer", n(["n", "x"], ["n", "y"])],
   ["an empty text", "malformed answer", n(["n", ""])], ["a long text", "malformed answer", n(["n", "x".repeat(201)])], ["other characters", "malformed answer", n(["n", "hunter 2"])], ["no text", "malformed answer", n(["n", 7])],
-  ["nonsense", "defect", () => Effect.succeed(undefined as never)], ["a defect", "defect", () => Effect.die("hunter2")], ["a throw", "defect", () => { throw new Error("hunter2") }],
-  ["an unknown failure", "defect", () => Effect.fail({ _tag: "hunter2" }) as never], ["a failure", "ConfigFingerprintFailed", () => Effect.fail(new ConfigFingerprintFailed({ message: "hunter2" })) as never],
-  ["a foreign selection", "selection outside the changed paths", n(["n", "x"]), () => Effect.succeed(["n", "db"] as never)], ["a double selection", "selection outside the changed paths", n(["n", "x"]), () => Effect.succeed(["n", "n"] as never)],
-  ["a failed selection", "ConfigFingerprintFailed", n(["n", "x"]), () => Effect.fail(new ConfigFingerprintFailed({ message: "hunter2" })) as never]
-])("BEH-BR-188: a port that answers with %s fails the call before the gate, without its own words", ([, why, fingerprint, select = () => Effect.succeed(["n"] as never)]) => Effect.gen(function* () {
+  ["nonsense", "defect", () => Effect.succeed(undefined)], ["a defect", "defect", () => Effect.die("hunter2")], ["a throw", "defect", () => { throw new Error("hunter2") }],
+  ["an unknown failure", "defect", () => Effect.fail({ _tag: "hunter2" })], ["a failure", "ConfigFingerprintFailed", () => Effect.fail(new ConfigFingerprintFailed({ message: "hunter2" }))],
+  ["a foreign selection", "selection outside the changed paths", n(["n", "x"]), () => Effect.succeed(["n", "db"])], ["a double selection", "selection outside the changed paths", n(["n", "x"]), () => Effect.succeed(["n", "n"])],
+  ["a failed selection", "ConfigFingerprintFailed", n(["n", "x"]), () => Effect.fail(new ConfigFingerprintFailed({ message: "hunter2" }))]
+])("BEH-BR-188: a port that answers with %s fails the call before the gate, without its own words", ([, why, fingerprint, select = () => Effect.succeed(["n"])]) => Effect.gen(function* () {
   const sink = audit(), approval = gate(), { layer, lines } = logged()
+  // @ts-expect-error what such a port answers may be anything
   const { host } = yield* Effect.provideService(approval.guarded(sink.wired(installed([tunable()], { config: () => Effect.succeed({ n: 1 }) }))), ConfigFingerprinter, { select, fingerprint })
   yield* settle
   const before = yield* host.snapshot, told = [sink.records.length, approval.asked.length]
@@ -145,7 +146,7 @@ it.effect("BEH-BR-011, 188: a port that takes too long is stopped, and holds nob
   yield* plants("fibers")
   let stopped = 0
   const slow = Effect.onInterrupt(Effect.never, () => Effect.sync(() => { stopped++ })), answers = [slow, Effect.uninterruptible(Effect.never), slow]
-  const { host, records, requests } = yield* stampedHost(() => answers.shift()!)
+  const { host, records, requests } = yield* stampedHost(() => the(answers.shift()))
   const before = yield* host.snapshot
   for (const expected of [1, 1]) {
     const call = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { n: 2 })))

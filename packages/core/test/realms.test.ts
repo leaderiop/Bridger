@@ -6,8 +6,8 @@ import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, re
 import { it } from "./watched.js"
 
 /** Says which provider it was built with. */
-const reader = (id: string, from: Context.Key<A, string>, provides: Context.Key<B, string> = B) => Plugin.define({ id, requires: [from], provides: [provides], build: Layer.effect(provides, Effect.map(from, (x) => `${id} on ${x}`)) }) as Plugin.Any
-const named = (id: string, value: string) => Plugin.define({ id, requires: [], provides: [A], build: Layer.succeed(A, value) }) as Plugin.Any
+const reader = (id: string, from: Context.Key<A, string>, provides: Context.Key<B, string> = B) => Plugin.define({ id, requires: [from], provides: [provides], build: Layer.effect(provides, Effect.map(from, (x) => `${id} on ${x}`)) })
+const named = (id: string, value: string) => Plugin.define({ id, requires: [], provides: [A], build: Layer.succeed(A, value) })
 const tenant = (id: string) => ({ id, realm: "tenant" })
 const where = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [`${p.id}@${p.realm}`, p.state]))
 const value = <X>(x: X) => Effect.succeed(x)

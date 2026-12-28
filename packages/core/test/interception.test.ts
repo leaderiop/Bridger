@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { type Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
 import { type Interception, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states } from "./support.js"
+import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the } from "./support.js"
 import { it } from "./watched.js"
 
 const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => ({ id, key, wrap: (inner) => `${id}(${inner})` })
@@ -60,7 +60,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   shared.push(tag("late"))
   yield* defining
   yield* host.install(service("a", A, []))
-  const checked = (id: string): Plugin.Any => ({ ...reader(id, log), health: { check: Effect.flatMap(A, (a) => Effect.sync(() => { log.push(`check: ${a}`) })), every: "10 seconds", timeout: "1 second", failureThreshold: 1 } }) as Plugin.Any
+  const checked = (id: string): Plugin.Any => ({ ...reader(id, log), health: { check: Effect.flatMap(A, (a) => Effect.sync(() => { log.push(`check: ${a}`) })), every: "10 seconds", timeout: "1 second", failureThreshold: 1 } })
   const installing = host.install(checked("p"), { realm: "r", intercept: own })
   own.push(tag("late"))
   yield* installing
@@ -82,7 +82,7 @@ it.effect("BEH-BR-151: an optional service is wrapped at each use, and `optional
   const { host } = yield* installed([service("a", A, []), service("b", B, [])]), given: { runtime?: Plugin.RuntimeShape } = {}, calls: Array<string> = []
   yield* host.install(optional(given), { intercept: [{ key: A, wrap: (inner: string) => { calls.push(inner); return `mine(${inner})` } }] })
   yield* host.awaitIdle()
-  const runtime = given.runtime!
+  const runtime = the(given.runtime)
   expect(yield* runtime.optional(A)).toEqual(Option.some(undefined))
   expect(calls).toEqual([])
   expect([yield* runtime.useOptional(A, value), yield* runtime.useOptional(A, value), yield* runtime.useOptional(B, value)]).toEqual([Option.some("mine(a)"), Option.some("mine(a)"), Option.some("b")])
@@ -111,7 +111,7 @@ it.effect("BEH-BR-152: one that throws at a use of an optional service fails tha
   yield* host.install(optional(given), { intercept: [crash()] })
   yield* host.awaitIdle()
   let ran = false
-  const exit = yield* Effect.exit(given.runtime!.useOptional(A, () => Effect.sync(() => { ran = true })))
+  const exit = yield* Effect.exit(the(given.runtime).useOptional(A, () => Effect.sync(() => { ran = true })))
   expect(failureOf(exit)).toEqual(new Error("no wrapper"))
   expect(Exit.isFailure(exit) && exit.cause.reasons.map((x) => x._tag)).toEqual(["Die"])
   expect(ran).toBe(false)
@@ -127,7 +127,7 @@ for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], [
     yield* host.install(optional(given), { intercept: [{ key: A, wrap: (inner: string) => { if (++calls === 1) throw new Error("no wrapper"); return inner } }] })
     yield* host.awaitIdle()
     const scope = yield* Deferred.make<void>()
-    yield* Effect.forkChild(Effect.scoped(Effect.andThen(given.runtime!.whenAvailable({ A }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
+    yield* Effect.forkChild(Effect.scoped(Effect.andThen(the(given.runtime).whenAvailable({ A }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
     yield* settle
     expect([ran, calls, (yield* host.inspect("a")).leases]).toEqual([0, 1, 0])
     const shown = yield* entry(host, "ui")

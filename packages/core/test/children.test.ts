@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { type AuditRecord, type Bridger, CurrentTransition, HeldPlugins, HostSnapshot, Plugin, PluginInspection, type PluginHandle } from "../src/index.js"
-import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, broken } from "./support.js"
+import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, broken, the } from "./support.js"
 import { it } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -47,7 +47,7 @@ it.effect("BEH-BR-121, 122, 125: a child is a plugin of its own, named after its
   expect(log).toEqual(["user closed before kid", "kid closed before a", "app closed"])
   expect(states(yield* host.snapshot)).toEqual({ a: "active", user: "waiting" })
   expect(seen.map(brief)).toEqual(["active>stopping app operator", "active>stopping app/kid dependency-loss", "active>stopping user dependency-loss", "stopping>waiting user system", "plugin-removed app/kid", "plugin-removed app"])
-  expect(seen.slice(0, 2)).toMatchObject([{ reason: "remove" }, { reason: "dependency-loss", causeSeq: seen[0]!.seq }])
+  expect(seen.slice(0, 2)).toMatchObject([{ reason: "remove" }, { reason: "dependency-loss", causeSeq: the(seen[0]).seq }])
 }))
 
 it.effect("BEH-BR-122: a child is configured under its full name, or by its parent, and can be mounted disabled", () => Effect.gen(function* () {
@@ -251,7 +251,7 @@ it.effect("BEH-BR-121: a child that is not up yet goes too: at once, or when its
   yield* Fiber.join(asked)
   yield* last.end
   yield* settle
-  expect(records.at(-1)).toMatchObject({ operation: "system-stop", target: id("app/last"), causationId: records.at(-2)!.recordId, correlationId: "req-9" })
+  expect(records.at(-1)).toMatchObject({ operation: "system-stop", target: id("app/last"), causationId: the(records.at(-2)).recordId, correlationId: "req-9" })
   expect(states(yield* host.snapshot)).toEqual({ app: "active" })
 }))
 
@@ -273,7 +273,7 @@ it.effect("BEH-BR-121, 073: a removal waits for the stop that another call has b
     if (operation === "remove") expect(outcome).toEqual(Exit.void)
     else expect(failureOf(outcome)).toMatchObject({ _tag: "UnknownPlugin", ...id("app/kid") })
     expect(states(yield* host.snapshot)).toEqual({ app: "active" })
-    const mount = records.find((r) => r.operation === "system-start" && r.target?.id === "app/kid" && r.before === undefined)!, asked = records.find((r) => r.operation === operation)!
+    const mount = the(records.find((r) => r.operation === "system-start" && r.target?.id === "app/kid" && r.before === undefined)), asked = the(records.find((r) => r.operation === operation))
     const stops = records.filter((r) => r.operation === "system-stop").map((r) => r.causationId)
     expect(stops).toEqual(operation === "remove" ? [asked.recordId] : [asked.recordId, mount.recordId])
   }
@@ -333,10 +333,10 @@ it.effect("BEH-BR-121: a removal takes up a parked stop, whose operation ends, a
     expect(yield* Fiber.join(gone)).toEqual(Exit.void)
     yield* settle
     expect(seen.map(brief)).toEqual([`stop-resumed app/kid ${by} ends restart`, "lease-revoked app/kid 1", "plugin-removed app/kid"])
-    const [first, ...rest] = records.slice(before), mount = records.find((r) => r.operation === "system-start" && r.target?.id === "app/kid" && r.before === undefined)!
-    expect(first!.operation).toBe(by === "unmount" ? "unmount-requested" : "intent-ended")
-    const cause = by === "unmount" ? first! : mount
-    for (const r of by === "unmount" ? rest : [first!, ...rest]) expect(r).toMatchObject({ causationId: cause.recordId, correlationId: cause.correlationId })
+    const [first, ...rest] = records.slice(before), mount = the(records.find((r) => r.operation === "system-start" && r.target?.id === "app/kid" && r.before === undefined))
+    expect(the(first).operation).toBe(by === "unmount" ? "unmount-requested" : "intent-ended")
+    const cause = by === "unmount" ? the(first) : mount
+    for (const r of by === "unmount" ? rest : [the(first), ...rest]) expect(r).toMatchObject({ causationId: cause.recordId, correlationId: cause.correlationId })
     expect(rest.map(told).slice(by === "unmount" ? 0 : -2)).toEqual([...by === "unmount" ? ["intent-ended app/kid >stopping"] : [], "lease-revoked app/kid >stopping", "system-stop app/kid"])
   }
 }))
@@ -416,8 +416,8 @@ it.effect("BEH-BR-126: unmount removes a child of this run, once, and says for w
   yield* runtime.unmount(id("app/kid"), { context })
   yield* settle
   const [asked, ...stops] = records.slice(before)
-  expect(asked).toMatchObject({ operation: "unmount-requested", phase: "system", target: id("app/kid"), actor: { id: "bridger:system" }, requestedBy: { actor: context.actor, reason: "not needed" }, correlationId: "req-9", causationId: records.find((r) => r.target?.id === "app/kid")!.recordId })
-  expect(stops.map((r) => [told(r), r.causationId, r.correlationId])).toEqual([["system-stop user >waiting", asked!.recordId, "req-9"], ["system-stop app/kid", asked!.recordId, "req-9"]])
+  expect(asked).toMatchObject({ operation: "unmount-requested", phase: "system", target: id("app/kid"), actor: { id: "bridger:system" }, requestedBy: { actor: context.actor, reason: "not needed" }, correlationId: "req-9", causationId: the(records.find((r) => r.target?.id === "app/kid")).recordId })
+  expect(stops.map((r) => [told(r), r.causationId, r.correlationId])).toEqual([["system-stop user >waiting", the(asked).recordId, "req-9"], ["system-stop app/kid", the(asked).recordId, "req-9"]])
   expect(yield* Effect.flip(runtime.unmount("app/kid", { context }))).toMatchObject({ _tag: "UnknownPlugin" })
   yield* close
   expect(yield* Effect.flip(runtime.unmount("app/kid", { context }))).toMatchObject({ _tag: "HostClosed" })
@@ -451,8 +451,8 @@ it.effect("BEH-BR-121, 047: a leak of a child fails its unmount, is acknowledged
     yield* settle
     expect(seen.map(brief)).toEqual(["active>stopping app/kid system", "stopping>failed app/kid system", "plugin-removed app/kid"])
     const [stop, leak] = records.slice(-2)
-    expect([stop, leak].map((r) => told(r!))).toEqual(["system-stop app/kid >failed CleanupError", "leak-acknowledged app/kid CleanupError"])
-    expect(leak).toMatchObject({ causationId: stop!.recordId, before: { state: "failed" }, actor: { id: "bridger:system" } })
+    expect([stop, leak].map((r) => told(the(r)))).toEqual(["system-stop app/kid >failed CleanupError", "leak-acknowledged app/kid CleanupError"])
+    expect(leak).toMatchObject({ causationId: the(stop).recordId, before: { state: "failed" }, actor: { id: "bridger:system" } })
     expect(leak).not.toHaveProperty("after")
     expect(lines.some((l) => /^Warn.*app\/kid.*disk full/.test(l))).toBe(true)
     // One that had leaked before is met, not closed again.
@@ -462,7 +462,7 @@ it.effect("BEH-BR-121, 047: a leak of a child fails its unmount, is acknowledged
     yield* host.remove("app")
     yield* settle
     expect((yield* host.snapshot).plugins).toEqual([])
-    const asked = records.findLast((r) => r.operation === "remove" && r.phase === "requested")!
+    const asked = the(records.findLast((r) => r.operation === "remove" && r.phase === "requested"))
     expect(records.filter((r) => r.causationId === asked.recordId).map(told)).toEqual(["leak-acknowledged app/kid CleanupError", "system-stop app"])
   }).pipe(Effect.provide(layer))
 })
@@ -557,7 +557,7 @@ it.effect("BEH-BR-039, 125: a child that is being built when its parent stops is
 }))
 
 it.effect("BEH-BR-074, 125: an abort of a provider does not bring a parent back without its child", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, []), parent(mounting(service("kid", B, []), service("waits", C, [Context.Service<"x", string>("x") as never])), [], { requires: [A] })], { drainTimeout: "1 second" })
+  const { host } = yield* installed([service("a", A, []), parent(mounting(service("kid", B, []), service("waits", C, [Context.Service<"x", string>("x")])), [], { requires: [A] })], { drainTimeout: "1 second" })
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
   yield* fork(host.remove("a"))
@@ -582,7 +582,7 @@ it.effect("BEH-BR-080, 125: the parent's stop ends an operation parked on a chil
   expect(log).toEqual(["callback interrupted", "kid closed", "app closed"])
   yield* settle
   expect(seen.map(brief)).toEqual(["active>stopping app operator", "stop-resumed app/kid cascade ends restart", "lease-revoked app/kid 1", "plugin-removed app/kid", "plugin-removed app"])
-  const asked = records.find((r) => r.operation === "remove")!
+  const asked = the(records.find((r) => r.operation === "remove"))
   expect(records.filter((r) => r.causationId === asked.recordId).map(told)).toEqual(["intent-ended app/kid >stopping", "lease-revoked app/kid >stopping", "system-stop app/kid", "system-stop app"])
 }))
 
@@ -598,7 +598,7 @@ it.effect("BEH-BR-121, 125: children of a build that fails go before it closes, 
       yield* Scope.provide(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("app closed") })), runtime.install(service("kid", A, [], log))), scope)
       yield* Deferred.await(until)
       return "app"
-    })).pipe(Layer.provide(outer)) } as never)
+    })).pipe(Layer.provide(outer)) })
     yield* settle
     yield* holding(host, A, yield* Deferred.make<void>(), log)
     yield* settle
@@ -649,7 +649,7 @@ it.effect("BEH-BR-122, 125: children have children, and all of them go from the 
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("mid closed") }))
     yield* (yield* Plugin.Runtime).install(service("leaf", A, [], log))
     return "mid"
-  })) as never }
+  })) }
   const { host } = yield* installed([parent(mounting(middle), log)])
   expect(states(yield* host.snapshot)).toEqual({ app: "active", "app/mid": "active", "app/mid/leaf": "active" })
   yield* host.remove("app")
@@ -697,7 +697,7 @@ it.effect("BEH-BR-107, 121: a close takes over the removals that run, under its 
     yield* Scope.provide(Effect.andThen(own.install(service("inner", B, [], log)), Effect.addFinalizer(() => Effect.sync(() => { log.push("other closed") }))), scope)
     yield* Deferred.await(over)
     yield* own.reportFailure(Cause.fail("broken"))
-  })).pipe(Layer.provide(Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x })))) } as never)
+  })).pipe(Layer.provide(Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x })))) })
   yield* settle
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* holding(host, B, yield* Deferred.make<void>())
@@ -750,7 +750,7 @@ it.effect("BEH-BR-105: a host has not closed while a cleanup is being tried agai
   yield* Deferred.succeed(until, undefined)
   expect(yield* Fiber.join(closing)).toMatchObject({ _tag: "Success", value: { failed: [] } })
   yield* settle
-  expect(seen.at(-1)!.type).toBe("closed")
+  expect(the(seen.at(-1)).type).toBe("closed")
 }))
 
 // ---- places among the builds
@@ -768,9 +768,9 @@ it.effect("BEH-BR-124: a build that has failed gives its place back before its c
       if (fails) return yield* Effect.fail("broken")
       yield* runtime.reportFailure(Cause.fail("broken"))
       return "app"
-    })) } as never)
+    })) })
     yield* settle
-    yield* host.install({ ...slow("late", until), provides: [C], build: Layer.effect(C, Effect.as(Deferred.await(until), "late")) } as never)
+    yield* host.install({ ...slow("late", until), provides: [C], build: Layer.effect(C, Effect.as(Deferred.await(until), "late")) })
     yield* pass("1 second")
     yield* Deferred.succeed(until, undefined)
     yield* settle
@@ -841,8 +841,8 @@ it.effect("BEH-BR-124: a build that is over while it waits for its place takes n
 it.effect("BEH-BR-124: builds take their places back in the order in which they came back", () => Effect.gen(function* () {
   const log: Array<string> = [], until = yield* Deferred.make<void>()
   const { host } = yield* closable({ concurrency: 1 })
-  for (const [id, key, timeout] of [["one", A as Plugin.Keys[number], 1000], ["two", B, 2000]] as const) yield* host.install({ ...parent(() => Effect.void), id, provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
-    yield* Effect.exit((yield* (yield* Plugin.Runtime).install(service("kid", key as typeof A, [C]))).awaitActive({ timeout }))
+  for (const [id, key, timeout] of [["one", A, 1000], ["two", B, 2000]] as const) yield* host.install({ ...parent(() => Effect.void), id, provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    yield* Effect.exit((yield* (yield* Plugin.Runtime).install(service<A | B>("kid", key, [C]))).awaitActive({ timeout }))
     log.push(id)
   })) })
   yield* settle
@@ -943,13 +943,13 @@ it.effect("BEH-BR-126, 190: what goes with a child that is unmounted during its 
   yield* runtime.install({ ...parent(() => Effect.void), id: "mid", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* Scope.provide((yield* Plugin.Runtime).install(service("leaf", A, [])), scope)
     yield* Deferred.await(over)
-  })).pipe(Layer.provide(Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x })))) } as never)
+  })).pipe(Layer.provide(Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x })))) })
   yield* settle
   const asked = yield* fork(runtime.unmount("app/mid", { context }))
   yield* Deferred.succeed(over, undefined)
   expect(yield* Fiber.join(asked)).toEqual(Exit.void)
   yield* settle
-  const request = records.find((r) => r.operation === "unmount-requested")!
+  const request = the(records.find((r) => r.operation === "unmount-requested"))
   expect(records.filter((r) => r.operation === "system-stop").map((r) => [told(r), r.causationId])).toEqual([["system-stop app/mid/leaf", request.recordId], ["system-stop app/mid", request.recordId]])
 }))
 
@@ -961,7 +961,7 @@ it.effect("BEH-BR-126, 190: a mount is not asked about, and each record names wh
   yield* host.awaitIdle()
   yield* settle
   expect(asked.map((r) => r.operation)).toEqual(["install"])
-  const of = (r: AuditRecord) => told(records.find((x) => x.recordId === r.causationId)!)
+  const of = (r: AuditRecord) => told(the(records.find((x) => x.recordId === r.causationId)))
   expect(Object.fromEntries(records.filter((r) => r.phase === "system").map((r) => [`${told(r)}${r.before ? ` from ${r.before.state}` : ""}`, of(r)]))).toEqual({
     "system-start app/kid >starting": "install app requested", "system-start app/late >waiting": "install app requested", "system-start app/bad >starting": "install app requested",
     "system-start app/kid >active from starting": "system-start app/kid >starting", "system-start app/bad >failed ActivationFailed from starting": "system-start app/bad >starting",
@@ -974,7 +974,7 @@ it.effect("BEH-BR-126, 190: a mount is not asked about, and each record names wh
   const [requested, ...rest] = records.slice(before)
   // The one that had failed held nothing, and is gone from the trail as well.
   expect(rest.filter((r) => r.phase === "system").map(told).toSorted()).toEqual(["system-stop app", "system-stop app/bad", "system-stop app/kid", "system-stop app/late"])
-  for (const r of rest.filter((r) => r.phase === "system")) expect(r).toMatchObject({ causationId: requested!.recordId, correlationId: "down" })
+  for (const r of rest.filter((r) => r.phase === "system")) expect(r).toMatchObject({ causationId: the(requested).recordId, correlationId: "down" })
 }))
 
 // ---- groups

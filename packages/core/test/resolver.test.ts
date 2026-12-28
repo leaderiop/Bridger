@@ -5,7 +5,7 @@ import { snapshotOf } from "../src/Observation.js"
 import { realmOf } from "../src/Realm.js"
 import { become, type Registration } from "../src/Registration.js"
 import { availableIn, dependentsOf, fateOf, isBereft, isRequiredBy, leavingProvider, missing, returnsWith, waitsFor } from "../src/Resolver.js"
-import { A, B, C, D, id } from "./support.js"
+import { A, B, C, D, id, the } from "./support.js"
 import { drive, everywhere, flight, origin, stop, unlocked, world } from "./world.js"
 
 const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
@@ -28,7 +28,7 @@ it("a child stays, goes with its parent's drive, with its own removal, or with t
   expect(fateOf(registry, child)).toEqual({ kind: "stays" })
   stop(parent, ending)
   expect(fateOf(registry, child)).toEqual({ kind: "parent-ends", drive: ending })
-  child.parent!.bond = { state: "leaving", by: "unmount", drive: removal }
+  the(child.parent).bond = { state: "leaving", by: "unmount", drive: removal }
   expect(fateOf(registry, child)).toEqual({ kind: "removed", by: "unmount", drive: removal })
   registry.life = { state: "closing", origin }
   expect(fateOf(registry, child)).toEqual({ kind: "host-closes", origin })

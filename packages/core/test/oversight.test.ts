@@ -6,7 +6,7 @@ import { Conflict, OperationRejected, Superseded, type AuditRecord } from "../sr
 import type { OperationGate } from "../src/OperationGate.js"
 import { done, makeOversight } from "../src/Oversight.js"
 import type { Outcome } from "../src/Registration.js"
-import { by, failureOf, fork, id, pass, settle } from "./support.js"
+import { by, failureOf, fork, id, pass, settle, the } from "./support.js"
 
 const make = ({ authorize = () => Effect.void, take = () => Effect.void }: { readonly authorize?: OperationGate["Service"]["authorize"]; readonly take?: (r: AuditRecord) => Effect.Effect<void> } = {}) => Effect.gen(function* () {
   const steps: Array<string> = [], records: Array<AuditRecord> = [], begun = yield* Deferred.make<void>()
@@ -111,7 +111,7 @@ it.effect("BEH-BR-049, 221: the host's own undo is asked about and names what it
   const exit = yield* Effect.exit(oversight.byCaller(by("c-1"))("replace", {}, (call) => Effect.map(Effect.exit(oversight.undoing(call)("replace", {}, change())), (exit) => ({ exit }))))
   yield* settle
   expect(failureOf(exit)).toMatchObject({ reason: "not back" })
-  expect(records).toMatchObject([{ phase: "requested" }, { phase: "rejected", undoes: records[0]!.recordId, causationId: records[0]!.recordId }, { phase: "failed" }])
+  expect(records).toMatchObject([{ phase: "requested" }, { phase: "rejected", undoes: the(records[0]).recordId, causationId: the(records[0]).recordId }, { phase: "failed" }])
 }))
 
 it.effect("BEH-BR-201: each change of a reconcile follows from it and is counted; one without any is a noop", () => Effect.gen(function* () {
@@ -126,7 +126,7 @@ it.effect("BEH-BR-201: each change of a reconcile follows from it and is counted
   yield* settle
   const [list] = records
   expect(steps).toEqual(["requested", "gate", "requested", "change", "completed", "gate", "rejected", "completed"])
-  expect(records.slice(1, -1).every(({ causationId, correlationId }) => causationId === list!.recordId && correlationId === "c-1")).toBe(true)
+  expect(records.slice(1, -1).every(({ causationId, correlationId }) => causationId === the(list).recordId && correlationId === "c-1")).toBe(true)
   expect(records.at(-1)).toMatchObject({ operation: "reconcile", phase: "completed", children: 2 })
   expect(records.at(-1)).not.toHaveProperty("noop")
   yield* oversight.byList(by("c-2"), () => [], () => Effect.succeed(done("list")))

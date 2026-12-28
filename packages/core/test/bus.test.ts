@@ -1,8 +1,8 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, type AroundOptions, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, type EventMode, HeldPlugins, HostEvent, type ListenerOptions, Plugin } from "../src/index.js"
-import { A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states } from "./support.js"
+import { Annotation, type AroundOptions, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, type ListenerOptions, Plugin } from "../src/index.js"
+import { A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const Told = Event.make<[n: number]>()("test/told", { mode: "emit" })
@@ -12,8 +12,8 @@ const Found = Event.make<[n: number], string | null | undefined, string>()("test
 const Wrapped = Event.make<[n: number], string, string>()("test/wrapped", { mode: "waterfall" })
 
 /** A plugin that does `listen` while it builds. */
-const listening = (name: string, listen: (events: EventBus) => Effect.Effect<unknown, unknown, Scope.Scope>, requires: Plugin.Keys = []) => Plugin.define({
-  id: name, requires: [Bridger.Events, ...requires], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, listen)) as never
+const listening = (name: string, listen: (events: EventBus) => Effect.Effect<unknown, unknown, Scope.Scope | Plugin.Runtime>, requires: Plugin.Keys = []) => Plugin.define({
+  id: name, requires: [Bridger.Events, ...requires], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, listen))
 })
 /** What a plugin gets, for tests that dispatch and listen as the application. */
 const bus = (options?: Bridger.BridgerOptions, plugins: ReadonlyArray<Plugin.Any> = []) => Effect.gen(function* () {
@@ -25,20 +25,25 @@ const defect = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) && Ca
 // ---- the service and its keys
 it.effect("BEH-BR-137: the bus is a base service that no plugin can provide", () => Effect.gen(function* () {
   const { host } = yield* bus()
+  // @ts-expect-error it can do nothing that a bus does
+  const mine: EventBus = {}
   expect(Bridger.Events.key).toBe("@bridger/core/Events")
-  expect(yield* Effect.flip(host.install(Plugin.define({ id: "fake", requires: [], provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, {} as never) })))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
-  const mine = {} as EventBus
+  expect(yield* Effect.flip(host.install(Plugin.define({ id: "fake", requires: [], provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, mine) })))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
   expect(yield* (yield* bus({ base: Context.make(Bridger.Events, mine) })).host.use(Bridger.Events, Effect.succeed)).not.toBe(mine)
 }))
 
 it.effect("BEH-BR-138: an event has one mode, also for whoever goes around the types", () => Effect.gen(function* () {
   const { events } = yield* bus()
-  const any = events as unknown as Record<EventMode | "on" | "around", (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown>>
   const refused = (effect: Effect.Effect<unknown, unknown, Scope.Scope>) => Effect.map(Effect.exit(Effect.scoped(effect)), defect)
-  expect(yield* refused(any.on(Wrapped, () => Effect.void))).toContain(`event test/wrapped is of mode "waterfall", not for \`on\``)
-  expect(yield* refused(any.around(Told, () => Effect.void, { role: "observe" }))).toContain("event test/told is of mode")
-  expect(yield* refused(any.around(Wrapped, () => Effect.void))).toContain("event test/wrapped: `around` needs a role")
-  for (const [mode, key] of [["emit", Asked], ["parallel", Found], ["serial", Told], ["waterfall", Told]] as const) expect(yield* refused(any[mode](key, []))).toContain(`event ${key.id} is of mode "${key.mode}", not for \`${mode}\``)
+  // @ts-expect-error that mode is for `around`
+  expect(yield* refused(events.on(Wrapped, () => Effect.void))).toContain(`event test/wrapped is of mode "waterfall", not for \`on\``)
+  // @ts-expect-error that mode is for `on`
+  expect(yield* refused(events.around(Told, () => Effect.void, { role: "observe" }))).toContain("event test/told is of mode")
+  // @ts-expect-error no role
+  expect(yield* refused(events.around(Wrapped, () => Effect.void))).toContain("event test/wrapped: `around` needs a role")
+  for (const [mode, key] of [["emit", Asked], ["parallel", Found], ["serial", Told], ["waterfall", Told]] as const)
+    // @ts-expect-error each is of another mode
+    expect(yield* refused(events[mode](key, []))).toContain(`event ${key.id} is of mode "${key.mode}", not for \`${mode}\``)
   // Refused uses count for nothing; the first that is accepted fixes the mode.
   yield* events.emit(Told, 1)
   expect(yield* refused(events.serial(Event.make<[]>()("test/told", { mode: "serial" })))).toContain(`event test/told is of mode "emit", not for \`serial\` with a key of mode "serial"`)
@@ -165,7 +170,7 @@ it.effect("BEH-BR-140: a listener may end itself, and a build that fails does no
   expect(heard).toEqual([1])
   const build = yield* Deferred.make<void>()
   for (const [name, end] of [["fails", () => Effect.andThen(Deferred.await(build), Effect.fail("no"))], ["breaks", () => Effect.andThen(Deferred.await(build), Effect.flatMap(Plugin.Runtime, (runtime) => runtime.reportFailure(Cause.fail("no"))))]] as const)
-    yield* host.install(listening(name, (events) => Effect.andThen(events.on(Told, () => Effect.never), end() as Effect.Effect<void, string>)))
+    yield* host.install(listening(name, (events) => Effect.andThen(events.on(Told, () => Effect.never), end())))
   yield* settle
   yield* events.emit(Told, 1)
   yield* settle
@@ -202,10 +207,10 @@ it.effect("BEH-BR-140: a build that fails while its listener is already being in
 it.effect("BEH-BR-140, 123: a listener is not called any more once its build has failed, though the plugin still waits for a child", () => Effect.gen(function* () {
   const { events, host } = yield* bus(), until = yield* Deferred.make<void>(), heard: Array<number> = []
   // It promises A and builds nothing: that fails after the build itself, whose scope is still open while the child closes.
-  yield* host.install(Plugin.define({ id: "app", requires: [Bridger.Events], provides: [A], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(loaded({ id: "app", requires: [Bridger.Events], provides: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* (yield* Bridger.Events).on(Told, (n) => Effect.sync(() => { heard.push(n) }))
     yield* (yield* (yield* Plugin.Runtime).install(service("kid", B, [], [], Deferred.await(until)))).awaitActive()
-  })) as never }))
+  })) }))
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ app: "starting", "app/kid": "stopping" })
   yield* events.emit(Told, 1)
@@ -221,7 +226,7 @@ it.effect("BEH-BR-140: a listener is not called any more once its plugin has rep
   yield* host.install(listening("p", (events) => Effect.gen(function* () {
     yield* events.on(Told, (n) => Effect.sync(() => { heard.push(n) }))
     yield* events.emit(Told, 1)
-    yield* (yield* Plugin.Runtime as unknown as Effect.Effect<Plugin.RuntimeShape>).reportFailure(Cause.fail("no"))
+    yield* (yield* Plugin.Runtime).reportFailure(Cause.fail("no"))
     yield* Deferred.await(until)
   })))
   yield* settle
@@ -301,7 +306,7 @@ it.effect("BEH-BR-141: emit starts every listener, waits for none and hears of n
     expect(heard).toEqual(["slow"])
     const [p] = (yield* host.inspect("p")).listeners
     const failures = seen.filter((e) => e.type === "listener-failed")
-    expect(failures).toMatchObject([{ event: "test/told", listenerId: p!.id, plugin: id("p"), activation: 1, message: "bad" }, { message: "it was interrupted" }, { message: "thrown" }])
+    expect(failures).toMatchObject([{ event: "test/told", listenerId: the(p).id, plugin: id("p"), activation: 1, message: "bad" }, { message: "it was interrupted" }, { message: "thrown" }])
     expect(failures[1]).not.toHaveProperty("plugin")
     expect(yield* Schema.decodeUnknownEffect(Schema.Array(HostEvent))(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   }).pipe(Effect.provide(Logger.layer([Logger.make(({ fiber, logLevel }) => { if (logLevel === "Warn") of.push(fiber.getRef(References.CurrentLogAnnotations).plugin) })], { mergeWithExisting: true })), Effect.provide(layer))
@@ -326,7 +331,7 @@ it.effect("BEH-BR-141: calls beyond the bound are dropped, and told once when th
     const [listener] = (yield* host.inspect("p")).listeners
     expect(listener).toMatchObject({ dropped: 4 })
     expect(seen.flatMap((e) => e.type === "listener-overflow" && e.plugin ? [{ id: e.listenerId, bound: e.bound, dropped: e.dropped, ended: e.ended }] : [])).toEqual(
-      [{ dropped: 1 }, { dropped: 3, ended: true }, { dropped: 1 }].map((x) => ({ ended: undefined, ...x, id: listener!.id, bound: 2 })))
+      [{ dropped: 1 }, { dropped: 3, ended: true }, { dropped: 1 }].map((x) => ({ ended: undefined, ...x, id: the(listener).id, bound: 2 })))
     expect(seen.filter((e) => e.type === "listener-overflow" && !e.plugin)).toMatchObject([{ event: "test/told", bound: 3, dropped: 1 }])
     yield* TestClock.adjust("1 hour")
   }))
