@@ -36,7 +36,7 @@ export const Event = {
   /** `Event.make<[id: string], void, PostingError>()("billing/invoice-posted", { mode: "emit" })`: arguments, result, error of listeners. */
   make: <Args extends ReadonlyArray<unknown>, Result = void, E = never>() =>
     <const Mode extends EventMode>(id: string, options: { readonly mode: Mode } & (Mode extends "parallel" ? ParallelOptions : unknown)): EventKey<Args, Result, E, Mode> => {
-      const { concurrency } = options as ParallelOptions
+      const { concurrency }: { readonly mode: EventMode } & ParallelOptions = options
       if (concurrency !== undefined && !isCount(concurrency)) throw new Error(`event ${id}: concurrency must be a positive integer`)
       return Object.freeze({ ...options, id })
     }
@@ -91,12 +91,9 @@ export class Events extends Context.Service<Events, EventBus>()("@bridger/core/E
 interface Chain { readonly events: ReadonlyArray<string>; readonly listeners: ReadonlyArray<Listener> }
 const CurrentDispatchChain = Context.Reference<Chain>("@bridger/core/CurrentDispatchChain", { defaultValue: () => ({ events: [], listeners: [] }) })
 
-type Run = (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>
-interface Listener extends Held, ListenerOptions {
+interface Registered extends Held, ListenerOptions {
   readonly id: string
   readonly event: string
-  readonly run: Run
-  readonly role?: AroundOptions["role"]
   readonly owner: Owner | undefined
   readonly priority: number
   /** Among those of its priority. */
@@ -109,6 +106,14 @@ interface Listener extends Held, ListenerOptions {
   /** Done when the latest call of a serialised listener is over. */
   last?: Deferred.Deferred<void>
 }
+// `run` is a method, so that one list can hold those of every event: `event` says of which they are.
+interface On<Args, Result, E> extends Registered { readonly by: "on"; run(args: Args): Effect.Effect<Result, E> }
+interface Around<Args, Result, E> extends Registered { readonly by: "around"; readonly role: AroundOptions["role"]; run(args: Args, next: Effect.Effect<Result, E>): Effect.Effect<Result, E> }
+type Listener = On<never, unknown, unknown> | Around<never, unknown, unknown>
+// The id alone tells the types of an event (see `EventKey`), and `claim` keeps the two kinds apart.
+const isOn = <Args extends ReadonlyArray<unknown>, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.event === id
+const isAround = <Args extends ReadonlyArray<unknown>, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.event === id
+const isGiven = <A>(result: A): result is Exclude<A, undefined | void> => result !== undefined
 interface Dispatch { readonly mode: EventMode; readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 /** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
 class Removed extends Error {
@@ -155,22 +160,22 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     return error instanceof Removed && error.listener === listener ? Effect.void : failed(listener, messagesOf(Exit.failCause(cause))[0] ?? "it was interrupted", cause)
   }
 
-  const register = (key: { readonly id: string; readonly mode: EventMode }, used: "on" | "around", run: Run, { maxInFlight, prepend = false, priority = 0, role, serialised }: ListenerOptions & Partial<AroundOptions> = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  const register = (key: { readonly id: string; readonly mode: EventMode }, used: Listener["by"], make: (registered: Registered) => Listener, { maxInFlight, prepend = false, priority = 0, serialised }: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "serial"] : ["waterfall"])
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
-    const listener: Listener = {
-      id: String(n), event: key.id, run, owner, priority, rank: prepend ? -n : n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
-      ...(role && { role }), ...(serialised && { serialised }), ...(maxInFlight !== undefined && { maxInFlight })
-    }
+    const listener = make({
+      id: String(n), event: key.id, owner, priority, rank: prepend ? -n : n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
+      ...(serialised && { serialised }), ...(maxInFlight !== undefined && { maxInFlight })
+    })
     listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort((a, b) => a.priority - b.priority || a.rank - b.rank))
     owner?.running.listeners.add(listener)
     yield* Effect.addFinalizer((exit) => Effect.gen(function* () {
       // Its plugin is over: a stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.
       const over = !admits(listener) || (owner?.registration.status.state === "starting" && Exit.isFailure(exit)), own = (yield* CurrentDispatchChain).listeners.includes(listener)
       listener.removed = true
-      const left = listeners.get(key.id)!.filter((x) => x !== listener)
+      const left = (listeners.get(key.id) ?? []).filter((x) => x !== listener)
       if (left.length > 0) listeners.set(key.id, left)
       else listeners.delete(key.id)
       if (!own && listener.leases.size > 0 && (over || !(yield* drained(listener)))) {
@@ -195,10 +200,10 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     return { dispatch, listeners: of(key.id) }
   })
   /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. */
-  const invoke = (dispatch: Dispatch, listener: Listener, call: (run: Run) => Effect.Effect<unknown, unknown>): Effect.Effect<unknown, unknown> => Effect.flatMap(CurrentDispatchChain, (outer) => {
+  const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId, mode } = dispatch
     const of = { serviceId: "", ...(owner && { plugin: nameOf(owner.registration) }) }
-    const work = Effect.suspend(() => call(listener.run)).pipe(
+    const work = Effect.suspend(call).pipe(
       Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", owner, awaited: mode !== "emit", annotations, correlationId }))
     return leasing(() => !admits(listener) ? gone : {
       on: new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]),
@@ -207,7 +212,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   })
 
   /** One call under `emit`, in a fiber of the host. */
-  const start = (dispatch: Dispatch, listener: Listener, args: ReadonlyArray<unknown>) => Effect.suspend(() => {
+  const start = <Args>(dispatch: Dispatch, listener: On<Args, unknown, unknown>, args: Args) => Effect.suspend(() => {
     const bound = listener.maxInFlight ?? listenerConcurrency
     if (listener.inFlight >= bound) {
       listener.dropped++
@@ -216,7 +221,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     listener.inFlight++
     const before = listener.last, over = Deferred.makeUnsafe<void>()
     if (listener.serialised) listener.last = over
-    const call = invoke(dispatch, listener, (run) => run(...args)).pipe(Effect.catchCause((cause) => failedWith(listener, cause)))
+    const call = invoke(dispatch, listener, () => listener.run(args)).pipe(Effect.catchCause((cause) => failedWith(listener, cause)))
     return Effect.forkIn(Effect.ensuring(before ? Effect.andThen(Deferred.await(before), call) : call, Effect.suspend(() => {
       const dropped = listener.overflow
       listener.inFlight--
@@ -226,38 +231,39 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     })), scope, { startImmediately: true })
   })
 
-  const bus = {
-    on: (event: EventKey<never, unknown, unknown>, listener: Run, options?: ListenerOptions) => register(event, "on", listener, options),
-    around: (event: EventKey<never, unknown, unknown>, listener: Run, options: AroundOptions) => Effect.suspend(() => {
+  return {
+    on: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "emit" | "parallel" | "serial">, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: ListenerOptions) =>
+      register(event, "on", (registered) => ({ ...registered, by: "on", run: (args: Args) => listener(...args) }), options),
+    around: (event, listener, options) => Effect.suspend(() => {
       if (options?.role !== "observe" && options?.role !== "decide") throw new Error(`event ${event.id}: \`around\` needs a role, "observe" or "decide"`)
-      return register(event, "around", listener, options)
+      return register(event, "around", (registered) => ({ ...registered, by: "around", role: options.role, run: listener }), options)
     }),
-    emit: (event: EventKey<never, unknown, unknown>, ...args: ReadonlyArray<unknown>) => Effect.flatMap(begin(event, "emit"), ({ dispatch, listeners }) => Effect.forEach(listeners, (listener) => start(dispatch, listener, args), { discard: true })),
-    parallel: (event: EventKey<never, unknown, unknown>, ...args: ReadonlyArray<unknown>) => Effect.gen(function* () {
-      const { dispatch, listeners } = yield* begin(event, "parallel"), { concurrency = listenerConcurrency, failure } = event
-      const call = (listener: Listener) => invoke(dispatch, listener, (run) => run(...args))
+    emit: (event, ...args) => Effect.flatMap(begin(event, "emit"), ({ dispatch, listeners }) => Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, args), { discard: true })),
+    parallel: (event, ...args) => Effect.gen(function* () {
+      const { dispatch, listeners: heard } = yield* begin(event, "parallel"), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
+      const call = (listener: (typeof listeners)[number]) => invoke(dispatch, listener, () => listener.run(args))
       if (failure === "fail-fast") return yield* Effect.forEach(listeners, call, { concurrency })
-      const exits = yield* Effect.forEach(listeners, (listener) => Effect.exit(call(listener)), { concurrency })
-      const [first, ...others] = exits.flatMap((exit, i) => Exit.isFailure(exit) ? [{ cause: exit.cause, listener: listeners[i]! }] : [])
-      if (!first) return exits.map((exit) => (exit as Exit.Success<unknown>).value)
+      const ended = yield* Effect.forEach(listeners, (listener) => Effect.map(Effect.exit(call(listener)), (exit) => ({ exit, listener })), { concurrency })
+      const [first, ...others] = ended.flatMap(({ exit, listener }) => Exit.isFailure(exit) ? [{ cause: exit.cause, listener }] : [])
+      if (!first) return ended.flatMap(({ exit }) => Exit.isSuccess(exit) ? [exit.value] : [])
       yield* Effect.forEach(others, ({ cause, listener }) => failedWith(listener, cause), { discard: true })
       return yield* Effect.failCause(first.cause)
     }),
-    serial: (event: EventKey<never, unknown, unknown>, ...args: ReadonlyArray<unknown>) => Effect.gen(function* () {
+    serial: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners } = yield* begin(event, "serial")
-      for (const listener of listeners) {
-        const result = yield* invoke(dispatch, listener, (run) => run(...args))
-        if (result !== undefined) return Option.some(result)
+      for (const listener of listeners.filter(isOn(event))) {
+        const result = yield* invoke(dispatch, listener, () => listener.run(args))
+        if (isGiven(result)) return Option.some(result)
       }
       return Option.none()
     }),
-    waterfall: (event: EventKey<never, unknown, unknown>, args: ReadonlyArray<unknown>, final: Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
-      const { dispatch, listeners } = yield* begin(event, "waterfall"), dispatcher = yield* Effect.context<never>()
-      const from = (i: number): Effect.Effect<unknown, unknown> => {
+    waterfall: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "waterfall">, args: NoInfer<Args>, final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.gen(function* () {
+      const { dispatch, listeners: heard } = yield* begin(event, "waterfall"), listeners = heard.filter(isAround(event)), dispatcher = yield* Effect.context<never>()
+      const from = (i: number): Effect.Effect<Result, E> => {
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
         if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => holdingAs(inner)(dispatcher))
-        return invoke(dispatch, listener, (run) => {
+        return invoke(dispatch, listener, () => {
           let next: "unused" | "used" | "used twice" | "too late" = "unused"
           const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))
           const runNext = Effect.suspend(() => {
@@ -267,7 +273,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
               case "too late": return twice
             }
           })
-          return Effect.flatMap(Effect.exit(run(args, runNext)), (exit) => {
+          return Effect.flatMap(Effect.exit(listener.run(args, runNext)), (exit) => {
             // Also when the listener has caught it.
             if (next === "used twice") return twice
             const skipped = next === "unused"
@@ -279,5 +285,4 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       return yield* from(0)
     })
   }
-  return bus as unknown as EventBus
 }

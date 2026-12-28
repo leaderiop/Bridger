@@ -38,7 +38,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
   const work = (from: string) => Effect.gen(function* () {
     const { background, whenAvailable } = yield* Plugin.Runtime
     yield* background(`${from} background`, Effect.andThen(Effect.addFinalizer(() => look(`background, from ${from}: finalizer`)), Effect.andThen(look(`background, from ${from}`), Effect.never)))
-    yield* whenAvailable([B], () => look(`whenAvailable, from ${from}`))
+    yield* whenAvailable({ B }, () => look(`whenAvailable, from ${from}`))
   })
   const p = Plugin.define({
     id: "p", requires: [A, Bridger.Events], optional: [B], provides: [Starter], config: Schema.String, health: { check: look("health check"), every: "1 second", timeout: "1 second", failureThreshold: 1 },

@@ -1,6 +1,8 @@
 // Keeping a provider open while something calls it (references/core behaviour 09).
 import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, Option, Scope } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
+import { present } from "./internal/present.js"
+import type { Get } from "./internal/servicesOf.js"
 import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
 import { nameOf, type Activation, type Held, type Lease } from "./Registration.js"
@@ -17,7 +19,7 @@ export const HeldPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridge
 export const ScopedPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridger/core/ScopedPlugins", { defaultValue: HashSet.empty })
 /** Lets code hold what `holder` does, in a context that starts without it. */
 export const holdingAs = (holder: Context.Context<never>) => <R>(context: Context.Context<R>): Context.Context<R> =>
-  context.pipe(Context.add(HeldPlugins, Context.get(holder, HeldPlugins)), Context.add(ScopedPlugins, Context.get(holder, ScopedPlugins))) as Context.Context<R>
+  context.pipe(Context.add(HeldPlugins, Context.get(holder, HeldPlugins)), Context.add(ScopedPlugins, Context.get(holder, ScopedPlugins)))
 
 /** The scoped leases of each fiber that has taken one: they may overlap, and end in any order. */
 const scopedLeases = new WeakMap<Fiber.Fiber<unknown, unknown>, Map<Lease, ReadonlyArray<PluginId>>>()
@@ -36,14 +38,12 @@ const scopedLeasesOf = (fiber: Fiber.Fiber<unknown, unknown>) => {
     const before = Context.get(context, set), others = inherited.get(before) ?? before
     const held = [...own.values()].flat().reduce((plugins, plugin) => HashSet.add(plugins, plugin), others)
     inherited.set(held, others)
-    return held === before ? context : Context.add(context, set, held) as Context.Context<never>
+    return held === before ? context : Context.add(context, set, held)
   }
   fiber.setContext = (context) => setContext(withOwn(withOwn(context, HeldPlugins), ScopedPlugins))
   scopedLeases.set(fiber, own)
   return own
 }
-
-type ServicesOf<K extends Plugin.Keys> = Plugin.ServicesOf<K>
 
 export interface UseOptions {
   /** From the moment the lease is granted. On expiry the callback is interrupted, and its finalizers run, before the call fails. An earlier `Annotation.Deadline` of the caller counts instead. */
@@ -54,9 +54,9 @@ export interface UseOptions {
 
 /** For whoever asks from one realm. */
 export interface Leases {
-  readonly useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, options?: Pick<UseOptions, "timeout">) =>
+  readonly useAll: <A, E, R>(keys: Plugin.Keys, run: (get: Get) => Effect.Effect<A, E, R>, options?: Pick<UseOptions, "timeout">) =>
     Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
-  readonly lease: <const K extends Plugin.Keys>(keys: K) => Effect.Effect<ServicesOf<K>, ServiceUnavailable, Scope.Scope>
+  readonly lease: (keys: Plugin.Keys) => Effect.Effect<Get, ServiceUnavailable, Scope.Scope>
   /** Whether a lease on all of `keys` would be granted now. */
   readonly available: (keys: Plugin.Keys) => boolean
   /** Done as soon as one of the plugins that provide `keys` now begins to stop, whatever comes back later. */
@@ -86,7 +86,7 @@ export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspen
 /** Marks the leases that nobody has revoked yet; `interrupt` ends them, finalizers included. */
 export const revoke = (activation: Held): { readonly count: number; readonly interrupt: Effect.Effect<void> } => {
   const leases = [...activation.leases].filter((lease) => lease.revoked === undefined)
-  for (const lease of leases) lease.revoked = lease.on.get(activation)!.serviceId
+  for (const lease of leases) lease.revoked = present(lease.on.get(activation), "what a lease is on").serviceId
   return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }) }
 }
 
@@ -135,34 +135,35 @@ export const makeLeases = (
   registry: Registry, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): ((realm: Realm) => Leases) => (realm) => {
   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
-  const admit = <K extends Plugin.Keys>(keys: K) => {
+  const admit = (keys: Plugin.Keys) => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
-    const services = new Map<string, unknown>()
+    const found = new Map<string, Context.Context<never>>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>()
     for (const serviceId of ids) {
       const provider = isClosing(registry) ? undefined : resolve(registry, realm, serviceId)
       if (provider === undefined) return new ServiceUnavailable({ serviceId })
-      services.set(serviceId, provider.service)
+      found.set(serviceId, provider.services)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner
       if (!on.has(running)) on.set(running, { serviceId, plugin: nameOf(registration) })
     }
-    return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
+    const get: Get = (key) => Context.getUnsafe(present(found.get(key.key), `the provider of ${key.key}`), key)
+    return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, get, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
   }
 
   const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.every(({ key }) => resolve(registry, realm, key) !== undefined)
   return {
     available,
     leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap(({ key }) => {
-      const { owner } = resolve(registry, realm, key)!
-      return owner === "base" ? [] : [Deferred.await(owner.leaving)]
+      const owner = resolve(registry, realm, key)?.owner
+      return owner === undefined || owner === "base" ? [] : [Deferred.await(owner.leaving)]
     })]),
     // The callback runs in a child, so that the host can end it without interrupting its caller.
-    useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, { timeout }: Pick<UseOptions, "timeout"> = {}) =>
+    useAll: <A, E, R>(keys: Plugin.Keys, run: (get: Get) => Effect.Effect<A, E, R>, { timeout }: Pick<UseOptions, "timeout"> = {}) =>
       leasing((): Leasing<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ServiceUnavailable> => {
         const admitted = admit(keys)
         if (admitted instanceof ServiceUnavailable) return Effect.fail(admitted)
-        const { first, on, plugins, services, span } = admitted
+        const { first, get, on, plugins, span } = admitted
         return { on, over: begin(), use: (runLeased) => Effect.gen(function* () {
           const limit = timeout === undefined ? undefined : yield* withinDeadline(yield* Annotation.current, timeout)
           const expired = (millis: number, own?: Cause.Cause<E>) => Effect.andThen(
@@ -174,11 +175,11 @@ export const makeLeases = (
             return yield* expired(0)
           }
           const held = plugins.reduce((set, plugin) => HashSet.add(set, plugin), yield* HeldPlugins)
-          const { end, watched: inTime } = yield* runLeased(Effect.suspend(() => run(services)).pipe(Effect.provideService(HeldPlugins, held)), (child) =>
+          const { end, watched: inTime } = yield* runLeased(Effect.suspend(() => run(get)).pipe(Effect.provideService(HeldPlugins, held)), (child) =>
             limit === undefined ? Effect.as(Fiber.await(child), true) : Effect.map(Effect.timeoutOption(Fiber.await(child), limit), Option.isSome))
           if (limit !== undefined && !inTime) return yield* expired(limit, end.state === "ended" ? ownFailure(end.exit) : undefined)
           return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ serviceId: end.serviceId }))
-        }).pipe(Effect.withSpan("bridger.lease", span, { captureStackTrace: false })) as Effect.Effect<A, E | LeaseRevoked | LeaseTimeout, R> }
+        }).pipe(Effect.withSpan("bridger.lease", span, { captureStackTrace: false })) }
       }),
     // The holder has no child to end, so revoking interrupts the fiber that took the lease.
     lease: (keys) => Effect.uninterruptible(Effect.flatMap(Effect.scope, (scope) => Effect.withFiber((fiber) => {
@@ -186,7 +187,7 @@ export const makeLeases = (
       const interrupt: Effect.Effect<void> = Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))
       const granted = admit(keys)
       if (granted instanceof ServiceUnavailable) return Effect.fail(granted)
-      const { on, services, plugins, span } = granted, lease = take({ on, interrupt, over: begin() })
+      const { get, on, plugins, span } = granted, lease = take({ on, interrupt, over: begin() })
       const own = scopedLeasesOf(fiber)
       own.set(lease, plugins)
       fiber.setContext(fiber.context)
@@ -194,7 +195,7 @@ export const makeLeases = (
         release(lease)
         own.delete(lease)
         fiber.setContext(fiber.context)
-      })), services))
+      })), get))
     })))
   }
 }

@@ -5,6 +5,7 @@ import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { ConfigFingerprintUnavailable } from "./Errors.js"
 import { copied } from "./internal/copied.js"
+import { present } from "./internal/present.js"
 import { detached } from "./internal/detached.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -48,7 +49,7 @@ export const describeChange = (port: ConfigFingerprinter["Service"] | undefined,
     const given = yield* port.fingerprint({ ...query, entries: chosen.map(({ path, value }) => ({ path, value: copied(value) })) })
     const byPath = new Map(given.map(({ fingerprint, path }) => [path, fingerprint]))
     if (given.length !== chosen.length || chosen.some(({ path }) => { const x: unknown = byPath.get(path); return typeof x !== "string" || !FORMAT.test(x) })) return yield* refused("malformed answer")
-    return { paths, fingerprints: chosen.map(({ path }) => ({ path, fingerprint: byPath.get(path)! })) }
+    return { paths, fingerprints: chosen.map(({ path }) => ({ path, fingerprint: present(byPath.get(path), "a fingerprint") })) }
   // It sees values, so it does not learn whose they are.
   })).pipe(Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
   return Effect.flatMap(Effect.timeoutOption(answer, timeout), (ended): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {

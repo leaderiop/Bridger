@@ -1,6 +1,8 @@
 import { expect, it } from "vitest"
 import { copied } from "../src/internal/copied.js"
 
+const at = (x: unknown, ...path: ReadonlyArray<string | number>): unknown => path.reduce((inner: unknown, name) => Reflect.get(Object(inner), name), x)
+
 it("copies plain data in depth, and shares what has a class", () => {
   class Own { x = 1 }
   const own = new Own(), date = new Date(0), loop: { self?: unknown } = {}, sparse = [1]
@@ -9,15 +11,15 @@ it("copies plain data in depth, and shares what has a class", () => {
   const value = { list: [{ a: 1 }, own], date, none: undefined, bare: Object.assign(Object.create(null) as object, { b: 1 }), loop, sparse, ["__proto__"]: { polluted: true } }
   const copy = copied(value)
   expect(copy).toEqual(value)
-  expect(copy.list).not.toBe(value.list)
-  expect(copy.list[0]).not.toBe(value.list[0])
-  expect(copy.list[1]).toBe(own)
-  expect(copy.date).toBe(date)
-  expect(copy.bare).not.toBe(value.bare)
-  expect(Object.getPrototypeOf(copy.bare)).toBe(null)
-  expect(copy.loop.self).toBe(copy.loop)
-  expect(copy.loop).not.toBe(loop)
-  expect([copy.sparse.length, 1 in copy.sparse]).toEqual([3, false])
-  expect((copy as { polluted?: unknown }).polluted).toBe((value as { polluted?: unknown }).polluted)
+  expect(at(copy, "list")).not.toBe(value.list)
+  expect(at(copy, "list", 0)).not.toBe(value.list[0])
+  expect(at(copy, "list", 1)).toBe(own)
+  expect(at(copy, "date")).toBe(date)
+  expect(at(copy, "bare")).not.toBe(value.bare)
+  expect(Object.getPrototypeOf(at(copy, "bare"))).toBe(null)
+  expect(at(copy, "loop", "self")).toBe(at(copy, "loop"))
+  expect(at(copy, "loop")).not.toBe(loop)
+  expect([at(copy, "sparse", "length"), Object.hasOwn(Object(at(copy, "sparse")), 1)]).toEqual([3, false])
+  expect(at(copy, "polluted")).toBe(at(value, "polluted"))
   expect(copied("x")).toBe("x")
 })

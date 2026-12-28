@@ -94,8 +94,8 @@ export interface Activation extends Held {
   readonly number: number
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
-  /** The services it requires, as it was given them: wrapped for it. Empty until its build has begun. */
-  captured: Context.Context<never>
+  /** The services it requires, as it was given them: wrapped for it. Set once the build begins. */
+  captured?: Context.Context<unknown>
   readonly scope: Scope.Closeable
   readonly finalizers: KeptFinalizers
   /** The finalizers that have failed and are not reported yet. */
@@ -308,14 +308,16 @@ export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArr
   ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })),
   ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
 ]
+const isFor = <S>(interception: Interception<unknown>, { key }: Context.Key<unknown, S>): interception is Interception<S> => interception.key.key === key
 /** The service as `r` gets it. Throws what a `wrap` throws. */
-export const wrappedFor = (r: Registration, { key }: Context.Key<unknown, unknown>, service: unknown): unknown => interceptionsOf(r).reduce((inner, { interception }) =>
-  interception.key.key === key ? interception.wrap(inner, { pluginId: r.def.id, realm: r.realm.id }) : inner, service)
+export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, service: S): S => interceptionsOf(r).reduce((inner, { interception }) =>
+  isFor(interception, key) ? interception.wrap(inner, { pluginId: r.def.id, realm: r.realm.id }) : inner, service)
 
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */
   readonly owner: "base" | Owner & { readonly leaving: Deferred.Deferred<void> }
   /** Absent for a base service: a `Context` keeps the identifiers of its services, not their key objects. */
   readonly key?: Context.Key<unknown, unknown>
-  readonly service: unknown
+  /** What it provides, this service among it. */
+  readonly services: Context.Context<never>
 }

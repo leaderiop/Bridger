@@ -34,7 +34,7 @@ export const keepFinalizers = (root: Scope.Scope, onFailure: (cause: Cause.Cause
       return finalizer
     }
     if (state.finalizer) state.finalizer = visit(state.finalizerKey, state.finalizer)
-    for (const [key, finalizer] of state.finalizers ?? []) state.finalizers!.set(key, visit(key, finalizer))
+    state.finalizers?.forEach((finalizer, key, all) => all.set(key, visit(key, finalizer)))
   }
   const watchAll = () => { for (const scope of roots) watch(scope) }
   const memoMap: Layer.MemoMap = {

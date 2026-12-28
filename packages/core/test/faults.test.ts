@@ -92,7 +92,7 @@ for (const [name, end] of [["handle.remove", (_, kid) => kid.remove()], ["handle
 it.effect("BEH-BR-088: whoever holds a scoped lease is refused at once, also when the lease was taken inside a span", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])], { drainTimeout: "forever" })
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* host.lease([A]).pipe(Effect.withSpan("mine"))
+    yield* host.lease({ A }).pipe(Effect.withSpan("mine"))
     expect(yield* Effect.flip(host.remove("a"))).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
     // Carried on by what the fiber does next.
     expect(yield* Effect.flip(host.use(Bridger.Events, () => host.remove("a")))).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
@@ -104,14 +104,14 @@ it.effect("BEH-BR-088: whoever holds a scoped lease is refused at once, also whe
 it.effect("BEH-BR-088: every fiber that a holder forks holds the lease too, also when the lease was taken inside a span", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("b", B, [])], { drainTimeout: "forever" })
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* host.lease([A]).pipe(Effect.withSpan("mine"))
+    yield* host.lease({ A }).pipe(Effect.withSpan("mine"))
     const refused = Effect.flip(host.remove("a"))
     const scope = yield* Effect.scope
     for (const forked of [yield* Effect.forkChild(refused), yield* Effect.forkDetach(refused), yield* Effect.forkIn(refused, scope)])
       expect(yield* Fiber.join(forked)).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
     // One that takes a lease of its own keeps what it has inherited, and holds only its own one no longer.
     yield* Fiber.join(yield* Effect.forkChild(Effect.gen(function* () {
-      yield* Effect.scoped(Effect.andThen(host.lease([B]).pipe(Effect.withSpan("its own")), Effect.flip(host.remove("b"))))
+      yield* Effect.scoped(Effect.andThen(host.lease({ B }).pipe(Effect.withSpan("its own")), Effect.flip(host.remove("b"))))
       expect(yield* refused).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
       yield* host.remove("b")
     })))
@@ -122,7 +122,7 @@ it.effect("BEH-BR-088: every fiber that a holder forks holds the lease too, also
 it.effect("BEH-BR-088: a lease that has ended is held no longer, also when a span that began under it ends later", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* host.lease([A])
+    yield* host.lease({ A })
     const scope = yield* Effect.scope
     yield* Effect.withSpan(Scope.close(scope as Scope.Closeable, Exit.void), "mine")
     yield* host.remove("a")
@@ -282,7 +282,7 @@ it.effect("BEH-BR-114: a start names the provider that it had waited for, not an
 // ---- leases
 it.effect("BEH-BR-087: a call that asks for no service has its limit too", () => Effect.gen(function* () {
   const { host } = yield* installed([])
-  const calling = yield* fork(host.useAll([], () => Effect.never, { timeout: "1 second" }))
+  const calling = yield* fork(host.useAll({}, () => Effect.never, { timeout: "1 second" }))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(calling))).toMatchObject({ _tag: "LeaseTimeout", timeout: 1000 })
 }))

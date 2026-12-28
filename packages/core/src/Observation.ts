@@ -1,5 +1,6 @@
 // What snapshots, `inspect` and handles tell of the plugins (references/core behaviours 04, 13 and 14). Reads the registry; changes nothing.
 import { ActivationFailed, PluginRemoved } from "./Errors.js"
+import { present } from "./internal/present.js"
 import type * as Plugin from "./Plugin.js"
 import { incoming, interceptionsOf, isOver, isParked, nameOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { childrenOf, fateOf, isInstalled, missing, resolve, type Registry } from "./Resolver.js"
@@ -11,7 +12,7 @@ const providerIds = (registry: Registry, { def, realm }: Registration, captured?
   const owners = new Map<Provider["owner"] | Registration, ProviderId>()
   for (const { key } of def.requires) {
     // All are there: a build that waits for its place goes back to `waiting` when one leaves.
-    const { owner } = (captured ? captured.get(key) : resolve(registry, realm, key))!
+    const { owner } = present(captured ? captured.get(key) : resolve(registry, realm, key), `the provider of ${key}`)
     if (owner === "base") owners.set(owner, owner)
     else owners.set(owner.registration, { ...nameOf(owner.registration), activation: owner.running.number })
   }

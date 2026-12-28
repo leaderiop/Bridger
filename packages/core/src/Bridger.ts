@@ -1,5 +1,5 @@
 // How a host comes into existence (references/core behaviour 02).
-import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, type Scope } from "effect"
+import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, Struct, type Scope } from "effect"
 import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
@@ -68,7 +68,8 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" | "onClose" | "attribution" | "auditMessage">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
+type Limits = Required<Omit<BridgerOptions, "base" | "config" | "onClose" | "attribution" | "auditMessage">>
+const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
@@ -86,10 +87,8 @@ const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" 
 
 /** A misconfigured host is a programming error: it dies, and is never clamped to something nobody asked for. */
 const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => {
-  for (const [name, [accepts, domain]] of Object.entries(DOMAINS)) {
-    const value = options[name as keyof typeof DOMAINS]
-    if (value !== undefined && !accepts(value)) return Effect.die(new Error(`BridgerOptions.${name} must be ${domain}`))
-  }
+  const isWrong = <K extends keyof Limits>(name: K, { [name]: value }: Partial<Limits>) => value !== undefined && !DOMAINS[name][0](value)
+  for (const name of Struct.keys(DOMAINS)) if (isWrong(name, options)) return Effect.die(new Error(`BridgerOptions.${name} must be ${DOMAINS[name][1]}`))
   // A misspelt name would switch the control off without a word.
   const unknown = options.attribution?.requireReason?.find((name) => !Mutation.literals.includes(name))
   if (unknown !== undefined) return Effect.die(new Error(`BridgerOptions.attribution.requireReason names ${JSON.stringify(unknown)}, which is not an operation`))

@@ -3,7 +3,10 @@ import type { OperationContext } from "./Attribution.js"
 import type { CleanupError, Conflict, HostClosed, InstallError, LeaseRevoked, LeaseTimeout, UnknownPlugin, WouldDeadlock } from "./Errors.js"
 import type { InstallOptions, PluginHandle } from "./Handle.js"
 import type { PluginRef } from "./Snapshot.js"
-import { Context, Effect, Layer, type Cause, type Duration, type Option, type Schedule, type Schema, type Scope, type Stream } from "effect"
+import type { NamedKeys, ServicesOf } from "./internal/servicesOf.js"
+import { Brand, Context, Effect, Layer, type Cause, type Duration, type Option, type Schedule, type Schema, type Scope, type Stream } from "effect"
+
+export type { NamedKeys, ServicesOf }
 
 export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 
@@ -20,8 +23,6 @@ export interface BackgroundOptions {
   /** One schedule for all restarts of this activation. Default: five, after 1, 2, 4, 8 and 16 seconds. */
   readonly restart?: Schedule.Schedule<unknown, unknown>
 }
-/** The services of `keys`, in their order. */
-export type ServicesOf<K extends Keys> = { readonly [I in keyof K]: K[I] extends Context.Key<infer _, infer S> ? S : never }
 export interface WhenAvailableOptions {
   /** What `inspect` calls it. Default: "whenAvailable#1", and so on. */
   readonly name?: string
@@ -35,7 +36,7 @@ export interface RuntimeShape {
   /**
    * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
    * before the plugin's resources close. Each run has a scope of its own. Use this rather than `Effect.forkScoped`, whose failures nobody sees.
-   * `effect`, like the `run` of `whenAvailable`, outlives whoever starts it and sees none of their services: provide it with
+   * `effect`, like what `run` of `whenAvailable` returns, outlives whoever starts it and sees none of their services: provide it with
    * what it needs, such as a service taken from the build. The same goes for a `Context.Reference` that is not Effect's own,
    * which the compiler does not ask for.
    */
@@ -48,11 +49,11 @@ export interface RuntimeShape {
    */
   readonly useOptional: <I, S, A, E, R>(key: Context.Key<I, S>, run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
   /**
-   * Runs `run` whenever all of `keys`, services of `optional`, are there. What it acquires, such as a listener, stays when
+   * Runs `run` with the services of `keys`, all of `optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
    * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`.
    */
-  readonly whenAvailable: <const K extends Keys, A, E>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
+  readonly whenAvailable: <const K extends NamedKeys, A, E>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
@@ -78,9 +79,8 @@ export interface ConfigShape<C> {
   /** The current value first, then every change, latest-wins. */
   readonly changes: Stream.Stream<C>
 }
-const configKey = Context.Service<Config<unknown>, ConfigShape<unknown>>("@bridger/core/Plugin.Config")
 /** `yield* Plugin.Config<C>()` in a build. `define` refuses a `C` that is not the decoded type of `config`. */
-export const Config = <C>() => configKey as unknown as Context.Key<Config<C>, ConfigShape<C>>
+export const Config = <C>(): Context.Key<Config<C>, ConfigShape<C>> => Context.Service<Config<C>, ConfigShape<C>>("@bridger/core/Plugin.Config")
 
 export interface Meta {
   readonly version?: string
@@ -121,14 +121,14 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>>>
 }
 
-declare const PluginTypeId: unique symbol
-interface Brand { readonly [PluginTypeId]: typeof PluginTypeId }
+interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
+const defined = Brand.nominal<Defined>()({})
 
 /** A definition that went through `define`. The brand exists in the types only. */
-export type Plugin<Requires extends Keys, Provides extends Keys, E, C> = PluginDefinition<Requires, Provides, E, C> & Brand
+export type Plugin<Requires extends Keys, Provides extends Keys, E, C> = PluginDefinition<Requires, Provides, E, C> & Defined
 
 /** Any defined plugin, whatever its type arguments: what lists and loaders hold. */
-export interface Any extends Brand {
+export interface Any extends Defined {
   readonly id: string
   readonly requires: Keys
   readonly provides: Keys
@@ -150,7 +150,7 @@ export interface Any extends Brand {
  */
 export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void>(
   definition: PluginDefinition<Requires, Provides, E, C>
-): Plugin<Requires, Provides, E, NoInfer<C>> => definition as Plugin<Requires, Provides, E, NoInfer<C>> // NoInfer: inside `install(...)`, C comes from `config` alone
+): Plugin<Requires, Provides, E, NoInfer<C>> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext
@@ -159,7 +159,10 @@ export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R
  * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
  * disable and enable them by. `awaitActive` of its handle waits for every member, and fails with the first that has failed.
  */
-export const group = (id: string, members: ReadonlyArray<Any>): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed, void> => ({
-  ...define({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(members, (member) => install(member), { discard: true }))) }),
-  group: true
-}) as never
+export const group = (id: string, members: ReadonlyArray<Any>): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed, void> => {
+  const grouped: Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed, void> & { readonly group: true } = {
+    ...define({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(members, (member) => install(member), { discard: true }))) }),
+    group: true
+  }
+  return grouped
+}

@@ -22,8 +22,8 @@ it.effect("BEH-BR-145, 147: one definition runs once in each realm that isolates
   }
   yield* host.awaitIdle()
   expect(yield* host.use(B, value, { realm: "one" })).toBe("repo on one")
-  expect(yield* host.useAll([A, B], value, { realm: "two" })).toEqual(["two", "repo on two"])
-  expect(yield* Effect.scoped(host.lease([A], { realm: "two" }))).toEqual(["two"])
+  expect(yield* host.useAll({ A, B }, value, { realm: "two" })).toEqual({ A: "two", B: "repo on two" })
+  expect(yield* Effect.scoped(host.lease({ A }, { realm: "two" }))).toEqual({ A: "two" })
   // Nothing leaks out of a realm that isolates it.
   expect(failureOf(yield* Effect.exit(host.use(A, value)))).toEqual(new ServiceUnavailable({ serviceId: A.key }))
   expect(failureOf(yield* Effect.exit(host.install(named("db", "again"), { realm: "one" })))).toMatchObject({ _tag: "DuplicatePlugin", id: "db", realm: "one" })
@@ -95,8 +95,8 @@ it.effect("BEH-BR-147: a realm that is not defined is a mistake of the caller, a
   // Before what is wrong with the definition.
   expect(failureOf(yield* Effect.exit(host.install(service(" ", B, []), { realm })))).toEqual(unknown)
   expect(failureOf(yield* Effect.exit(host.use(A, run, { realm })))).toEqual(unknown)
-  expect(failureOf(yield* Effect.exit(host.useAll([A], run, { realm })))).toEqual(unknown)
-  expect(failureOf(yield* Effect.exit(Effect.scoped(host.lease([A], { realm }))))).toEqual(unknown)
+  expect(failureOf(yield* Effect.exit(host.useAll({ A }, run, { realm })))).toEqual(unknown)
+  expect(failureOf(yield* Effect.exit(Effect.scoped(host.lease({ A }, { realm }))))).toEqual(unknown)
   expect(failureOf(yield* Effect.exit(host.replace(service("b", B, []), { realm })))).toMatchObject({ _tag: "UnknownPlugin", id: "b", realm })
   expect([ran, (yield* host.snapshot).revision]).toEqual([false, revision])
   yield* close

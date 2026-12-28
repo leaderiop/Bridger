@@ -306,7 +306,7 @@ it.effect("BEH-BR-090: an ignored failure is logged and changes nothing", () => 
 it.effect("BEH-BR-086, 090: a lease that the host takes back is a failure of the work that held it", () => Effect.gen(function* () {
   for (const [onFailure, state, restarts] of [["fail-plugin", "failed", 0], ["restart", "active", 1], ["ignore", "active", 0]] as const) {
     const { host } = yield* installed([service("b", B, [])])
-    yield* host.install(working(({ background }) => background("reader", Effect.andThen(Effect.ignore(host.lease([B])), Effect.never), { onFailure })))
+    yield* host.install(working(({ background }) => background("reader", Effect.andThen(Effect.ignore(host.lease({ B })), Effect.never), { onFailure })))
     yield* host.awaitIdle()
     yield* settle
     expect((yield* host.inspect("b")).leases).toBe(1)
@@ -340,7 +340,7 @@ it.effect.each(["background", "whenAvailable"] as const)("BEH-BR-083, 088: %s th
   class Starter extends Context.Service<Starter, { readonly start: (work: Effect.Effect<void>) => Effect.Effect<void> }>()("test/Starter") {}
   const starts = Plugin.define({ id: "starts", requires: [], provides: [Starter], optional: [B], build: Layer.effect(Starter, Effect.gen(function* () {
     const { background, whenAvailable } = yield* Plugin.Runtime, scope = yield* Effect.scope
-    return { start: (work) => Scope.provide(how === "background" ? background("later", work) : whenAvailable([B], () => work), scope) }
+    return { start: (work) => Scope.provide(how === "background" ? background("later", work) : whenAvailable({ B }, () => work), scope) }
   })) })
   const { host } = yield* installed([service("a", A, []), service("b", B, []), service("c", C, []), starts])
   const own = how === "background" ? [] : ["b"], held: Array<ReadonlyArray<string>> = [], restarted: Array<unknown> = []
@@ -357,7 +357,7 @@ it.effect.each(["background", "whenAvailable"] as const)("BEH-BR-083, 088: %s th
   })
   yield* start
   // The lease is on the fiber that calls `use`, whose callback runs in another.
-  yield* Effect.scoped(Effect.andThen(host.lease([A, C]), start))
+  yield* Effect.scoped(Effect.andThen(host.lease({ A, C }), start))
   yield* start
   expect(held).toEqual([own, ["a", ...own, "c"], own])
   expect(restarted).toMatchObject([undefined, { _tag: "WouldDeadlock", id: "a" }, undefined])

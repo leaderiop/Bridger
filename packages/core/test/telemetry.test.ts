@@ -70,10 +70,10 @@ it.effect("BEH-BR-117: counts transitions, builds and drain limits, and times le
 
 it.effect("BEH-BR-117: a scoped lease is timed once, up to when it is given back or taken back", () => measured((read) => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  yield* Effect.scoped(Effect.andThen(host.lease([A]), TestClock.adjust("2 seconds")))
+  yield* Effect.scoped(Effect.andThen(host.lease({ A }), TestClock.adjust("2 seconds")))
   expect(yield* read).toMatchObject({ "bridger.lease.duration": [1, 2000] })
   const scope = yield* Scope.make()
-  yield* Effect.forkChild(Effect.andThen(Scope.provide(host.lease([A]), scope), Effect.never))
+  yield* Effect.forkChild(Effect.andThen(Scope.provide(host.lease({ A }), scope), Effect.never))
   yield* settle
   const removing = yield* Effect.forkChild(host.remove("a", { drain: "3 seconds", force: true }))
   yield* settle
@@ -109,7 +109,7 @@ it.effect("BEH-BR-116: builds, stops and leases are spans under the call that be
     yield* host.awaitIdle()
     yield* settle
     yield* Effect.withSpan(host.use(A, () => Effect.withSpan(Effect.void, "work")), "request")
-    yield* Effect.scoped(host.lease([A, B]))
+    yield* Effect.scoped(host.lease({ A, B }))
     yield* Effect.withSpan(host.remove("a"), "undo")
     yield* host.remove("own")
     expect(paths()).toEqual([

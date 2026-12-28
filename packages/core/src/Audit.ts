@@ -118,7 +118,7 @@ export const verifyAuditSequence = (records: Iterable<AuditRecord>): {
   const each = Array.from(hosts, ([hostId, { ids }]) => ({ hostId, ids, sorted: [...ids.keys()].sort((a, b) => a - b) }))
   return {
     gaps: each.flatMap(({ hostId, sorted }) => sorted.flatMap((before, i) => { const after = sorted[i - 1] ?? 0; return before > after + 1 ? [{ hostId, after, before }] : [] })),
-    duplicates: each.flatMap(({ hostId, ids, sorted }) => sorted.flatMap((auditSeq) => { const recordIds = ids.get(auditSeq)!; return recordIds.length > 1 ? [{ hostId, auditSeq, recordIds }] : [] })),
+    duplicates: each.flatMap(({ hostId, ids }) => Array.from(ids).sort(([a], [b]) => a - b).flatMap(([auditSeq, recordIds]) => recordIds.length > 1 ? [{ hostId, auditSeq, recordIds }] : [])),
     outOfOrder
   }
 }

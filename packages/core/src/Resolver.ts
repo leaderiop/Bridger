@@ -5,6 +5,7 @@ import { DependencyCycle, DuplicatePlugin, DuplicateProvider, InvalidDefinition,
 import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
 import { DEFAULT, keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
+import { present } from "./internal/present.js"
 import { driveOf, incoming, isOver, isParked, nameOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -30,12 +31,12 @@ const isBase = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(
 
 /** The active provider of a service for a plugin of `realm`. One that is still building does not count: its services are not published. */
 export const resolve = (registry: Registry, realm: Realm, serviceId: string): Provider | undefined => {
-  if (isBase(registry, realm, serviceId)) return { owner: "base", service: registry.base.mapUnsafe.get(serviceId) }
+  if (isBase(registry, realm, serviceId)) return { owner: "base", services: registry.base }
   for (const registration of registry.plugins.values()) {
     const { status } = registration
     if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue
     const key = registration.def.provides.find((k) => k.key === serviceId)
-    if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, service: status.services.mapUnsafe.get(serviceId) }
+    if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.services }
   }
   return undefined
 }
@@ -148,7 +149,7 @@ export const fateOf = ({ life }: Registry, { parent }: Registration): Fate => {
   if (parent.bond.state === "leaving") return { kind: "removed", by: parent.bond.by, drive: parent.bond.drive }
   if (!isOver(parent)) return { kind: "stays" }
   // Always there: a run waits for its children before it ends (`alongside`), so a parent at rest has none.
-  return { kind: "parent-ends", drive: driveOf(parent.registration)! }
+  return { kind: "parent-ends", drive: present(driveOf(parent.registration), "what a parent goes under") }
 }
 /** It goes whatever is asked of it, as its parent ends or removes it: its parked stop can only go on. */
 export const isParkedForGood = (registry: Registry, r: Registration) => isParked(r.status) && isGoing(fateOf(registry, r))

@@ -28,8 +28,8 @@ class Db extends Context.Service<Db, { readonly query: () => number }>()("types/
 class Log extends Context.Service<Log, string>()("types/Log") {}
 declare const effectOf: <A, E, R>(effect: Effect.Effect<A, E, R>) => { readonly a: A; readonly e: E; readonly r: R }
 
-test("a callback gets the services in the order of its keys, and keeps its own result, errors and requirements", () => {
-  const call = effectOf(host.useAll([Db, Log], ([db, log]) => {
+test("a callback gets the services under the names of their keys, and keeps its own result, errors and requirements", () => {
+  const call = effectOf(host.useAll({ db: Db, log: Log }, ({ db, log }) => {
     expect(db).type.toBe<{ readonly query: () => number }>()
     expect(log).type.toBe<string>()
     return Effect.andThen(Log, Effect.fail("mine" as const))
@@ -37,12 +37,13 @@ test("a callback gets the services in the order of its keys, and keeps its own r
   expect(call.a).type.toBe<never>()
   expect(call.e).type.toBe<"mine" | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout>()
   expect(call.r).type.toBe<Log>()
+  expect(host.useAll).type.not.toBeCallableWith({ db: 1 }, () => Effect.void)
   expect(effectOf(host.use(Db, (db) => Effect.succeed(db.query()))).a).type.toBe<number>()
 })
 
 test("a scoped lease needs a scope and cannot time out; a removal says all that can stop it", () => {
-  const lease = effectOf(host.lease([Log, Db]))
-  expect(lease.a).type.toBe<readonly [string, { readonly query: () => number }]>()
+  const lease = effectOf(host.lease({ log: Log, db: Db }))
+  expect(lease.a).type.toBe<{ readonly log: string; readonly db: { readonly query: () => number } }>()
   expect(lease.e).type.toBe<ServiceUnavailable | UnknownRealm>()
   expect(lease.r).type.toBe<Scope.Scope>()
   expect(effectOf(host.remove("a")).e).type.toBe<Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
