@@ -121,6 +121,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.24 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-036 (CCR-BR-036)
 - 0.23 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-031 to CCR-BR-035 (Low) (CCR-BR-035)
 - 0.22 (2026-11-10): Core seams: the prototype passes of files 26–34 are noted in place of "no seam is prototyped" (audit round 2, Low) (CCR-BR-034)
 - 0.21 (2026-11-09): P6: the companion Draft is linked, re-baselined (CCR-GX-002) and adopts `@bridger/audit-chain` for sealing; its exit criterion no longer waits for a restore (gap G35 closed) (CCR-BR-031)
@@ -401,6 +402,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.12 (2026-11-10): BEH-BR-108 the wait for a running `reconcile`'s parent record applies only when an `AuditSink` is wired (C3); BEH-BR-108 and BEH-BR-110 a record lost in the close flush, and the shutdown's terminal record, are signalled by the error log and `Host.controls().auditPosition`, not by `CloseReport.auditDegraded`, which is produced before them (C5); BEH-BR-105 `WouldDeadlock` carries `realm` (C1) (CCR-BR-036)
 - 0.11 (2026-11-10): BEH-BR-105 `shutdown`'s `WouldDeadlock` read from `CurrentTransition` only, after attribution and before the `requested` record (H1); BEH-BR-108 shutdown waits, bounded, for the parent terminal record of an in-flight `reconcile` before its report and terminal record, Settled note (C14); BEH-BR-109 a refused `shutdown` joins nothing (H1); BEH-BR-110 the union includes `WouldDeadlock` (H2) (CCR-BR-035)
 - 0.10 (2026-11-10): BEH-BR-105 `shutdown` from a build, `load` or finalizer fiber of a plugin fails at once with `WouldDeadlock` and begins nothing; the Settled note limited to lease callbacks (C6) (CCR-BR-034)

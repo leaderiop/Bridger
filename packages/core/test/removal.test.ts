@@ -597,6 +597,28 @@ it.effect("BEH-BR-086: a lease on two plugins is taken back once, and a callback
   expect(seen.map(brief).filter((e) => e.startsWith("lease"))).toEqual(["lease-revoked a 1"])
 }))
 
+it.effect("INV-BR-006, BEH-BR-074: the stop after an aborted one waits for the leases granted in between", () => Effect.gen(function* () {
+  const log: Array<string> = []
+  const { host } = yield* installed([service("a", A, [], log)]), first = yield* Deferred.make<void>(), second = yield* Deferred.make<void>()
+  const using = yield* holding(host, A, first)
+  yield* settle
+  const removing = yield* Effect.forkChild(Effect.flip(host.remove("a", { drain: "1 second" })))
+  yield* settle
+  yield* TestClock.adjust("1 second")
+  expect(yield* Fiber.join(removing)).toMatchObject({ _tag: "DrainTimeout" })
+  yield* host.abort("a")
+  yield* Deferred.succeed(first, undefined)
+  yield* Fiber.join(using)
+  yield* holding(host, A, second)
+  yield* settle
+  const again = yield* Effect.forkChild(host.remove("a"))
+  yield* settle
+  expect(log).toEqual([])
+  yield* Deferred.succeed(second, undefined)
+  yield* Fiber.join(again)
+  expect(log).toEqual(["a closed"])
+}))
+
 // ---- all of it at once
 /** Small, seeded and repeatable: a failure names its seed. */
 const random = (seed: number) => (below: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % below }
@@ -653,6 +675,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const early = pick(4) === 0
     if (early) { yield* TestClock.adjust(pick(2000)); yield* settle }
     else { for (let i = 0; i < 60 && all.pollUnsafe() === undefined; i++) { yield* TestClock.adjust(500); yield* settle } expect(all.pollUnsafe(), `seed ${seed}: a call never ended`).toBeDefined() }
+    const reported = pick(2) === 0 ? yield* Effect.forkChild(host.shutdown({ timeout: pick(1500) })) : undefined
     const closing = yield* Effect.forkChild(close)
     for (let i = 0; i < 60 && (closing.pollUnsafe() === undefined || all.pollUnsafe() === undefined); i++) { yield* TestClock.adjust(500); yield* settle }
     expect([closing.pollUnsafe() !== undefined, all.pollUnsafe() !== undefined], `seed ${seed}: the host never closed`).toEqual([true, true])
@@ -663,8 +686,11 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
       else if (e.type === "plugin-removed") delete folded[e.plugin.id]
       else if (e.type === "state-changed") { if (folded[e.plugin.id] !== e.from) wrong.push(`${e.plugin.id} left ${e.from} while ${folded[e.plugin.id]}`); folded[e.plugin.id] = e.to }
     }
-    // Only a leak outlives the host.
-    const left = (yield* host.snapshot).plugins
+    // Only a leak outlives the host, and the report names it.
+    const left = (yield* host.snapshot).plugins, report = yield* host.shutdown()
+    if (reported && (yield* Fiber.join(reported)) !== report) wrong.push("two reports")
+    expect([seed, report.failed.filter((x) => x.cause === "cleanup").map((x) => x.id)]).toEqual([seed, left.map((p) => p.id)])
+    for (const { id } of report.stopped) if (left.some((p) => p.id === id)) wrong.push(`${id} is reported as stopped and as a leak`)
     for (const p of left) if (p.state !== "failed" || p.failure.phase !== "cleanup") wrong.push(`${p.id} is left ${p.state}`)
     expect({ seed, wrong, open, users, folded }).toEqual({ seed, wrong: [], open: [0, 0, 0, 0], users: [0, 0, 0, 0], folded: states({ ...yield* host.snapshot, plugins: left }) })
   }

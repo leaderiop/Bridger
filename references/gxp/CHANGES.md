@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.11 (2026-11-11): CCR-GX-011 registered (round 8 findings of the specification audit of 2026-11-11, GxP side: G1, G2, PL4–PL8); CCR-GX-009 and CCR-GX-010 limit "only" to the close-flush log (PL8); coupling answer to core CCR-BR-040 and audit-chain CCR-AC-010, core interface map re-pinned (CCR-GX-011)
 - 0.10 (2026-11-11): CCR-GX-010 registered (round 7 findings of the specification audit of 2026-11-11, GxP side: G1, G2, PL17–PL19, PL21, PL23); coupling answer to core CCR-BR-039 (`HostControlsData` encoding, `cold` part of the operation) and audit-chain CCR-AC-009 (CCR-GX-010)
 - 0.9 (2026-11-11): CCR-GX-009 registered (round 6 findings of the specification audit of 2026-11-11, GxP side); coupling answer to core CCR-BR-038 (`HostControlsData`) and audit-chain CCR-AC-008 (CCR-GX-009)
 - 0.8 (2026-11-11): CCR-GX-008 registered (round 5 findings of the specification audit of 2026-11-11, GxP side); coupling answer to core CCR-BR-037, core interface map re-pinned (CCR-GX-008)

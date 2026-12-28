@@ -26,7 +26,11 @@ export interface Leases {
 
 const release = (lease: Lease) => {
   for (const activation of lease.on.keys())
-    if (activation.leases.delete(lease) && activation.leases.size === 0 && activation.drained) Deferred.doneUnsafe(activation.drained, Effect.void)
+    if (activation.leases.delete(lease) && activation.leases.size === 0 && activation.drained) {
+      Deferred.doneUnsafe(activation.drained, Effect.void)
+      // The stop that waited may have been aborted: the next one must wait for the leases granted since.
+      delete activation.drained
+    }
 }
 
 /** Only for an activation that is stopping: it admits no new lease, so once there is none there will be none. */
