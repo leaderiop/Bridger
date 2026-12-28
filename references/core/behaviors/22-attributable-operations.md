@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.16 (2026-11-11): BEH-BR-190 a sub-scope close gives the child's mount record as cause to the `system-stop` records of the child's dependents too (SPEC-AUDIT-07 residual of round 6); BEH-BR-185 a companion may attribute to `Actor.system` an end the host caused by stopping its plugin or closing a layer it built (PL1); BEH-BR-190 `unmount-requested` is written only when the unmount begins or takes over the child's removal, never for a refused or joining unmount (C5); step-4b row names the order BEH-BR-072, BEH-BR-073, BEH-BR-071 of 28 (CL4); system-record list: `handoff` also for a handoff skipped by `cold: true` (CL5) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.15 (2026-11-11): BEH-BR-186 `ReplaceOptions` copy names `cold` (H9); BEH-BR-187 and BEH-BR-192 the lost reconcile parent record's log is the fourth `correlationId` exception (C4); BEH-BR-188 step 4b's "able to start" decided by the cell of BEH-BR-071 or BEH-BR-072 (C9), `select` receives `form` (G3) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.16 (2026-11-11): BEH-BR-190 a sub-scope close gives the child's mount record as cause to the `system-stop` records of the child's dependents too (SPEC-AUDIT-07 residual of round 6); BEH-BR-185 a companion may attribute to `Actor.system` an end the host caused by stopping its plugin or closing a layer it built (PL1); BEH-BR-190 `unmount-requested` is written only when the unmount begins or takes over the child's removal, never for a refused or joining unmount (C5); step-4b row names the order BEH-BR-072, BEH-BR-073, BEH-BR-071 of 28 (CL4); system-record list: `handoff` also for a handoff skipped by `cold: true` (CL5) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -43,7 +43,11 @@ BEH-BR-185–192 and uses all eight.
 > makes a deployment compliant with any regulation; core provides hooks that
 > *support* the consumer's controls.
 
-Planned source: `packages/core/src/Attribution.ts` *(Planned)*. The record
+Source: `packages/core/src/Attribution.ts` and `packages/core/src/Host.ts`,
+which implement BEH-BR-185 (without `annotations` and `Actor.narrow`), 186,
+187, 189 and 191 for the operations that exist, and steps 1, 2, 4 and 7 of
+BEH-BR-188. There is no gate and no sink yet, so the actor and the reason are
+checked and go nowhere, and nothing is recorded. The record
 written for each step is in [23 — Audit Sink and Record](./23-audit-sink-and-record.md),
 time and identifiers in [24 — Time, Identifiers and Sequence](./24-time-ids-and-sequence.md),
 and the gate in [25 — Operation Gate](./25-operation-gate.md).
@@ -77,7 +81,7 @@ interface OperationContext {
 
 type Operation =
   | "install" | "remove" | "replace" | "retry" | "reconfigure" | "restart"
-  | "disable" | "enable" | "reconcile" | "defineRealm" | "retireRealm" | "shutdown"
+  | "disable" | "enable" | "abort" | "retryCleanup" | "reconcile" | "defineRealm" | "retireRealm" | "shutdown"
   | "acknowledgeAuditDegraded"
 
 type SystemTransition =
@@ -185,6 +189,8 @@ interface ReplaceOptions extends RemoveOptions    { /* realm, cold */ }
 // disable(ref, options?: RemoveOptions)              G
 // retry(ref, options?: OperationOptions)             G    (new OperationOptions parameter)
 // enable(ref, options?: OperationOptions)            G    (new OperationOptions parameter)
+// abort(ref, options?: OperationOptions)             G    (08 — Operation Legality)
+// retryCleanup(ref, options?: OperationOptions)      G    (08 — Operation Legality)
 // reconfigure(ref, config?, options?: OperationOptions & HandoffCallOptions)
 //                                                    G    (new OperationOptions parameter)
 // defineRealm(id, options, operation?: OperationOptions)
@@ -206,7 +212,7 @@ interface PluginHandle {
 ```
 
 ```
-REQUIREMENT: Every mutating operation — the thirteen values of `Operation`,
+REQUIREMENT: Every mutating operation — the fifteen values of `Operation`,
              including `PluginHandle.remove` and `PluginHandle.restart` —
              MUST accept an `OperationContext` through its options, and its
              error union MUST include `Unattributed`, `ReasonRequired`,
@@ -230,7 +236,7 @@ REQUIREMENT: Read-only operations — `snapshot`, `changes`, `events`,
 
 ```
 REQUIREMENT: `Host.wake` is a class of its own: it is not one of the
-             thirteen mutating operations and not read-only. It MUST NOT
+             fifteen mutating operations and not read-only. It MUST NOT
              take an `OperationContext` (its options carry only `realm` and
              an optional `correlationId`), MUST NOT be attributed or gated,
              and writes no record of its own; each plugin it moves out of
@@ -381,6 +387,31 @@ the opposite of the principal (28, BEH-BR-258), which names the code's
 owner. (3) A correlation stays out of the diagnostic channels, like the rest
 of the attribution, so that the event feed is not mistaken for a trail. This
 closes URS gap G58.
+
+```
+REQUIREMENT: A build that waited for its turn (05 — Activation) MUST see the
+             `correlationId` of the change that let it begin, not of the one
+             that made room for it. Once a build has ended whose plugin has
+             to go (05 — Activation, BEH-BR-039), closing it and all that
+             follows MUST be part of the change that wants it gone: the
+             operation on the plugin, the stop of its provider, or the
+             shutdown (CCR-BR-056).
+```
+
+```
+REQUIREMENT: A finalizer MUST see the `correlationId` of the stop that runs
+             it, not of the build that registered it, although Effect hands
+             it the context of that build. What an activation leaves running
+             after its build MUST find `CurrentCorrelation` unset
+             (CCR-BR-056).
+```
+
+**Settled here (CCR-BR-056).** (1) A runtime failure is part of the request
+in which the plugin found out, when it calls `reportFailure` while it serves
+one, and otherwise gets a `correlationId` of its own (23 — Audit Sink and
+Record, BEH-BR-199); so does the shutdown at the end of the host scope. The
+stops that follow share it. (2) `CurrentCorrelation` applies the replacement
+of lone surrogates of BEH-BR-185 when it is set.
 
 Resetting `CurrentActor` inside plugin code is the rule that keeps identity
 from leaking. Without it, a plugin activated by an operator's `install` would
@@ -856,6 +887,13 @@ REQUIREMENT: `acknowledgeAuditDegraded` MUST require a non-blank `reason` and
 REQUIREMENT: The defaults MUST change nothing: with `require: false` and an
              empty `requireReason`, no call made with a well-formed context,
              or with none, fails at step 2.
+```
+
+```
+REQUIREMENT: Construction MUST refuse a `requireReason` that names anything
+             but an `Operation`, as BEH-BR-011 refuses an option outside its
+             domain: a misspelt name would switch the control off unnoticed
+             (CCR-BR-056).
 ```
 
 ```

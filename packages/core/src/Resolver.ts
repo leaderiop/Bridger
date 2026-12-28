@@ -29,6 +29,7 @@ export interface Drive {
   /** Then: take the leases back, or give up and park what has not stopped. */
   readonly force: boolean
   readonly over: Deferred.Deferred<void, OperationError>
+  readonly correlationId: string
   /** Its outcome is decided; `over` follows once a snapshot shows it. */
   settled: boolean
 }
@@ -110,8 +111,8 @@ export interface Stopping {
 
 export type Status =
   | { readonly state: "waiting" }
-  /** `running` is absent while the build is queued. */
-  | { readonly state: "starting"; readonly activation: number; readonly running?: Activation }
+  /** `running` is absent while the build is queued; `origin` is the context of the change that made it start, not of the one that frees its place. */
+  | { readonly state: "starting"; readonly activation: number; readonly running?: Activation; origin?: Context.Context<never> }
   | { readonly state: "active"; readonly running: Activation; readonly services: Context.Context<never> }
   | Stopping
   | { readonly state: "failed"; readonly failure: Failure; readonly leaks: ReadonlyArray<Leak> }
@@ -124,6 +125,8 @@ export interface Registration {
   fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }
   status: Status
   lastBuildMs?: number
+  /** Of the build or close that runs now. */
+  correlation?: string | undefined
   /** The operation in flight on this plugin, also while it is parked. */
   pending?: Flight
   /** Set while the finalizers of a failed cleanup run again; done when that is over. Every other operation waits for it. */

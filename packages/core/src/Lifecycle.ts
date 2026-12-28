@@ -1,5 +1,6 @@
 // The two steps that run plugin code: building an activation and closing it (references/core behaviours 05 and 06).
 import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
+import { correlatedBy, CurrentCorrelation } from "./Attribution.js"
 import { closedContext } from "./internal/closedContext.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
@@ -131,7 +132,13 @@ export const build = (
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
   return services
-}).pipe(asStepOf(registration.def.id), traced("build", registration.def.id, running.number), Effect.exit)
+}).pipe(correlatedBy(() => Option.fromUndefinedOr(registration.correlation)), asStepOf(registration.def.id), traced("build", registration.def.id, running.number), Effect.exit)
+
+/** Runs a build or a close of `r`, which tells the plugin's code meanwhile what it is part of. What the plugin leaves running afterwards is part of nothing. */
+export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Effect<A> => Effect.flatMap(CurrentCorrelation.get, (id) => {
+  r.correlation = Option.getOrUndefined(id)
+  return Effect.ensuring(step, Effect.sync(() => { r.correlation = undefined }))
+})
 
 /** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */
 const finalize = (id: string, finalizers: Effect.Effect<void>, limit: Duration.Input | "forever") => Effect.gen(function* () {

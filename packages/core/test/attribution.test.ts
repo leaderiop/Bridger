@@ -1,0 +1,270 @@
+// Who asks for a change, why, and as part of what (references/core behaviour 22, BEH-BR-185 to 192).
+import { expect, it } from "@effect/vitest"
+import { Cause, Deferred, Effect, Fiber, Layer, Option, Stream, Tracer } from "effect"
+import { TestClock } from "effect/testing"
+import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
+import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle } from "./support.js"
+
+const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
+const by = (actor: Actor, reason?: string): OperationOptions => ({ context: { actor, ...(reason !== undefined && { reason }) } })
+const correlate = (correlationId: string): { readonly context: OperationContext } => ({ context: { actor: ann, correlationId } })
+/** Every call that changes something. None but `install`, `disable` and `shutdown` of an active "a" would; the rest are refused before that shows. */
+const calls = {
+  install: (host: Bridger.Host, options?: OperationOptions) => host.install(service("new", B, []), options),
+  remove: (host: Bridger.Host, options?: OperationOptions) => host.remove("a", options),
+  replace: (host: Bridger.Host, options?: OperationOptions) => host.replace(service("a", A, []), options),
+  reconfigure: (host: Bridger.Host, options?: OperationOptions) => host.reconfigure("a", undefined, options),
+  restart: (host: Bridger.Host, options?: OperationOptions) => host.restart("a", options),
+  disable: (host: Bridger.Host, options?: OperationOptions) => host.disable("a", options),
+  enable: (host: Bridger.Host, options?: OperationOptions) => host.enable("a", options),
+  retry: (host: Bridger.Host, options?: OperationOptions) => host.retry("a", options),
+  abort: (host: Bridger.Host, options?: OperationOptions) => host.abort("a", options),
+  retryCleanup: (host: Bridger.Host, options?: OperationOptions) => host.retryCleanup("a", options),
+  shutdown: (host: Bridger.Host, options?: OperationOptions) => host.shutdown(options)
+}
+const each = Object.entries(calls) as unknown as ReadonlyArray<readonly [keyof typeof calls, (host: Bridger.Host, options?: OperationOptions) => Effect.Effect<unknown, { readonly _tag: string }>]>
+const tagOf = (call: Effect.Effect<unknown, { readonly _tag: string }>) => Effect.map(Effect.exit(call), (exit) => (failureOf(exit) as { readonly _tag: string } | undefined)?._tag)
+
+it.effect("INV-BR-025, BEH-BR-186, 189: a call without the actor or the reason the host requires is refused and changes nothing", () => Effect.gen(function* () {
+  for (const [operation, call] of each) {
+    const options = { attribution: { require: true, requireReason: [operation] } }
+    const { host } = yield* operation === "install" ? closable(options) : Effect.provideService(installed([service("a", A, [])], options), CurrentActor, ann)
+    const before = yield* host.snapshot
+    for (const actor of [Actor.unattributed, Actor.system, { id: "bridger:me", kind: "user" } as const, { id: " ", kind: "user" } as const])
+      expect(yield* Effect.flip(call(host, by(actor, "because"))), `${operation} by ${actor.id}`).toMatchObject({ _tag: "Unattributed", operation })
+    expect(yield* Effect.flip(call(host))).toMatchObject({ _tag: "Unattributed", operation })
+    for (const reason of [undefined, "", " \n"]) expect(yield* Effect.flip(call(host, by(ann, reason)))).toMatchObject({ _tag: "ReasonRequired", operation })
+    expect(yield* host.snapshot).toBe(before)
+    expect(["Unattributed", "ReasonRequired"]).not.toContain(yield* tagOf(call(host, by(ann, "because"))))
+  }
+}))
+
+it.effect("BEH-BR-189: without a policy only an actor that cannot be recorded honestly is refused", () => Effect.gen(function* () {
+  for (const [operation, call] of each) {
+    const { host } = yield* installed([service("a", A, [])])
+    for (const actor of [Actor.system, { id: "bridger:me", kind: "user" } as const, { id: "", kind: "user" } as const])
+      expect(yield* Effect.flip(call(host, by(actor)))).toMatchObject({ _tag: "Unattributed", operation })
+    expect(yield* tagOf(call(host, by(Actor.unattributed)))).not.toBe("Unattributed")
+  }
+}))
+
+it.effect("BEH-BR-187: a context counts as a whole instead of the current actor, which a handle's operations read too", () => Effect.gen(function* () {
+  const { host } = yield* closable({ attribution: { require: true } })
+  const handle = yield* Effect.provideService(host.install(service("a", A, [])), CurrentActor, ann)
+  yield* Effect.provideService(host.awaitIdle(), CurrentActor, ann)
+  expect(yield* Effect.flip(Effect.provideService(handle.restart(by(Actor.unattributed)), CurrentActor, ann))).toMatchObject({ _tag: "Unattributed", operation: "restart" })
+  expect(yield* Effect.flip(handle.remove())).toMatchObject({ _tag: "Unattributed", operation: "remove" })
+  yield* handle.restart(by(ann))
+  yield* handle.remove(by(ann))
+}))
+
+it.effect("BEH-BR-188: a closed host says so first, and attribution comes before the plugin is looked up", () => Effect.gen(function* () {
+  const { close, host } = yield* closable({ attribution: { require: true } })
+  expect(yield* Effect.flip(host.remove("nobody"))).toMatchObject({ _tag: "Unattributed" })
+  expect(yield* Effect.flip(host.remove("nobody", by(ann)))).toMatchObject({ _tag: "UnknownPlugin" })
+  yield* close
+  expect(yield* Effect.flip(host.remove("nobody"))).toMatchObject({ _tag: "HostClosed" })
+}))
+
+it.effect("BEH-BR-108, 110, 189: the end of the scope needs nobody's name; a shutdown does, also one that would join, until there is a report", () => Effect.gen(function* () {
+  const options = { attribution: { require: true, requireReason: ["shutdown"] } } as const, log: Array<string> = []
+  const one = yield* closable(options)
+  yield* one.host.install(service("a", A, [], log), by(ann))
+  yield* one.host.awaitIdle()
+  yield* one.close
+  expect(log).toEqual(["a closed"])
+  const { host } = yield* closable(options)
+  yield* host.install(service("a", A, []), by(ann))
+  yield* host.awaitIdle()
+  yield* holding(host, A, yield* Deferred.make<void>())
+  yield* settle
+  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "1 second", ...by(ann, "maintenance") }))
+  yield* settle
+  expect(yield* Effect.flip(host.shutdown(by(ann)))).toMatchObject({ _tag: "ReasonRequired" })
+  yield* TestClock.adjust("1 second")
+  const report = yield* Fiber.join(closing)
+  expect(yield* host.shutdown()).toBe(report)
+}))
+
+it.effect("BEH-BR-011: a policy that names no operation is refused at construction", () => Effect.gen(function* () {
+  const exit = yield* Effect.exit(closable({ attribution: { requireReason: ["remove", "instal" as never] } }))
+  expect(String(failureOf(exit))).toContain(`BridgerOptions.attribution.requireReason names "instal"`)
+}))
+
+/** What the code of a plugin finds: who, and as part of what. */
+const probe = (seen: Array<string>, where: string) => Effect.gen(function* () {
+  const { id } = yield* CurrentActor
+  seen.push(`${where}: ${id === Actor.unattributed.id ? "nobody" : id}, ${Option.getOrElse(yield* CurrentCorrelation.get, () => "nothing")}`)
+})
+
+it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup see what they are part of, and what goes on afterwards is part of nothing", () => Effect.gen(function* () {
+  const seen: Array<string> = [], late = yield* Deferred.make<void>()
+  const watched = (name: string, key: typeof A, requires: Plugin.Keys): Plugin.Any => Plugin.define({ id: name, requires, provides: [key], build: Layer.effect(key, Effect.gen(function* () {
+    yield* probe(seen, `${name} builds`)
+    yield* Effect.addFinalizer(() => probe(seen, `${name} closes`))
+    return name
+  })) as never })
+  const a: Plugin.Any = Plugin.define({ id: "a", requires: [], provides: [A], health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe(seen, "a is checked") }, build: Layer.effect(A, Effect.gen(function* () {
+    yield* probe(seen, "a builds")
+    yield* Effect.addFinalizer(() => probe(seen, "a closes"))
+    yield* (yield* Plugin.Runtime).background("sync", probe(seen, "a works"))
+    yield* Effect.forkScoped(Effect.andThen(Deferred.await(late), probe(seen, "a goes on")))
+    return "a"
+  })) })
+  const { host } = yield* closable()
+  const next = () => Effect.andThen(settle, Effect.sync(() => seen.splice(0)))
+  yield* Effect.provideService(CurrentCorrelation.with("request-0")(host.install(watched("b", B as never, [A]))), CurrentActor, ann)
+  expect(yield* next()).toEqual([])
+  yield* host.install(a, correlate("request-1"))
+  expect(yield* next()).toEqual(["a builds: nobody, request-1", "a works: nobody, nothing", "b builds: nobody, request-1"])
+  yield* Deferred.succeed(late, undefined)
+  yield* TestClock.adjust("1 second")
+  expect(yield* next()).toEqual(["a goes on: nobody, nothing", "a is checked: nobody, nothing"])
+  yield* CurrentCorrelation.with("request-2")(host.restart("a"))
+  expect(yield* next()).toEqual(["b closes: nobody, request-2", "a closes: nobody, request-2", "a builds: nobody, request-2", "a goes on: nobody, nothing", "a works: nobody, nothing", "b builds: nobody, request-2"])
+  yield* Effect.provideService(CurrentCorrelation.with("request-3")(host.use(A, () => probe(seen, "a caller"))), CurrentActor, ann)
+  expect(yield* next()).toEqual(["a caller: u-1, request-3"])
+  yield* host.shutdown(correlate("request-4"))
+  expect(yield* next()).toEqual(["b closes: nobody, request-4", "a closes: nobody, request-4"])
+}))
+
+it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that is tried again", () => Effect.gen(function* () {
+  const seen: Array<string> = [], gate = yield* Deferred.make<void>()
+  let tries = 0
+  const plugin = (end: Effect.Effect<void, string>) => Plugin.define({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.andThen(probe(seen, "closes"), Effect.suspend(() => ++tries === 3 ? Effect.die("busy") : Effect.void)))
+    yield* end
+  })) })
+  const { host } = yield* closable()
+  yield* host.install(plugin(Effect.fail("no")), correlate("one"))
+  yield* host.awaitIdle()
+  yield* host.replace(plugin(Deferred.await(gate)), correlate("two"))
+  yield* settle
+  const removing = yield* Effect.forkChild(Effect.exit(host.disable("a", correlate("three"))))
+  yield* settle
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(removing)
+  yield* host.enable("a", correlate("four"))
+  yield* host.awaitIdle()
+  yield* Effect.exit(host.disable("a", correlate("five")))
+  yield* host.retryCleanup("a", correlate("six"))
+  yield* host.install(Plugin.define({ id: "b", requires: [], provides: [A], build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) as never }), correlate("seven"))
+  yield* host.awaitIdle()
+  expect((yield* host.inspect("b")).state).toBe("failed")
+  expect(seen).toEqual(["one", "three", "five", "six", "seven"].map((x) => `closes: nobody, ${x}`))
+}))
+
+it.effect("BEH-BR-187: what follows a build whose plugin has to go is part of the change that wants it gone", () => Effect.gen(function* () {
+  for (const fails of [false, true]) for (const [change, expected, requires = [A]] of [
+    [(host: Bridger.Host) => host.restart("a", correlate("late")), ["a closes: nobody, late", "a builds: nobody, late"]],
+    [(host: Bridger.Host) => host.remove("p", correlate("late")), ["a closes: nobody, late"]],
+    [(host: Bridger.Host) => host.shutdown(correlate("late")), ["a closes: nobody, late"]],
+    [(host: Bridger.Host) => host.shutdown(correlate("late")), ["a closes: nobody, late"], []]
+  ] as const) {
+    const seen: Array<string> = [], gate = yield* Deferred.make<void>()
+    const { host } = yield* installed([service("p", A, [])])
+    // Registers its finalizer in the activation's scope, which Effect does not close when the build fails.
+    const a: Plugin.Any = Plugin.define({ id: "a", requires, provides: fails ? [B] : [], build: Layer.effectDiscard(Effect.gen(function* () {
+      yield* probe(seen, "a builds")
+      yield* Effect.addFinalizer(() => probe(seen, "a closes"))
+      yield* Deferred.await(gate)
+    })) as never })
+    yield* host.install(a, correlate("early"))
+    yield* settle
+    const changing = yield* Effect.forkChild(Effect.exit(change(host)))
+    yield* settle
+    yield* Deferred.succeed(gate, undefined)
+    yield* Fiber.join(changing)
+    yield* settle
+    expect(seen.slice(0, 1 + expected.length)).toEqual(["a builds: nobody, early", ...expected])
+  }
+}))
+
+it.effect("BEH-BR-187: a build that had to wait for its turn belongs to its own request, not to the one that made room", () => {
+  const spans: Array<Tracer.Span> = []
+  return Effect.gen(function* () {
+    const seen: Array<string> = [], gate = yield* Deferred.make<void>(), { host } = yield* closable({ concurrency: 1 })
+    const slow = (name: string) => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(probe(seen, name), Deferred.await(gate))) })
+    yield* Effect.withSpan(host.install(slow("a"), correlate("first")), "first")
+    yield* Effect.withSpan(host.install(slow("b"), correlate("second")), "second")
+    yield* settle
+    expect(seen).toEqual(["a: nobody, first"])
+    yield* Deferred.succeed(gate, undefined)
+    yield* host.awaitIdle()
+    expect(seen).toEqual(["a: nobody, first", "b: nobody, second"])
+    expect(spans.filter((s) => s.name === "bridger.plugin.build").map((s) => Option.map(s.parent, (p) => p._tag === "Span" ? p.name : ""))).toEqual([Option.some("first"), Option.some("second")])
+  }).pipe(Effect.provideService(Tracer.Tracer, Tracer.make({ span: (options) => { const span = new Tracer.NativeSpan(options); spans.push(span); return span } })))
+})
+
+it.effect("BEH-BR-187: a runtime failure is part of the request that found out, and like the end of the scope of something new without one", () => Effect.gen(function* () {
+  const seen: Array<string> = []
+  let made = 0
+  const { close, host } = yield* closable().pipe(Effect.provideService(IdGenerator, { next: Effect.sync(() => `id-${++made}`) }))
+  let runtime!: Plugin.RuntimeShape
+  yield* host.install(Plugin.define({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    runtime = yield* Plugin.Runtime
+    yield* Effect.addFinalizer(() => probe(seen, "closes"))
+    // Begun while the build goes on, which it is not part of.
+    yield* runtime.background("sync", probe(seen, "works"))
+    yield* settle
+  })) }), correlate("one"))
+  yield* host.awaitIdle()
+  yield* CurrentCorrelation.with("request")(runtime.reportFailure(Cause.fail("lost")))
+  yield* settle
+  yield* host.retry("a", correlate("two"))
+  yield* host.awaitIdle()
+  yield* runtime.reportFailure(Cause.fail("lost"))
+  yield* settle
+  yield* host.retry("a", correlate("three"))
+  yield* host.awaitIdle()
+  yield* close
+  expect(seen.filter((x) => x.startsWith("closes"))).toEqual(["closes: nobody, request", "closes: nobody, id-2", "closes: nobody, id-3"])
+  expect(seen.filter((x) => x.startsWith("works"))).toEqual(Array(3).fill("works: nobody, nothing"))
+}))
+
+it.effect("BEH-BR-185, 187: every call has a correlation: the one given, the current one, or a new one", () => Effect.gen(function* () {
+  let made = 0
+  const { host } = yield* closable().pipe(Effect.provideService(IdGenerator, { next: Effect.sync(() => `id-${++made}`) }))
+  const seen: Array<string> = []
+  const own = (name: string) => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(probe(seen, name)) })
+  const install = (name: string, correlationId?: string) => host.install(own(name), correlationId === undefined ? {} : correlate(correlationId))
+  yield* CurrentCorrelation.with("current")(Effect.all([install("a", "given"), install("b"), install("c", "")]))
+  yield* install("d")
+  yield* CurrentCorrelation.with("current")(CurrentCorrelation.with("")(install("e")))
+  yield* install("f", "a\uD800b \u{1F600}")
+  yield* host.awaitIdle()
+  expect(seen.map((x) => x.split(", ")[1])).toEqual(["given", "current", "current", "id-2", "id-3", "a\uFFFDb \u{1F600}"])
+}))
+
+it.effect("BEH-BR-191: a plugin that changes the host answers for it itself, as part of the request that built it", () => Effect.gen(function* () {
+  const seen: Array<string> = [], refused: Array<unknown> = [], { host } = yield* closable({ attribution: { require: true } })
+  const child = Plugin.define({ id: "child", requires: [], provides: [], build: Layer.effectDiscard(probe(seen, "child")) })
+  yield* host.install(Plugin.define({ id: "a", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const inner = yield* Bridger.Host
+    refused.push(yield* Effect.flip(inner.install(child)))
+    yield* Effect.orDie(inner.install(child, by({ id: "a", kind: "service" })))
+  })) }), correlate("request"))
+  yield* host.awaitIdle()
+  expect(refused).toMatchObject([{ _tag: "Unattributed", operation: "install" }])
+  expect(seen).toEqual(["child: nobody, request"])
+}))
+
+it.effect("BEH-BR-118, 192: only an inspection shows the correlation of what is under way; no event, snapshot, log or error shows any of it", () => {
+  const { layer, lines } = logged()
+  return Effect.gen(function* () {
+    const { host } = yield* installed(chain()), context = { actor: { id: "secret-actor", kind: "user", display: "secret-name" }, reason: "secret-reason", correlationId: "secret-id" } as const
+    yield* holding(host, A, yield* Deferred.make<void>())
+    yield* settle
+    const failed = yield* Effect.forkChild(Effect.flip(host.restart("a", { drain: "1 second", context })))
+    yield* settle
+    expect((yield* host.inspect("a")).pending).toEqual({ operation: "restart", correlationId: "secret-id" })
+    const during = yield* host.snapshot
+    yield* TestClock.adjust("1 second")
+    const error = yield* Fiber.join(failed)
+    yield* Effect.exit(host.install(service("x", B, [], [], Effect.die("busy")), { context }))
+    const report = yield* host.shutdown({ timeout: "1 second", context }).pipe(Effect.forkChild)
+    yield* settle
+    yield* TestClock.adjust("1 second")
+    expect(JSON.stringify([during, error, yield* Fiber.join(report), yield* Stream.runCollect(host.events), lines])).not.toContain("secret")
+  }).pipe(Effect.provide(layer))
+})

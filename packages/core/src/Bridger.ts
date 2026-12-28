@@ -1,11 +1,12 @@
 // How a host comes into existence (references/core behaviour 02).
 import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, type Scope } from "effect"
+import type { AttributionPolicy } from "./Attribution.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import type { ConfigSource } from "./Lifecycle.js"
-import type { CloseReport } from "./Snapshot.js"
+import { Mutation, type CloseReport } from "./Snapshot.js"
 
 /** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
 export const Host = Context.Service<HostInterface>("@bridger/core/Host")
@@ -35,6 +36,8 @@ export interface BridgerOptions<EBase = never> {
    * `shutdown`, waits for it; what it throws is logged.
    */
   readonly onClose?: (report: CloseReport) => Effect.Effect<void>
+  /** What a call must say about who asks for a change, and why. Default: nothing. */
+  readonly attribution?: AttributionPolicy
   /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
   readonly staleFailureLimit?: number
   /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
@@ -44,7 +47,7 @@ export interface BridgerOptions<EBase = never> {
 }
 
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) > 0
-const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" | "onClose">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
+const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" | "onClose" | "attribution">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
@@ -61,6 +64,9 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
     const value = options[name as keyof typeof DOMAINS]
     if (value !== undefined && !accepts(value)) return Effect.die(new Error(`BridgerOptions.${name} must be ${domain}`))
   }
+  // A misspelt name would switch the control off without a word.
+  const unknown = options.attribution?.requireReason?.find((name) => !Mutation.literals.includes(name))
+  if (unknown !== undefined) return Effect.die(new Error(`BridgerOptions.attribution.requireReason names ${JSON.stringify(unknown)}, which is not an operation`))
   return Effect.void
 })
 
@@ -72,7 +78,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, { auditDegraded: false, lastNumbered: 0, lastWritten: 0 }))
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
   const generator = yield* Effect.serviceOption(IdGenerator)
-  const hostId = yield* Option.getOrElse(generator, () => defaultIdGenerator).next
+  const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
@@ -85,6 +91,8 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     closeTimeout: options.closeTimeout ?? "30 seconds",
     drainTimeout: options.drainTimeout ?? "30 seconds",
     shutdownTimeout: Duration.fromInputUnsafe(options.shutdownTimeout ?? "60 seconds"),
+    nextId: next,
+    attribution: options.attribution ?? {},
     onClose: options.onClose ?? (() => Effect.void),
     staleFailureLimit,
     eventBuffer: options.eventBuffer ?? 1024,
