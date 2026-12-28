@@ -1,9 +1,9 @@
 // Behaviours 07 and 08: replace, restart, reconfigure, disable, enable, retry, abort and retryCleanup, seen only through the host's own members.
 import { readFileSync } from "node:fs"
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Bridger, Plugin, type RemoveOptions } from "../src/index.js"
+import { Bridger, Conflict, HeldPlugins, Plugin, type RemoveOptions } from "../src/index.js"
 import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -1007,6 +1007,32 @@ it.effect("BEH-BR-067, 088: interrupting the caller ends only its wait; a caller
   expect(states(yield* host.snapshot)).toEqual({ a: "disabled", b: "waiting" })
 }))
 
+it.effect("BEH-BR-050, 072, 088, 101: of several reasons to refuse a call the first counts: what it brings, then its caller, then what is in flight", () => Effect.gen(function* () {
+  const { host } = yield* installed([versioned("1", "a", A, []), service("b", B, [A])], { config }), gate = yield* Deferred.make<void>()
+  const refusals = Effect.gen(function* () {
+    const why = (calling: Effect.Effect<void, unknown>) => Effect.map(Effect.flip(calling), (error) => error instanceof Conflict ? error.pending : (error as { readonly _tag: string })._tag)
+    return {
+      unfit: yield* why(host.replace(service("a", B, []))), misfit: yield* why(host.reconfigure("a", 1)), restart: yield* why(host.restart("a")),
+      ...(yield* Effect.all({ enable: why(host.enable("a")), retry: why(host.retry("a")), retryCleanup: why(host.retryCleanup("a")), abort: why(host.abort("a")) }))
+    }
+  })
+  yield* holding(host, B, gate)
+  yield* settle
+  const removing = yield* Effect.forkChild(host.remove("a", { drain: "10 seconds" }))
+  yield* settle
+  const refused = { unfit: "ReplaceError", misfit: "ConfigInvalid", restart: "remove", enable: "remove", retry: "remove", retryCleanup: "remove", abort: "remove" }
+  expect(yield* refusals).toEqual(refused)
+  // As a caller that holds the plugin it is told that before it is told of the removal, if it asks for a stop.
+  expect(yield* refusals.pipe(Effect.provideService(HeldPlugins, HashSet.make(id("a"))))).toEqual({ ...refused, restart: "WouldDeadlock" })
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(removing)
+}))
+it.effect("BEH-BR-050, 071, 101: a definition or a value that does not fit is refused as that, also by a plugin whose cleanup has failed", () => Effect.gen(function* () {
+  const { host } = yield* inState("failed-cleanup")
+  expect(yield* Effect.flip(host.replace({ ...service("a", A, []), requires: [A] }))).toMatchObject({ _tag: "ReplaceError" })
+  expect(yield* Effect.flip(host.reconfigure("a", 1))).toMatchObject({ _tag: "ConfigInvalid" })
+  expect(yield* Effect.flip(host.restart("a"))).toMatchObject({ _tag: "Conflict", pending: "cleanup-failure" })
+}))
 it.effect("BEH-BR-075: a closing host ends an operation in flight, starts nothing, and refuses every new one", () => Effect.gen(function* () {
   const { close, host } = yield* installed([service("a", A, []), service("off", B, [])]), gate = yield* Deferred.make<void>()
   yield* host.disable("off")

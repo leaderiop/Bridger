@@ -1,43 +1,13 @@
 // The graph questions, asked of plain data: no host, no clock and no fibers.
 import { expect, it } from "@effect/vitest"
-import { Context, Deferred, Effect, HashSet, identity, Scope } from "effect"
-import type { Plugin } from "../src/index.js"
-import { keeping } from "../src/Lifecycle.js"
+import { HashSet } from "effect"
 import { snapshotOf } from "../src/Observation.js"
-import { DEFAULT, keyOf, realmOf, type Realm } from "../src/Realm.js"
-import type { Activation, Drive, Flight, Registration, Stopping } from "../src/Registration.js"
-import { availableIn, dependentsOf, fateOf, isBereft, isRequiredBy, leavingProvider, missing, resolve, returnsWith, waitsFor, type Life, type Registry } from "../src/Resolver.js"
-import { A, B, C, D, id, service } from "./support.js"
+import { realmOf } from "../src/Realm.js"
+import type { Registration } from "../src/Registration.js"
+import { availableIn, dependentsOf, fateOf, isBereft, isRequiredBy, leavingProvider, missing, returnsWith, waitsFor } from "../src/Resolver.js"
+import { A, B, C, D, id } from "./support.js"
+import { drive, everywhere, flight, origin, stop, world } from "./world.js"
 
-const origin = { correlationId: "x", recordId: undefined }, everywhere = realmOf(DEFAULT, { isolate: [] })
-const drive = (): Drive => ({ expiry: Effect.never, force: false, over: Deferred.makeUnsafe(), origin, settled: false })
-const flight = (target: Registration, operation: Flight["operation"], of: Drive): Flight => ({ ...of, target, operation, call: { origin, waits: identity }, outcome: Deferred.makeUnsafe() })
-
-const world = () => {
-  const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: Context.empty(), realms: new Map([[DEFAULT, everywhere]]), plugins, life: { state: "open" } }
-  let runs = 0
-  /** Adds an active plugin that provides `key`, with what it requires captured from those that are there. */
-  const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere }: { readonly parent?: Registration; readonly realm?: Realm } = {}) => {
-    const running: Activation = {
-      number: ++runs, providers: new Map(requires.map(({ key }) => [key, resolve(registry, realm, key)!])), captured: Context.empty(), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
-      leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
-    }
-    const r: Registration = {
-      def: service(name, key, requires), realm, intercept: { source: "install", list: [] }, discardedFailures: 0,
-      status: { state: "active", running, services: Context.make(key, name), leaving: Deferred.makeUnsafe() },
-      ...(parent?.status.state === "active" && { parent: { registration: parent, running: parent.status.running, mounted: origin, bond: { state: "kept" } } })
-    }
-    plugins.set(keyOf({ id: name, realm: realm.id }), r)
-    return r
-  }
-  return { registry, add }
-}
-/** Its stop has begun, whatever it did before. */
-const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
-  if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)
-  const { running, services } = r.status
-  return r.status = { state: "stopping", running, services, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
-}
 const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
 const diamond = () => {
   const { add, registry } = world()

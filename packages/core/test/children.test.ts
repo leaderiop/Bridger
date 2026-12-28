@@ -488,6 +488,19 @@ it.effect("BEH-BR-125: a child parked by its parent's stop can only go on: its r
   expect((yield* host.snapshot).plugins).toEqual([])
 }))
 
+it.effect("BEH-BR-125: that a child can only go on is told before what is wrong with the call", () => Effect.gen(function* () {
+  const { host, runtime } = yield* running([], { drainTimeout: "1 second" })
+  yield* (yield* runtime.install({ ...service("kid", A, []), config: Schema.String }, { config: "x" })).awaitActive()
+  const until = yield* Deferred.make<void>()
+  yield* holding(host, A, until)
+  yield* settle
+  yield* fork(host.remove("app"))
+  yield* pass("1 second")
+  for (const call of [host.replace({ ...service("app/kid", A, []), requires: [A] }), host.reconfigure("app/kid", 1)]) expect(failureOf(yield* Effect.exit<void, unknown, never>(call))).toMatchObject({ _tag: "Conflict", ...id("app/kid"), pending: "remove" })
+  yield* Deferred.succeed(until, undefined)
+  yield* host.remove("app")
+}))
+
 it.effect("BEH-BR-074, 125: an abort brings the children back with the parent, unless one is gone already", () => Effect.gen(function* () {
   for (const extra of [false, true]) {
     const { host, runtime } = yield* running([], { drainTimeout: "1 second" })
