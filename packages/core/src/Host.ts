@@ -291,9 +291,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (from === "active" && status.state === "stopping" && status.running.leaving) Deferred.doneUnsafe(status.running.leaving, Exit.void)
     if (status.state === "active") {
       const { running, services } = status
+      const leaving = running.leaving = Deferred.makeUnsafe()
       // Its own failure came while a stop ran that was then aborted.
       if (running.signal) launch.push(locked(Effect.suspend(() => breakDown(r, running))))
-      else if (r.def.health) launch.push(watchHealth(r, running, services, running.leaving = Deferred.makeUnsafe(), {
+      else if (r.def.health) launch.push(watchHealth(r, running, services, leaving, {
         show: (health) => {
           const show = (origin?: Origin) => locked(Effect.suspend(() => runs(r, running) && running.health !== health ? apply(() => Effect.sync(() => {
             if (origin) note("health-degraded", r, origin)
@@ -435,7 +436,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     for (const { r, number, origin } of queued.sort((a, b) => a.number - b.number)) {
       if (building >= options.concurrency) break
       const providers = new Map(r.def.requires.map(({ key }) => [key, resolve(registry, key)!]))
-      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), background: [], health: "unknown", failedChecks: 0 }
+      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
       r.status = { state: "starting", activation: number, running }
       building++
       drafts.push({ type: "build-started", ...about(r) })
@@ -456,7 +457,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   const activate = (r: Registration, running: Activation): Effect.Effect<void> => Effect.gen(function* () {
     const began = yield* Clock.currentTimeMillis
-    const result = yield* partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running)), options))
+    const result = yield* partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running), leases, SubscriptionRef.changes(feed)), options))
     const durationMs = (yield* Clock.currentTimeMillis) - began, mine = yield* origin
     // A build whose plugin has to go, or whose provider leaves, is left to end and then discarded (BEH-BR-039).
     let part!: ReturnType<typeof forWhom>
@@ -1051,6 +1052,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const { status } = r
       return Effect.succeed({ ...plugin, revision, state: status.state, ...declared(r.def), leases: "running" in status && status.running ? status.running.leases.size : 0,
         parked: status.state === "stopping" && status.parked, background: "running" in status && status.running ? status.running.background.map(({ name, policy, restarts, running }) => ({ name, policy, restarts, running })) : [],
+        whenAvailable: "running" in status && status.running ? status.running.reactive.map((x) => ({ ...x })) : [],
         listeners: "running" in status && status.running ? Array.from(status.running.listeners, ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })) : [], ...(r.pending && { pending: { operation: r.pending.operation, correlationId: r.pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) })
     })),
     awaitIdle: ({ timeout } = {}) => Effect.gen(function* () {

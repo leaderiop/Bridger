@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.23                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -243,7 +243,9 @@ REQUIREMENT: A listener that a plugin's code registered MUST be called only
 
 ```
 REQUIREMENT: A running listener MUST count as a lease (09 — Leases) on the
-             activation of the plugin that registered it. The stop of that
+             activation of the plugin that registered it, taken in the same
+             step that finds the listener may be called: between two steps
+             the plugin could close (CCR-BR-062). The stop of that
              plugin therefore waits for it before its scope closes, under
              the limits of the operation, and parks, reports or revokes as
              it does for a `use` (BEH-BR-085; CCR-BR-061).

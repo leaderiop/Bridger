@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.13 (2026-12-27): CCR-GX-013 registered (coupling answer to core CCR-BR-042)
 - 0.12 (2026-11-11): CCR-GX-012 registered (round 9 findings of the specification audit of 2026-11-11, GxP side: G1, PL10–PL15); coupling answer to core CCR-BR-041; second pass (cleanest design): the CCR-GX-012 row restates G1 as the `packageSelf` evidence with `resolve` withdrawn and `package-unverified` for `effect`, and the coupling answer assesses core's system acknowledgement (`leak-acknowledged`, `pruneAcknowledgeLeaks`) and `PackageSelf` (CCR-GX-012)
 - 0.11 (2026-11-11): CCR-GX-011 registered (round 8 findings of the specification audit of 2026-11-11, GxP side: G1, G2, PL4–PL8); CCR-GX-009 and CCR-GX-010 limit "only" to the close-flush log (PL8); coupling answer to core CCR-BR-040 and audit-chain CCR-AC-010, core interface map re-pinned (CCR-GX-011)
 - 0.10 (2026-11-11): CCR-GX-010 registered (round 7 findings of the specification audit of 2026-11-11, GxP side: G1, G2, PL17–PL19, PL21, PL23); coupling answer to core CCR-BR-039 (`HostControlsData` encoding, `cold` part of the operation) and audit-chain CCR-AC-009 (CCR-GX-010)

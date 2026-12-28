@@ -1,5 +1,6 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import { Context, Layer, type Cause, type Duration, type Effect, type Schedule, type Schema, type Scope, type Stream } from "effect"
+import type { LeaseRevoked, LeaseTimeout } from "./Errors.js"
+import { Context, Layer, type Cause, type Duration, type Effect, type Option, type Schedule, type Schema, type Scope, type Stream } from "effect"
 
 export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 
@@ -16,13 +17,34 @@ export interface BackgroundOptions {
   /** One schedule for all restarts of this activation. Default: five, after 1, 2, 4, 8 and 16 seconds. */
   readonly restart?: Schedule.Schedule<unknown, unknown>
 }
-/** The host's services for one activation; the members of behaviours 14, 15 and 28 arrive with them. */
+/** The services of `keys`, in their order. */
+export type ServicesOf<K extends Keys> = { readonly [I in keyof K]: K[I] extends Context.Key<infer _, infer S> ? S : never }
+export interface WhenAvailableOptions {
+  /** What `inspect` calls it. Default: "whenAvailable#1", and so on. */
+  readonly name?: string
+  /** As for `background`; "restart" keeps to the default schedule, and "ignore" waits until the services come back. */
+  readonly onFailure?: "fail-plugin" | "restart" | "ignore"
+}
+/** The host's services for one activation; the members of behaviours 14 and 28 arrive with them. */
 export interface RuntimeShape {
   /**
    * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
    * before the plugin's resources close. Each run has a scope of its own. Use this rather than `Effect.forkScoped`, whose failures nobody sees.
    */
   readonly background: <A, E, R>(name: string, effect: Effect.Effect<A, E, R>, options?: BackgroundOptions) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
+  /** Whether a service of `optional` is there now. It may be gone by the next step: to use it, call `useOptional`. */
+  readonly optional: <I, S>(key: Context.Key<I, S>) => Effect.Effect<Option.Option<void>>
+  /**
+   * `Host.use` for a service of `optional`: none, without running `run`, when it is not there. A key that the definition
+   * does not list in `optional` counts as never there, and is logged; so it does for the other two.
+   */
+  readonly useOptional: <I, S, A, E, R>(key: Context.Key<I, S>, run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
+  /**
+   * Runs `run` whenever all of `keys`, services of `optional`, are there. What it acquires, such as a listener, stays when
+   * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
+   * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`.
+   */
+  readonly whenAvailable: <const K extends Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
 }
