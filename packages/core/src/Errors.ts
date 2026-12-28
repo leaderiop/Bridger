@@ -22,6 +22,9 @@ export class OperationRejected extends Schema.TaggedError<OperationRejected>()("
 /** Of every call that changes something, except that neither a missing record nor a gate keeps a host from closing. */
 export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 
+/** The configuration fingerprinter gave no usable answer; `message` says why, without its own words. Nothing changed. */
+export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Mutation, message: Schema.String }) {}
+
 /** The definition breaks a rule of BEH-BR-003; `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}
 /** The id is taken, whatever the state of the plugin that has it. */
@@ -86,4 +89,4 @@ export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout 
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
-export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | InstallError
+export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError

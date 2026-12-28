@@ -1,6 +1,7 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
 import type { Context, Deferred, Effect, Exit, Scope, SubscriptionRef } from "effect"
 import type { OperationContext, Origin } from "./Attribution.js"
+import type { ConfigChange } from "./Audit.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
@@ -35,7 +36,7 @@ export interface Drive {
   settled: boolean
 }
 /** The plugin's own raw configuration, which takes the place of the source. */
-export interface Override { readonly raw: unknown; /** Those it was stored for, as a record names them. */ readonly paths?: ReadonlyArray<string> }
+export interface Override { readonly raw: unknown; /** What a record said of it when it was stored. */ readonly change?: ConfigChange }
 /** What an operation brings along. It takes effect only when the operation does, so one that is ended leaves nothing to undo. */
 export interface Change {
   /** What a `replace` puts in place. */
@@ -43,7 +44,7 @@ export interface Change {
   /** What takes its place again should it fail. */
   readonly fallback?: Plugin.Any
   /** Without `override` the source counts again. A `reconfigure` that joins an operation in flight sets it there. */
-  config?: { readonly override: Override | undefined; /** What it changes; absent without an audit sink, and when it clears nothing. */ readonly paths?: ReadonlyArray<string> | undefined }
+  config?: { readonly override: Override | undefined; /** What it changes; absent when nobody records or approves it, and when it clears nothing. */ readonly change?: ConfigChange | undefined }
 }
 /** The attribution of a call; an undefined `correlationId` was not given. */
 export type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor">
@@ -58,7 +59,7 @@ export interface Call {
   readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** Its configuration as it was decoded before the request was recorded. */
   readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
-  paths?: ReadonlyArray<string> | undefined
+  configChange?: ConfigChange | undefined
   noop?: true
   /** Of the call whose outcome it shares. */
   joined?: Origin

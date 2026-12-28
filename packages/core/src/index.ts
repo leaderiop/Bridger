@@ -1,5 +1,6 @@
 export { Actor, CurrentActor, CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
-export { AuditRecord, AuditSink, AuditWriteFailed, verifyAuditSequence } from "./Audit.js"
+export { ConfigFingerprinter, ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery } from "./ConfigFingerprinter.js"
+export { AuditRecord, AuditSink, AuditWriteFailed, ConfigChange, verifyAuditSequence } from "./Audit.js"
 export * as Bridger from "./Bridger.js"
 export type { BridgerOptions } from "./Bridger.js"
 export { HostControlsData, type CloseTail, type HostControls } from "./Controls.js"

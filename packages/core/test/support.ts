@@ -1,6 +1,6 @@
 // What the tests of a running host share.
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Scope, Stream } from "effect"
-import { AuditSink, Bridger, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type AuditRecord, type AuditWriteFailed } from "../src/index.js"
+import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type AuditRecord, type AuditWriteFailed } from "../src/index.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
 export class B extends Context.Service<B, string>()("test/B") {}
@@ -68,6 +68,16 @@ export const audit = (take: (record: AuditRecord) => Effect.Effect<void, AuditWr
 export const gate = (decide: (request: OperationRequest) => Effect.Effect<void, OperationRejected> = () => Effect.void) => {
   const asked: Array<OperationRequest> = []
   return { asked, guarded: Effect.provideService(OperationGate, { authorize: (r) => Effect.suspend(() => { asked.push(r); return decide(r) }) }) }
+}
+type Asked = FingerprintQuery & { readonly entries: ReadonlyArray<{ readonly path: string; readonly value: unknown }> }
+export const stamp = (value: unknown) => `fp:${String(JSON.stringify(value)).replace(/[^A-Za-z0-9._:-]/g, "_")}`
+/** Stamps all but `secret`, and keeps what it is asked; `answer` can say something else. */
+export const fingerprints = (answer: (asked: Asked) => Effect.Effect<ReadonlyArray<Fingerprint>, ConfigFingerprintFailed> = ({ entries }) => Effect.succeed(entries.map(({ path, value }) => ({ path, fingerprint: stamp(value) })))) => {
+  const selected: Array<FingerprintQuery & { readonly paths: ReadonlyArray<string> }> = [], asked: Array<Asked> = []
+  return { selected, asked, stamped: Effect.provideService(ConfigFingerprinter, {
+    select: (q) => Effect.sync(() => { selected.push(q); return q.paths.filter((path) => path !== "secret") }),
+    fingerprint: (q) => Effect.suspend(() => { asked.push(q); return answer(q) })
+  }) }
 }
 /** "remove b completed", and what sets it apart. */
 export const told = (r: AuditRecord) => [r.operation, r.target?.id, r.phase === "system" ? undefined : r.phase, r.noop && "noop", r.after?.state !== undefined && r.phase === "system" ? `>${r.after.state}` : undefined, r.configChange && `{${r.configChange.paths.join()}}`, r.error?._tag].filter((x) => x).join(" ")

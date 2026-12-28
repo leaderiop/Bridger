@@ -2,6 +2,7 @@
 import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, type Scope } from "effect"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
+import { ConfigFingerprinter } from "./ConfigFingerprinter.js"
 import { makeAuditWriter } from "./AuditWriter.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
@@ -45,6 +46,8 @@ export interface BridgerOptions<EBase = never> {
   readonly auditTimeout?: Duration.Input
   /** How long the operation gate may take to decide; after that it has refused. Default 60 seconds. */
   readonly gateTimeout?: Duration.Input | "forever"
+  /** How long the configuration fingerprinter may take for one call; after that the call fails. Default 5 seconds. */
+  readonly fingerprintTimeout?: Duration.Input
   /** Rewrites every text that a plugin's own failure puts into an audit record, which may quote a secret. Default: as it is. */
   readonly auditMessage?: (message: string) => string
   /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
@@ -64,6 +67,7 @@ const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" 
   shutdownTimeout: [isPositiveFinite, "a positive finite duration"],
   auditTimeout: [isPositiveFinite, "a positive finite duration"],
   gateTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
+  fingerprintTimeout: [isPositiveFinite, "a positive finite duration"],
   staleFailureLimit: [isCount, "a positive integer"],
   eventBuffer: [isCount, "a positive integer"],
   stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
@@ -84,7 +88,7 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
-  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate)
+  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   const auditTimeout = Duration.fromInputUnsafe(options.auditTimeout ?? "10 seconds"), gateTimeout = options.gateTimeout === "forever" ? "forever" : Duration.fromInputUnsafe(options.gateTimeout ?? "60 seconds")
   // Added before all else, so they run last: once the plugins have stopped and the base is released, the sink gets what is left.
@@ -96,7 +100,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
@@ -108,6 +112,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     attribution: options.attribution ?? {},
     audit,
     gate: Option.getOrUndefined(gate),
+    fingerprinter: Option.getOrUndefined(fingerprinter),
     auditMessage: options.auditMessage ?? ((message) => message),
     onClose: options.onClose ?? (() => Effect.void),
     staleFailureLimit,

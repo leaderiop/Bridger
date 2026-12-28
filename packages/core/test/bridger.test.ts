@@ -47,7 +47,7 @@ it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode t
   const { hostId } = yield* plain.snapshot
   expect(yield* plain.controls).toMatchObject({ hostId, buildTimeout: Duration.seconds(60), idGenerator: "default" })
   const set = yield* Bridger.make({ buildTimeout: "2 minutes", auditTimeout: "5 seconds", attribution: { requireReason: ["remove"] } }).pipe(Effect.provide(counter()))
-  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false, gate: false }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, gateTimeout: 60_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
+  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false, gate: false, fingerprinter: false }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, gateTimeout: 60_000, fingerprintTimeout: 5_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
 })))
 
 it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls stay readable after it", () => Effect.gen(function* () {
@@ -78,7 +78,7 @@ it.effect.each<readonly [string, unknown]>([
   ["buildTimeout", 0], ["buildTimeout", NaN], ["buildTimeout", "forever"], ["buildTimeout", Infinity],
   ["eventBuffer", 0], ["eventBuffer", 1.5],
   ["stallWarning", -1], ["stallWarning", "Infinity"], ["stallWarning", "forever"],
-  ["closeTimeout", 0], ["closeTimeout", Infinity], ["gateTimeout", 0], ["gateTimeout", "never"]
+  ["closeTimeout", 0], ["closeTimeout", Infinity], ["gateTimeout", 0], ["gateTimeout", "never"], ["fingerprintTimeout", 0], ["fingerprintTimeout", "forever"]
 ])("BEH-BR-011 dies on %s: %s, naming the option, before the base is built", ([name, value]) => Effect.gen(function* () {
   let built = false
   const base = Layer.effect(Db, Effect.sync(() => { built = true; return "x" }))
