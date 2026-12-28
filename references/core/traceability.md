@@ -48,7 +48,7 @@ This document carries the rest of the chain.
 | BEH-BR-033–040 | [05-activation.md](behaviors/05-activation.md) | `packages/core/src/Lifecycle.ts`, `packages/core/src/Resolver.ts` |
 | BEH-BR-041–048 | [06-removal.md](behaviors/06-removal.md) | `packages/core/src/Host.ts`, `packages/core/src/Lifecycle.ts` |
 | BEH-BR-049–062 | [07-replacement-and-reactivation.md](behaviors/07-replacement-and-reactivation.md) | `packages/core/src/Host.ts`, `packages/core/src/Resolver.ts` |
-| BEH-BR-065–080 | [08-operation-legality.md](behaviors/08-operation-legality.md) | `packages/core/src/Legality.ts` *(Planned)*, `packages/core/src/Host.ts`, `packages/core/src/Lifecycle.ts`, `packages/core/src/internal/keepFinalizers.ts` |
+| BEH-BR-065–080 | [08-operation-legality.md](behaviors/08-operation-legality.md) | `packages/core/src/Legality.ts`, `packages/core/src/Host.ts`, `packages/core/src/Lifecycle.ts`, `packages/core/src/internal/keepFinalizers.ts` |
 | BEH-BR-081–088 | [09-leases.md](behaviors/09-leases.md) | `packages/core/src/Lease.ts`, `packages/core/src/Host.ts` |
 | BEH-BR-089–096 | [10-runtime-failure-and-health.md](behaviors/10-runtime-failure-and-health.md) | `packages/core/src/PluginRuntime.ts`, `packages/core/src/Host.ts` |
 | BEH-BR-097–104 | [11-configuration.md](behaviors/11-configuration.md) | `packages/core/src/Lifecycle.ts`, `packages/core/src/Host.ts` |

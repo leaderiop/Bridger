@@ -1,6 +1,6 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22, BEH-BR-185 to 192).
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Fiber, Layer, Option, Stream, Tracer, type Context } from "effect"
+import { Cause, Deferred, Effect, Fiber, Layer, Option, Scope, Stream, Tracer, type Context } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann } from "./support.js"
@@ -204,6 +204,8 @@ it.effect("BEH-BR-187: a runtime failure is part of the request that found out, 
   yield* host.install(Plugin.define({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     runtime = yield* Plugin.Runtime
     yield* Effect.addFinalizer(() => probe(seen, "closes"))
+    // Effect hands this one no context: it runs in that of the close.
+    yield* Scope.addFinalizer(yield* Effect.scope, probe(seen, "by hand"))
     // Begun while the build goes on, which it is not part of.
     yield* runtime.background("sync", probe(seen, "works"))
     yield* settle
@@ -219,6 +221,7 @@ it.effect("BEH-BR-187: a runtime failure is part of the request that found out, 
   yield* host.awaitIdle()
   yield* close
   expect(seen.filter((x) => x.startsWith("closes"))).toEqual(["closes: nobody, request", "closes: nobody, id-2", "closes: nobody, id-3"])
+  expect(seen.filter((x) => x.startsWith("by hand"))).toEqual(["by hand: nobody, request", "by hand: nobody, id-2", "by hand: nobody, id-3"])
   expect(seen.filter((x) => x.startsWith("works"))).toEqual(Array(3).fill("works: nobody, nothing"))
 }))
 

@@ -40,7 +40,7 @@ export interface OperationOptions {
 export const CurrentActor = Context.Reference<Actor>("@bridger/core/CurrentActor", { defaultValue: () => Actor.unattributed })
 
 // An effect, since Effect hands a finalizer the context of the build that registered it: there it must tell the stop's.
-const Correlation = Context.Reference<Effect.Effect<Option.Option<string>>>("@bridger/core/CurrentCorrelation", { defaultValue: () => Effect.succeedNone })
+export const Correlation = Context.Reference<Effect.Effect<Option.Option<string>>>("@bridger/core/CurrentCorrelation", { defaultValue: () => Effect.succeedNone })
 
 /** The id that joins what one request causes: a caller's claim, like the actor. A build or finalizer sees that of the change it is part of. */
 export const CurrentCorrelation = {
@@ -48,8 +48,6 @@ export const CurrentCorrelation = {
   /** The empty string unsets it. */
   with: (correlationId: string) => Effect.provideService(Correlation, Effect.succeed(correlationId === "" ? Option.none() : Option.some(wellFormed(correlationId))))
 }
-/** For code of a plugin: what the host says it is part of now, if of anything. */
-export const correlatedBy = (now: () => Option.Option<string>) => Effect.provideService(Correlation, Effect.sync(now))
 /** Runs what a request causes. The id is there for all of it, whoever finishes the work. */
 export const correlated = (given: string | undefined, next: Effect.Effect<string>) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   Effect.flatMap(CurrentCorrelation.get, (current) =>
