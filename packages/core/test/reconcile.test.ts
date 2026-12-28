@@ -1,0 +1,407 @@
+// Making the plugins of a host match a list (references/core behaviour 18).
+import { expect } from "@effect/vitest"
+import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, OperationRejected, Plugin, type ReconcileReport } from "../src/index.js"
+import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told } from "./support.js"
+import { it } from "./watched.js"
+
+const one = (id: string) => ({ id, realm: "default" })
+const lists = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [] }
+/** Each list by the ids in it; of what was rejected also the error. */
+const shown = (report: ReconcileReport) => Object.fromEntries(Object.entries(report).flatMap(([name, found]: [string, ReadonlyArray<{ readonly id: string; readonly reason?: { readonly _tag: string } }>]) =>
+  found.length === 0 ? [] : [[name, found.map((x) => x.reason ? `${x.id} ${x.reason._tag}` : x.id)]]))
+const listing = (plugin: Plugin.Any, more: Partial<DesiredPlugin> = {}): DesiredPlugin => ({ id: plugin.id, plugin, ...more })
+/** Logs each build with its version and what it was configured with. */
+const versioned = (id: string, version: string, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({
+  id, requires: [], provides: [], config: Schema.UndefinedOr(Schema.Struct({ port: Schema.optionalKey(Schema.Number) })), meta: { version, digest: `sha-${version}` },
+  build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port?: number } | undefined>(), ({ value }) => { log.push(`${id} ${version} ${value?.port ?? "-"}`) }))
+}), ...more }) as Plugin.Any
+const a = service("a", A, []), b = service("b", B, [A]), c = service("c", C, [B])
+/** What was asked of the host, in order: the names of the operations and their plugins. */
+const operations = (records: ReturnType<typeof audit>["records"]) => records.filter((r) => r.phase === "requested" && r.target).map((r) => `${r.operation} ${r.target!.id}`)
+
+it.effect("BEH-BR-153, 154, 159: installs what is missing and lets go what is not listed; the same list again changes nothing", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  const list = [listing(c), listing(b), listing(a, { disabled: true })]
+  expect(yield* host.reconcile(list)).toEqual({ ...lists, installed: [one("a"), one("b"), one("c")] })
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "disabled", b: "waiting", c: "waiting" })
+  const { plugins, revision } = yield* host.snapshot
+  expect(plugins.map((p) => p.scope)).toEqual(["default", "default", "default"])
+  expect(yield* host.reconcile(list)).toEqual({ ...lists, unchanged: [one("c"), one("b"), one("a")] })
+  expect((yield* host.snapshot).revision).toBe(revision)
+  expect(shown(yield* host.reconcile([listing(a), listing(b)]))).toEqual({ removed: ["c"], enabled: ["a"], unchanged: ["b"] })
+  const settled = yield* host.awaitIdle()
+  expect(states(settled)).toEqual({ a: "active", b: "active" })
+  expect(Schema.decodeUnknownSync(HostSnapshot)(JSON.parse(JSON.stringify(settled)))).toEqual(settled)
+  expect(shown(yield* host.reconcile([], { prune: false }))).toEqual({})
+  expect(shown(yield* host.reconcile([]))).toEqual({ removed: ["b", "a"] })
+}))
+
+it.effect("BEH-BR-154: definitions are the same as one object, or by version and digest together", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  const plain = (meta: Plugin.Any["meta"]) => ({ ...broken("p"), build: Layer.empty, ...(meta && { meta }) }) as Plugin.Any
+  const first = plain({ version: "1", digest: "x" })
+  yield* host.reconcile([listing(first)])
+  for (const [next, change] of [
+    [plain({ version: "1", digest: "x" }), "unchanged"], [plain({ version: "1", digest: "y" }), "replaced"], [plain({ version: "2", digest: "y" }), "replaced"],
+    [plain({ version: "2" }), "replaced"], [plain({ version: "2" }), "replaced"], [plain({ digest: "y" }), "replaced"], [plain({ digest: "y" }), "replaced"], [plain(undefined), "replaced"], [plain(undefined), "replaced"]
+  ] as const) expect(shown(yield* host.reconcile([listing(next)]))).toEqual({ [change]: ["p"] })
+}))
+
+it.effect("BEH-BR-154: several changes to one plugin come in an order that builds nothing in vain", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable()), log: Array<string> = []
+  const v1 = versioned("p", "1", log), v2 = versioned("p", "2", log)
+  const to = (entry: DesiredPlugin) => Effect.gen(function* () {
+    records.length = 0
+    yield* host.reconcile([entry])
+    yield* host.awaitIdle()
+    return [operations(records), log.splice(0)]
+  })
+  expect(yield* to(listing(v1, { config: { port: 1 } }))).toEqual([["install p"], ["p 1 1"]])
+  expect(yield* to(listing(v2, { config: { port: 2 }, disabled: true }))).toEqual([["disable p", "replace p", "reconfigure p"], []])
+  expect(yield* to(listing(v1, { config: { port: 3 } }))).toEqual([["replace p", "reconfigure p", "enable p"], ["p 1 3"]])
+  // Compared by what it holds, not as an object.
+  expect(yield* to(listing(v1, { config: { port: 3 } }))).toEqual([[], []])
+  expect(yield* to(listing(v1))).toEqual([["reconfigure p"], ["p 1 -"]])
+  // A replacement has no configuration of its own already.
+  yield* to(listing(v1, { config: { port: 4 } }))
+  expect(yield* to(listing(v2))).toEqual([["replace p"], ["p 2 -"]])
+}))
+
+it.effect("BEH-BR-155: a scope changes only what it installed itself, for as long as that is installed", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  yield* host.install(a)
+  yield* host.reconcile([listing(b)], { scope: "site" })
+  const report = yield* host.reconcile([listing(a, { disabled: true }), listing(b, { disabled: true }), listing(c)])
+  expect(report).toEqual({ ...lists, installed: [one("c")], rejected: [{ ...one("a"), reason: expect.objectContaining({ _tag: "DuplicatePlugin", ...one("a") }) }, { ...one("b"), reason: expect.objectContaining({ _tag: "DuplicatePlugin" }) }] })
+  expect(shown(yield* host.reconcile([]))).toEqual({ removed: ["c"] })
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
+  // Once it has gone and somebody installs it by hand, it is theirs.
+  yield* host.remove("b")
+  yield* host.install(b)
+  expect(yield* entry(host, "b")).not.toHaveProperty("scope")
+  expect(shown(yield* host.reconcile([], { scope: "site" }))).toEqual({})
+  // A replacement by hand leaves the plugin to its scope, which puts back what it lists.
+  yield* host.reconcile([listing(c)], { scope: "site" })
+  yield* host.replace({ ...c })
+  expect(shown(yield* host.reconcile([listing(c)], { scope: "site" }))).toEqual({ replaced: ["c"] })
+}))
+
+it.effect("BEH-BR-155: a plugin that changes hands while the list is carried out is left alone", () => Effect.gen(function* () {
+  let host!: Bridger.Host, hands = false
+  const swap = gate((request) => hands && request.operation === "remove" && request.target?.id === "c" && request.actor.id === "u-1"
+    ? Effect.orDie(Effect.gen(function* () { hands = false; yield* host.remove("a"); yield* host.install(a) })) : Effect.void)
+  host = (yield* swap.guarded(closable())).host
+  yield* host.reconcile([listing(a), listing(c)])
+  hands = true
+  expect(shown(yield* host.reconcile([listing({ ...a })], by("x")))).toEqual({ removed: ["c"], rejected: ["a UnknownPlugin"] })
+  expect(yield* entry(host, "a")).not.toHaveProperty("scope")
+}))
+
+it.effect("BEH-BR-153: an entry that says two things at once is refused, and what is installed under its name stays", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  yield* host.reconcile([listing(a), listing(b), listing(c)])
+  const report = yield* host.reconcile([{ id: "a", plugin: b }, listing(b), listing(b, { disabled: true }), listing(c), listing(service("d", D, []), { realm: "nowhere" }), listing({ ...a, id: "e", requires: [A] })])
+  expect(shown(report)).toEqual({ unchanged: ["c"], rejected: ["a InvalidDefinition", "b InvalidDefinition", "b InvalidDefinition", "d UnknownRealm", "e InvalidDefinition"] })
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active", c: "active" })
+}))
+
+it.effect("BEH-BR-153: the list is read at the call", () => Effect.gen(function* () {
+  const { host } = yield* closable(), log: Array<string> = [], config = { port: 1 }, list = [listing(versioned("p", "1", log), { config })]
+  const call = host.reconcile(list)
+  config.port = 2
+  list.length = 0
+  yield* call
+  yield* host.awaitIdle()
+  expect(log).toEqual(["p 1 1"])
+}))
+
+it.effect("BEH-BR-156: what stops goes first, dependents before providers; then what comes, providers before dependents; else as listed", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable())
+  const free = (id: string) => versioned(id, "1")
+  // y stands between x and z, and belongs to nobody.
+  yield* host.reconcile([listing(service("z", A, [])), listing(service("x", C, [B])), listing(free("n")), listing(free("m")), listing(free("off"))])
+  yield* host.install(service("y", B, [A]))
+  records.length = 0
+  yield* host.reconcile([listing(free("k")), listing(free("off"), { disabled: true }), listing(service("w", D, [C])), listing(service("v", C, []))])
+  expect(operations(records)).toEqual(["remove m", "remove n", "remove x", "remove z", "disable off", "install k", "install v", "install w"])
+}))
+
+it.effect("BEH-BR-156: a provider moves from one plugin to another in one go, and realms keep their services apart", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable())
+  yield* host.defineRealm("tenant", { isolate: [A] })
+  yield* host.reconcile([listing(a), listing(a, { realm: "tenant" })])
+  records.length = 0
+  // In the tenant, b waits for the A of the tenant alone.
+  const report = yield* host.reconcile([listing(b, { realm: "tenant" }), listing(service("a2", A, [])), listing(service("a2", A, []), { realm: "tenant" })])
+  expect(report.rejected).toEqual([])
+  expect(records.filter((r) => r.phase === "requested" && r.target).map((r) => `${r.operation} ${r.target!.id}@${r.target!.realm}`)).toEqual([
+    "remove a@default", "remove a@tenant", "install a2@default", "install a2@tenant", "install b@tenant"
+  ])
+  expect((yield* host.awaitIdle()).plugins.map((p) => p.state)).toEqual(["active", "active", "active"])
+}))
+
+it.effect("BEH-BR-156: an entry that would close a cycle, or provide what another does, is refused before anything changes", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable())
+  const report = yield* host.reconcile([listing(service("p", A, [B])), listing(service("q", B, [A])), listing(service("r", A, [])), listing(service("s", C, []))])
+  expect(shown(report)).toEqual({ installed: ["p", "s"], rejected: ["r DuplicateProvider", "q DependencyCycle"] })
+  expect(operations(records)).toEqual(["install p", "install s"])
+  // The one that stays closes no cycle once the other has changed, whatever it was before.
+  expect(shown(yield* host.reconcile([listing(service("p", A, [])), listing(service("q", B, [A]))]))).toEqual({ removed: ["s"], replaced: ["p"], installed: ["q"] })
+}))
+
+it.effect("BEH-BR-156: children go with their parent, and are nobody's to list", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  const app = Plugin.group("app", [a])
+  yield* host.reconcile([listing(app)])
+  yield* host.awaitIdle()
+  expect(shown(yield* host.reconcile([listing(app), listing({ ...a, id: "app/a" })]))).toEqual({ unchanged: ["app"], rejected: ["app/a DuplicatePlugin"] })
+  // What the child provides is free once its parent is turned off.
+  expect(shown(yield* host.reconcile([listing(app, { disabled: true }), listing(a)]))).toEqual({ disabled: ["app"], installed: ["a"] })
+}))
+
+it.effect("BEH-BR-156: lists are carried out one after another, and an interrupted caller only stops waiting", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable()), until = yield* Deferred.make<void>()
+  yield* host.reconcile([listing(a)])
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  records.length = 0
+  const first = yield* Effect.forkChild(host.reconcile([listing(b)], by("first")))
+  yield* settle
+  const second = yield* fork(host.reconcile([], by("second"))), third = yield* Effect.forkChild(host.reconcile([listing(c)], by("third")))
+  yield* settle
+  yield* Fiber.interrupt(first)
+  yield* Fiber.interrupt(third)
+  yield* Deferred.succeed(until, undefined)
+  expect(shown(Exit.getSuccess(yield* Fiber.join(second)).pipe((x) => x._tag === "Some" ? x.value : lists))).toEqual({ removed: ["b"] })
+  yield* settle
+  const mine = (id: string) => records.filter((r) => r.correlationId === id && r.phase !== "system").map((r) => `${r.operation} ${r.phase}${r.children === undefined ? "" : ` ${r.children}`}${r.error ? ` ${r.error._tag}` : ""}`)
+  expect(mine("first")).toEqual(["reconcile requested", "remove requested", "remove completed", "install requested", "install completed", "reconcile completed 2"])
+  expect(mine("second")).toEqual(["reconcile requested", "remove requested", "remove completed", "reconcile completed 1"])
+  // It never had its turn.
+  expect(mine("third")).toEqual(["reconcile requested", "reconcile failed 0 Interrupted"])
+  const order = records.map((r) => `${r.correlationId} ${r.operation} ${r.phase}`)
+  expect(order.indexOf("first install completed")).toBeLessThan(order.indexOf("second remove requested"))
+}))
+
+it.effect("BEH-BR-156: without audit or gate, too, an interrupted caller leaves no list half done", () => Effect.gen(function* () {
+  const { host } = yield* closable(), until = yield* Deferred.make<void>()
+  yield* host.reconcile([listing(a)])
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  const call = yield* Effect.forkChild(host.reconcile([listing(b), listing(c)]))
+  yield* settle
+  yield* Fiber.interrupt(call)
+  yield* Deferred.succeed(until, undefined)
+  yield* settle
+  expect(states(yield* host.snapshot)).toEqual({ b: "waiting", c: "waiting" })
+}))
+
+it.effect("BEH-BR-155, 157: a removal that runs out of time is reported and does not stop the rest; the next run takes it up again", () => Effect.gen(function* () {
+  const { host } = yield* closable(), until = yield* Deferred.make<void>()
+  yield* host.reconcile([listing(a)])
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  const run = (options: Parameters<Bridger.Host["reconcile"]>[1], list = [listing(b)]) => Effect.gen(function* () {
+    const call = yield* fork(host.reconcile(list, options))
+    yield* pass("1 second")
+    const exit = yield* Fiber.join(call)
+    return Exit.isSuccess(exit) ? shown(exit.value) : exit
+  })
+  expect(yield* run({ pruneDrain: "1 second" })).toEqual({ installed: ["b"], rejected: ["a DrainTimeout"] })
+  // On its way out it cannot be what the list wants, and is no longer wanted by nobody.
+  expect(yield* run({}, [listing(a), listing(b)])).toEqual({ unchanged: ["b"], rejected: ["a Conflict"] })
+  expect(yield* run({ pruneDrain: "1 second", pruneForce: true })).toEqual({ unchanged: ["b"], removed: ["a"] })
+}))
+
+it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plugin is put right too", () => Effect.gen(function* () {
+  const { host } = yield* closable({ drainTimeout: "1 second" }), until = yield* Deferred.make<void>()
+  const a = { ...versioned("a", "1"), provides: [A], build: Layer.succeed(A, "a" as never) } as Plugin.Any
+  yield* host.reconcile([listing(a)])
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  const parked = (call: Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
+    const fiber = yield* fork(call)
+    yield* pass("1 second")
+    expect(failureOf(yield* Fiber.join(fiber))).toMatchObject({ _tag: "DrainTimeout" })
+  })
+  const run = Effect.gen(function* () {
+    const call = yield* fork(host.reconcile([listing(a)]))
+    yield* pass("1 second")
+    const exit = yield* Fiber.join(call)
+    return Exit.isSuccess(exit) ? shown(exit.value) : exit
+  })
+  yield* parked(host.replace({ ...a, meta: {} }))
+  expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
+  yield* host.abort("a")
+  expect(yield* run).toEqual({ unchanged: ["a"] })
+  yield* parked(host.reconfigure("a", { port: 1 }))
+  expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
+  yield* host.abort("a")
+  yield* parked(host.disable("a"))
+  expect(yield* run).toEqual({ rejected: ["a Conflict"] })
+}))
+
+it.effect("BEH-BR-157: a change that fails ends the changes to that plugin alone; a plugin that fails to start is no failed change", () => Effect.gen(function* () {
+  const { host } = yield* closable(), log: Array<string> = []
+  yield* host.reconcile([listing(versioned("p", "1", log))])
+  const report = yield* host.reconcile([listing(versioned("p", "2", log), { config: { port: "no" } }), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } })])
+  expect(shown(report)).toEqual({ replaced: ["p"], installed: ["q", "s"], rejected: ["p ConfigInvalid"] })
+  expect(states(yield* host.awaitIdle())).toEqual({ p: "active", q: "failed", s: "active" })
+  // It stays as it failed: that is no difference to the list.
+  expect(shown(yield* host.reconcile([listing(versioned("p", "2")), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } })]))).toEqual({ replaced: ["q"], unchanged: ["p", "s"] })
+}))
+
+it.effect("BEH-BR-157: a plugin whose cleanup fails is reported, and the next run lets it go", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  yield* host.reconcile([listing(service("a", A, [], [], Effect.die("stuck")))])
+  yield* host.awaitIdle()
+  expect(shown(yield* host.reconcile([]))).toEqual({ rejected: ["a CleanupError"] })
+  expect(states(yield* host.snapshot)).toEqual({ a: "failed" })
+  expect(shown(yield* host.reconcile([]))).toEqual({ removed: ["a"] })
+}))
+
+it.effect("BEH-BR-157, 158, 201: the gate decides about each change; the records of all belong to that of the list", () => Effect.gen(function* () {
+  const { records, wired } = audit(), guard = gate(({ operation, target }) => target?.id === "b" ? Effect.fail(new OperationRejected({ operation, reason: "not b" })) : Effect.void)
+  const { host } = yield* wired(guard.guarded(closable()))
+  expect(shown(yield* host.reconcile([listing(a), listing(b), { id: "x", plugin: c }], by("r-1", "monthly")))).toEqual({ installed: ["a"], rejected: ["x InvalidDefinition", "b OperationRejected"] })
+  yield* host.awaitIdle()
+  yield* settle
+  expect(guard.asked.map((x) => [x.operation, x.target?.id, x.actor.id, x.reason, x.correlationId])).toEqual([["install", "a", "u-1", "monthly", "r-1"], ["install", "b", "u-1", "monthly", "r-1"]])
+  const [parent] = records
+  expect(parent).toMatchObject({ operation: "reconcile", phase: "requested", correlationId: "r-1", reason: "monthly" })
+  expect(parent).not.toHaveProperty("target")
+  expect(parent).not.toHaveProperty("children")
+  expect(records.filter((r) => r.phase !== "system").map((r) => [r.operation, r.target?.id, r.phase, r.children, r.noop, r.causationId === parent!.recordId, r.undoes])).toEqual([
+    ["reconcile", undefined, "requested", undefined, undefined, false, undefined],
+    ["install", "a", "requested", undefined, undefined, true, undefined], ["install", "a", "completed", undefined, undefined, true, undefined],
+    ["install", "b", "rejected", undefined, undefined, true, undefined],
+    ["reconcile", undefined, "completed", 2, undefined, false, undefined]
+  ])
+  records.length = 0
+  yield* host.reconcile([listing(a)], by("r-2"))
+  yield* settle
+  expect(records.map((r) => [r.phase, r.children, r.noop])).toEqual([["requested", undefined, undefined], ["completed", 0, true]])
+}))
+
+it.effect("BEH-BR-158: a reason required for a change is required of the list that brings it about, before anything is recorded", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable({ attribution: { require: true, requireReason: ["remove"] } }))
+  expect(failureOf(yield* Effect.exit(host.reconcile([])))).toMatchObject({ _tag: "Unattributed", operation: "reconcile" })
+  yield* host.reconcile([listing(a)], by("x"))
+  records.length = 0
+  expect(failureOf(yield* Effect.exit(host.reconcile([], by("x"))))).toMatchObject({ _tag: "ReasonRequired", operation: "remove" })
+  expect(records).toEqual([])
+  expect(shown(yield* host.reconcile([], { ...by("x", "not used"), prune: false }))).toEqual({})
+  expect(shown(yield* host.reconcile([], by("x", "not used")))).toEqual({ removed: ["a"] })
+}))
+
+it.effect("BEH-BR-158, 201: a reason that is needed only once its turn has come fails the list on record", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable({ attribution: { requireReason: ["remove"] } })), until = yield* Deferred.make<void>()
+  yield* host.reconcile([listing(a)])
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  const first = yield* fork(host.reconcile([listing(b)], by("first", "swap")))
+  records.length = 0
+  // b is not there yet, so there is nothing to remove but a, which the list names.
+  const second = yield* fork(host.reconcile([listing(a)], by("second")))
+  yield* Deferred.succeed(until, undefined)
+  yield* Fiber.join(first)
+  expect(failureOf(yield* Fiber.join(second))).toMatchObject({ _tag: "ReasonRequired", operation: "remove" })
+  yield* settle
+  expect(records.filter((r) => r.correlationId === "second").map((r) => [r.operation, r.phase, r.children, r.noop, r.error?._tag])).toEqual([["reconcile", "requested", undefined, undefined, undefined], ["reconcile", "failed", 0, undefined, "ReasonRequired"]])
+  expect(states(yield* host.snapshot)).toEqual({ b: "waiting" })
+}))
+
+it.effect("BEH-BR-157: once a change cannot be recorded, no other is made, and those made stay", () => Effect.gen(function* () {
+  const { records, wired } = audit((r) => r.operation === "install" && r.target?.id === "b" && r.phase === "requested" ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void)
+  const { host } = yield* wired(closable({ auditTimeout: "1 second" }))
+  const call = yield* fork(host.reconcile([listing(a), listing(b), listing(c)]))
+  yield* pass("1 second")
+  expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "AuditUnavailable", operation: "install" })
+  expect(Object.keys(states(yield* host.snapshot))).toEqual(["a"])
+  expect(operations(records)).toEqual(["install a"])
+}))
+
+it.effect("BEH-BR-157: a list stops when a record may have gone missing meanwhile", () => Effect.gen(function* () {
+  const { wired } = audit((r) => r.operation === "install" && r.phase === "completed" ? Effect.never : Effect.void)
+  const slowly = gate(({ target }) => target?.id === "b" ? Effect.sleep("2 seconds") : Effect.void)
+  const { host } = yield* wired(slowly.guarded(closable({ auditTimeout: "1 second", gateTimeout: "5 seconds" })))
+  const call = yield* fork(host.reconcile([listing(a), listing(b), listing(c)]))
+  for (let i = 0; i < 4; i++) yield* pass("1 second")
+  expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "AuditUnavailable" })
+  expect(Object.keys(states(yield* host.snapshot))).not.toContain("c")
+  expect(failureOf(yield* Effect.exit(host.reconcile([])))).toMatchObject({ _tag: "AuditUnavailable", operation: "reconcile" })
+}))
+
+it.effect("BEH-BR-108, 157: a closing host ends the list, whose outcome is on record before that of the shutdown", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable()), until = yield* Deferred.make<void>()
+  yield* host.reconcile([listing(a)])
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  records.length = 0
+  const call = yield* fork(host.reconcile([listing(b)])), waiting = yield* fork(host.reconcile([listing(c)]))
+  const closing = yield* fork(host.shutdown())
+  yield* Deferred.succeed(until, undefined)
+  yield* Fiber.join(closing)
+  for (const x of [call, waiting]) expect(failureOf(yield* Fiber.join(x))).toEqual(new HostClosed())
+  yield* settle
+  const ends = records.filter((r) => r.phase !== "system" && r.phase !== "requested").map(told)
+  expect(ends).toHaveLength(4)
+  expect(ends[3]).toContain("shutdown completed")
+  expect(records.filter((r) => r.operation === "reconcile" && r.phase === "failed").map((r) => [r.children, r.error?._tag])).toEqual([[1, "HostClosed"], [0, "HostClosed"]])
+  expect(failureOf(yield* Effect.exit(host.reconcile([])))).toEqual(new HostClosed())
+}))
+
+it.effect("BEH-BR-108: an outcome that comes after the close is lost, said to be, and not written late", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { layer, lines } = logged(), stuck = yield* Deferred.make<void>()
+  const never = fingerprints(() => Effect.as(Deferred.await(stuck), []))
+  const { host } = yield* wired(never.stamped(closable({ fingerprintTimeout: "1 hour", shutdownTimeout: "5 seconds" })))
+  const call = yield* fork(host.reconcile([listing(versioned("p", "1"), { config: { port: 1 } })], by("late")))
+  const closing = yield* fork(Effect.provide(host.shutdown(), layer))
+  yield* pass("5 seconds")
+  const report = yield* Fiber.join(closing)
+  expect(report).toMatchObject({ _tag: "Success", value: { auditDegraded: true } })
+  expect(lines.filter((x) => x.includes("reconcile late is lost"))).toHaveLength(1)
+  yield* Deferred.succeed(stuck, undefined)
+  expect(failureOf(yield* Fiber.join(call))).toEqual(new HostClosed())
+  yield* settle
+  expect(records.at(-1)).toMatchObject({ operation: "shutdown", phase: "completed" })
+}))
+
+it.effect("BEH-BR-124, 156: a build may ask for a list without keeping the place that others need", () => Effect.gen(function* () {
+  const { host } = yield* closable({ concurrency: 1 })
+  const loader = Plugin.define({ id: "loader", requires: [], provides: [], build: Layer.effectDiscard(Effect.suspend(() => host.reconcile([listing(a), listing(b)], { scope: "loaded" }))) })
+  yield* host.install(loader as Plugin.Any)
+  expect(states(yield* host.awaitIdle())).toEqual({ loader: "active", a: "active", b: "active" })
+}))
+
+it.effect("BEH-BR-201: events name the operations, not the list", () => Effect.gen(function* () {
+  const { host } = yield* closable(), seen = yield* recorder(host)
+  yield* host.reconcile([listing(a)], { context: { actor: Actor.unattributed } })
+  yield* host.awaitIdle()
+  expect((yield* next(seen)).map((e) => e.type)).toEqual(["plugin-installed", "build-started", "build-finished", "state-changed"])
+}))
+
+it("BEH-BR-153: overlay puts lists together, later over earlier, `config` object by object", () => {
+  const base: ReadonlyArray<DesiredPlugin> = [listing(a, { config: { db: { host: "x", port: 1 }, tags: ["a", "b"] } }), listing(b, { disabled: true }), listing(a, { realm: "tenant" })]
+  const before = JSON.stringify(base)
+  const other = { ...a }
+  const result = Desired.overlay(base, [
+    { id: "a", config: { db: { port: 2 }, tags: ["c"] } }, { id: "b", disabled: false }, { id: "nobody", disabled: true }, { id: "a", realm: "tenant", config: { only: "here" } },
+    listing(c), { id: "a", plugin: other, config: { db: { port: 3, user: "u" } } }, { id: "c", disabled: true }
+  ])
+  expect(result).toEqual([
+    { id: "a", plugin: other, config: { db: { host: "x", port: 3, user: "u" }, tags: ["c"] } }, { id: "b", plugin: b, disabled: false }, { id: "a", plugin: a, realm: "tenant", config: { only: "here" } }, { id: "c", plugin: c, disabled: true }
+  ])
+  expect(JSON.stringify(base)).toBe(before)
+  // A value that is no plain object is one value; a name is only a name.
+  const evil = Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: JSON.parse(`{"__proto__":{"y":2}}`) as unknown }])[0]!.config as object
+  expect([Object.getPrototypeOf(evil), Object.keys(evil)]).toEqual([Object.prototype, ["x", "__proto__"]])
+  expect(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: undefined }])[0]!.config).toBeUndefined()
+})

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.13 (2026-11-11): BEH-BR-153 every `ReconcileReport` list names a plugin as `{ id, realm }`, and `rejected` entries carry `realm` (C2) (SPEC-AUDIT-05); BEH-BR-153 `ReconcileOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.12 (2026-11-10): BEH-BR-156 an entry that would close a dependency cycle is a validation-stage rejection computed by the diff, listed in the plan's `rejected`, so `atomic` applies nothing; REQ-BR-098 row extended (C7) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.13 (2026-11-11): BEH-BR-153 every `ReconcileReport` list names a plugin as `{ id, realm }`, and `rejected` entries carry `realm` (C2) (SPEC-AUDIT-05); BEH-BR-153 `ReconcileOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -24,8 +24,15 @@ SPEC.md "Desired-state reconciliation" and "Confluence", plus the `reconcile`
 signature in "Host interface". This file owns BEH-BR-153–160 and uses all
 eight.
 
-Planned source: `packages/core/src/Reconcile.ts` and
-`packages/core/src/Desired.ts` *(Planned)*. The individual operations
+Source: `packages/core/src/Desired.ts` (the entries and `Desired.overlay`),
+`packages/core/src/Reconcile.ts` (the diff, its order and its validation, as a
+function of the list and the registrations) and `packages/core/src/Host.ts`
+(the call, its turn and its actions). Not implemented: the options
+`pruneAcknowledgeLeaks`, `expect`, `atomic` and `settle` (32), `cold` (34), and
+`mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and
+`PolicyMismatch` (28), lazy definitions (27) and contract ranges (26). Without
+`pruneAcknowledgeLeaks`, a plugin whose cleanup failed in a prune stays
+`failed` and the next run lets it go. The individual operations
 `reconcile` issues are specified in [03 — Installation](./03-installation.md),
 [06 — Removal](./06-removal.md),
 [07 — Replacement and Reactivation](./07-replacement-and-reactivation.md) and
@@ -239,6 +246,12 @@ REQUIREMENT: For each valid entry, `reconcile` MUST compare the entry with
                                           `config`, or with none to clear);
              - `disabled` differs       → `disable` or `enable`;
              - none of the above        → no action (`unchanged`).
+             What an operation in flight on the plugin will still change
+             counts too: a pending `replace`, `reconfigure` or `disable`
+             that would leave something other than the entry asks for MUST
+             be answered with the action that puts it right, and an entry
+             whose plugin has a pending `remove` MUST be rejected with
+             `Conflict` (CCR-BR-069).
              The `disabled` compared MUST be the operator's flag: a
              registration `disabled` with reason "refused-digest"
              ([28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md),
@@ -384,6 +397,9 @@ REQUIREMENT: `reconcile` MUST NOT issue any action against a plugin that it
              does not own under `options.scope`: neither prune it, nor
              replace, reconfigure, disable or enable it. An entry that names
              such a plugin MUST be rejected with `DuplicatePlugin { id }`.
+             This MUST hold at each action, not only for the diff: a plugin
+             that has left the scope since, though another one has its
+             name, is not found (`UnknownPlugin`) (CCR-BR-069).
 ```
 
 This is what lets a profile and a manual override coexist: an operator who
@@ -432,9 +448,13 @@ REQUIREMENT: `reconcile` MUST compute its diff against the host state at the
              rejection with `DependencyCycle { path }`: it MUST cause no
              action, and `Host.plan` MUST list it in `rejected`
              (BEH-BR-318), so that with `atomic` the call applies nothing
-             (BEH-BR-322). The cycle check of the direct call stays in
-             force as a safety net for a state that changed after the diff
-             (CCR-BR-035).
+             (BEH-BR-322). The other checks that an `install`, `replace`
+             or `enable` would meet (03 — Installation) MUST be made in the
+             same pass and against the same state: the first of two entries
+             that provide one key is accepted, and the second is rejected
+             with `DuplicateProvider` (CCR-BR-069). The checks of the direct
+             call stay in force as a safety net for a state that changed
+             after the diff (CCR-BR-035).
              The diff computation, including this order, MUST be the one
              `Host.plan` uses
              ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md),
@@ -487,6 +507,11 @@ REQUIREMENT: An action issued by `reconcile` MUST be the same operation, with
              the same legality, joins, supersession and conflicts, as the
              corresponding direct Host call.
 ```
+
+A build or a finalizer of a plugin that calls `reconcile` while another
+`reconcile` is stopping that plugin waits for its turn, and the other for it.
+Neither is refused: the wait ends with `buildTimeout` or `closeTimeout`. The
+documentation of `Host.reconcile` says not to do it (CCR-BR-069).
 
 A fixed order makes two runs of one list on one state issue the same
 operations in the same sequence, which is what makes their audit records

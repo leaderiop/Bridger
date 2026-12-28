@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.43                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -523,7 +523,7 @@ error — and every route to an operation uses the same tables.
 **Source**: `packages/core/src/Lifecycle.ts` — the state ×
 operation table and the in-flight table as total maps, typed so that a
 missing cell is a compile error. `packages/core/src/Host.ts`,
-`PluginHandle` and `packages/core/src/Reconcile.ts` *(Planned)* decide every
+`PluginHandle` and the actions of a `reconcile` decide every
 call through those maps only, at the linearization point.
 
 **Implication**: no combination of state and request falls into behaviour
@@ -1074,9 +1074,9 @@ Running `reconcile(D, o)` again after it has completed issues no action, and
 once the host is idle the plugins owned by `o.scope` depend only on `D`, not on
 the edit history that led there.
 
-**Source**: `packages/core/src/Reconcile.ts` *(Planned)* — a keyed diff by
-(id, realm) between `D` and the plugins owned by `o.scope`, an ownership map
-per scope, definition sameness decided by object identity or by equal
+**Source**: `packages/core/src/Reconcile.ts` — a keyed diff by
+(id, realm) between `D` and the plugins owned by `o.scope`, the scope kept on
+each registration, definition sameness decided by object identity or by equal
 `meta.version` and `meta.digest`, and overrides compared structurally; each
 derived action is issued as an ordinary operation through
 `packages/core/src/Host.ts`. Plugins the scope does not own are
@@ -1332,8 +1332,7 @@ second in the call order, immediately after `HostClosed`, and skips it only
 for the scope-close `shutdown`, which it attributes to `Actor.system` with no
 reason (otherwise `require` would refuse the reserved actor and the host scope
 could not close). For `reconcile`, `requireReason` is applied to the
-operations of a provisional diff at step 2, and
-`packages/core/src/Reconcile.ts` *(Planned)* applies it again to the diff
+operations of a provisional diff at step 2, and again to the diff
 recomputed at the intent, before any entry action (BEH-BR-158). Actor identity
 is never inferred from a fiber, a plugin id or `ActivePlugin`, and core does
 not authenticate.
@@ -1783,7 +1782,7 @@ function of its two arguments.
 
 **Source**: `packages/core/src/Manifest.ts` *(Planned)* — decode and
 `consentDiff` take data and return data; `packages/core/src/Reconcile.ts`
-*(Planned)* — the "same definition" rule reads `manifest.version` and
+— the "same definition" rule, which with lazy definitions *(Planned)* reads `manifest.version` and
 `manifest.digest` for lazy definitions.
 
 **Implication**: a consent screen, a gate, a marketplace and a reconcile run
@@ -2099,8 +2098,8 @@ whose definition declares no `meta.digest`, `expect` compares only
 `meta.version`, so a different definition object with the same version —
 different code — does not make the plan stale (BEH-BR-319).
 
-**Source**: `packages/core/src/Plan.ts` and `packages/core/src/Reconcile.ts`
-*(Planned)* — `plan` shares the diff computation with `reconcile` and stops
+**Source**: `packages/core/src/Plan.ts` *(Planned)* and
+`packages/core/src/Reconcile.ts` — `plan` shares the diff computation with `reconcile` and stops
 before the intent; `expect` is compared at step 4 and after the diff is
 recomputed at the intent, using per-plugin `registeredAt`.
 
@@ -2292,7 +2291,7 @@ fails with `ApplyRolledBack`; or the call fails with `PartialApply` listing
 every completed action that was not undone, with its reason. No completed
 action is left applied without appearing in `PartialApply.notUndone`.
 
-**Source**: `packages/core/src/Reconcile.ts` *(Planned)* — the call records
+**Source**: the option `atomic` of `reconcile` *(Planned)* — the call records
 each completed action and the previous registration it replaced, and undoes
 them in reverse completion order before writing the parent terminal record.
 

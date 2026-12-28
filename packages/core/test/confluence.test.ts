@@ -23,6 +23,8 @@ const rests = (idle: Effect.Effect<void, unknown>) => Effect.gen(function* () {
   if (waiting.pollUnsafe() === undefined) return yield* Effect.andThen(Fiber.interrupt(waiting), Effect.die(new Error("the host does not come to rest")))
 })
 
+const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly realm: string; readonly state: string }>) => Object.fromEntries(plugins.map(({ id, realm, state }) => [`${id}@${realm}`, state]))
+
 it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives", [Start, History], ([start, steps]) => Effect.gen(function* () {
   const { close, host } = yield* closable({ concurrency: 1 }), enabled = new Map<string, { readonly at: keyof typeof defs; readonly realm: string; readonly on: boolean }>()
   yield* host.defineRealm("tenant", { isolate })
@@ -39,8 +41,28 @@ it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states 
   }
   yield* rests(host.awaitIdle())
   const desired: Desired = Array.from(enabled.values(), ({ at: id, on, realm }) => ({ enabled: on, reg: { id, realm, requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
-  const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly realm: string; readonly state: string }>) => Object.fromEntries(plugins.map(({ id, realm, state }) => [`${id}@${realm}`, state]))
   expect(shown((yield* host.snapshot).plugins)).toEqual(shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })))
+  yield* close
+}), { timeout: 30_000, arbitrary: { runs: 100, size: 24 } })
+
+const Wanted = Schema.Struct({ at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, disabled: Schema.Boolean, version: Schema.Literals(["1", "2"]) })
+const Lists = Arbitrary.array(Arbitrary.array(Arbitrary.schema(Wanted), { maxLength: 4 }), { maxLength: 6 })
+
+it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last one says, and that one again changes nothing", [Lists, Arbitrary.schema(Schema.Boolean)], ([lists, wait]) => Effect.gen(function* () {
+  const { close, host } = yield* closable({ concurrency: 1 })
+  yield* host.defineRealm("tenant", { isolate })
+  // One entry for each plugin: which of two providers of one service would win depends on who came first.
+  const entries = lists.map((list) => [...new Map(list.map((x) => [x.at, x])).values()].map(({ at, disabled, realm, version }) => ({ id: at, realm, disabled, plugin: { ...defs[at], meta: { version, digest: version } } })))
+  for (const list of entries) {
+    expect((yield* host.reconcile(list)).rejected).toEqual([])
+    if (wait) yield* rests(host.awaitIdle())
+  }
+  yield* rests(host.awaitIdle())
+  const last = entries.at(-1) ?? [], before = yield* host.snapshot
+  expect((yield* host.reconcile(last)).unchanged).toEqual(last.map(({ id, realm }) => ({ id, realm })))
+  expect((yield* host.snapshot).revision).toBe(before.revision)
+  const desired: Desired = last.map(({ disabled, id, realm }) => ({ enabled: !disabled, reg: { id, realm, requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
+  expect(shown(before.plugins)).toEqual(shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })))
   yield* close
 }), { timeout: 30_000, arbitrary: { runs: 100, size: 24 } })
 

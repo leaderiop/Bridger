@@ -63,6 +63,9 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.defineRealm("tenant", { isolate: [Db] })).e).type.toBe<Refusal | InvalidRealm | DuplicateRealm | HostClosed>()
   expect(host.replace).type.not.toBeCallableWith("a")
   // The host can always be shut down, whatever the state of its audit trail.
+  // The gate answers for each change of a list, so its refusal is in the report.
+  expect(effectOf(host.reconcile([])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
+  expect(host.reconcile).type.not.toBeCallableWith([{ id: "a" }])
   expect(effectOf(host.shutdown()).e).type.toBe<Exclude<Refusal, AuditUnavailable | OperationRejected> | WouldDeadlock>()
   expect<Effect.Error<ReturnType<typeof host.acknowledgeAuditDegraded>>>().type.toBe<Refusal | HostClosed>()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith()

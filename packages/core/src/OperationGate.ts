@@ -9,7 +9,7 @@ import type { Mutation, PluginId } from "./Snapshot.js"
 
 /** What a gate is asked about, in the words of the audit record that follows. It holds no configuration value. */
 export interface OperationRequest {
-  readonly operation: Exclude<Mutation, "shutdown">
+  readonly operation: Exclude<Mutation, "shutdown" | "reconcile">
   /** Absent when the change concerns the whole host. */
   readonly target?: PluginId
   readonly actor: Actor
@@ -27,6 +27,7 @@ export interface OperationRequest {
 
 /**
  * Approves or refuses every operation that changes something, except `shutdown`, each time and before anything is changed.
+ * Of a `reconcile` it is asked about each change, never about the list.
  * Optional, and there is no default. What the host does as a consequence is not asked about.
  *
  * To refuse, fail with `OperationRejected`; the host fills in its `target`. A gate that dies, or needs longer than

@@ -47,6 +47,8 @@ const Common = {
   ...Id,
   /** Of a child: the plugin that mounted it, and with whose activation it goes. */
   parentId: Schema.optionalKey(PluginId),
+  /** The `scope` of the `Host.reconcile` that installed it: only that one changes or removes it by its list. */
+  scope: Schema.optionalKey(Schema.String),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,
   meta: Schema.optionalKey(Schema.Struct({ version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), description: Schema.optionalKey(Schema.String) }))
@@ -57,7 +59,7 @@ const Running = { activation: Schema.Natural, providerIds: Schema.Array(Provider
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
 /** Everything a caller can ask the host to change. */
-export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "shutdown"])
+export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "shutdown"])

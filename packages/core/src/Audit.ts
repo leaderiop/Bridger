@@ -63,6 +63,8 @@ export const AuditRecord = Schema.Struct({
   droppedSinceAck: Schema.optionalKey(Schema.Natural),
   /** Of "intent-ended": the request, parked until now, that will not be carried out. */
   endsIntentOf: Text,
+  /** Of the outcome of a `reconcile`: how many changes it asked for that have records of their own. Those have its request as `causationId`. */
+  children: Schema.optionalKey(Schema.Natural),
   /** The request that this one takes back: the fallback of a `replace` that failed. */
   undoes: Text,
   /** The request, parked until then, that this call carried on. */
