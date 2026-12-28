@@ -2,7 +2,9 @@
 
 > **Prototype (2026-12-01).** `layer`, `layerOver`, `provide`, `HostSnapshots`, `use`, `Snapshot`, `pluginState` and `isAvailable` exist in `prototypes/host-core/src/effect-ui.ts`. `test/effect-ui.test.ts` runs the ten scenarios of [kit appendix C](../references/kit/appendices/c-ui-adapter-scenarios.md) through them. It also mounts a real `Html.component` on Effect UI's `TestHost` with happy-dom and no browser. That component's view follows install and removal through the snapshot query, and a `Command.Service` reaches a plugin through `use`. The rest of this document is a proposal.
 >
-> **Pin.** Effect UI is not on npm. The repository [Effect-TS/ui](https://github.com/Effect-TS/ui) was archived on 2026-12-01, and its README says the packages will move into the main Effect monorepo. The prototype pins the pkg.pr.new snapshot of commit `9a74c82` (`@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82`, integrity in `package-lock.json`). It runs on effect 4.1.5 (peer `^4.1.4`). ADR-KT-006 records the choice and the exit plan.
+> **Dependency.** Effect UI is part of the `effect` package since 4.2.0, as `effect/ui`; the examples here import it so. The prototype still runs on the snapshot it was written for: `@effect/ui` at commit `9a74c82`, by URL from pkg.pr.new, on effect 4.1.5.
+>
+> **Platforms.** The adapter is the same in the browser and on native: it imports only `effect`, `effect/ui` and `@bridger/core`. Only a component's `view` differs (`Html.component` from `effect/ui/html`, `Native.component` from `@effect/ui-native`). The examples here show the browser. [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md) records the decision, what was checked and what is open.
 
 Status: API design for review. It was checked against `@effect/ui` at commit `9a74c82`: its `LLMS.md`, the `ai-docs/` examples and the `.d.ts` of the snapshot. Examples reuse `Audit`, `audit` and `logger` from the core's [worked example](../references/core/overview.md#worked-example), exported from an application-owned `./plugins` module.
 
@@ -58,7 +60,7 @@ There is no adapter-specific Command type. An app's operations are its own `Comm
 ## 1. Attach Bridger
 
 ```ts
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { Effect, Layer } from "effect"
 import { BridgerEffectUi } from "@bridger/effect-ui"
 import { audit, logger } from "./plugins"
@@ -78,8 +80,8 @@ The host is state with a lifetime, so it is provided once, at the root, and the 
 ## 2. Read the host in a component
 
 ```ts
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { BridgerEffectUi, HostSnapshots } from "@bridger/effect-ui"
 
@@ -102,7 +104,7 @@ const AuditPanelDef = Html.component({
 ## 3. Call a service in a Command
 
 ```ts
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { Effect } from "effect"
 import { BridgerEffectUi } from "@bridger/effect-ui"
 import { Audit } from "./plugins"
@@ -221,10 +223,10 @@ Effect UI's test kinds map onto the adapter as follows. A **Story** drives `upda
 
 ## Design checks before implementation
 
-- Pin: re-check the snapshot integrity on every install. Move to the published package once Effect publishes it (ADR-KT-006).
+- Dependency: move the prototype from the snapshot to `effect/ui` when it is upgraded to effect 4.2 (ADR-KT-006).
 - Removal racing a running Command: **checked** in `test/effect-ui-boundary.test.ts`. A call in flight holds its lease, and the removal waits for the call to end before the plugin closes. Not checked: unmount during the run.
 - Shutdown order: **checked** in `test/effect-ui-boundary.test.ts`. The UI is released before the host closes plugin scopes, so mounted components' holds never delay the host's drain. Closing work does not run at shutdown ([EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) §5.1).
 - `Component.provide` with a host Layer that fails: the `onFailure` Message path, rather than providing under the mount.
 - `exactOptionalPropertyTypes`: **set** in the prototype's `tsconfig.json`, as Effect UI asks. Turning it on found only places that pass `undefined` to an optional field, which now say `| undefined`. No behaviour changed.
 
-Change log: 2026-12-01: `BridgerHost` carries the whole host and `layerOver` takes one, so the §6 admin Command compiles; it runs in the prototype's tests. 2026-12-01: `BridgerEffectUi.client` replaces `BridgerEffectUi.use`, so a Command reads the client once and provides nothing per run. 2026-12-01: `exactOptionalPropertyTypes` set. 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.
+Change log: 2026-12-28: native is a target beside the browser, and the examples import the released `effect/ui` (CCR-KT-015). 2026-12-01: `BridgerHost` carries the whole host and `layerOver` takes one, so the §6 admin Command compiles; it runs in the prototype's tests. 2026-12-01: `BridgerEffectUi.client` replaces `BridgerEffectUi.use`, so a Command reads the client once and provides nothing per run. 2026-12-01: `exactOptionalPropertyTypes` set. 2026-12-01: two design checks run by the boundary prototype. 2026-12-01: created from `REACT-API.md` and `FOLDKIT-API.md`, which it replaces. Effect UI takes over from React and FoldKit for every Bridger UI, and ADR-KT-006 records the decision.

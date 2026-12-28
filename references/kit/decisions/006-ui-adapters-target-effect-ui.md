@@ -1,18 +1,18 @@
-# ADR-KT-006: Bridger's UI adapter targets Effect UI, not React or FoldKit
+# ADR-KT-006: Bridger's UI uses Effect UI only, in the browser and on native
 
 > **Document Control**
 >
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-ADR-006                                           |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-12-01): Initial draft (CCR-KT-013)                 |
+> | Change History | 0.2 (2026-12-28): Native is a target beside the browser; Effect UI is released as `effect/ui` (CCR-KT-015)<br>0.1 (2026-12-01): Initial draft (CCR-KT-013)                 |
 
 ---
 
@@ -47,10 +47,53 @@ Effect UI ships an upgrade guide. Its test kinds (Story, Scene, Play on
   contributes Effect UI components. Props carry data in, typed events carry
   data out, and the two holds and the drain limit of the former React and
   FoldKit contracts are kept.
-- Dependency: Effect UI is not on npm, and its repository was archived on
-  2026-12-01, pending a move into the Effect monorepo. The prototype pins the
-  pkg.pr.new snapshot of commit `9a74c82` by URL, with the integrity hash in the lock file,
-  and runs on effect 4.1.5 (its peer range is `^4.1.4`).
+- Effect UI is the only UI framework, for the browser and for native apps
+  (owner's decision of 2026-12-28). No Bridger package, example or tool
+  imports React or a React component.
+- `@bridger/effect-ui` is one package for every platform. It imports only
+  `effect`, `effect/ui` and `@bridger/core`, never a host: no `effect/ui/html`
+  and no `@effect/ui-native`. The host Layer, `HostSnapshots`, the Commands
+  and a component's Schemas, `init` and `update` are written once. The `view`
+  is written per platform: `Html.component` in the browser,
+  `Native.component` on native.
+- Native means what `@effect/ui-native` supports: iOS and Android, in Expo or
+  a plain React Native app on the New Architecture, and macOS through
+  `react-native-macos`. Windows and Linux desktop have no native host; there
+  the browser host is the target.
+- Dependency: Effect UI is part of the `effect` package since 4.2.0
+  (`effect/ui`), and `@effect/ui-native` is on npm in lockstep with it (4.2.2
+  on 2026-12-28, peers `effect ^4.2.2` and `react-native >=0.83.0`). Every
+  module is marked experimental. The prototype still pins the snapshot of
+  commit `9a74c82` on effect 4.1.5; new code imports `effect/ui`.
+
+### What "without React" means on native
+
+`@effect/ui-native` replaces React Native's renderer: it builds the Fabric
+views itself, and its published code imports no `react` module. It does use
+`react-native`, for the platform's views and native modules, and
+`react-native` names `react` as its own peer. So `react` is still installed
+in a native app's `node_modules`, and Effect's own Expo example lists it. No
+Bridger or application code imports it.
+
+### What was checked
+
+On 2026-12-28 a trial outside the repository ran `packages/core` on effect
+4.2.2 with `@effect/ui-native` 4.2.2. One component's Schemas, `update`,
+Command and host query, with an HTML view and a native view, followed a
+plugin's install, call and removal on Effect UI's `TestHost`: in the browser
+host, and in the native host with `TestDevice` as iOS and as Android. It
+passed with the `react` package deleted. No app was built, and nothing ran on
+a device or simulator.
+
+### Open on native
+
+- **Plugin-contributed UI** ([`docs/EFFECT-UI-PLUGINS.md`](../../../docs/EFFECT-UI-PLUGINS.md))
+  is specified for the browser. A contributed component has one platform's
+  view, so a contribution has to say which platform it is for. Loading a UI
+  plugin from verified bytes through a `blob:` URL, and the sandboxed iframe
+  for partner UI, are browser mechanisms with no native counterpart decided.
+  Until then a native app bundles its UI plugins.
+- **`@bridger/erp-ui`** is designed for the browser only.
 
 ## Alternatives considered
 
@@ -61,7 +104,13 @@ Effect UI ships an upgrade guide. Its test kinds (Story, Scene, Play on
   Bridger would maintain a UI framework. It remains the fallback if the
   snapshot URL stops resolving before a release.
 - **Wait for a published release.** Rejected: it would leave the
-  specification on two adapters its owner wants to drop.
+  specification on two adapters its owner wants to drop. Effect UI has been
+  released since, in effect 4.2.0.
+- **React Native with React components, for native only.** Rejected: a second
+  component model, and a second adapter over the same seam, for the part that
+  Effect UI covers.
+- **One adapter package per platform.** Rejected: the adapter has no
+  platform-specific code, so the copies would differ only in name.
 
 ## Consequences
 
@@ -69,17 +118,18 @@ Effect UI ships an upgrade guide. Its test kinds (Story, Scene, Play on
 (Schemas for props, Model, messages and snapshots; Layers for services). UI
 tests run without a browser.
 
-**Negative**: the dependency is a public preview with no release. The
-snapshot can disappear, and the APIs are still settling. Every install
-re-checks the integrity hash, and no product code depends on it yet
-(`implementation: absent`).
+**Negative**: Effect UI is released but experimental, so its APIs can still
+change between minor versions. A native app still depends on `react-native`
+and its toolchain. Views are written once per platform. No product code
+depends on any of it yet (`implementation: absent`).
 
-**Trade-off accepted**: an unreleased dependency in the prototype, in exchange
-for not specifying two frameworks. Exit plan: move to the published package
-when Effect publishes it, or vendor the pinned commit.
+**Trade-off accepted**: an experimental dependency, in exchange for not
+specifying two frameworks. Exit plan: pin the last `effect` version that
+works, or vendor its `ui` modules.
 
 ## References
 
 - [Appendix C — UI adapter scenarios](../appendices/c-ui-adapter-scenarios.md)
 - Core: [04 — States and snapshots](../../core/behaviors/04-states-and-snapshots.md) (BEH-BR-028, BEH-BR-030), [ADR-BR-027](../../core/decisions/027-core-exclusions.md) (no UI integration in core)
+- Effect UI: [ui.effect.website](https://ui.effect.website), [`@effect/ui-native`](https://www.npmjs.com/package/@effect/ui-native)
 - Prototype: `prototypes/host-core/src/effect-ui.ts`, `test/effect-ui.test.ts`

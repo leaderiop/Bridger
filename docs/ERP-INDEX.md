@@ -62,7 +62,7 @@ An event-sourced domain layer is specified by [`@bridger/event-store`](../refere
 | `@bridger/erp-testkit`, `bridger` CLI | Developer tooling | Proposed | [ERP-DX.md](ERP-DX.md) |
 | `@qadi/core`, `@qadi/predicate-sql`, `@qadi/audit` | Authorization | Exists (0.8.0 on npm) | [ERP-ACCESS.md](ERP-ACCESS.md) |
 | `@awthaq/*` | Authentication, organizations, admin | Exists in `/Users/mohammadalmechkor/Projects/Perso/effect-auth`; private, unpublished (v0.1.0) | [ERP-IDENTITY.md](ERP-IDENTITY.md) |
-| Effect v4, Effect UI (`@effect/ui`, pinned snapshot `9a74c82`), Alchemy | Runtime, UI, provisioning | External | [knowledge/README.md](knowledge/README.md), [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md) |
+| Effect v4, Effect UI (`effect/ui`, part of `effect` since 4.2.0), Alchemy | Runtime, UI, provisioning | External | [knowledge/README.md](knowledge/README.md), [ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md) |
 
 ## Dependency overview
 

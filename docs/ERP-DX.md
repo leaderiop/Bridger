@@ -189,7 +189,7 @@ Checked against npm and project documentation on 2026-10-02; none of it has been
 | --- | --- | --- |
 | Database drivers for storage adapters | `@effect/sql-pg`, `-mysql2`, `-mssql`, `-sqlite-node`, `-libsql` (also `-d1`, `-clickhouse`) | One per adapter ([ERP-STORAGE.md](ERP-STORAGE.md) §3.5). |
 | Server hosting, file system, HTTP | `@effect/platform-node` (or `-bun`) | Gateway and loader runtime. |
-| Browser runtime for the shell | `@effect/ui` (`BrowserHost`), `@bridger/effect-ui` | Not on npm: pinned pkg.pr.new snapshot of commit `9a74c82`, peer effect `^4.1.4` ([ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)). The browser's Effect copy talks to the server only over HTTP ([ERP-BROWSER.md](ERP-BROWSER.md) §1). |
+| Browser runtime for the shell | `effect/ui/html` (`BrowserHost`), `@bridger/effect-ui` | Part of the `effect` package since 4.2.0, experimental ([ADR-KT-006](../references/kit/decisions/006-ui-adapters-target-effect-ui.md)). The browser's Effect copy talks to the server only over HTTP ([ERP-BROWSER.md](ERP-BROWSER.md) §1). |
 | Public and internal HTTP API | `effect/httpapi` (OpenAPI), `effect/rpc` | [ERP-BUSINESS.md](ERP-BUSINESS.md) §9. |
 | Workflows, durable queues, multi-node coordination | `effect/workflow`, `effect/persistence`, `effect/eventlog`, `effect/cluster` | [ERP-BUSINESS.md](ERP-BUSINESS.md) §4; cluster only if LISTEN/NOTIFY polling proves insufficient. |
 | Observability | `@effect/opentelemetry` | [ERP-OPERATIONS.md](ERP-OPERATIONS.md) §4. |

@@ -229,7 +229,7 @@ interface BrowserEntry {
 ### Artifact rules
 
 - A single self-contained ESM file per entry, content-addressed and served immutable from `GET /erp/artifacts/<digest>/<file>`.
-- Externals come from an **import map the shell provides**: `effect` always; `@effect/ui` and `@bridger/effect-ui` for `effect-ui` entries. Bundles that include their own copy of an external are rejected at publish. This keeps one Effect and one `@effect/ui` instance per page ([EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) §6).
+- Externals come from an **import map the shell provides**: `effect` always, with its `effect/ui` modules; `@bridger/effect-ui` for `effect-ui` entries. Bundles that include their own copy of an external are rejected at publish. This keeps one Effect instance per page ([EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) §6).
 - The shell downloads the bytes, verifies SHA-256 with WebCrypto against the catalog digest and only then imports them (via a `Blob` URL, which is why entries are single-file). The deployment's Content Security Policy allows `script-src 'self' blob:` and nothing else for modules.
 - Plugins get no ambient authority. They receive an `ErpClient` capability service scoped to the current context generation, plus whatever services the host provides; they cannot call the server another way.
 
@@ -315,7 +315,7 @@ sequenceDiagram
 - A widget with a tampered bundle is never evaluated; a widget that does not emit `Closed` within the drain limit is forced out within the timeout and recorded; a re-keyed boundary leaks no hold.
 - The same recorded Message sequence yields the same Models in Story tests and the same visible states in Scene tests.
 - A module whose UI plugin fails to load or to verify falls back to generic widgets; the deployment never fails to render a form.
-- Bundles that include their own Effect or `@effect/ui` copy are rejected at publish.
+- Bundles that include their own Effect copy are rejected at publish.
 - Offline submit is retried with its original key and never duplicated.
 - The shell works with RTL and keyboard-only navigation for list and form flows.
 
@@ -325,7 +325,7 @@ These are design acceptance scenarios, not tests already executed.
 
 | # | Item | Decision |
 | --- | --- | --- |
-| 1 | Sharing Effect and `@effect/ui` with widgets | **Import map provided by the shell**, for evergreen browsers. A bundler-level approach (module federation) is the fallback if a supported browser fails the widget acceptance test. |
+| 1 | Sharing Effect, `effect/ui` included, with widgets | **Import map provided by the shell**, for evergreen browsers. A bundler-level approach (module federation) is the fallback if a supported browser fails the widget acceptance test. |
 | 2 | View AST with named slots | **Superseded by [EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md)** (first for React on 2026-10-03, for Effect UI since 2026-12-01): the shell, menus, routes and view slots are plugin contributions to extension points, and built-in views may open named slots (for example record actions) that UI plugins fill. The shell's logic and Message types stay closed: contributions are components and descriptors, never new Messages. |
 | 3 | SSR/SSG | **Out of scope.** Effect UI supports server rendering, but a host per request and the hydration of `HostSnapshots` are not specified ([EFFECT-UI-PLUGINS.md](EFFECT-UI-PLUGINS.md) §9, item 7). |
 | 4 | Offline queue persistence | **In tab memory only.** Persisting intents beyond the tab could replay stale intent after a policy or grant change; the retry-with-same-key rule covers the tab lifetime. |
