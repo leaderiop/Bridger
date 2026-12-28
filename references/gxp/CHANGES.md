@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.22 (2026-12-28): CCR-GX-022 registered (coupling answer to core CCR-BR-051) (CCR-GX-022)
 - 0.21 (2026-12-28): CCR-GX-021 registered (coupling answer to core CCR-BR-050) (CCR-GX-021)
 - 0.20 (2026-12-28): CCR-GX-020 registered (coupling answer to core CCR-BR-049) (CCR-GX-020)
 - 0.19 (2026-12-28): CCR-GX-019 registered (coupling answer to core CCR-BR-048) (CCR-GX-019)

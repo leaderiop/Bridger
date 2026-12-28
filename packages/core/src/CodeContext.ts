@@ -23,10 +23,8 @@ export type Run =
   /** `awaited`: by the dispatcher, whose own step then waits for it. */
   | { readonly kind: "listener"; readonly owner: Owner | undefined; readonly awaited: boolean; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 
-/** Every field is stated for every kind. The actor is not among them: a plugin's code never has that of its caller. */
+/** Every field is stated for every kind. Neither the services nor the actor are among them: a plugin's code never has those of its caller. */
 interface Sees {
-  /** "closed": of the caller's context only what Effect itself keeps there. */
-  readonly services: "closed" | "the caller's"
   readonly owner: Option.Option<Owner>
   readonly step: Option.Option<PluginId>
   readonly held: HashSet.HashSet<PluginId>
@@ -43,20 +41,19 @@ const partOfItsChange = (r: Registration) => ({ annotations: Annotations.empty, 
 
 const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
   switch (run.kind) {
-    case "build": return { services: "closed", owner: Option.some(run.owner), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
-    case "config": return { services: "closed", owner: Option.none(), step: Option.some(run.plugin), ...holdsNothing, ...partOfNothing }
-    case "finalizers": return { services: "closed", owner: Option.none(), step: Option.some(nameOf(run.of)), ...holdsNothing, ...partOfItsChange(run.of) }
+    case "build": return { owner: Option.some(run.owner), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
+    case "config": return { owner: Option.none(), step: Option.some(run.plugin), ...holdsNothing, ...partOfNothing }
+    case "finalizers": return { owner: Option.none(), step: Option.some(nameOf(run.of)), ...holdsNothing, ...partOfItsChange(run.of) }
     case "beside": {
       // A service may start it as it answers a call, which it then outlives: what the caller holds for that call is not its concern.
       const scoped = Context.get(caller, ScopedPlugins)
-      // Services that the plugin provides around the start are only in this context, where nothing tells them from the caller's.
-      return { services: "the caller's", owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
+      return { owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
     }
-    case "health": return { services: "closed", owner: Option.some(run.owner), step: Option.none(), held: HashSet.make(nameOf(run.owner.registration)), scoped: nobody, ...partOfNothing }
+    case "health": return { owner: Option.some(run.owner), step: Option.none(), held: HashSet.make(nameOf(run.owner.registration)), scoped: nobody, ...partOfNothing }
     case "listener": {
       const { annotations, awaited, correlationId, owner } = run, held = Context.get(caller, HeldPlugins)
       return {
-        services: "closed", owner: Option.fromUndefinedOr(owner), step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
+        owner: Option.fromUndefinedOr(owner), step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
         held: owner ? HashSet.add(held, nameOf(owner.registration)) : held, scoped: Context.get(caller, ScopedPlugins), annotations, correlation: Effect.succeed(correlationId)
       }
     }
@@ -65,8 +62,8 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
 
 /** Runs a plugin's code as the kind of run it is. What the code may use besides is provided inside. */
 export const runAs = (run: Run) => <A, E, R>(code: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.updateContext(code, (caller: Context.Context<R>) => {
-  const { annotations, correlation, held, owner, scoped, services, step } = seenBy(run, caller)
-  return (services === "closed" ? closedContext(caller) : caller).pipe(
+  const { annotations, correlation, held, owner, scoped, step } = seenBy(run, caller)
+  return closedContext(caller).pipe(
     Context.add(ActivePlugin, owner), Context.add(CurrentTransition, step), Context.add(HeldPlugins, held), Context.add(ScopedPlugins, scoped),
     Context.add(CurrentActor, Actor.unattributed), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation)) as Context.Context<R>
 })

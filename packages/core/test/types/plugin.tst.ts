@@ -59,7 +59,9 @@ test("a health check may use what the plugin requires and provides, and nothing 
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], build: empty, health: checking(Db) })
 })
 
-test("background work keeps its requirements; its own scope is given, the one it is started in is asked for", () => {
-  const start = (runtime: Plugin.RuntimeShape) => runtime.background("loop", Effect.andThen(Effect.scope, Db))
-  expect(start).type.toBe<(runtime: Plugin.RuntimeShape) => Effect.Effect<void, never, Db | Scope.Scope>>()
+test("background work is given a scope of its own and nothing else; the scope it is started in is asked for", () => {
+  const start = (runtime: Plugin.RuntimeShape) => runtime.background("loop", Effect.scope)
+  expect(start).type.toBe<(runtime: Plugin.RuntimeShape) => Effect.Effect<void, never, Scope.Scope>>()
+  expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Db)
+  expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.provideService(Db, Db, "db" as never))
 })

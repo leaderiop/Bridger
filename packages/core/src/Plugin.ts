@@ -35,10 +35,11 @@ export interface RuntimeShape {
   /**
    * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
    * before the plugin's resources close. Each run has a scope of its own. Use this rather than `Effect.forkScoped`, whose failures nobody sees.
-   * `effect`, like the `run` of `whenAvailable`, sees the services of the context that this runs in. In a method that the plugin
-   * provides, those are the caller's: provide what `effect` needs there, or it may find somebody else's.
+   * `effect`, like the `run` of `whenAvailable`, outlives whoever starts it and sees none of their services: provide it with
+   * what it needs, such as a service taken from the build. The same goes for a `Context.Reference` that is not Effect's own,
+   * which the compiler does not ask for.
    */
-  readonly background: <A, E, R>(name: string, effect: Effect.Effect<A, E, R>, options?: BackgroundOptions) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
+  readonly background: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: BackgroundOptions) => Effect.Effect<void, never, Scope.Scope>
   /** Whether a service of `optional` is there now. It may be gone by the next step: to use it, call `useOptional`. */
   readonly optional: <I, S>(key: Context.Key<I, S>) => Effect.Effect<Option.Option<void>>
   /**
@@ -51,7 +52,7 @@ export interface RuntimeShape {
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
    * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`.
    */
-  readonly whenAvailable: <const K extends Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
+  readonly whenAvailable: <const K extends Keys, A, E>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
