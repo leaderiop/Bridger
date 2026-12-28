@@ -34,7 +34,7 @@ export const HostEvent = Schema.Union([
   Schema.Struct({
     ...OfPlugin, type: Schema.Literal("state-changed"), from: PluginState, to: PluginState,
     /** "system": a build or a stop of the host itself ended. "provider-return": the last missing service appeared. */
-    trigger: Schema.Literals(["operator", "system", "provider-return", "dependency-loss", "shutdown"]),
+    trigger: Schema.Literals(["operator", "system", "provider-return", "dependency-loss", "runtime-failure", "shutdown"]),
     /** The `seq` of the event that caused this one. */
     causeSeq: Schema.optionalKey(Schema.Number),
     /** Exactly when `to` is "stopping". */
@@ -42,6 +42,8 @@ export const HostEvent = Schema.Union([
     /** Exactly when `to` is "failed". */
     failure: Schema.optionalKey(Failure)
   }),
+  /** The plugin broke: its background work or health check failed, or it said so. Once per activation; one that already stops goes where it was going. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("runtime-failure"), message: Schema.String }),
   /** Once for each time the plugin waits longer than `stallWarning`. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String) }),
   /** A call gave up waiting for the leases, or the running build, of `plugin`. `target`: the plugin the call named, when another. */

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-10                                               |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.13 (2026-11-11): BEH-BR-090 a background fiber interrupted by the revocation of a scoped lease it holds is a failure under its policy ("fail-plugin" reports a runtime failure, "restart" restarts it, "ignore" logs it), shown in `inspect` (C4); BEH-BR-089 `Plugin.Runtime.unmount` may fail with `CleanupError` (C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-095 the cascades with no caller include the stops of a child's own dependents during its sub-scope close or unmount (CL3) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.11 (2026-11-11): BEH-BR-089 `Plugin.Runtime.unmount` may fail with `WouldDeadlock` (H1) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-096 names shutdown's unregistration as the one exit from a runtime `failed` that is not an operation, as INV-BR-007, ADR-BR-005 and BEH-BR-031 do (CL1); BEH-BR-090 an untracked fiber a build forks keeps `CurrentTransition` for life (C2); `Plugin.Runtime.useOptional` takes `options.timeout`, as BEH-BR-131 (CL6); the `EntitlementState` mode "unknown" is no longer core-only: a port may serve it itself (entitlement BEH-EN-005) (E3) (CCR-BR-036)<br>0.9 (2026-11-10): BEH-BR-095 a refused background restart is a cascade with no caller and revokes at the drain limit (C3) (CCR-BR-035)<br>0.8 (2026-11-08): BEH-BR-089 `Plugin.Runtime.unmount` for an attributed child removal (14, BEH-BR-126); BEH-BR-090 a wired `RefusalList` is consulted before each background restart (CCR-BR-026)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.13 (2026-11-11): BEH-BR-090 a background fiber interrupted by the revocation of a scoped lease it holds is a failure under its policy ("fail-plugin" reports a runtime failure, "restart" restarts it, "ignore" logs it), shown in `inspect` (C4); BEH-BR-089 `Plugin.Runtime.unmount` may fail with `CleanupError` (C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-095 the cascades with no caller include the stops of a child's own dependents during its sub-scope close or unmount (CL3) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.11 (2026-11-11): BEH-BR-089 `Plugin.Runtime.unmount` may fail with `WouldDeadlock` (H1) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-096 names shutdown's unregistration as the one exit from a runtime `failed` that is not an operation, as INV-BR-007, ADR-BR-005 and BEH-BR-031 do (CL1); BEH-BR-090 an untracked fiber a build forks keeps `CurrentTransition` for life (C2); `Plugin.Runtime.useOptional` takes `options.timeout`, as BEH-BR-131 (CL6); the `EntitlementState` mode "unknown" is no longer core-only: a port may serve it itself (entitlement BEH-EN-005) (E3) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -23,6 +23,12 @@ health": the `Plugin.Runtime` service, its `background` and `reportFailure`
 members, health check semantics, the single runtime failure transition, and
 the host's revocation when a drain expires with no caller to report to. This
 file owns BEH-BR-089–096 and uses all eight.
+
+Source: `packages/core/src/PluginRuntime.ts` implements `background`
+(BEH-BR-090) and the health checks (BEH-BR-092, 093), and
+`packages/core/src/Host.ts` the runtime failure transition (BEH-BR-091, 094 to
+096). Not implemented: every other member of `Plugin.Runtime`, the
+`RefusalList`, and what concerns the audit trail.
 
 The other `Plugin.Runtime` members are specified where they belong:
 `optional`, `useOptional` and `whenAvailable` in
@@ -38,7 +44,7 @@ The other `Plugin.Runtime` members are specified where they belong:
 // illustrative — not type-checked
 // Context.Service with identifier "@bridger/core/Plugin.Runtime"
 interface PluginRuntime {
-  // Runs `effect` as a fiber scoped to the plugin's activation (BEH-BR-090).
+  // Runs `effect`, in a scope of its own, as a fiber scoped to the plugin's activation (BEH-BR-090).
   readonly background: <A, E, R>(
     name: string,
     effect: Effect.Effect<A, E, R>,
@@ -46,7 +52,7 @@ interface PluginRuntime {
       readonly onFailure?: "fail-plugin" | "restart" | "ignore"
       readonly restart?: Schedule.Schedule<unknown, unknown>
     }
-  ) => Effect.Effect<void, never, R | Scope.Scope>
+  ) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
   // Report an unrecoverable condition detected by the plugin itself (BEH-BR-091).
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   // Optional and reactive dependencies: behaviour 15.
@@ -181,6 +187,23 @@ REQUIREMENT: `background(name, effect, options)` MUST run `effect` as a fiber
 ```
 
 ```
+REQUIREMENT: Each run of `effect` MUST have a scope of its own, which closes
+             when that run ends. The fiber MUST also end when the scope in
+             which `background` was called closes: when a build fails, the
+             layer's own resources are released as part of the build, before
+             the host closes the activation, and the work MUST NOT outlive
+             them (CCR-BR-053).
+```
+
+```
+REQUIREMENT: When a finalizer of `effect` fails while the activation closes,
+             the failure MUST count as one of that cleanup (06 — Removal,
+             BEH-BR-046), its message naming the `name` of the work and
+             listed after those of the plugin's other finalizers
+             (CCR-BR-053).
+```
+
+```
 REQUIREMENT: Under "fail-plugin", a failure or defect of the fiber MUST be
              reported through `reportFailure` and so start the runtime
              failure transition (BEH-BR-094).
@@ -264,10 +287,18 @@ wrapper inside it could react.
 
 **Settled here.** (1) When `onFailure` is "restart" and no `restart`
 schedule is given, a default schedule is applied that is bounded (finite
-attempts) and spaced (non-zero delay); its exact parameters are fixed at
-prototype. (2) When a restart schedule is exhausted, the final failure is
+attempts) and spaced (non-zero delay): five restarts, after 1, 2, 4, 8 and 16
+seconds (CCR-BR-053). (2) When a restart schedule is exhausted, the final failure is
 handled as "fail-plugin". Both settle a gap in SPEC.md in the direction that
 never leaves a failure unbounded or unreported.
+
+**Settled here (CCR-BR-053).** One schedule counts for the whole activation: a
+long good run does not start it over, since the host cannot know how long is
+long enough. Work that fails now and then over weeks therefore needs a
+schedule of its own. `inspect` lists work that is over until other work of
+the same name begins, so that a plugin may start one for each job it gets
+without the list growing. `running` is false between a failure and the
+restart.
 
 ## BEH-BR-091: reportFailure is an immediate runtime failure
 
@@ -299,7 +330,9 @@ REQUIREMENT: The full `cause` MUST stay inside the core's diagnostics (logs).
 **Settled here.** SPEC.md does not say what a runtime failure signal does
 when the plugin is not `active`. (1) A signal raised while the plugin is
 still `starting` (from a background fiber or `reportFailure` inside `build`)
-fails that activation with phase `activation`; nothing is published, so no
+fails that activation with phase `activation` and code "RuntimeFailed" once
+the build has ended — a build that fails by itself keeps its own failure — and
+emits no `runtime-failure` event (CCR-BR-053); nothing is published, so no
 partially working plugin becomes visible
 ([INV-BR-003](../invariants.md#inv-br-003-publication-is-atomic)). (2) A
 signal raised while the plugin is already `stopping` for another reason is
@@ -312,7 +345,10 @@ first swallowed signal is retained and then starts the runtime failure
 transition; a signal swallowed under a stop that completes is dropped with
 the activation. A signal that arrives while the plugin is still `starting` and
 whose build is stale (05 — Activation, BEH-BR-039) is discarded with the
-build's outcome and counted in `discardedFailures`.
+build's outcome and counted in `discardedFailures`. One `runtime-failure` event is emitted for an
+activation, for its first signal after the build; when the stop that swallowed
+it is aborted, the `state-changed` that follows names that event in `causeSeq`.
+A signal from an activation that is over is logged and changes nothing.
 
 ## BEH-BR-092: Health checks run only while active
 
@@ -323,7 +359,7 @@ build's outcome and counted in `discardedFailures`.
 ```ts
 // PluginDefinition.health (behaviour 01)
 readonly health?: {
-  readonly check: Effect.Effect<void, unknown, IdentifiersOf<Requires>>
+  readonly check: Effect.Effect<void, unknown, IdentifiersOf<Requires> | IdentifiersOf<Provides>>
   readonly every: Duration.Input
   readonly timeout: Duration.Input
   readonly failureThreshold: number
@@ -338,7 +374,8 @@ REQUIREMENT: If `health` is declared, the host MUST run `check` every `every`,
 
 ```
 REQUIREMENT: The check MUST run in the plugin's activation scope against the
-             plugin's captured services. It MUST count as a short lease on
+             plugin's captured services and the services this activation
+             provides, in the closed context of BEH-BR-036. It MUST count as a short lease on
              the plugin itself, bounded by `timeout`, so that the scope never
              closes under a running check.
 ```
@@ -381,6 +418,12 @@ transition into "degraded" is audited, not each failed check, so a flapping
 probe cannot flood the audit trail; the counts are visible in logs and
 metrics.
 
+**Settled here (CCR-BR-053).** The check once saw only what the plugin
+requires, so it could ask whether a dependency is well but not whether the
+plugin itself is, which is what the snapshot reports. `every` runs from the
+end of one check, or the start of the activation, to the start of the next:
+two checks of one plugin never overlap.
+
 ## BEH-BR-093: A health check is not a transition
 
 > **See:** [ADR-BR-017](../decisions/017-runtime-failure-one-transition.md)
@@ -399,7 +442,9 @@ REQUIREMENT: When the plugin leaves `active` for any reason (removal,
 ```
 
 ```
-REQUIREMENT: A check that exceeds `timeout` MUST count as a failed check.
+REQUIREMENT: A check that exceeds `timeout` MUST count as a failed check, at
+             that moment, also when it cannot be interrupted and still runs;
+             its lease ends when it does (CCR-BR-053).
 ```
 
 ```

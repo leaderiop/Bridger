@@ -21,10 +21,10 @@ export type ProviderId = typeof ProviderId.Type
 /** One per finalizer that failed, in the order they ran. */
 export const Causes = Schema.Array(Schema.Struct({ message: Schema.String }))
 export const FailureFields = {
-  /** "build": the plugin's own code. "activation": the host could not set it up. "cleanup": closing it failed, and something may have leaked. */
-  phase: Schema.Literals(["build", "activation", "cleanup"]),
+  /** "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. "cleanup": closing it failed, and something may have leaked. */
+  phase: Schema.Literals(["build", "activation", "runtime", "cleanup"]),
   /** What went wrong, for programs; `message` is for people and its text may change. */
-  code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "NotProvided", "CleanupFailed"]),
+  code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "NotProvided", "RuntimeFailed", "CleanupFailed"]),
   message: Schema.String,
   /** Exactly when `phase` is "cleanup". */
   causes: Schema.optionalKey(Causes)
@@ -44,12 +44,16 @@ const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderI
 /** The operations that stop a plugin which runs. */
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
-/** Why an activation is being stopped: an operation, a provider that leaves, or the end of the host. */
-export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "shutdown"])
+/** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, or the end of the host. */
+export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "shutdown"])
 export type StopReason = typeof StopReason.Type
 /** Where the plugin goes once it has stopped, as things are now. */
-export const StopNext = Schema.Literals(["waiting", "starting", "disabled", "gone"])
+export const StopNext = Schema.Literals(["waiting", "starting", "failed", "disabled", "gone"])
 export type StopNext = typeof StopNext.Type
+
+/** "unknown": no check is declared, or none has ended yet. "degraded": the latest failed, but not yet `failureThreshold` in a row. */
+export const Health = Schema.Literals(["healthy", "degraded", "unknown"])
+export type Health = typeof Health.Type
 
 /** Each state carries only the fields that mean something in it. */
 export const PluginSnapshot = Schema.Union([
@@ -58,7 +62,7 @@ export const PluginSnapshot = Schema.Union([
     flapping: Schema.optionalKey(Schema.Struct({ discardedFailures: Schema.Number }))
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running }),
-  Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running }),
+  Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running, health: Health }),
   Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: StopNext,
     /** A call ran out of time: the plugin stays like this until the call is repeated, a provider of it is removed or the host closes. */
     parked: Schema.Boolean
@@ -89,6 +93,8 @@ export const PluginInspection = Schema.Struct({
   /** Calls and scopes that hold one of its services now. */
   leases: Schema.Number,
   parked: Schema.Boolean,
+  /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */
+  background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Number, running: Schema.Boolean })),
   /** The operation in flight on it, also while parked. */
   pending: Schema.optionalKey(Schema.Struct({ operation: Operation })),
   /** How long its latest finished build took, successful or not. */

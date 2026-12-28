@@ -4,7 +4,7 @@ import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError,
 import { checkDefinition } from "./internal/definition.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type * as Plugin from "./Plugin.js"
-import type { Failure, Operation, PluginId } from "./Snapshot.js"
+import type { Failure, Health, Operation, PluginId } from "./Snapshot.js"
 
 export const REALM = "default"
 
@@ -53,6 +53,16 @@ export interface Leak {
   readonly again?: Effect.Effect<void>
 }
 
+/** Work that a plugin runs beside answering calls. */
+export interface Background {
+  readonly name: string
+  readonly policy: "fail-plugin" | "restart" | "ignore"
+  restarts: number
+  running: boolean
+  /** It will not run again. */
+  over: boolean
+}
+
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation {
   readonly number: number
@@ -67,6 +77,14 @@ export interface Activation {
   readonly leases: Set<Lease>
   /** The latest decoded configuration; set once the build begins. */
   config?: SubscriptionRef.SubscriptionRef<unknown>
+  background: ReadonlyArray<Background>
+  health: Health
+  /** In a row. */
+  failedChecks: number
+  /** Done when a plugin with a health check stops being active. */
+  leaving?: Deferred.Deferred<void>
+  /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
+  signal?: { readonly message: string; readonly seq?: number }
   /** Done when the last lease ends, if a stop waits for that. */
   drained?: Deferred.Deferred<void>
 }
@@ -82,6 +100,8 @@ export interface Stopping {
   readonly closing: boolean
   /** Begun because a provider left. An operation that took it up is decided only when it is over (BEH-BR-073). */
   readonly system: boolean
+  /** The plugin broke while it ran: where it goes. Such a stop takes the leases back at its limit, so it never parks (BEH-BR-095). */
+  readonly failure?: Failure
   /** Absent for a build that was discarded: nobody ever held it, so it closes at once. */
   readonly drive?: Drive
 }

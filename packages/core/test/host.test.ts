@@ -40,9 +40,9 @@ it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts 
   expect((yield* host.snapshot).plugins[2]).toEqual({ id: "a", realm: "default", ...ids([], ["test/A"]), state: "starting", activation: 1, providerIds: [] })
   const done = yield* host.awaitIdle()
   expect(done.plugins).toEqual([
-    { id: "c", realm: "default", ...ids(["test/B", "test/A"], ["test/C"]), state: "active", activation: 3, providerIds: [{ id: "b", realm: "default", activation: 2 }, { id: "a", realm: "default", activation: 1 }] },
-    { id: "b", realm: "default", ...ids(["test/A"], ["test/B"]), state: "active", activation: 2, providerIds: [{ id: "a", realm: "default", activation: 1 }] },
-    { id: "a", realm: "default", ...ids([], ["test/A"]), state: "active", activation: 1, providerIds: [] }
+    { id: "c", realm: "default", ...ids(["test/B", "test/A"], ["test/C"]), state: "active", activation: 3, providerIds: [{ id: "b", realm: "default", activation: 2 }, { id: "a", realm: "default", activation: 1 }], health: "unknown" },
+    { id: "b", realm: "default", ...ids(["test/A"], ["test/B"]), state: "active", activation: 2, providerIds: [{ id: "a", realm: "default", activation: 1 }], health: "unknown" },
+    { id: "a", realm: "default", ...ids([], ["test/A"]), state: "active", activation: 1, providerIds: [], health: "unknown" }
   ])
   expect(done.availableServiceIds).toEqual(["@bridger/core/Host", "test/A", "test/B", "test/C"])
   expect(yield* handle.state).toBe("active")
@@ -538,7 +538,7 @@ it.effect("BEH-BR-118: inspect describes one plugin at one revision, by id or by
   const handle = yield* host.install(a)
   const { revision } = yield* host.awaitIdle()
   const seen = yield* host.inspect("b")
-  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, lastBuildMs: 0 })
+  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, background: [], lastBuildMs: 0 })
   expect(yield* Schema.decodeUnknownEffect(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   expect(handle.plugin).toEqual({ id: "a", realm: "default" })
   expect(yield* host.inspect(handle.plugin)).toMatchObject({ id: "a", state: "active" })

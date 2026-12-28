@@ -40,6 +40,18 @@ export const revoke = (activation: Activation): { readonly count: number; readon
   return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }) }
 }
 
+/** Runs `work` in a fiber of its own as a lease on `running` itself, and `watch` beside it, unless the activation is about to stop. */
+export const holding = <A, E>(running: Activation, plugin: PluginId, mayStart: () => boolean, work: Effect.Effect<A, E>, watch: (fiber: Fiber.Fiber<A, E>) => Effect.Effect<void>): Effect.Effect<void> =>
+  Effect.uninterruptibleMask((restore) => Effect.suspend(() => {
+    if (!mayStart()) return Effect.void
+    let fiber: Fiber.Fiber<A, E> | undefined
+    const end = Effect.suspend(() => fiber ? Fiber.interrupt(fiber) : Effect.void), lease: Lease = { on: new Map([[running, { plugin, serviceId: "" }]]), interrupt: end }
+    running.leases.add(lease)
+    return Effect.forkChild(work).pipe(
+      Effect.flatMap((child) => { fiber = child; return restore(watch(child)) }),
+      Effect.ensuring(Effect.andThen(end, Effect.sync(() => release(lease)))))
+  }))
+
 export const makeLeases = (
   registry: Registry, isClosing: () => boolean, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): Leases => {

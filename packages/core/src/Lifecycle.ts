@@ -21,7 +21,7 @@ const messageOf = (thrown: unknown): string => {
   return (text as string).split("\n")[0]!.slice(0, 200)
 }
 /** The message of each failure and defect, in the order they happened. */
-const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
+export const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
   Exit.isSuccess(exit) ? [] : exit.cause.reasons.flatMap((r) => r._tag === "Fail" ? [messageOf(r.error)] : r._tag === "Die" ? [messageOf(r.defect)] : [])
 
 /** Bounds the wait, not the fiber: a finalizer cannot be interrupted, so past the limit it is left running and reported. */
@@ -84,7 +84,7 @@ const leaksOf = (messages: ReadonlyArray<string>, { failed }: Activation): Reado
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, running: Activation, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Input | "forever" }
+  registration: Registration, running: Activation, runtime: Plugin.RuntimeShape, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Input | "forever" }
 ): Effect.Effect<Exit.Exit<Context.Context<never>, BuildFailure>> => Effect.gen(function* () {
   const { def } = registration, { finalizers, providers, scope } = running
   const activation = (code: Failure["code"], message: string) => Effect.fail<BuildFailure>({ failure: { phase: "activation", code, message }, leaks: [] })
@@ -97,7 +97,7 @@ export const build = (
   }
   const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = running.config = yield* SubscriptionRef.make(config)
-  captured.set(Plugin.Runtime.key, {})
+  captured.set(Plugin.Runtime.key, runtime)
   captured.set(Plugin.Config().key, { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) } satisfies Plugin.ConfigShape<unknown>)
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
   const fiber = yield* Layer.buildWithMemoMap(def.build as Layer.Layer<never, unknown>, finalizers.memoMap, scope).pipe(
