@@ -99,7 +99,7 @@ describe("legality (BEH-BR-071)", () => {
     for (const row of ROWS) for (const op of OPS) {
       const out = legality(row, op)
       const got = out.kind === "conflict" ? `conflict:${out.pending}` : out.kind
-      if (row === "stopping") { expect(op === "install" ? got === "duplicate-plugin" : got === "proceed" || got.startsWith("conflict")).toBe(true); continue }
+      if (row === "stopping") { expect(op === "install" ? got === "duplicate-plugin" : op === "abort" ? got === "conflict:dependency-loss" : got === "wait").toBe(true); continue }
       expect(`${row}/${op}=${got}`).toBe(`${row}/${op}=${expected[row]![op]}`)
     }
   })

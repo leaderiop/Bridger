@@ -3,9 +3,11 @@ import { Equal, type Duration } from "effect"
 import { targetOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, type AuditUnavailable, type HostClosed, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
+import { isLeaving } from "./Legality.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, type Realm } from "./Realm.js"
-import { checkAgain, checkInstall, nameOf, type Registration, type Registry } from "./Resolver.js"
+import { nameOf, type Registration } from "./Registration.js"
+import { checkAgain, checkInstall, childrenOf, type Registry } from "./Resolver.js"
 import type { PluginId } from "./Snapshot.js"
 
 export interface ReconcileOptions {
@@ -99,9 +101,9 @@ const rehearsal = (registry: Registry) => {
   const plugins = new Map(registry.plugins), then: Registry = { ...registry, plugins }
   /** Children go with the run that mounted them. */
   const withoutChildren = (parent: Registration) => {
-    for (const [name, r] of plugins) if (r.parent?.registration === parent) {
-      plugins.delete(name)
-      withoutChildren(r)
+    for (const child of childrenOf(then, parent)) {
+      plugins.delete(keyOf(nameOf(child)))
+      withoutChildren(child)
     }
   }
   return ({ actions, leaves, realm, target }: Step): InstallError | undefined => {
@@ -131,7 +133,7 @@ export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, 
     if (listed.get(keyOf(target))! > 1) return new InvalidDefinition({ id, reason: "the list names it more than once" })
     if (!registry.realms.has(target.realm)) return new UnknownRealm({ id: target.realm })
     if (r && r.scope !== scope) return new DuplicatePlugin(target)
-    return checkDefinition(plugin) ?? (r?.pending?.operation === "remove" ? new Conflict({ ...target, pending: "remove" }) : undefined)
+    return checkDefinition(plugin) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
   }
   for (const entry of desired) {
     const target = targetOf(entry), r = registry.plugins.get(keyOf(target)), reason = refusalOf(entry, target, r), { config, disabled = false, plugin: def } = entry

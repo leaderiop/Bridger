@@ -35,6 +35,8 @@ export interface RuntimeShape {
   /**
    * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
    * before the plugin's resources close. Each run has a scope of its own. Use this rather than `Effect.forkScoped`, whose failures nobody sees.
+   * `effect`, like the `run` of `whenAvailable`, sees the services of the context that this runs in. In a method that the plugin
+   * provides, those are the caller's: provide what `effect` needs there, or it may find somebody else's.
    */
   readonly background: <A, E, R>(name: string, effect: Effect.Effect<A, E, R>, options?: BackgroundOptions) => Effect.Effect<void, never, Exclude<R, Scope.Scope> | Scope.Scope>
   /** Whether a service of `optional` is there now. It may be gone by the next step: to use it, call `useOptional`. */

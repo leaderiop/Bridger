@@ -1,13 +1,13 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Equal, Exit, HashSet, Option, Scope, type Duration, type Types } from "effect"
-import { Annotation, Annotations, CurrentAnnotations } from "./Annotations.js"
+import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, type Types } from "effect"
+import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
+import { runAs } from "./CodeContext.js"
 import type { HostEvent } from "./Events.js"
-import { closedContext } from "./internal/closedContext.js"
 import { isCount } from "./internal/isCount.js"
-import { HeldPlugins, noLeases, revoke, underLease } from "./Lease.js"
-import { CurrentTransition, messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Resolver.js"
+import { holdingAs, leasing, noLeases, revoke } from "./Lease.js"
+import { messagesOf } from "./Lifecycle.js"
+import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Registration.js"
 import { identified } from "./Telemetry.js"
 
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */
@@ -109,7 +109,7 @@ interface Listener extends Held, ListenerOptions {
   /** Done when the latest call of a serialised listener is over. */
   last?: Deferred.Deferred<void>
 }
-interface Dispatch { readonly event: string; readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: string }
+interface Dispatch { readonly mode: EventMode; readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 /** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
 class Removed extends Error {
   constructor(readonly listener: Listener) {
@@ -191,25 +191,19 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
     claim(key, `\`${mode}\``, [mode])
-    const dispatch: Dispatch = { event: key.id, chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: Option.getOrElse(yield* CurrentCorrelation.get, () => "") }
+    const dispatch: Dispatch = { mode, chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
     return { dispatch, listeners: of(key.id) }
   })
-  /** Of the dispatcher's context, what BEH-BR-144 lists; what the fiber holds, and the plugin of the listener with it. */
-  const inside = ({ annotations, chain }: Dispatch, listener: Listener) => (caller: Context.Context<never>): Context.Context<never> => {
-    const held = Context.get(caller, HeldPlugins), { owner } = listener
-    return closedContext(caller).pipe(
-      Context.add(HeldPlugins, owner ? HashSet.add(held, nameOf(owner.registration)) : held),
-      Context.add(CurrentTransition, Context.get(caller, CurrentTransition)),
-      Context.add(CurrentAnnotations, annotations),
-      Context.add(CurrentDispatchChain, { events: chain, listeners: [...Context.get(caller, CurrentDispatchChain).listeners, listener] }),
-      Context.add(ActivePlugin, Option.fromUndefinedOr(owner))) as Context.Context<never>
-  }
   /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. */
-  const invoke = (dispatch: Dispatch, listener: Listener, call: (run: Run) => Effect.Effect<unknown, unknown>): Effect.Effect<unknown, unknown> => Effect.suspend(() => {
-    const gone = Effect.die(new Removed(listener)), { owner } = listener
+  const invoke = (dispatch: Dispatch, listener: Listener, call: (run: Run) => Effect.Effect<unknown, unknown>): Effect.Effect<unknown, unknown> => Effect.flatMap(CurrentDispatchChain, (outer) => {
+    const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId, mode } = dispatch
     const of = { serviceId: "", ...(owner && { plugin: nameOf(owner.registration) }) }
-    return Effect.flatMap(underLease(new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]), () => admits(listener),
-      Effect.suspend(() => call(listener.run)).pipe(CurrentCorrelation.with(dispatch.correlationId), Effect.updateContext(inside(dispatch, listener)))), Option.match({ onNone: () => gone, onSome: (exit) => exit }))
+    const work = Effect.suspend(() => call(listener.run)).pipe(
+      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", owner, awaited: mode !== "emit", annotations, correlationId }))
+    return leasing(() => !admits(listener) ? gone : {
+      on: new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]),
+      use: (runLeased) => Effect.flatMap(runLeased(work, Fiber.await), ({ end }) => end.state === "ended" ? end.exit : gone)
+    })
   })
 
   /** One call under `emit`, in a fiber of the host. */
@@ -229,7 +223,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       listener.overflow = 0
       Deferred.doneUnsafe(over, Exit.void)
       return dropped > 0 ? tell({ type: "listener-overflow", ...whose(listener), bound, dropped, ended: true }) : Effect.void
-    })).pipe(Effect.provideService(CurrentTransition, Option.none())), scope, { startImmediately: true })
+    })), scope, { startImmediately: true })
   })
 
   const bus = {
@@ -262,7 +256,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       const from = (i: number): Effect.Effect<unknown, unknown> => {
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
-        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => Context.add(dispatcher, HeldPlugins, Context.get(inner, HeldPlugins)))
+        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => holdingAs(inner)(dispatcher))
         return invoke(dispatch, listener, (run) => {
           let next: "unused" | "used" | "used twice" | "too late" = "unused"
           const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))

@@ -1,0 +1,243 @@
+// What surrounds every change that somebody asks for: who asks, whether it may be, and the records of it (references/core behaviours 22, 23 and 25).
+import { Cause, Deferred, Effect, Exit, Fiber, identity, type Duration } from "effect"
+import { Annotations, recorded } from "./Annotations.js"
+import { Actor, checkAttribution, correlated, correlation, CurrentOrigin, lacksReason, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
+import type { AuditRecord, ConfigChange } from "./Audit.js"
+import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
+import type { HostControls } from "./Controls.js"
+import { AuditUnavailable, HostClosed, OperationRejected, type ReasonRequired, type Refusal } from "./Errors.js"
+import { only } from "./internal/only.js"
+import { frozen } from "./internal/wellFormed.js"
+import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
+import type * as Plugin from "./Plugin.js"
+import type { Change, Outcome } from "./Registration.js"
+import type { Mutation, PluginId } from "./Snapshot.js"
+
+/** The attribution of a call; an undefined `correlationId` was not given. */
+type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor">
+/** What the check before the record found out about the configuration that a call brings. */
+export interface Found {
+  /** What the records and the gate are told of it. */
+  readonly configChange?: ConfigChange | undefined
+  /** As it was decoded then. */
+  readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
+  /** With what a record says of it; that of the operation counts when nobody records or approves it. */
+  readonly config?: Change["config"]
+}
+/** One call that changes something, as the change sees it. */
+export interface Call extends Found {
+  readonly origin: Origin
+  /** When its change is recorded or approved. */
+  readonly who?: Who
+  /** Absent when no gate was asked, or when the call brings its own definition. `def` is the one the gate was told of, if one was installed: the approval holds for no other. */
+  readonly approved?: { readonly def: Plugin.Any | undefined } | undefined
+  /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
+  readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
+}
+/** One that is refused may as well just fail: there is nothing more to tell. */
+export type Changing<A, E> = (call: Call) => Effect.Effect<Outcome<A, E>, E>
+export const done = <A>(value: A): Outcome<A, never> => ({ exit: Exit.succeed(value) })
+
+/** What a call is about: nothing when it is the whole host. */
+export interface Subject<E> {
+  readonly target?: PluginId
+  /** What is there now under that name, and what a record shows of it. */
+  readonly installed?: () => { readonly def: Plugin.Any; readonly shown: RecordDraft["before"] } | undefined
+  /** The definition it brings; else that of the plugin counts. */
+  readonly def?: Plugin.Any
+  /** What can be refused before the request is recorded, and what that found out. */
+  readonly check?: Effect.Effect<Found | void, E>
+}
+type Overseen<A, E> = Effect.Effect<A, E | HostClosed | Refusal>
+/** Has a change attributed, approved and recorded, and answers with what became of it. */
+export type Ask = <A, E>(operation: Mutation, subject: Subject<E>, change: Changing<A, E>) => Overseen<A, E>
+/** The call of a `reconcile`, whose changes are calls of their own. */
+export interface ListCall extends Call {
+  /** For each of them: whoever answers for the list answers for it, and that was checked once. */
+  readonly ask: Ask
+  /** Fails when nothing more may be changed: the host closes, or can no longer record it. */
+  readonly mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable>
+  /** Fails when one of these needs a reason and the caller gave none. */
+  readonly reasonFor: (operations: ReadonlyArray<Mutation>) => Effect.Effect<void, ReasonRequired>
+}
+export interface Oversight {
+  /** Somebody asks for it. */
+  readonly byCaller: (options: OperationOptions | undefined) => Ask
+  /** Somebody asks for a `reconcile`; `alsoFor` is what it would do now, for which a reason may be required. */
+  readonly byList: <A, E>(options: OperationOptions | undefined, alsoFor: () => ReadonlyArray<Mutation>, change: (list: ListCall) => Effect.Effect<Outcome<A, E>, E>) => Overseen<A, E>
+  /** The host takes back what this call has brought, in the name of whoever made it. */
+  readonly undoing: (call: Call) => Ask
+  /** The host's scope ends, and nobody asked for that. */
+  readonly closing: <A>(change: Changing<A, never>) => Effect.Effect<A>
+  /** Waits for every `reconcile` that still owes its outcome, but no longer than this: then that is lost, and must not follow. */
+  readonly endLists: (limit: Duration.Duration) => Effect.Effect<void>
+  /** Until no call owes the trail a record any more, or `auditTimeout` has passed. */
+  readonly settledUp: Effect.Effect<void>
+}
+
+export const versionOf = (def: Plugin.Any | undefined) => ({ ...only("version", def?.meta?.version), ...only("digest", def?.meta?.digest) })
+
+/** How many of the changes of a `reconcile` have a record of their own. */
+interface Tally { children: number }
+/** What a call is to others: by itself, a `reconcile`, one of the changes of that, or the host's own undo. */
+type Role = { readonly as: "alone" } | { readonly as: "list"; readonly tally: Tally } | { readonly as: "entry"; readonly of: Origin; readonly tally: Tally } | { readonly as: "undo"; readonly of: Origin }
+/** The record that it follows from. */
+const causeOf = (role: Role): string | undefined => {
+  switch (role.as) {
+    case "alone": case "list": return undefined
+    case "entry": case "undo": return role.of.recordId
+  }
+}
+
+export const makeOversight = ({ attribution, audit, closeBegun, controls, fingerprinter, gate, isClosing, nextId, redacted }: {
+  readonly attribution: AttributionPolicy
+  readonly audit: AuditWriter | undefined
+  readonly gate: OperationGate["Service"] | undefined
+  /** Only whether there is one matters here. */
+  readonly fingerprinter: unknown
+  readonly controls: Pick<HostControls, "auditTimeout" | "gateTimeout">
+  readonly nextId: Effect.Effect<string>
+  /** Makes a text of the plugin's own fit for a record. */
+  readonly redacted: (tag: string, message: string) => NonNullable<AuditRecord["error"]>
+  readonly isClosing: () => boolean
+  /** Done when the close begins. */
+  readonly closeBegun: Effect.Effect<void>
+}): Oversight => {
+  /** Otherwise a call can run in the fiber of its caller; not so a `reconcile`, of which an interruption would leave a part undone. */
+  const isWired = audit !== undefined || gate !== undefined || fingerprinter !== undefined
+  /** An error without a message of its own says what stood in the way in its fields, which are names and numbers. */
+  const errorOf = (cause: Cause.Cause<unknown>): NonNullable<AuditRecord["error"]> => {
+    if (Cause.hasInterruptsOnly(cause)) return { _tag: "Interrupted", message: "caller interrupted before its intent was recorded" }
+    const { _tag = "Defect", message, ...fields } = Cause.squash(cause) as { readonly _tag?: string; readonly message?: string; readonly reason?: string }
+    if (_tag === "CleanupError" || _tag === "ReplaceRolledBack") return redacted(_tag, message!)
+    if (_tag === "OperationRejected") return { _tag, message: fields.reason! }
+    return { _tag, message: message || Object.entries(fields).flatMap(([name, value]) => name === "id" || name === "realm" ? [] : [`${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`]).join(", ") || _tag }
+  }
+  /** What stays the same about one call that is put on record or before the gate. */
+  const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {
+    const { actor: { display, id, kind }, reason } = who, correlationId = who.correlationId || mine, labels = who.annotations ?? Annotations.empty, cause = causeOf(role)
+    const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId }
+    return {
+      operation, def, installed, target, mine, role, labels, request, closes: operation === "shutdown", acknowledges: operation === "acknowledgeAuditDegraded",
+      common: { ...request, ...(audit && recorded(labels)), ...only("causationId", cause), ...only("undoes", role.as === "undo" ? cause : undefined) }
+    }
+  }
+  type Overseeing = ReturnType<typeof overseeing>
+  type Requested = Effect.Success<ReturnType<AuditWriter["add"]>>
+  /** The calls that still owe the trail a record, each until its signal is done: the outcome of a shutdown comes after theirs. One whose outcome is lost is no longer among them. */
+  const owing = new Map<Deferred.Deferred<void>, Overseeing>()
+  const settledUp = (but?: Deferred.Deferred<void>) => Effect.suspend(() => Effect.timeoutOption(Effect.forEach([...owing.keys()].filter((over) => over !== but), Deferred.await, { discard: true }), controls.auditTimeout))
+  /** Nothing is missing from the trail. */
+  const intact = (operation: Mutation) => Effect.suspend(() => audit?.degraded === undefined ? Effect.void : Effect.fail(new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${audit.degraded}` })))
+  /** What it brings, in the words of the request for the gate and of the first record. */
+  const presenting = ({ def, installed, operation, target }: Overseeing, { configChange }: Found) => ({ ...only("configChange", configChange), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
+  type Presented = ReturnType<typeof presenting>
+  const asRequested = ({ acknowledges, common, installed }: Overseeing, presented: Presented) =>
+    ({ ...common, ...presented, ...only("before", installed()?.shown), ...only("droppedSinceAck", acknowledges ? audit?.sinceAck : undefined) })
+  /** It has a record of its own, which the `reconcile` that it is part of counts. */
+  const counted = ({ role }: Overseeing) => { if (role.as === "entry") role.tally.children++ }
+  /** Asks the gate, if there is one. A refusal is on record before the caller hears of it. */
+  const approval = (o: Overseeing, presented: Presented, waits: Call["waits"]) => Effect.gen(function* () {
+    const { operation, target } = o
+    // A list is no change in itself: each of its changes is asked about.
+    if (!gate || operation === "shutdown" || operation === "reconcile") return
+    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), annotations: Annotations.filter(o.labels, "gate") }), { closing: closeBegun, timeout: controls.gateTimeout, waits })
+    if (!refused) return
+    const { by, reason } = refused
+    if (audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "rejected", error: { _tag: "OperationRejected", message: reason } })))) counted(o)
+    return yield* by === "host" && reason === "host-closed" ? new HostClosed() : new OperationRejected({ operation, ...only("target", target), reason })
+  })
+  /** Until the request is written. A shutdown goes on without its record; nothing else does. */
+  const onRecord = ({ closes, operation }: Overseeing, requested: Requested, waits: Call["waits"]) => Effect.gen(function* () {
+    if (!audit) return
+    const inTime = requested ? yield* waits(requested.written) : false
+    if (!inTime && !closes) return yield* new AuditUnavailable({ operation, message: requested ? "the audit sink did not take the record of the request in time" : "too many records wait for the audit sink" })
+  })
+  /** The one record of how a call ended. */
+  const recordOutcome = (audit: AuditWriter, { acknowledges, common, installed, role }: Overseeing, { configChange, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
+    const error = Exit.isFailure(exit) ? errorOf(exit.cause) : undefined, children = role.as === "list" ? role.tally.children : undefined
+    const ending = (): Pick<RecordDraft, "phase" | "noop" | "causationId"> & { readonly correlationId?: string } => {
+      switch (how?.as) {
+        case "joined": return { phase: "joined", correlationId: how.by.correlationId, causationId: common.correlationId }
+        case "overtaken": return { phase: "superseded", ...only("causationId", how.by.recordId) }
+        // So is a list of which nothing had to be changed.
+        case "noop": case undefined: return error ? { phase: "failed" } : { phase: "completed", ...only("noop", how || children === 0 ? true : undefined) }
+      }
+    }
+    let told = 0
+    const added = yield* audit.add(() => {
+      told = audit.sinceAck
+      return { ...common, ...ending(), ...only("after", installed()?.shown), ...only("configChange", configChange), ...only("error", error), ...only("resumes", resumes), ...only("children", children), ...only("droppedSinceAck", acknowledges ? told : undefined) }
+    })
+    // Those that were lost since, this very record among them, are still to be told of.
+    if (acknowledges && !error && added) audit.sinceAck -= told
+  })
+  /**
+   * No change before it is approved and its request is written, and one record of how it ended, whatever becomes of the caller
+   * (BEH-BR-188, 198, 203, 221). So the call runs in a fiber of the host, which an interruption reaches only in its `waits`.
+   */
+  const overseen = <A, E>(operation: Mutation, who: Who, subject: Subject<E>, change: Changing<A, E>, role: Role): Overseen<A, E> => Effect.gen(function* () {
+    const o = overseeing(operation, who, subject, yield* correlation, role), { check = Effect.void } = subject
+    if (!o.closes && !o.acknowledges && role.as !== "undo") yield* intact(operation)
+    const answered = (found: Found, over: Deferred.Deferred<void>, waits: Call["waits"]) => Effect.gen(function* () {
+      // The gate is told of the definition installed now, so an approval holds for that one.
+      const approved = gate && !o.def ? { def: o.installed()?.def } : undefined, presented = presenting(o, found)
+      yield* approval(o, presented, waits)
+      const requested = audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "requested" })))
+      if (requested) counted(o)
+      const call: Call = { origin: { correlationId: o.mine, recordId: requested?.recordId }, who, approved, waits, ...found }
+      const end = yield* Effect.exit(Effect.andThen(onRecord(o, requested, waits), Effect.suspend(() => Effect.provideService(change(call), CurrentOrigin, requested?.recordId))))
+      const outcome: Outcome<A, E | AuditUnavailable> = Exit.isSuccess(end) ? end.value : { exit: Exit.failCause(end.cause) }
+      // The trail of a host ends with the outcome of its shutdown.
+      if (o.closes && outcome.how?.as !== "joined") yield* settledUp(over)
+      if (audit && requested && owing.has(over)) yield* recordOutcome(audit, o, { ...outcome, configChange: outcome.configChange ?? found.configChange })
+      return yield* outcome.exit
+    })
+    const run = Effect.uninterruptibleMask((waits) => Effect.gen(function* () {
+      const found = (yield* waits(check)) ?? {}, over = Deferred.makeUnsafe<void>()
+      // The trail may have ended meanwhile. From here on a shutdown waits for this call.
+      if (isClosing() && !o.closes) return yield* new HostClosed()
+      owing.set(over, o)
+      return yield* Effect.ensuring(answered(found, over, waits), Effect.sync(() => {
+        owing.delete(over)
+        Deferred.doneUnsafe(over, Exit.void)
+      }))
+    }))
+    return yield* Effect.uninterruptibleMask((restore) => Effect.flatMap(Effect.forkDetach(run), (fiber) => Effect.onInterrupt(restore(Fiber.join(fiber)), () => Effect.sync(() => fiber.interruptUnsafe()))))
+  })
+  /** When nobody records or approves anything. */
+  const plain = <A, E>(origin: Origin, change: Changing<A, E>) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
+  const plainly = <A, E>(change: Changing<A, E>) => Effect.flatMap(origin, (origin) => plain(origin, change))
+  /** What comes before every call that somebody makes: who that is, and under which id it runs. */
+  const attributed = <A, E>(operation: Mutation, { context }: OperationOptions = {}, alsoFor: (() => ReadonlyArray<Mutation>) | undefined, run: (who: Who) => Overseen<A, E>): Overseen<A, E> => Effect.suspend(() => {
+    if (isClosing() && operation !== "shutdown") return Effect.fail(new HostClosed())
+    return Effect.flatMap(checkAttribution(operation, context, operation === "acknowledgeAuditDegraded" ? { require: true, requireReason: [operation] } : attribution, alsoFor), (who) =>
+      correlated(context?.correlationId, nextId)(run({ ...who, correlationId: context?.correlationId })))
+  })
+
+  return {
+    byCaller: (options) => (operation, subject, change) => attributed(operation, options, undefined, (who) => isWired ? overseen(operation, who, subject, change, { as: "alone" }) : plainly(change)),
+    byList: (options, alsoFor, change) => attributed("reconcile", options, alsoFor, (who) => {
+      const tally: Tally = { children: 0 }
+      return overseen("reconcile", who, {}, (call) => change({
+        ...call,
+        ask: (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "entry", of: call.origin, tally }) : plainly(change),
+        mayGoOn: Effect.suspend((): Effect.Effect<void, HostClosed | AuditUnavailable> => isClosing() ? Effect.fail(new HostClosed()) : intact("reconcile")),
+        reasonFor: (operations) => Effect.suspend(() => lacksReason(attribution, who.reason, () => operations) ?? Effect.void)
+      }), { as: "list", tally })
+    }),
+    undoing: ({ origin, who }) => (operation, subject, change) => who ? overseen(operation, who, subject, change, { as: "undo", of: origin }) : plain(origin, change),
+    closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly(change)),
+    endLists: (limit) => Effect.gen(function* () {
+      if (!audit) return
+      const lists = () => [...owing].filter(([, { role }]) => role.as === "list")
+      yield* Effect.timeoutOption(Effect.forEach(lists(), ([over]) => Deferred.await(over), { discard: true }), limit)
+      for (const [over, { mine }] of lists()) {
+        owing.delete(over)
+        audit.degraded ??= "the host closed before a reconcile had ended"
+        yield* Effect.logError(`Bridger: the outcome of the reconcile ${mine} is lost: it had not ended when the host closed`)
+      }
+    }),
+    settledUp: Effect.asVoid(settledUp())
+  }
+}
