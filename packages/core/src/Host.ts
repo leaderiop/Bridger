@@ -1,7 +1,8 @@
 // The host: the only place that changes a plugin's state (references/core behaviours 03 to 06 and 08, 13 for events and `inspect`, and 12 for the close of its scope).
-import { Cause, Clock, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, identity, Option, PubSub, Scope, Semaphore, Stream, SubscriptionRef, type Context } from "effect"
+import { Cause, Clock, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, identity, Option, PubSub, Scope, Semaphore, Stream, SubscriptionRef, Context } from "effect"
 import { ActivationFailed, AuditUnavailable, CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DrainTimeout, HostClosed, IdleTimeout, InvalidDefinition, OperationRejected, PluginRemoved, ReplaceError, ReplaceRolledBack, Superseded, UnknownPlugin, WaitTimeout, WouldDeadlock, type InstallError, type LeaseRevoked, type LeaseTimeout, type OperationError, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import type { HostControls } from "./Controls.js"
+import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
 import { HeldPlugins, makeLeases, noLeases, revoke, type Leases, type UseOptions } from "./Lease.js"
 import { Annotations, recorded } from "./Annotations.js"
@@ -12,7 +13,7 @@ import type { AuditRecord, ConfigChange, SystemTransition } from "./Audit.js"
 import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
-import { build, type BuildFailure, changedFields, changesBetween, close, closeAgain, CurrentTransition, keeping, leaked, partOfChange, tryConfig, type ConfigSource } from "./Lifecycle.js"
+import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, close, closeAgain, CurrentTransition, keeping, leaked, partOfChange, tryConfig, type ConfigSource } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { checkAgain, checkInstall, incoming, missing, nameOf, REALM, resolve, type Activation, type Call, type Override, type Who, type Change, type Drive, type Flight, type Leak, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
@@ -166,6 +167,8 @@ export interface HostConfig {
   readonly onClose: (report: CloseReport) => Effect.Effect<void>
   readonly staleFailureLimit: number
   readonly eventBuffer: number
+  readonly listenerConcurrency: number
+  readonly emitDepthCap: number
   readonly stallWarning: Duration.Input | "never"
 }
 
@@ -432,7 +435,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     for (const { r, number, origin } of queued.sort((a, b) => a.number - b.number)) {
       if (building >= options.concurrency) break
       const providers = new Map(r.def.requires.map(({ key }) => [key, resolve(registry, key)!]))
-      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), background: [], health: "unknown", failedChecks: 0 }
+      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), background: [], health: "unknown", failedChecks: 0 }
       r.status = { state: "starting", activation: number, running }
       building++
       drafts.push({ type: "build-started", ...about(r) })
@@ -1047,7 +1050,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (r === undefined) return Effect.fail(new UnknownPlugin(plugin))
       const { status } = r
       return Effect.succeed({ ...plugin, revision, state: status.state, ...declared(r.def), leases: "running" in status && status.running ? status.running.leases.size : 0,
-        parked: status.state === "stopping" && status.parked, background: "running" in status && status.running ? status.running.background.map(({ name, policy, restarts, running }) => ({ name, policy, restarts, running })) : [], ...(r.pending && { pending: { operation: r.pending.operation, correlationId: r.pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) })
+        parked: status.state === "stopping" && status.parked, background: "running" in status && status.running ? status.running.background.map(({ name, policy, restarts, running }) => ({ name, policy, restarts, running })) : [],
+        listeners: "running" in status && status.running ? Array.from(status.running.listeners, ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })) : [], ...(r.pending && { pending: { operation: r.pending.operation, correlationId: r.pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) })
     })),
     awaitIdle: ({ timeout } = {}) => Effect.gen(function* () {
       const [waiting] = [...Option.toArray(yield* CurrentTransition), ...(yield* HeldPlugins)]
@@ -1060,7 +1064,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     })
   }
 
-  const registry: Registry = { base: options.base(host), plugins }
+  // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.
+  const busScope = yield* Scope.make()
+  yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
+  const bus = makeBus({ ...options, scope: busScope, tell: (event) => report(() => { drafts.push({ ...event, seq: ++seq }) }) })
+  const registry: Registry = { base: Context.add(options.base(host), Events, bus), plugins }
   const leases = makeLeases(registry, () => closing, () => telemetry.time("hold"), (serviceId, plugin) => report(() => { drafts.push({ type: "lease-timeout", seq: ++seq, ...(plugin && { plugin }), serviceId }) }))
   const feed = yield* SubscriptionRef.make(hostSnapshot())
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.

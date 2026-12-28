@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.36 (2026-11-11): CCR-BR-041 registered (round-9 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.35 (2026-11-11): CCR-BR-040 registered (round-8 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date; CCR-BR-039 row cites BEH-BR-318, not 320, for `ReconcilePlan.cold` (CL4) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.34 (2026-11-11): CCR-BR-039 registered (round-7 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-039)
 - 0.33 (2026-11-11): CCR-BR-038 registered (round-6 audit findings, core side, and the companion records of the round); CCR-BR-037 C9 text corrected (C6); companion specifications table CCR ranges brought up to date (CCR-BR-038)
@@ -269,6 +270,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.13 (2026-11-11): BEH-BR-013 `ReplaceOptions.cold`, and `ReconcileOptions.cold` noted beside `HandoffCallOptions` (H9); BEH-BR-011 no timeout option accepts "forever" (CL6); BEH-BR-014 `OperationContext` carries `annotations` (CL5) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)
 - 0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)
 - 0.10 (2026-11-10): BEH-BR-011 a `baseContracts` entry naming a key the base does not provide fails construction once the base is built, the other option checks before (audit round 2, Low); BEH-BR-010 `HostLink` is set in every fiber running plugin or callback code (Low); BEH-BR-013 `shutdown` gains `WouldDeadlock` (C6) (CCR-BR-034)
@@ -428,6 +430,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.18 (2026-11-22): BEH-BR-118 `PluginInspection.interceptions`, the interceptions a capture passes through in composition order, ids only (report 02 R4, D-09)
+- 0.17 (2026-11-22): `build-flapping` event (improvement report 01, R1)
 - 0.16 (2026-11-22): `causeSeq` of a dependency-loss stop names the causing provider's own `stopping` event (report 01, R7)
 - 0.15 (2026-11-21): `stop-aborted` event (improvement report 01, R5)
 - 0.14 (2026-11-21): `HostEventCommon.revision`, `activation`, `causeSeq`; `state-changed.trigger` (improvement report 01, R7)
@@ -469,6 +473,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.16 (2026-11-22): BEH-BR-143 an `around` listener declares a role, `observe` or `decide`; an observer that returns without running `next` does not veto: the bus runs the tail and reports `listener-failed` ("observer skipped next"); `next` is once-only, a second call is a defect; BEH-BR-142 states why `serial` is the decision pattern and that it is first-answer-wins, not audited (improvement report 04, R3)
 - 0.15 (2026-11-22): BEH-BR-138 an event key carries its dispatch mode (`Event.make(id, { mode })`); BEH-BR-139 `on` serves `emit`, `parallel` and `serial` keys and `around` serves `waterfall` keys only; BEH-BR-141 to 143 each dispatcher accepts only its own mode; a mismatch is a compile error, and for an untyped caller a defect naming the event (improvement report 04, R1)
 - 0.14 (2026-11-11): BEH-BR-140 the listener-list registries are made with `report: false` (CL4) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.13 (2026-11-11): BEH-BR-140 the registries holding listener lists report nothing; the bus reports each listener once (CL9) (SPEC-AUDIT-05) (CCR-BR-037)

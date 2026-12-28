@@ -377,7 +377,8 @@ for p in md_files:
 for ident, where in sorted(cited_br.items()):
     s_, _, n = ident.split("-")
     if int(n) not in core_defs[s_]: fails[14].append(f"{ident} cited in {sorted(where)[0]} is not defined in references/core")
-    elif ident not in mapped: fails[14].append(f"{ident} cited in {sorted(where)[0]} is not listed in the core interface map")
+    # CHANGES.md is history: a past re-pin may name what the companion does not rely on.
+    elif ident not in mapped and where != {"CHANGES.md"}: fails[14].append(f"{ident} cited in {sorted(where)[0]} is not listed in the core interface map")
 for ident in sorted(mapped):
     if not any(r != rel(map_p) for r in cited_br.get(ident, ())):
         warns[14].append(f"{ident} is listed in the core interface map but cited by no other document")

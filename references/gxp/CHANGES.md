@@ -40,6 +40,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.21 (2026-12-01): §6 re-pinned core URS for the URS-BR-018 example (ADR-KT-006); no requirement the companion uses changed
 - 0.20 (2026-11-22): §6 re-pinned core invariants (Check blocks) and traceability (generated evidence column); no behaviour the companion uses changed (improvement report 07, R8)
 - 0.19 (2026-11-22): §6 re-pinned core 28 for child mounts bound to the parent's manifest (improvement report 06 S70); no behaviour the companion uses changed
 - 0.18 (2026-11-22): §6 re-pinned core 22 for the shutdown gate and required ports (improvement report 06 S69); no behaviour the companion uses changed

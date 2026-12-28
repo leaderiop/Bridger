@@ -3,7 +3,7 @@ import { Cause, Context, Deferred, type Duration, Effect, Equal, Exit, Fiber, Ha
 import { Annotation, withinDeadline } from "./Annotations.js"
 import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
-import { nameOf, resolve, type Activation, type Lease, type Registry } from "./Resolver.js"
+import { nameOf, resolve, type Activation, type Held, type Lease, type Registry } from "./Resolver.js"
 import type { PluginId } from "./Snapshot.js"
 
 /**
@@ -36,16 +36,27 @@ const release = (lease: Lease) => {
     }
 }
 
-/** Only for an activation that is stopping: it admits no new lease, so once there is none there will be none. */
-export const noLeases = (activation: Activation): Effect.Effect<void> => Effect.suspend(() =>
+/** Only for what is stopping: it admits no new lease, so once there is none there will be none. */
+export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspend(() =>
   activation.leases.size === 0 ? Effect.void : Deferred.await(activation.drained ??= Deferred.makeUnsafe()))
 
 /** Marks the leases that nobody has revoked yet; `interrupt` ends them, finalizers included. */
-export const revoke = (activation: Activation): { readonly count: number; readonly interrupt: Effect.Effect<void> } => {
+export const revoke = (activation: Held): { readonly count: number; readonly interrupt: Effect.Effect<void> } => {
   const leases = [...activation.leases].filter((lease) => lease.revoked === undefined)
   for (const lease of leases) lease.revoked = lease.on.get(activation)!.serviceId
   return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }) }
 }
+
+/** Runs `work` in a child as a lease on all of `on`; nothing when the host took that back. */
+export const underLease = <A, E>(on: Lease["on"], work: Effect.Effect<A, E>): Effect.Effect<Option.Option<Exit.Exit<A, E>>> => Effect.uninterruptibleMask((restore) => Effect.suspend(() => {
+  let child: Fiber.Fiber<A, E> | undefined
+  const lease: Lease = { on, interrupt: Effect.suspend(() => child ? Fiber.interrupt(child) : Effect.void) }
+  for (const held of on.keys()) held.leases.add(lease)
+  return Effect.forkChild(work).pipe(
+    Effect.flatMap((fiber) => { child = fiber; return Effect.onInterrupt(restore(Fiber.await(fiber)), () => Fiber.interrupt(fiber)) }),
+    Effect.map((exit) => lease.revoked !== undefined && Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause) ? Option.none() : Option.some(exit)),
+    Effect.ensuring(Effect.sync(() => release(lease))))
+}))
 
 /** Runs `work` in a fiber of its own as a lease on `running` itself, and `watch` beside it, unless the activation is about to stop. */
 export const holding = <A, E>(running: Activation, plugin: PluginId, mayStart: () => boolean, work: Effect.Effect<A, E>, watch: (fiber: Fiber.Fiber<A, E>) => Effect.Effect<void>): Effect.Effect<void> =>
@@ -66,18 +77,18 @@ export const makeLeases = (
   const admit = <K extends Plugin.Keys>(keys: K, interrupt: Effect.Effect<void>) => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
     const services = new Map<string, unknown>()
-    const lease: Lease = { on: new Map(), interrupt }
+    const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>(), lease: Lease = { on, interrupt }
     for (const serviceId of ids) {
       const provider = isClosing() ? undefined : resolve(registry, serviceId)
       if (provider === undefined) return new ServiceUnavailable({ serviceId })
       services.set(serviceId, provider.service)
       if (provider.owner === "base") continue
       const { registration } = provider.owner, { status } = registration
-      if (status.state === "active" && !lease.on.has(status.running)) lease.on.set(status.running, { serviceId, plugin: nameOf(registration) })
+      if (status.state === "active" && !on.has(status.running)) on.set(status.running, { serviceId, plugin: nameOf(registration) })
     }
     for (const activation of lease.on.keys()) activation.leases.add(lease)
     lease.over = begin()
-    return { lease, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(lease.on.values(), ({ plugin }) => plugin.id) } }, services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(lease.on.values(), ({ plugin }) => plugin) }
+    return { lease, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
   }
 
   /** What a fiber held before its first scoped lease, and its scoped leases since: they may overlap, and end in any order. */

@@ -6,7 +6,7 @@ import { closedContext } from "./internal/closedContext.js"
 import { HeldPlugins, holding } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
-import { nameOf, type Activation, type Background, type Registration } from "./Resolver.js"
+import { ActivePlugin, nameOf, type Activation, type Background, type Registration } from "./Resolver.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -17,7 +17,7 @@ const messageOf = (cause: Cause.Cause<unknown>) => messagesOf(Exit.failCause(cau
 /** 1, 2, 4, 8 and 16 seconds after a failure; the sixth is the plugin's. */
 const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 
-export const makeRuntime = ({ def }: Registration, running: Activation, fail: Fail): Plugin.RuntimeShape => ({
+export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, { def } = registration): Plugin.RuntimeShape => ({
   reportFailure: (cause) => fail(messageOf(cause), cause),
   background: (name, effect, { onFailure: policy = "fail-plugin", restart = RESTARTS } = {}) => {
     const work: Background = { name, policy, restarts: 0, running: true, over: false }
@@ -41,7 +41,7 @@ export const makeRuntime = ({ def }: Registration, running: Activation, fail: Fa
       }
     }).pipe(Effect.ensuring(Effect.sync(() => { work.over = true })), Effect.provideService(CurrentTransition, Option.none()),
       // A service may start it as it answers a call, which it then outlives.
-      Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
+      Effect.provideService(ActivePlugin, Option.some({ registration, running })), Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
     return Effect.gen(function* () {
       // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
       running.background = [...running.background.filter((x) => !x.over || x.name !== name), work]
@@ -58,6 +58,7 @@ export const watchHealth = (r: Registration, running: Activation, services: Cont
   const captured = Context.makeUnsafe<never>(new Map([...services.mapUnsafe, ...Array.from(running.providers, ([id, { service }]) => [id, service] as const)]))
   const probe = (check as Effect.Effect<void, unknown>).pipe(
     Effect.provideService(HeldPlugins, HashSet.make(nameOf(r))),
+    Effect.provideService(ActivePlugin, Option.some({ registration: r, running })),
     Effect.updateContext((caller: Context.Context<never>) => Context.merge(closedContext(caller), captured)))
   const count = (exit: Exit.Exit<void, unknown>) => Effect.suspend(() => {
     if (Deferred.isDoneUnsafe(leaving)) return Effect.void

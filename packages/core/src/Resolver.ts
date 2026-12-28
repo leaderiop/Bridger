@@ -1,5 +1,5 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
-import type { Context, Deferred, Effect, Exit, Scope, SubscriptionRef } from "effect"
+import { Context, Option, type Deferred, type Effect, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { OperationContext, Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
@@ -10,10 +10,16 @@ import type { Failure, Health, Operation, PluginId } from "./Snapshot.js"
 
 export const REALM = "default"
 
+/** What leases can be held on: an activation, or a listener of the event bus. */
+export interface Held {
+  readonly leases: Set<Lease>
+  /** Done when the last lease ends, if somebody waits for that. */
+  drained?: Deferred.Deferred<void>
+}
 /** Granted for one call or one scope, on every plugin that provides one of its services. */
 export interface Lease {
   /** With the first service, by id, that the plugin provides to it. */
-  readonly on: Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>
+  readonly on: Map<Held, { readonly plugin?: PluginId; readonly serviceId: string }>
   /** Ends the holder's work, finalizers included. */
   readonly interrupt: Effect.Effect<void>
   /** Set once the host has taken the lease back: the service whose provider had to go. */
@@ -91,7 +97,7 @@ export interface Background {
 }
 
 /** One run of a plugin, from the start of its build to the close of its scope. */
-export interface Activation {
+export interface Activation extends Held {
   readonly number: number
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
@@ -101,7 +107,8 @@ export interface Activation {
   readonly failed: Array<Leak>
   /** Done once the scope has closed. */
   readonly ended: Deferred.Deferred<void>
-  readonly leases: Set<Lease>
+  /** What it listens to, as `inspect` shows it. */
+  readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** The latest decoded configuration; set once the build begins. */
   config?: SubscriptionRef.SubscriptionRef<unknown>
   background: ReadonlyArray<Background>
@@ -112,8 +119,6 @@ export interface Activation {
   leaving?: Deferred.Deferred<void>
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
-  /** Done when the last lease ends, if a stop waits for that. */
-  drained?: Deferred.Deferred<void>
 }
 
 export interface Stopping {
@@ -162,6 +167,11 @@ export interface Registration {
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
   discardedFailures: number
 }
+
+/** One run of one plugin. */
+export interface Owner { readonly registration: Registration; readonly running: Activation }
+/** Whose code the fiber runs: for whatever registers something in the name of a plugin. It proves nothing about who asks. */
+export const ActivePlugin = Context.Reference<Option.Option<Owner>>("@bridger/core/ActivePlugin", { defaultValue: Option.none })
 
 export const nameOf = ({ def }: Registration): PluginId => ({ id: def.id, realm: REALM })
 
