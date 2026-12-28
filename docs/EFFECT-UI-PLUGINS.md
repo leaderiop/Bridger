@@ -339,7 +339,7 @@ export const invoicing = Plugin.define({
   build: Ui.contribute(function* (ui) {
     yield* ui.slot(OrderActions, "invoicing/create", CreateInvoiceButton)
     // Present only while a PDF provider is available (whenAvailable, behaviour 15).
-    yield* whenAvailable([Pdf], () => ui.slot(OrderActions, "invoicing/pdf", DownloadPdf, { holds: [Pdf] }))
+    yield* whenAvailable({ Pdf }, () => ui.slot(OrderActions, "invoicing/pdf", DownloadPdf, { holds: [Pdf] }))
   })
 })
 ```

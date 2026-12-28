@@ -21,7 +21,7 @@ export const targetOf = ({ id, realm = DEFAULT }: DesiredPatch): PluginId => ({ 
 
 const merged = (below: unknown, above: unknown): unknown => {
   if (!isRecord(below) || !isRecord(above)) return above
-  const both = Object.create(Object.getPrototypeOf(below) as object | null) as object
+  const both: object = Object.create(Object.getPrototypeOf(below))
   const put = (name: PropertyKey, value: unknown) => Object.defineProperty(both, name, { value, configurable: true, enumerable: true, writable: true })
   for (const name of Object.keys(below)) put(name, below[name])
   for (const name of Object.keys(above)) put(name, Object.hasOwn(below, name) ? merged(below[name], above[name]) : above[name])

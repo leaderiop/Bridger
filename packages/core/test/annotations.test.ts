@@ -192,8 +192,8 @@ it.effect("BEH-BR-291: a deadline shortens the timeout of a use, and bounds none
   const use = (name: string, options?: { readonly timeout: Duration.Input }) => host.use(A, () => Effect.andThen(Effect.sync(() => { ran.push(name) }), Effect.sleep("5 seconds")), options)
   const calls = yield* Effect.forEach([
     use("deadline", { timeout: "3 seconds" }).pipe(until(start + 1000)), use("timeout", { timeout: "2 seconds" }).pipe(until(start + 4000)), use("none").pipe(until(start + 1000)), use("odd", { timeout: "2 seconds" }).pipe(until(NaN)),
-    use("past", { timeout: "3 seconds" }).pipe(until(start)), host.useAll([A], () => Effect.never, { timeout: "3 seconds" }).pipe(until(start + 1000)),
-    Effect.scoped(Effect.andThen(host.lease([A]), Effect.sleep("5 seconds"))).pipe(until(start))
+    use("past", { timeout: "3 seconds" }).pipe(until(start)), host.useAll({ A }, () => Effect.never, { timeout: "3 seconds" }).pipe(until(start + 1000)),
+    Effect.scoped(Effect.andThen(host.lease({ A }), Effect.sleep("5 seconds"))).pipe(until(start))
   ] as ReadonlyArray<Effect.Effect<unknown, unknown>>, (call) => Effect.forkChild(Effect.exit(call)))
   const over = () => calls.map((call) => { const end = call.pollUnsafe(); return end && Exit.isSuccess(end) ? (Exit.isSuccess(end.value) ? "done" : (failureOf(end.value) as { readonly timeout?: number }).timeout) : undefined })
   yield* settle

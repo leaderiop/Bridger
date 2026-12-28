@@ -1,13 +1,13 @@
 // The run-time rules of a definition (BEH-BR-003 a to h). They repeat what the compiler checks because an untyped loader
 // can hand over anything. Rules (i) and (j) come with handoffs (34) and contracts (26).
-import { Context, SchemaAST, type Schema } from "effect"
+import { Context, Predicate, SchemaAST, type Schema } from "effect"
 import { InvalidDefinition } from "../Errors.js"
 import type * as Plugin from "../Plugin.js"
 import { isPositiveFinite } from "./duration.js"
 import { isCount } from "./isCount.js"
 
 const fieldsOf = (config: Schema.Codec<unknown, unknown>): ReadonlyArray<PropertyKey> => {
-  if ("fields" in config) return Object.keys(config.fields as object)
+  if (Predicate.hasProperty(config, "fields") && Predicate.isObjectOrArray(config.fields)) return Object.keys(config.fields)
   const decoded = SchemaAST.toType(config.ast)
   return decoded._tag === "Objects" ? decoded.propertySignatures.map((p) => p.name) : []
 }
@@ -33,7 +33,7 @@ const problem = (def: Plugin.Any): string | undefined => {
     if (unknown !== undefined) return `volatile names ${unknown}, which is not a top-level field of config`
   }
   if (def.health !== undefined) {
-    const health = def.health as { readonly failureThreshold: unknown; readonly every: unknown; readonly timeout: unknown }
+    const { health } = def
     if (!isCount(health.failureThreshold)) return "health.failureThreshold is not a positive integer"
     for (const name of ["every", "timeout"] as const) if (!isPositiveFinite(health[name])) return `health.${name} is not a positive finite duration`
   }

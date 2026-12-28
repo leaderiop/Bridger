@@ -60,10 +60,10 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
   }
 }
 
-/** Runs a plugin's code as the kind of run it is. What the code may use besides is provided inside. */
-export const runAs = (run: Run) => <A, E, R>(code: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.updateContext(code, (caller: Context.Context<R>) => {
+/** Runs a plugin's code as the kind of run it is. It needs nothing from outside, as it would not get it: what it may use is provided inside. */
+export const runAs = (run: Run) => <A, E>(code: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.updateContext(code, (caller: Context.Context<never>) => {
   const { annotations, correlation, held, owner, scoped, step } = seenBy(run, caller)
   return closedContext(caller).pipe(
     Context.add(ActivePlugin, owner), Context.add(CurrentTransition, step), Context.add(HeldPlugins, held), Context.add(ScopedPlugins, scoped),
-    Context.add(CurrentActor, Actor.unattributed), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation)) as Context.Context<R>
+    Context.add(CurrentActor, Actor.unattributed), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation))
 })

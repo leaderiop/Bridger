@@ -200,12 +200,12 @@ interface Host {
     run: (service: Service) => Effect.Effect<A, E, R>,
     options?: { readonly timeout?: Duration.Input; readonly realm?: string }
   ): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
-  useAll<Keys extends readonly Context.Key<any, any>[], A, E, R>(
+  useAll<Keys extends Readonly<Record<string, Context.Key<any, any>>>, A, E, R>(
     keys: Keys,
     run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R>,
     options?: { readonly timeout?: Duration.Input; readonly realm?: string }
   ): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
-  lease<Keys extends readonly Context.Key<any, any>[]>(keys: Keys, options?: { readonly realm?: string }):   // scoped lease
+  lease<Keys extends Readonly<Record<string, Context.Key<any, any>>>>(keys: Keys, options?: { readonly realm?: string }):   // scoped lease
     Effect.Effect<ServicesOf<Keys>, ServiceUnavailable, Scope.Scope>
   shutdown(options?: { readonly timeout?: Duration.Input }): Effect.Effect<CloseReport>
 }
@@ -241,8 +241,8 @@ interface RemoveOptions {
   readonly force?: boolean                      // interrupt leases still held after `drain`
 }
 
-type ServicesOf<Keys extends readonly Context.Key<any, any>[]> =
-  { readonly [I in keyof Keys]: Keys[I] extends Context.Key<any, infer S> ? S : never }
+type ServicesOf<Keys extends Readonly<Record<string, Context.Key<any, any>>>> = // each service under the name of its key
+  { readonly [N in keyof Keys]: Keys[N] extends Context.Key<any, infer S> ? S : never }
 
 type ServiceId = string // the key's identifier: `key.key` of a Context.Service
 type PluginState = "waiting" | "starting" | "active" | "stopping" | "failed" | "disabled"
@@ -518,7 +518,7 @@ interface PluginRuntime {
   readonly optional: <S>(key: Context.Key<any, S>) => Effect.Effect<Option.Option<S>>
   readonly useOptional: <S, A, E, R>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E, R>) =>
     Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
-  readonly whenAvailable: <const Keys extends readonly Context.Key<any, any>[], A, E>(
+  readonly whenAvailable: <const Keys extends Readonly<Record<string, Context.Key<any, any>>>, A, E>(
     keys: Keys,
     run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, Scope.Scope>,
     options?: { readonly name?: string; readonly onFailure?: "fail-plugin" | "restart" | "ignore" }

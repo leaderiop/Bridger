@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.44 (2026-12-28): CCR-BR-049 registered; what `packages/core` implements (CCR-BR-049)
+- 0.43 (2026-12-28): CCR-BR-048 registered; what `packages/core` implements (CCR-BR-048)
 - 0.42 (2026-12-28): CCR-BR-047 registered; what `packages/core` implements (CCR-BR-047)
 - 0.41 (2026-12-27): CCR-BR-046 registered; what `packages/core` implements (CCR-BR-046)
 - 0.40 (2026-12-27): CCR-BR-045 registered; implementation partial (CCR-BR-045)
@@ -390,6 +392,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): BEH-BR-086 the sub-scope finalizer's lease check and `unmount`'s `WouldDeadlock` cover the child's removal set (the child and its dependents, transitively) and a held lease is one in `HeldPlugins`, own or inherited ("or a fiber it awaits" removed); `unmount` fails whenever it holds such a lease; the parent's stop has begun from the revision in which the parent becomes `stopping`; the no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked; BEH-BR-088 lists `unmount` (H1, C1, C3, C4, CL7) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): BEH-BR-086 a sub-scope finalizer never fails or waits on a lease of its closing fiber, and `unmount` fails with `WouldDeadlock` before any wait while the parent's operator-rooted stop removes the child (H1, H2, C1); the no-caller list names the stops of a child's own dependents during its sub-scope close or unmount (CL3); BEH-BR-085 the `drain-timeout` and `stop-parked` events carry `realm` (CL6) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.12 (2026-11-11): BEH-BR-086 a sub-scope close or unmount resumes only a child stop parked outside its parent's stop, never one the parent's stop parked, and fails with `WouldDeadlock` when its fiber holds a lease on the child while that stop is parked with an operator call (H1); the no-caller list names the refused `whenAvailable` re-run (CL3); BEH-BR-085 `DrainTimeout` carries `realm` and `target` as `{ id, realm }` (C2); BEH-BR-088 the fibers without `CurrentTransition` are those the host forks through `background` or `whenAvailable`, a `forkScoped` fiber following the untracked-fork rule (C1) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -409,6 +412,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/10-runtime-failure-and-health.md`
 
+- 0.11 (2026-11-11): BEH-BR-089 `Plugin.Runtime.unmount` may fail with `WouldDeadlock` (H1) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.10 (2026-11-10): BEH-BR-096 names shutdown's unregistration as the one exit from a runtime `failed` that is not an operation, as INV-BR-007, ADR-BR-005 and BEH-BR-031 do (CL1); BEH-BR-090 an untracked fiber a build forks keeps `CurrentTransition` for life (C2); `Plugin.Runtime.useOptional` takes `options.timeout`, as BEH-BR-131 (CL6); the `EntitlementState` mode "unknown" is no longer core-only: a port may serve it itself (entitlement BEH-EN-005) (E3) (CCR-BR-036)
 - 0.9 (2026-11-10): BEH-BR-095 a refused background restart is a cascade with no caller and revokes at the drain limit (C3) (CCR-BR-035)
 - 0.8 (2026-11-08): BEH-BR-089 `Plugin.Runtime.unmount` for an attributed child removal (14, BEH-BR-126); BEH-BR-090 a wired `RefusalList` is consulted before each background restart (CCR-BR-026)

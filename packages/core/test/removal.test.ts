@@ -192,17 +192,17 @@ it.effect("BEH-BR-042, 081: a running callback keeps its provider open, while ne
   expect(yield* Fiber.join(using)).toEqual(Exit.succeed("a"))
 }))
 
-it.effect("BEH-BR-082: useAll leases all or none, once per plugin, and hands services over in the caller's order", () => Effect.gen(function* () {
+it.effect("BEH-BR-082: useAll leases all or none, once per plugin, and hands services over by name", () => Effect.gen(function* () {
   const { host } = yield* installed(chain(), { base: Context.make(C, "base") })
   let ran = false
-  expect(yield* Effect.flip(host.useAll([D, A, Context.Service<"z", string>("a/first")], () => Effect.sync(() => { ran = true })))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "a/first" })
+  expect(yield* Effect.flip(host.useAll({ D, A, first: Context.Service<"z", string>("a/first") }, () => Effect.sync(() => { ran = true })))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "a/first" })
   expect(ran).toBe(false)
   expect(yield* host.inspect("a")).toMatchObject({ leases: 0 })
-  expect(yield* host.useAll([B, C, A, B], (services) => Effect.gen(function* () {
+  expect(yield* host.useAll({ B, C, A, again: B }, (services) => Effect.gen(function* () {
     expect(yield* host.inspect("a")).toMatchObject({ leases: 1 })
     expect(yield* HeldPlugins).toEqual(HashSet.make(id("a"), id("b")))
     return services
-  }))).toEqual(["b", "base", "a", "b"])
+  }))).toEqual({ A: "a", B: "b", C: "base", again: "b" })
   expect(yield* host.inspect("b")).toMatchObject({ leases: 0 })
 }))
 
@@ -223,8 +223,8 @@ it.effect("BEH-BR-087: a call's own limit interrupts the callback, lets it clean
   const { host } = yield* installed(chain(), { base: Context.make(C, "base") })
   const seen = yield* recorder(host)
   const log: Array<string> = []
-  const never = () => Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => { log.push("cleaned") })))
-  const calls = yield* Effect.forkChild(Effect.all([Effect.flip(host.useAll([B, A], never, { timeout: "2 seconds" })), Effect.flip(host.use(C, never, { timeout: "2 seconds" })), host.use(A, Effect.succeed, { timeout: "2 seconds" })], { concurrency: "unbounded" }))
+  const never = Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => { log.push("cleaned") })))
+  const calls = yield* Effect.forkChild(Effect.all([Effect.flip(host.useAll({ B, A }, () => never, { timeout: "2 seconds" })), Effect.flip(host.use(C, () => never, { timeout: "2 seconds" })), host.use(A, Effect.succeed, { timeout: "2 seconds" })], { concurrency: "unbounded" }))
   yield* settle
   yield* TestClock.adjust("1999 millis")
   expect(log).toEqual([])
@@ -257,15 +257,15 @@ it.effect("BEH-BR-083, 086: a scoped lease lasts as long as its scope; force int
   const log: Array<string> = []
   const { host } = yield* installed(chain(log))
   const scope = yield* Scope.make()
-  expect(yield* Scope.provide(host.lease([B, A]), scope)).toEqual(["b", "a"])
+  expect(yield* Scope.provide(host.lease({ B, A }), scope)).toEqual({ A: "a", B: "b" })
   expect(yield* host.inspect("b")).toMatchObject({ leases: 1 })
   yield* Scope.close(scope, Exit.void)
   expect(yield* host.inspect("b")).toMatchObject({ leases: 0 })
-  expect(yield* Effect.flip(Effect.scoped(host.lease([D])))).toMatchObject({ _tag: "ServiceUnavailable" })
+  expect(yield* Effect.flip(Effect.scoped(host.lease({ D })))).toMatchObject({ _tag: "ServiceUnavailable" })
   // One holder closes its scope when interrupted, the other's scope belongs to somebody else and stays open.
   const outer = yield* Scope.make()
-  const own = yield* Effect.forkChild(Effect.scoped(Effect.andThen(host.lease([B]), Effect.never)))
-  const foreign = yield* Effect.forkChild(Effect.andThen(host.lease([B]), Effect.never).pipe(Scope.provide(outer)))
+  const own = yield* Effect.forkChild(Effect.scoped(Effect.andThen(host.lease({ B }), Effect.never)))
+  const foreign = yield* Effect.forkChild(Effect.andThen(host.lease({ B }), Effect.never).pipe(Scope.provide(outer)))
   yield* settle
   expect(yield* host.inspect("b")).toMatchObject({ leases: 2 })
   const removing = yield* Effect.forkChild(host.remove("b", { drain: "1 second", force: true }))
@@ -279,11 +279,11 @@ it.effect("BEH-BR-083, 088: overlapping scoped leases of one fiber are carried u
   const { host } = yield* installed(chain())
   yield* host.use(B, () => Effect.gen(function* () {
     // What the fiber held before its first scoped lease stays, whatever order its scopes close in.
-    const lease = (scope: Scope.Scope, ...keys: Plugin.Keys) => Effect.andThen(Effect.withFiber((fiber) => Effect.sync(() => fiber.setContext(Context.add(fiber.context, Scope.Scope, scope)))), host.lease(keys))
+    const lease = (scope: Scope.Scope, keys: Plugin.NamedKeys) => Effect.andThen(Effect.withFiber((fiber) => Effect.sync(() => fiber.setContext(Context.add(fiber.context, Scope.Scope, scope)))), host.lease(keys))
     const one = yield* Scope.make(), two = yield* Scope.make(), three = yield* Scope.make()
-    yield* lease(one, A)
-    yield* lease(two, A, B)
-    yield* lease(three, B)
+    yield* lease(one, { A })
+    yield* lease(two, { A, B })
+    yield* lease(three, { B })
     expect(yield* HeldPlugins).toEqual(HashSet.make(id("a"), id("b")))
     yield* Scope.close(one, Exit.void)
     expect(yield* HeldPlugins).toEqual(HashSet.make(id("a"), id("b")))
@@ -302,7 +302,7 @@ it.effect("BEH-BR-088: a wait for a plugin the caller holds, builds or closes fa
   // The holder of b blocks a as well, whose removal stops b first; a fiber it forks is no way around.
   expect(yield* host.use(B, () => Effect.all([refused("b"), refused("a"), Effect.flatMap(Effect.forkChild(refused("b")), Fiber.join)]))).toEqual([["WouldDeadlock", "b"], ["WouldDeadlock", "a"], ["WouldDeadlock", "b"]])
   expect(yield* host.use(A, () => Effect.flip(host.awaitIdle()))).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
-  expect(yield* Effect.scoped(Effect.andThen(host.lease([A]), refused("a")))).toEqual(["WouldDeadlock", "a"])
+  expect(yield* Effect.scoped(Effect.andThen(host.lease({ A }), refused("a")))).toEqual(["WouldDeadlock", "a"])
   expect(yield* host.snapshot).toBe(before)
   // What the caller does not hold up may be removed, and used, from inside.
   yield* host.use(A, () => Effect.andThen(host.use(D, Effect.succeed), host.remove("other")))
@@ -586,7 +586,7 @@ it.effect("BEH-BR-039: a build that fails while the host closes says nothing abo
 it.effect("BEH-BR-086: a lease on two plugins is taken back once, and a callback that fails by itself keeps its own error", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("c", C, [])])
   const seen = yield* recorder(host)
-  const using = yield* Effect.forkChild(Effect.exit(host.useAll([A, C], () => Effect.uninterruptible(Effect.andThen(Effect.sleep("5 seconds"), Effect.fail("mine"))))))
+  const using = yield* Effect.forkChild(Effect.exit(host.useAll({ A, C }, () => Effect.uninterruptible(Effect.andThen(Effect.sleep("5 seconds"), Effect.fail("mine"))))))
   yield* settle
   const first = yield* Effect.forkChild(host.remove("a", { drain: "1 second", force: true }))
   const second = yield* Effect.forkChild(host.remove("c", { drain: "2 seconds", force: true }))
@@ -726,7 +726,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         // It uses what it likes while that is there: now and then, and for as long as it lasts.
         const liked = likes[n]!, liking = (work: Effect.Effect<void, string>) => Effect.acquireUseRelease(Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} uses p${liked} while one is closed`); users[liked]!++ }),
           () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); users[liked]!-- })))
-        yield* runtime.whenAvailable([keys[liked]!], () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: (["fail-plugin", "restart", "ignore"] as const)[pick(3)]! })
+        yield* runtime.whenAvailable({ liked: keys[liked]! }, () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: (["fail-plugin", "restart", "ignore"] as const)[pick(3)]! })
         yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(runtime.useOptional(keys[liked]!, () => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
         runtimes[n] = runtime
         const kid = yield* Effect.exit(runtime.install(child(n, 4 + n), { disabled: pick(8) === 0 }))

@@ -1,11 +1,11 @@
 // What surrounds every change that somebody asks for: who asks, whether it may be, and the records of it (references/core behaviours 22, 23 and 25).
-import { Cause, Deferred, Effect, Exit, Fiber, identity, type Duration } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, identity, Predicate, type Duration } from "effect"
 import { Annotations, recorded } from "./Annotations.js"
 import { Actor, checkAttribution, correlated, correlation, CurrentOrigin, lacksReason, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
 import type { AuditRecord, ConfigChange } from "./Audit.js"
 import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import type { HostControls } from "./Controls.js"
-import { AuditUnavailable, HostClosed, OperationRejected, type ReasonRequired, type Refusal } from "./Errors.js"
+import { AuditUnavailable, CleanupError, HostClosed, OperationRejected, ReplaceRolledBack, type ReasonRequired, type Refusal } from "./Errors.js"
 import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
@@ -108,10 +108,12 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
   /** An error without a message of its own says what stood in the way in its fields, which are names and numbers. */
   const errorOf = (cause: Cause.Cause<unknown>): NonNullable<AuditRecord["error"]> => {
     if (Cause.hasInterruptsOnly(cause)) return { _tag: "Interrupted", message: "caller interrupted before its intent was recorded" }
-    const { _tag = "Defect", message, ...fields } = Cause.squash(cause) as { readonly _tag?: string; readonly message?: string; readonly reason?: string }
-    if (_tag === "CleanupError" || _tag === "ReplaceRolledBack") return redacted(_tag, message!)
-    if (_tag === "OperationRejected") return { _tag, message: fields.reason! }
-    return { _tag, message: message || Object.entries(fields).flatMap(([name, value]) => name === "id" || name === "realm" ? [] : [`${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`]).join(", ") || _tag }
+    const error = Cause.squash(cause)
+    if (error instanceof CleanupError || error instanceof ReplaceRolledBack) return redacted(error._tag, error.message)
+    if (error instanceof OperationRejected) return { _tag: error._tag, message: error.reason }
+    const text = (name: string) => Predicate.hasProperty(error, name) && typeof error[name] === "string" ? error[name] : undefined
+    const _tag = text("_tag") ?? "Defect", fields = Predicate.isObjectOrArray(error) ? Object.entries(error) : []
+    return { _tag, message: text("message") || fields.flatMap(([name, value]) => ["_tag", "message", "id", "realm"].includes(name) ? [] : [`${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`]).join(", ") || _tag }
   }
   /** What stays the same about one call that is put on record or before the gate. */
   const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {

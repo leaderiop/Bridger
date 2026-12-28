@@ -1,9 +1,10 @@
 // The two steps that run plugin code: building an activation and closing it (references/core behaviours 05 and 06).
-import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
+import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Option, Predicate, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { detached } from "./internal/detached.js"
 import { limitOf } from "./internal/duration.js"
+import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
 import { nameOf, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration, wrappedFor } from "./Registration.js"
@@ -17,9 +18,9 @@ import { identified, traced } from "./Telemetry.js"
 export type ConfigSource = ConfigProvider.ConfigProvider | ((id: string) => Effect.Effect<unknown, unknown>)
 
 const messageOf = (thrown: unknown): string => {
-  const error = thrown as { readonly message?: unknown; readonly _tag?: unknown } | null | undefined
-  const text = [error?.message, error?._tag, error].find((x) => typeof x === "string" && x !== "") ?? "unknown error"
-  return (text as string).split("\n")[0]!.slice(0, 200)
+  const told = [Predicate.hasProperty(thrown, "message") && thrown.message, Predicate.hasProperty(thrown, "_tag") && thrown._tag, thrown]
+  const [line = ""] = (told.find((x): x is string => typeof x === "string" && x !== "") ?? "unknown error").split("\n")
+  return line.slice(0, 200)
 }
 /** The message of each failure and defect, in the order they happened. */
 export const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
@@ -66,8 +67,7 @@ export const tryConfig = (plugin: PluginId, def: Plugin.Any, override: Override 
 export const changedFields = (before: unknown, after: unknown): ReadonlyArray<string> | undefined => {
   if (Equal.equals(before, after)) return []
   if (typeof before !== "object" || typeof after !== "object" || !before || !after) return undefined
-  const a = before as Record<string, unknown>, b = after as Record<string, unknown>
-  const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((name) => !Equal.equals(a[name], b[name]))
+  const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => !Equal.equals(Reflect.get(before, name), Reflect.get(after, name)))
   return fields.length > 0 ? fields : undefined
 }
 
@@ -81,11 +81,12 @@ export const changesBetween = (before: unknown, after: unknown, at = ""): Readon
 
 /** What an activation leaves behind: a plugin that may run again, one that has failed, or one that may still hold something. */
 export type Remains = { readonly state: "waiting" } | Broken | Leaked
+export const leakedWith = (failure: PluginFailure | undefined, leaks: readonly [Leak, ...ReadonlyArray<Leak>]): Leaked => ({ state: "failed", phase: "leaked", leaks, failure: {
+  phase: "cleanup", code: "CleanupFailed", causes: leaks.map(({ message }) => ({ message })), message: failure ? `${failure.message}; then its cleanup failed: ${leaks[0].message}` : leaks[0].message
+} })
 export const remainsOf = (failure: PluginFailure | undefined, leaks: ReadonlyArray<Leak>): Remains => {
-  const [first] = leaks
-  if (first) return { state: "failed", phase: "leaked", leaks, failure: {
-    phase: "cleanup", code: "CleanupFailed", causes: leaks.map(({ message }) => ({ message })), message: failure ? `${failure.message}; then its cleanup failed: ${first.message}` : first.message
-  } }
+  const [first, ...others] = leaks
+  if (first) return leakedWith(failure, [first, ...others])
   return failure ? { state: "failed", phase: "broken", failure } : { state: "waiting" }
 }
 
@@ -104,7 +105,8 @@ export interface BuildFailure {
 /** Each failure with the kept finalizer it came from, if there is one; then those that Effect left out, as it joins equal failures into one. */
 const leaksOf = (messages: ReadonlyArray<string>, { failed }: Activation): ReadonlyArray<Leak> => [...messages.map((message) => {
   const at = failed.findIndex((leak) => leak.message === message)
-  return at < 0 ? { message } : failed.splice(at, 1)[0]!
+  const [kept = { message }] = at < 0 ? [] : failed.splice(at, 1)
+  return kept
 }), ...failed.splice(0)]
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
@@ -116,23 +118,23 @@ export const build = (
   const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
     Effect.andThen(Effect.logError(`Bridger: plugin ${def.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
   const activation = (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase: "activation", code, message }, (clear) => Effect.as(clear, []), cause)
-  const captured = new Map<string, unknown>()
+  const wrapped: Array<Context.Context<unknown>> = []
   for (const key of def.requires) {
-    const provider = providers.get(key.key)!
+    const provider = present(providers.get(key.key), `the provider of ${key.key}`)
     if (provider.key !== undefined && provider.key !== key)
       return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
-    const wrapped = yield* Effect.exit(Effect.sync(() => wrappedFor(registration, key, provider.service)))
-    if (Exit.isFailure(wrapped)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(wrapped.cause))}`, wrapped.cause)
-    captured.set(key.key, wrapped.value)
+    const given = yield* Effect.exit(Effect.sync(() => Context.make(key, wrappedFor(registration, key, Context.getUnsafe(provider.services, key)))))
+    if (Exit.isFailure(given)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(given.cause))}`, given.cause)
+    wrapped.push(given.value)
   }
-  running.captured = Context.makeUnsafe(new Map(captured))
+  const required = running.captured = Context.mergeAll(...wrapped)
   const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = running.config = yield* SubscriptionRef.make(config)
-  captured.set(Plugin.Runtime.key, runtime)
-  captured.set(Plugin.Config().key, { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) } satisfies Plugin.ConfigShape<unknown>)
+  const captured = required.pipe(Context.add(Plugin.Runtime, runtime),
+    Context.add(Plugin.Config<unknown>(), { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
-  const fiber = yield* Layer.buildWithMemoMap(def.build as Layer.Layer<never, unknown>, finalizers.memoMap, scope).pipe(
-    Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, Context.makeUnsafe<never>(captured))),
+  const fiber = yield* Layer.buildWithMemoMap(def.build, finalizers.memoMap, scope).pipe(
+    Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, captured)),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)
   if (Option.isNone(inTime)) {
@@ -163,7 +165,7 @@ export const build = (
   if (recovered.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} recovered from a part of its build that did not clean up: ${recovered.map(({ message }) => message).join("; ")}`)
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
   if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
-  const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
+  const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.mapUnsafe.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
   return services
 }).pipe(runAs({ kind: "build", owner: { registration, running } }), identified(nameOf(registration)), traced("build", nameOf(registration), running.number), Effect.exit)

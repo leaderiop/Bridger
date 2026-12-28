@@ -1,4 +1,8 @@
 {
   "rules": { "require-yield": "off", "no-explicit-any": "error" },
+  "overrides": [{
+    "files": ["packages/*/src/**"],
+    "rules": { "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }], "typescript/no-non-null-assertion": "error" }
+  }],
   "ignorePatterns": [".ua/**", "prototypes/**", "spikes/**", "references/**", "docs/**", "packages/*/lib/**"]
 }

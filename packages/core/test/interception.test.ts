@@ -39,8 +39,8 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
   ])
   // The application, and whoever asks the host, gets the service itself.
   expect(yield* host.use(A, value, { realm: "r" })).toBe("a")
-  expect(yield* host.useAll([A], value, { realm: "r" })).toEqual(["a"])
-  expect(yield* Effect.scoped(host.lease([A], { realm: "r" }))).toEqual(["a"])
+  expect(yield* host.useAll({ A }, value, { realm: "r" })).toEqual({ A: "a" })
+  expect(yield* Effect.scoped(host.lease({ A }, { realm: "r" }))).toEqual({ A: "a" })
   const listed = (id: string, realm = "r") => Effect.map(host.inspect({ id, realm }), (seen) => {
     expect(Schema.decodeUnknownSync(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
     return seen.interceptions.map((x) => `${x.source} ${x.id} ${x.key}`)
@@ -87,9 +87,9 @@ it.effect("BEH-BR-151: an optional service is wrapped at each use, and `optional
   expect(calls).toEqual([])
   expect([yield* runtime.useOptional(A, value), yield* runtime.useOptional(A, value), yield* runtime.useOptional(B, value)]).toEqual([Option.some("mine(a)"), Option.some("mine(a)"), Option.some("b")])
   expect(calls).toEqual(["a", "a"])
-  const seen: Array<ReadonlyArray<string>> = []
-  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable([B, A], (services) => Effect.sync(() => { seen.push(services) })), settle))
-  expect(seen).toEqual([["b", "mine(a)"]])
+  const seen: Array<unknown> = []
+  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable({ B, A }, (services) => Effect.sync(() => { seen.push(services) })), settle))
+  expect(seen).toEqual([{ B: "b", A: "mine(a)" }])
   // What code of the plugin asks of the host is no capture.
   expect(yield* host.use(A, value)).toBe("a")
   expect((yield* host.inspect("ui")).interceptions).toEqual([{ key: "test/A", source: "install" }])
@@ -127,7 +127,7 @@ for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], [
     yield* host.install(optional(given), { intercept: [{ key: A, wrap: (inner: string) => { if (++calls === 1) throw new Error("no wrapper"); return inner } }] })
     yield* host.awaitIdle()
     const scope = yield* Deferred.make<void>()
-    yield* Effect.forkChild(Effect.scoped(Effect.andThen(given.runtime!.whenAvailable([A], () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
+    yield* Effect.forkChild(Effect.scoped(Effect.andThen(given.runtime!.whenAvailable({ A }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
     yield* settle
     expect([ran, calls, (yield* host.inspect("a")).leases]).toEqual([0, 1, 0])
     const shown = yield* entry(host, "ui")

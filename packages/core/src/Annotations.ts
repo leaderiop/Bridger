@@ -34,7 +34,9 @@ export interface Annotations {
   /** The ids, in order. */
   readonly keys: ReadonlyArray<string>
 }
-interface Entry { readonly key: AnnotationKey<unknown>; readonly value: unknown }
+interface Entry<A = unknown> { readonly key: AnnotationKey<A>; readonly value: A }
+/** The very key that the value was set with: another of the same id may be of another type. */
+const isOf = <A>(entry: Entry | undefined, key: AnnotationKey<A>): entry is Entry<A> => entry?.key === key
 class Bag implements Annotations {
   readonly #entries: ReadonlyMap<string, Entry>
   readonly keys: ReadonlyArray<string>
@@ -45,7 +47,7 @@ class Bag implements Annotations {
   }
   get<A>(key: AnnotationKey<A>): Option.Option<A> {
     const entry = this.#entries.get(key.id)
-    return entry?.key === key ? Option.some(entry.value as A) : Option.none()
+    return isOf(entry, key) ? Option.some(entry.value) : Option.none()
   }
   /** Undefined for anything but a bag made here. */
   static entriesOf(bag: unknown): ReadonlyMap<string, Entry> | undefined {
@@ -70,8 +72,8 @@ const OWN: ReadonlySet<unknown> = new Set([Deadline, Taint, Provenance, Via])
 const set = <A>(bag: Annotations, key: AnnotationKey<A>, value: (current: Option.Option<A>) => Option.Option<A>): Annotations => {
   const entries = new Map(entriesOf(bag)), there = entries.get(key.id)
   // Another key of that name could have other rules, and so remove what this one protects.
-  if ((there && there.key !== key) || (key.id.startsWith("bridger:") && !OWN.has(key))) throw new DuplicateAnnotationKey({ id: key.id })
-  Option.match(value(there ? Option.some(there.value as A) : Option.none()), { onNone: () => entries.delete(key.id), onSome: (next) => entries.set(key.id, { key, value: next }) })
+  if ((there && !isOf(there, key)) || (key.id.startsWith("bridger:") && !OWN.has(key))) throw new DuplicateAnnotationKey({ id: key.id })
+  Option.match(value(isOf(there, key) ? Option.some(there.value) : Option.none()), { onNone: () => entries.delete(key.id), onSome: (next) => entries.set(key.id, { key, value: next }) })
   return new Bag(entries)
 }
 const add = <A>(bag: Annotations, key: AnnotationKey<A>, value: NoInfer<A>): Annotations =>
@@ -85,15 +87,17 @@ const hasRedacted = (value: unknown, seen = new Set<unknown>()): boolean => {
   if (Redacted.isRedacted(value)) return true
   if (typeof value !== "object" || value === null || seen.has(value)) return false
   seen.add(value)
-  return [...Reflect.ownKeys(value).map((name) => (value as Record<PropertyKey, unknown>)[name]), ...value instanceof Map ? [...value].flat() : value instanceof Set ? value : []].some((x) => hasRedacted(x, seen))
+  return [...Reflect.ownKeys(value).map((name) => Reflect.get(value, name)), ...value instanceof Map ? [...value].flat() : value instanceof Set ? value : []].some((x) => hasRedacted(x, seen))
 }
 /** Runs code of a key's owner on one value. */
 const attempt = <A>(code: () => Exit.Exit<A, unknown>): Option.Option<A> => {
   try { return Exit.getSuccess(code()) } catch { return Option.none() }
 }
-const encoded = ({ key, value }: Entry): Option.Option<Schema.Json> => attempt(() => hasRedacted(value) ? Exit.fail("redacted")
+const toJson = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Json))
+const encoded = ({ key, value }: Entry): Option.Option<Schema.Json> => Option.flatMap(
+  attempt(() => hasRedacted(value) ? Exit.fail("redacted") : Schema.encodeUnknownExit(Schema.toCodecJson(key.schema))(value)),
   // Through text: what is recorded is then JSON for certain, and nobody else holds it.
-  : Exit.map(Schema.encodeUnknownExit(Schema.toCodecJson(key.schema))(value), (json) => JSON.parse(JSON.stringify(json)) as Schema.Json))
+  (json) => attempt(() => toJson(JSON.stringify(json))))
 
 export const Annotations = {
   empty,

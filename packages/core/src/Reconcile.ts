@@ -3,6 +3,7 @@ import { Equal, type Duration } from "effect"
 import { targetOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, type AuditUnavailable, type HostClosed, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
+import { present } from "./internal/present.js"
 import { isLeaving } from "./Legality.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, type Realm } from "./Realm.js"
@@ -87,7 +88,7 @@ const reachable = <X>(from: X, next: (x: X) => ReadonlyArray<X>): ReadonlySet<X>
 /** Each after those that go before it, and otherwise as they were. Those on a cycle do not wait for each other. */
 const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyArray<X> => {
   const waitsFor = new Map(items.map((x) => [x, before(x).filter((y) => !reachable(y, before).has(x))])), left = new Set(items), result: Array<X> = []
-  while (left.size > 0) for (const x of left) if (!waitsFor.get(x)!.some((y) => left.has(y))) {
+  while (left.size > 0) for (const x of left) if (!present(waitsFor.get(x), "an item to order").some((y) => left.has(y))) {
     left.delete(x)
     result.push(x)
     // One that comes earlier in the list may have waited for this one.
@@ -130,7 +131,7 @@ export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, 
   for (const entry of desired) listed.set(keyOf(targetOf(entry)), (listed.get(keyOf(targetOf(entry))) ?? 0) + 1)
   const refusalOf = ({ id, plugin }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
     if (id !== plugin.id) return new InvalidDefinition({ id, reason: `the entry holds the definition of ${plugin.id}` })
-    if (listed.get(keyOf(target))! > 1) return new InvalidDefinition({ id, reason: "the list names it more than once" })
+    if ((listed.get(keyOf(target)) ?? 0) > 1) return new InvalidDefinition({ id, reason: "the list names it more than once" })
     if (!registry.realms.has(target.realm)) return new UnknownRealm({ id: target.realm })
     if (r && r.scope !== scope) return new DuplicatePlugin(target)
     return checkDefinition(plugin) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
@@ -140,7 +141,7 @@ export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, 
     if (reason) { rejected.push({ ...target, reason }); continue }
     const actions: ReadonlyArray<Action> = r ? actionsFor(r, entry) : [{ do: "install", def, config, disabled }]
     if (actions.length === 0) unchanged.push(target)
-    else entries.push({ target, realm: registry.realms.get(target.realm)!, actions, leaves: { def, disabled } })
+    else entries.push({ target, realm: present(registry.realms.get(target.realm), `the realm ${target.realm}`), actions, leaves: { def, disabled } })
   }
 
   // First what stops, dependents before their providers: that makes room for what comes.
@@ -148,13 +149,14 @@ export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, 
   const pruned = prune ? all.filter((r) => r.scope === scope && !listed.has(keyOf(nameOf(r)))).map((r): Step => ({ target: nameOf(r), realm: r.realm, actions: [{ do: "remove" }], leaves: "nothing" })) : []
   pruned.sort(({ target: a }, { target: b }) => inCodeUnits(a.realm, b.realm) || inCodeUnits(a.id, b.id))
   const stopsFirst = ({ actions }: Step) => actions[0]?.do === "disable", stops = [...pruned, ...entries.filter(stopsFirst)]
-  const uses = new Map(stops.map((step) => [step, reachable(registry.plugins.get(keyOf(step.target))!, providers)]))
-  const inUseBy = new Map(stops.map((step) => [step, stops.filter((x) => x !== step && uses.get(x)!.has(registry.plugins.get(keyOf(step.target))!))]))
+  const installed = ({ target }: Step) => present(registry.plugins.get(keyOf(target)), `the plugin ${target.id}`)
+  const uses = new Map(stops.map((step) => [step, reachable(installed(step), providers)]))
+  const inUseBy = new Map(stops.map((step) => [step, stops.filter((x) => x !== step && present(uses.get(x), "a step that stops").has(installed(step)))]))
   // Then what changes, providers before their dependents, as the list describes them.
   const changes = entries.filter((step) => !stopsFirst(step)).map((step) => ({ step, realm: step.realm, def: step.leaves.def })), providersOf = providersAmong(changes)
 
   const refuses = rehearsal(registry)
-  const steps = [...ordered(stops, (step) => inUseBy.get(step)!), ...ordered(changes, providersOf).map(({ step }) => step)].filter((step) => {
+  const steps = [...ordered(stops, (step) => present(inUseBy.get(step), "a step that stops")), ...ordered(changes, providersOf).map(({ step }) => step)].filter((step) => {
     const reason = refuses(step)
     if (reason) rejected.push({ ...step.target, reason })
     return !reason

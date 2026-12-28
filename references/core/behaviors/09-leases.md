@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -121,15 +121,16 @@ never meant to be there.
 > **Satisfies:** [URS-BR-005](../urs.md#urs-br-005-never-lose-a-provider-in-the-middle-of-a-call)
 
 ```ts
-useAll<Keys extends readonly Context.Key<any, any>[], A, E, R>(
+useAll<Keys extends Readonly<Record<string, Context.Key<any, any>>>, A, E, R>(
   keys: Keys,
   run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R>,
   options?: { readonly timeout?: Duration.Input; readonly realm?: string }
 ): Effect.Effect<A, E | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout
     | ResolutionRefused, R>                                      // ResolutionRefused: 29, BEH-BR-274
 
-type ServicesOf<Keys extends readonly Context.Key<any, any>[]> =
-  { readonly [I in keyof Keys]: Keys[I] extends Context.Key<any, infer S> ? S : never }
+// Each service under the name of its key.
+type ServicesOf<Keys extends Readonly<Record<string, Context.Key<any, any>>>> =
+  { readonly [N in keyof Keys]: Keys[N] extends Context.Key<any, infer S> ? S : never }
 ```
 
 ```
@@ -137,6 +138,11 @@ REQUIREMENT: `useAll` MUST lease every listed key or none. If any key has no
              `active` provider it MUST fail with `ServiceUnavailable` naming
              one unavailable `serviceId`, MUST hold no lease afterwards, and
              MUST NOT run `run`.
+```
+
+```
+REQUIREMENT: `run` MUST be given each service under the name that `keys`
+             gives its key (CCR-BR-072).
 ```
 
 ```
@@ -158,8 +164,8 @@ REQUIREMENT: `useAll` MUST NOT extend a lease to services that a leased
              guarantee MUST use `Generation` (behaviour 20).
 ```
 
-`services` is delivered in the caller's order; only acquisition follows the
-canonical order. The failure to "extend" is deliberate: a provider's own
+`services` is a record with the names of `keys`, so no order of the caller's
+matters: `useAll({ ledger: Ledger, mailer: Mailer }, ({ ledger, mailer }) => …)`. The failure to "extend" is deliberate: a provider's own
 dependencies are already protected by dependents-first removal
 ([INV-BR-005](../invariants.md#inv-br-005-dependents-stop-before-their-providers)),
 and anything subtler — a registry generation that references several plugins'
@@ -167,8 +173,8 @@ handlers — is what [20 — Generation](./20-generation.md) exists for.
 
 **Settled here.** The canonical order is ascending `ServiceId` compared by
 UTF-16 code units, which is total, stable across processes and independent of
-bundling. A key listed twice in `keys` is leased once and delivered at both
-positions.
+bundling. A key listed twice in `keys` is leased once and delivered under both
+names.
 
 ## BEH-BR-083: One primitive — the scoped lease
 
@@ -177,7 +183,7 @@ positions.
 > **Risk:** [RSK-BR-001](../gxp/03-risk-assessment.md#rsk-br-001)
 
 ```ts
-lease<Keys extends readonly Context.Key<any, any>[]>(
+lease<Keys extends Readonly<Record<string, Context.Key<any, any>>>>(
   keys: Keys,
   options?: { readonly realm?: string }
 ): Effect.Effect<ServicesOf<Keys>, ServiceUnavailable | UnknownRealm | ResolutionRefused,

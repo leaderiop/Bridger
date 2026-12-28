@@ -18,7 +18,7 @@ export const world = () => {
   /** Adds an active plugin that provides `key`, with what it requires captured from those that are there. */
   const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere }: { readonly parent?: Registration; readonly realm?: Realm } = {}) => {
     const running: Activation = {
-      number: ++runs, providers: new Map(requires.map(({ key }) => [key, resolve(registry, realm, key)!])), captured: Context.empty(), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
+      number: ++runs, providers: new Map(requires.map(({ key }) => [key, resolve(registry, realm, key)!])), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
       leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {
