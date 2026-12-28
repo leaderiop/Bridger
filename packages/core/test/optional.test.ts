@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { Actor, Bridger, CurrentActor, CurrentTransition, Event, HeldPlugins, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
-import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass } from "./support.js"
+import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, never, Scope.Scope>
@@ -26,7 +26,7 @@ it.effect("BEH-BR-129: an optional service holds nothing back, is never missing,
   const one = Plugin.define({ id: "one", requires: [], provides: [A], optional: [B], build: Layer.succeed(A, "one") })
   const two = Plugin.define({ id: "two", requires: [], provides: [B], optional: [A], build: Layer.succeed(B, "two") })
   const { host } = yield* installed([one])
-  expect((yield* host.snapshot).plugins).toEqual([expect.objectContaining({ id: "one", state: "active" })])
+  expect((yield* host.snapshot).plugins).toEqual([including({ id: "one", state: "active" })])
   yield* host.install(two)
   yield* host.awaitIdle()
   const seen = yield* recorder(host)
@@ -236,7 +236,7 @@ it.effect("BEH-BR-132, 134: a finalizer of a run that fails is told: as a leak w
     yield* settle
     yield* host.restart("a")
     yield* settle
-    expect(lines).toEqual([expect.stringMatching(/^Error Bridger: plugin ui: whenAvailable x: a finalizer failed: stuck/)])
+    expect(lines).toEqual([matching(/^Error Bridger: plugin ui: whenAvailable x: a finalizer failed: stuck/)])
     // What the log has told is no leak of a later stop.
     yield* host.remove("a")
     yield* host.restart("ui")
@@ -245,7 +245,7 @@ it.effect("BEH-BR-132, 134: a finalizer of a run that fails is told: as a leak w
     yield* settle
     expect(lines.length).toBe(2)
     expect(yield* entry(host, "ui")).toMatchObject({ state: "active" })
-    expect(yield* Effect.flip(host.disable("ui"))).toMatchObject({ _tag: "CleanupError", id: "ui", message: expect.stringContaining("whenAvailable x: stuck") })
+    expect(yield* Effect.flip(host.disable("ui"))).toMatchObject({ _tag: "CleanupError", id: "ui", message: containing("whenAvailable x: stuck") })
   }).pipe(Effect.provide(layer))
 })
 
@@ -319,6 +319,6 @@ it.effect("BEH-BR-136: a run logs as its plugin", () => {
   return Effect.gen(function* () {
     const { host } = yield* installed([service("a", A, []), feature(({ whenAvailable }) => whenAvailable({ A }, () => Effect.logWarning("from the run")))])
     yield* settle
-    expect([seen, (yield* host.inspect("a")).leases]).toEqual([[expect.objectContaining({ plugin: "ui", realm: "default" })], 1])
+    expect([seen, (yield* host.inspect("a")).leases]).toEqual([[including({ plugin: "ui", realm: "default" })], 1])
   }).pipe(Effect.provide(Logger.layer([Logger.make(({ fiber, message }) => { if (String(message) === "from the run") seen.push(fiber.getRef(References.CurrentLogAnnotations)) })])))
 })

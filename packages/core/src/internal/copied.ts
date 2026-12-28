@@ -4,12 +4,18 @@ export const isRecord = (value: unknown): value is Record<PropertyKey, unknown> 
   const prototype: unknown = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
 }
+/** An empty object with the prototype of `value`. */
+export const emptyLike = (value: object): object => {
+  const empty = {}
+  Reflect.setPrototypeOf(empty, Reflect.getPrototypeOf(value))
+  return empty
+}
 /** A copy of plain data that later changes to the original do not reach. Anything with a class of its own is shared. */
 export const copied = (value: unknown, seen = new Map<unknown, unknown>()): unknown => {
   const isList = Array.isArray(value)
   if (!isList && !isRecord(value)) return value
   if (seen.has(value)) return seen.get(value)
-  const copy: object = isList ? new Array(value.length) : Object.create(Object.getPrototypeOf(value))
+  const copy: object = isList ? new Array<unknown>(value.length) : emptyLike(value)
   seen.set(value, copy)
   for (const name of Reflect.ownKeys(value)) if (Object.prototype.propertyIsEnumerable.call(value, name)) Object.defineProperty(copy, name, { value: copied(Reflect.get(value, name), seen), configurable: true, enumerable: true, writable: true })
   return copy

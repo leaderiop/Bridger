@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect"
 import { Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, OperationRejected, Plugin, ServiceUnavailable, UnknownRealm } from "../src/index.js"
-import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told } from "./support.js"
+import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing } from "./support.js"
 import { it } from "./watched.js"
 
 /** Says which provider it was built with. */
@@ -42,7 +42,7 @@ it.effect("BEH-BR-145: a realm is defined once, and cannot isolate what belongs 
   yield* defining
   const { revision } = yield* host.snapshot
   for (const id of ["default", "tenant"]) expect(failureOf(yield* Effect.exit(host.defineRealm(id, { isolate: [] })))).toEqual(new DuplicateRealm({ id }))
-  for (const key of [Bridger.Host, Bridger.Events]) expect(failureOf(yield* Effect.exit(host.defineRealm("default", { isolate: [key] })))).toMatchObject({ _tag: "InvalidRealm", id: "default", reason: expect.stringContaining(key.key) })
+  for (const key of [Bridger.Host, Bridger.Events]) expect(failureOf(yield* Effect.exit(host.defineRealm("default", { isolate: [key] })))).toMatchObject({ _tag: "InvalidRealm", id: "default", reason: containing(key.key) })
   expect(yield* host.snapshot).toMatchObject({ revision, realms: [{ id: "default", isolatedServiceIds: [] }, { id: "tenant", isolatedServiceIds: [A.key] }] })
   yield* close
   expect(failureOf(yield* Effect.exit(host.defineRealm("late", { isolate: [] })))).toEqual(new HostClosed())

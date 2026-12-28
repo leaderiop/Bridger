@@ -87,7 +87,9 @@ const hasRedacted = (value: unknown, seen = new Set<unknown>()): boolean => {
   if (Redacted.isRedacted(value)) return true
   if (typeof value !== "object" || value === null || seen.has(value)) return false
   seen.add(value)
-  return [...Reflect.ownKeys(value).map((name) => Reflect.get(value, name)), ...value instanceof Map ? [...value].flat() : value instanceof Set ? value : []].some((x) => hasRedacted(x, seen))
+  const fields = Reflect.ownKeys(value).map((name): unknown => Reflect.get(value, name))
+  const held: Iterable<unknown> = value instanceof Map ? [...value].flat() : value instanceof Set ? value : []
+  return [...fields, ...held].some((x) => hasRedacted(x, seen))
 }
 /** Runs code of a key's owner on one value. */
 const attempt = <A>(code: () => Exit.Exit<A, unknown>): Option.Option<A> => {

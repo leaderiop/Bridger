@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { type AuditRecord, type Bridger, CurrentTransition, HeldPlugins, HostSnapshot, Plugin, PluginInspection, type PluginHandle } from "../src/index.js"
-import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, broken, the } from "./support.js"
+import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, broken, the, matching } from "./support.js"
 import { it } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -214,7 +214,7 @@ it.effect("BEH-BR-121: a scope that is closed by a user of the child does not wa
     }))
     yield* host.awaitIdle()
     expect(states(yield* host.snapshot)).toEqual({ app: "active", user: "waiting" })
-    expect(lines).toEqual([expect.stringMatching(/^Warn.*app\/kid.*removed later/)])
+    expect(lines).toEqual([matching(/^Warn.*app\/kid.*removed later/)])
   }).pipe(Effect.provide(layer))
 })
 

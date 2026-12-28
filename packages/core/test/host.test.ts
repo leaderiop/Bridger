@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, C, closable, settle, states, the, loaded } from "./support.js"
+import { A, B, C, closable, settle, states, the, loaded, containing, matching } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const noop = Layer.effectDiscard(Effect.void)
@@ -157,7 +157,7 @@ it.effect("BEH-BR-038: one identifier with two key objects fails the activation 
   const host = yield* Bridger.make()
   yield* host.install(a)
   yield* host.install(Plugin.define({ id: "p", requires: [copy], provides: [], build: Layer.effectDiscard(Effect.sync(() => { built = true })) }))
-  expect(failureOf(yield* host.awaitIdle(), "p")).toMatchObject({ phase: "activation", code: "KeyMismatch", message: expect.stringContaining("test/A") })
+  expect(failureOf(yield* host.awaitIdle(), "p")).toMatchObject({ phase: "activation", code: "KeyMismatch", message: containing("test/A") })
   expect(built).toBe(false)
 }))
 
@@ -316,7 +316,7 @@ it.effect("BEH-BR-097, 103: a source that fails or a value that does not decode 
     fails: "the source failed", dies: "the source failed", hangs: "the source did not answer in 5000 ms",
     bad: "port: Expected number; key: Missing key", quotes: "key: Expected <filter>", whole: "the value: Expected number"
   })
-  expect(failureOf(other, "p")).toMatchObject({ phase: "activation", code: "ConfigInvalid", message: expect.stringMatching(/^p\.port: /) })
+  expect(failureOf(other, "p")).toMatchObject({ phase: "activation", code: "ConfigInvalid", message: matching(/^p\.port: /) })
   const events = yield* provided.events.pipe(Stream.takeUntil((e) => e.type === "state-changed"), Stream.runCollect)
   expect(events.map((e) => e.type)).toEqual(["plugin-installed", "build-started", "config-rejected", "build-finished", "state-changed"])
   expect(JSON.stringify([s, other, events])).not.toContain("s3cret")

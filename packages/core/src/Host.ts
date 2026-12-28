@@ -192,7 +192,7 @@ const wholeMillis = (time: Duration.Duration) => Math.round(Duration.toMillis(ti
 const activationOf = (status: Next) => "running" in status ? status.running.number : status.state === "starting" ? status.activation : undefined
 /** Why nobody wants what a build has made, and under what it goes. `system`: no operation asked for that. */
 interface Discard { readonly drive: Drive; readonly why: Pick<StateChange, "trigger" | "causeSeq">; readonly system: boolean }
-const isPlain = (x: unknown): x is object => typeof x === "object" && x !== null && !Array.isArray(x)
+const isPlain = (x: unknown): x is Readonly<Record<string, unknown>> => typeof x === "object" && x !== null && !Array.isArray(x)
 /** Of a snapshot: it is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
 const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 

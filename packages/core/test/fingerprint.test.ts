@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
 import { ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Bridger } from "../src/index.js"
-import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next, the } from "./support.js"
+import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next, the, matching } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const Config = Schema.Struct({ n: Schema.Number, db: Schema.optionalKey(Schema.Struct({ host: Schema.String, pool: Schema.Number })), secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })
@@ -153,7 +153,7 @@ it.effect("BEH-BR-011, 188: a port that takes too long is stopped, and holds nob
     yield* pass("4 seconds")
     expect(call.pollUnsafe()).toBeUndefined()
     yield* pass("1 second")
-    expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "ConfigFingerprintUnavailable", message: expect.stringMatching(/timeout$/) })
+    expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "ConfigFingerprintUnavailable", message: matching(/timeout$/) })
     expect(stopped).toBe(expected)
   }
   const call = yield* Effect.forkChild(host.reconfigure("a", { n: 2 }))

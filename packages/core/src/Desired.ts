@@ -1,5 +1,5 @@
 // The list of plugins that an application wants, and how lists are put together (references/core behaviour 18). Asks no host.
-import { isRecord } from "./internal/copied.js"
+import { emptyLike, isRecord } from "./internal/copied.js"
 import type * as Plugin from "./Plugin.js"
 import { DEFAULT, keyOf } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
@@ -21,7 +21,7 @@ export const targetOf = ({ id, realm = DEFAULT }: DesiredPatch): PluginId => ({ 
 
 const merged = (below: unknown, above: unknown): unknown => {
   if (!isRecord(below) || !isRecord(above)) return above
-  const both: object = Object.create(Object.getPrototypeOf(below))
+  const both = emptyLike(below)
   const put = (name: PropertyKey, value: unknown) => Object.defineProperty(both, name, { value, configurable: true, enumerable: true, writable: true })
   for (const name of Object.keys(below)) put(name, below[name])
   for (const name of Object.keys(above)) put(name, Object.hasOwn(below, name) ? merged(below[name], above[name]) : above[name])

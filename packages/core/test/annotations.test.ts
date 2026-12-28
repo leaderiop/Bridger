@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Option, Redacted, Schema, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Annotation, AnnotationEntry, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, OperationRejected, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
-import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next, the, field } from "./support.js"
+import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next, the, field, including } from "./support.js"
 import { it } from "./watched.js"
 
 const text = (id: string, flows: ReadonlyArray<Flow> = ["audit"], monotonic = false) => Annotation.key<string>(id, { schema: Schema.String, combine: (a, b) => `${a}+${b}`, monotonic, flows })
@@ -27,8 +27,8 @@ it("BEH-BR-289: a bag never changes, combines as its keys say and keeps to the k
   expect(Annotations.filter(both, "events")).toBe(Annotations.empty)
   const twin = text("acme/ticket")
   expect(both.get(twin)).toEqual(Option.none())
-  expect(() => Annotations.add(both, twin, "x")).toThrow(expect.objectContaining({ _tag: "DuplicateAnnotationKey", id: "acme/ticket" }))
-  expect(() => one(text("bridger:taint"), "x")).toThrow(expect.objectContaining({ _tag: "DuplicateAnnotationKey", id: "bridger:taint" }))
+  expect(() => Annotations.add(both, twin, "x")).toThrow(including({ _tag: "DuplicateAnnotationKey", id: "acme/ticket" }))
+  expect(() => one(text("bridger:taint"), "x")).toThrow(including({ _tag: "DuplicateAnnotationKey", id: "bridger:taint" }))
   expect([Annotations.add(forged, Site, "s").keys, Annotations.filter(forged, "gate"), Annotations.encode(forged)]).toEqual([["acme/site"], Annotations.empty, { entries: [], omitted: [] }])
 })
 

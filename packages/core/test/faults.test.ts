@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { Bridger, Event, IdGenerator, Plugin, type PluginHandle } from "../src/index.js"
-import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, the, loaded } from "./support.js"
+import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, the, loaded, changed, including } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -57,7 +57,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
     expect(log).toEqual(["callback interrupted", "kid closed"])
     expect(states(yield* host.snapshot)).toEqual({ app: "active" })
   }
-  expect(answers).toContainEqual(expect.objectContaining({ _tag: "Conflict", pending: "remove" }))
+  expect(answers).toContainEqual(including({ _tag: "Conflict", pending: "remove" }))
 }))
 
 it.effect("BEH-BR-098, CCR-BR-046: a configuration source that cannot be interrupted holds up neither its build nor the close", () => Effect.gen(function* () {
@@ -310,10 +310,8 @@ it.effect("BEH-BR-084, 141: so is that of a listener which its plugin's removal 
 
 // ---- operations
 it.effect("BEH-BR-074: a dependent with a stop of its own does not keep its provider from being taken back", () => Effect.gen(function* () {
-  let runtime!: Plugin.RuntimeShape
-  const user = Plugin.define({ id: "d", requires: [A], provides: [B], build: Layer.effect(B, Effect.flatMap(Plugin.Runtime, (x) => { runtime = x; return Effect.as(x.install(service("kid", C, [])), "d") })) })
+  const user = Plugin.define({ id: "d", requires: [A], provides: [B], build: Layer.effect(B, Effect.flatMap(Plugin.Runtime, (x) => Effect.as(x.install(service("kid", C, [])), "d"))) })
   const { host } = yield* installed([service("p", A, []), user])
-  void runtime
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
   const removing = yield* fork(host.remove("p", { drain: "1 second" }))
@@ -402,7 +400,7 @@ it.effect("BEH-BR-074, 091: a dependent that broke while its stop was parked com
 const settable = Effect.map(Clock.Clock, (clock) => {
   let offset = 0
   const millis = () => clock.currentTimeMillisUnsafe() + offset, nanos = () => clock.currentTimeNanosUnsafe() + BigInt(offset) * 1_000_000n
-  const wall: Clock.Clock = Object.assign(Object.create(clock), { currentTimeMillisUnsafe: millis, currentTimeMillis: Effect.sync(millis), currentTimeNanosUnsafe: nanos, currentTimeNanos: Effect.sync(nanos) })
+  const wall = changed(clock, { currentTimeMillisUnsafe: millis, currentTimeMillis: Effect.sync(millis), currentTimeNanosUnsafe: nanos, currentTimeNanos: Effect.sync(nanos) })
   return { set: (by: Duration.Input) => Effect.sync(() => { offset += Duration.toMillis(by) }), here: Effect.provideService(Clock.Clock, wall) }
 })
 for (const [way, hour] of [["back", "-1 hour"], ["forward", "1 hour"]] as const) {
@@ -466,7 +464,7 @@ it.effect("BEH-BR-210: an IdGenerator that dies is reported, and the default tak
 it.effect("BEH-BR-116: what kills a step of the host that nobody joins is logged with its cause, and the operation goes on", () => Effect.gen(function* () {
   const { layer, lines } = logged(), clock = yield* Clock.Clock, until = yield* Deferred.make<void>()
   let breaks = false
-  const once: Clock.Clock = Object.assign(Object.create(clock), { currentTimeMillis: Effect.suspend(() => { if (!breaks) return clock.currentTimeMillis; breaks = false; return Effect.die(new Error("no time")) }) })
+  const once = changed(clock, { currentTimeMillis: Effect.suspend(() => { if (!breaks) return clock.currentTimeMillis; breaks = false; return Effect.die(new Error("no time")) }) })
   yield* Effect.gen(function* () {
     const { close, host } = yield* installed([service("a", A, [])])
     yield* holding(host, A, until)
