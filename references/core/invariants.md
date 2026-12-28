@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.43                                                         |
+> | Revision       | 0.44                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -520,7 +520,7 @@ CCR-BR-017), unknown, `failed` with phase "cleanup", and a closing host —, eve
 exactly one outcome — proceed, no-op, join, supersede, conflict or a named
 error — and every route to an operation uses the same tables.
 
-**Source**: `packages/core/src/Lifecycle.ts` — the state ×
+**Source**: `packages/core/src/Legality.ts` — the state ×
 operation table and the in-flight table as total maps, typed so that a
 missing cell is a compile error. `packages/core/src/Host.ts`,
 `PluginHandle` and the actions of a `reconcile` decide every
@@ -762,8 +762,9 @@ that carries P in `CurrentTransition`, and so does every fiber that step
 forks and awaits before returning; it never adds P to `HeldPlugins`. Fibers
 the host forks through `background` or `whenAvailable` carry no plugin in
 `CurrentTransition` and only the leases they hold in `HeldPlugins`, a scoped
-`lease(keys)` admitted to the forking fiber before the fork included, which
-they inherit (BEH-BR-083; CCR-BR-041). A fiber
+`lease(keys)` that the forking fiber holds or has inherited included, which
+they inherit (BEH-BR-083; CCR-BR-041), and a `use` they were started in not
+(CCR-BR-070; `packages/core/src/CodeContext.ts`). A fiber
 that P's build, `load` or finalizer forks without awaiting it by any other
 means — `Effect.forkScoped` into the activation scope, `Effect.forkDaemon` —
 inherits P in `CurrentTransition` for its whole life, and its guarded calls
@@ -1138,11 +1139,11 @@ record: when shutdown's wait for that record ends without it, the record is
 logged as lost and the latch is set rather than written after shutdown's own
 terminal record (BEH-BR-108; CCR-BR-036).
 
-**Source**: `packages/core/src/Host.ts` — the fixed call pipeline
+**Source**: `packages/core/src/Oversight.ts` — the fixed call pipeline
 (`HostClosed`, attribution, latch, validation, configuration fingerprints,
 refusal list, gate, `requested` record, intent; for `shutdown`, its
 `WouldDeadlock` check before the `requested` record). `packages/core/src/OperationGate.ts` decides what
-is a refusal. `Host.ts` creates its `rejected` record,
+is a refusal. `Oversight.ts` creates its `rejected` record,
 the `requested` record before intent and the terminal record, in a fiber of
 the host, once the outcome is known, after every system record the
 transition produced, so neither caller interruption nor a failed transition
@@ -1327,7 +1328,7 @@ a blank `id` always fails; with `attribution.require: true`,
 `Actor.unattributed`, `Actor.system` and any `bridger:`-prefixed actor fail;
 an operation listed in `attribution.requireReason` fails without a non-blank
 `reason`; `acknowledgeAuditDegraded` always requires a non-reserved actor and
-a non-blank reason. `packages/core/src/Host.ts` runs this check
+a non-blank reason. `packages/core/src/Oversight.ts` runs this check
 second in the call order, immediately after `HostClosed`, and skips it only
 for the scope-close `shutdown`, which it attributes to `Actor.system` with no
 reason (otherwise `require` would refuse the reserved actor and the host scope
@@ -1385,9 +1386,9 @@ CCR-BR-020, CCR-BR-022).
 **Source**: `packages/core/src/Host.ts` — `AuditSink`,
 `OperationGate`, `ConfigFingerprinter`, `EntitlementView` and `IdGenerator` are read once, at construction, with
 `Effect.serviceOption`, and are not in the requirements of `Bridger.layer` or
-`Bridger.make`. With no sink, `packages/core/src/Host.ts` creates
+`Bridger.make`. With no sink, `packages/core/src/Oversight.ts` creates
 no record, `auditTimeout` has no effect and the latch is never set; with no
-gate, `packages/core/src/Host.ts` skips step 5.
+gate, `packages/core/src/Oversight.ts` skips step 5.
 `HostSnapshot.audit` is fixed at "wired" or "unwired" for the host's
 lifetime. Core exports no gate implementation, not even an allow-all one.
 
@@ -1431,13 +1432,13 @@ its configuration fingerprints (step 4a of BEH-BR-188), by the refusal list
 within `auditTimeout`, records no intent and changes no plugin's state, definition,
 override or provider slots, and no revision.
 
-**Source**: `packages/core/src/Host.ts` — the call order of
+**Source**: `packages/core/src/Oversight.ts` — the call order of
 BEH-BR-188, in which intent is recorded only after every check has passed and
 the `requested` record has been written; every check is a pure decision taken
 before the single state update. `packages/core/src/OperationGate.ts`
 fails closed: a gate that dies, is interrupted by anything other
 than the caller, or exceeds `gateTimeout` is a refusal.
-`packages/core/src/Host.ts` fails the call with
+`packages/core/src/Oversight.ts` fails the call with
 `AuditUnavailable` when the `requested` record is not written in time, and
 follows the eventual write with a `failed` terminal record. For `reconcile`,
 an entry whose `requested` record cannot be written stops the call; entries
@@ -1543,7 +1544,7 @@ it (BEH-BR-108; CCR-BR-036); setting it publishes
 (`packages/core/src/Events.ts`), except during shutdown once
 the final snapshot is published, when it publishes and emits nothing and is
 reported by `HostControls.closed` (BEH-BR-109, BEH-BR-212; CCR-BR-037).
-`packages/core/src/Host.ts`
+`packages/core/src/Oversight.ts`
  checks it third in the call order. `shutdown` skips the check, so
 stopping is never refused; `acknowledgeAuditDegraded` skips it, requires an
 attributed actor and a reason, is gated and audited, and clears the latch
@@ -2393,8 +2394,9 @@ the code it runs carry; work the host starts with no caller behind it starts
 without one.
 
 **Source**: `packages/core/src/Attribution.ts` — resolution
-order; `packages/core/src/Host.ts` — `CurrentCorrelation` set
-around a call's work and reset at background entry points.
+order; `packages/core/src/Oversight.ts` — `CurrentCorrelation` set
+around a call's work; `packages/core/src/CodeContext.ts` — reset at background entry
+points.
 
 **Implication**: one request can be followed through every record it caused.
 
