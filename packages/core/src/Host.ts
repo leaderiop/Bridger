@@ -157,13 +157,19 @@ const declared = ({ requires, optional = [], provides }: Plugin.Any) =>
 /** An absent value leaves no trace in a record. */
 const only = <K extends string, V>(name: K, value: V | undefined) => (value === undefined ? {} : { [name]: value }) as { readonly [_ in K]?: V }
 const versionOf = (def: Plugin.Any | undefined) => ({ ...only("version", def?.meta?.version), ...only("digest", def?.meta?.digest) })
+/** What a snapshot and an error say; the log has the cause. */
+const HOST_DIED = "a step of the host died"
 /** What `move` is given: it numbers a stop itself. */
 type Next = Exclude<Status, Stopping> | Omit<Stopping, "seq">
 /** Time that has passed since, which setting the wall clock does not change (BEH-BR-209). */
 const stopwatch = Effect.map(Clock.monotonicTimeNanos, (began) => Effect.map(Clock.monotonicTimeNanos, (now) => Duration.nanos(now - began)))
 const wholeMillis = (time: Duration.Duration) => Math.round(Duration.toMillis(time))
+/** The log may be what is broken: that must not keep anybody from going on. */
+const logDeath = (cause: Cause.Cause<unknown>) => Effect.ignoreCause(Effect.logError("Bridger: a step of the host died", cause))
 /** For a step that nobody joins: what kills it is a fault of the host, which would otherwise be seen by nobody (BEH-BR-116). */
-const onItsOwn = <A, E>(step: Effect.Effect<A, E>) => Effect.tapCauseIf(step, Cause.hasDies, (cause) => Effect.logError("Bridger: a step of the host died; what it was doing is not finished", cause))
+const onItsOwn = <A, E>(step: Effect.Effect<A, E>) => Effect.tapCauseIf(step, Cause.hasDies, logDeath)
+/** A step that others wait for: when it dies, `rescue` does what they still need. */
+const rescued = <R>(step: Effect.Effect<void, never, R>, rescue: Effect.Effect<void, never, R>): Effect.Effect<void, never, R> => Effect.catchCause(step, (cause) => Cause.hasDies(cause) ? Effect.andThen(logDeath(cause), rescue) : Effect.failCause(cause))
 const activationOf = (status: Next) => "running" in status ? status.running.number : status.state === "starting" ? status.activation : undefined
 /** What follows from the end of a child's bond, of its parent's run or of the host. */
 type Fate =
@@ -467,8 +473,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       yield* handOver
       yield* SubscriptionRef.set(feed, hostSnapshot())
       yield* publish
-      for (const run of launch.splice(0)) yield* Effect.forkDetach(onItsOwn(run))
-    })))
+    }).pipe(
+      // Also when that dies: the change is made, and somebody waits for what it began.
+      Effect.ensuring(Effect.suspend(() => Effect.forEach(launch.splice(0), (run) => Effect.forkDetach(onItsOwn(run)), { discard: true }))))))
   const transact = <A, E>(change: () => Effect.Effect<A, E>) => locked(apply(change))
 
   // ---- places among the builds that may run at once
@@ -582,8 +589,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const throwAway = (r: Registration, running: Activation, { drive }: Discard) => following(drive.origin)(
     Effect.flatMap(traced("stop", r.def.id, running.number)(Effect.andThen(clear(r, drive), closeStopped(r, running))), stopEnded(r, running)))
   /** It built without a failure of its own, and has reported itself broken meanwhile. */
-  const brokeWhileBuilding = ({ signal }: Activation): BuildFailure => {
-    const message = signal?.message ?? "unknown error"
+  const brokeWhileBuilding = ({ signal }: Activation, otherwise = "unknown error"): BuildFailure => {
+    const message = signal?.message ?? otherwise
     return { message, failure: { phase: "activation", code: "RuntimeFailed", message }, end: (clear) => Effect.as(clear, []) }
   }
   /** Clears what a failed build leaves: its children, then its scope. */
@@ -606,7 +613,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const remains = discard && leaks.length === 0 ? remainsOf(undefined, []) : remainsOf(failure, leaks)
     yield* following(drive.origin)(ended(r, running, remains, discard?.why))
   })
-  const activate = (r: Registration, running: Activation): Effect.Effect<void> => Effect.gen(function* () {
+  const buildOnce = (r: Registration, running: Activation): Effect.Effect<void> => Effect.gen(function* () {
     const mine = yield* origin, owner: Owner = { registration: r, running }
     const children = { install: mount(owner, mine), unmount: unmount(owner) }
     const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running), leases, SubscriptionRef.changes(feed), children), options)))
@@ -616,6 +623,12 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (outcome === "active") return
     yield* outcome === "broken" ? clearFailed(r, running, brokeWhileBuilding(running), durationMs, mine) : throwAway(r, running, outcome)
   })
+  const activate = (r: Registration, running: Activation): Effect.Effect<void> => rescued(buildOnce(r, running), Effect.suspend(() => {
+    // Its build is over, however far it came: it is cleared like one that has failed.
+    if (buildOf({ registration: r, running })) return rescued(Effect.flatMap(origin, (mine) => clearFailed(r, running, brokeWhileBuilding(running, HOST_DIED), 0, mine)), giveUpOn(r, running))
+    // It is up, and only the news of that was lost.
+    return isUp({ registration: r, running }) ? onItsOwn(transact(() => Effect.void)) : giveUpOn(r, running)
+  }))
 
   /** An activation that has ended, as the change that tells of it finds its plugin. */
   interface Ending {
@@ -692,6 +705,29 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }))
     yield* Deferred.succeed(running.ended, undefined)
   })
+  /**
+   * For a run whose step has died where it cannot be begun again: it fails with what it may still hold, and nobody waits for it
+   * any longer. Only by the step that was to end the run.
+   */
+  const giveUpOn = (r: Registration, running: Activation): Effect.Effect<void> => {
+    const remains = () => remainsOf(undefined, [{ message: HOST_DIED }, ...running.failed.splice(0)]) as Leaked
+    // Else the change itself was made, and only the news of it lost.
+    const unfinished = () => isInstalled(r) && runOf(r) === running
+    const orderly = Effect.suspend(() => unfinished() && driveOf(r) ? ended(r, running, remains()) : transact(() => Effect.sync(() => {
+      const fate = fateOf(r)
+      if (isInstalled(r) && isAtRest(r.status) && isGoing(fate)) drop(r, fate.drive.origin)
+    })))
+    // Whatever is broken still is: nothing more can be published, but whoever waits is told.
+    return Effect.ensuring(onItsOwn(orderly), Effect.sync(() => {
+      const { pending } = r
+      if (unfinished()) {
+        r.status = remains()
+        delete r.pending
+        if (pending) Deferred.doneUnsafe(pending.outcome, Exit.fail(leakOf(r)!))
+      }
+      Deferred.doneUnsafe(running.ended, Exit.void)
+    }))
+  }
 
   // ---- stopping (behaviours 06 and 08)
   /** Decides what a drive's callers get. They get it after the change that decided it is published. */
@@ -764,7 +800,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const { count, interrupt } = revoke(running)
     if (count === 0) return Effect.void
     if (isClosing()) forced.add(who)
-    return Effect.andThen(report(() => {
+    // Whatever becomes of the report: they are marked, so nobody else would end them.
+    return Effect.ensuring(report(() => {
       note("lease-revoked", who, drive.origin)
       drafts.push({ type: "lease-revoked", ...about(who), leases: count })
     }), interrupt)
@@ -813,7 +850,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const untilClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, Deferred.await(closeBegun))
 
   /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
-  const stop = (r: Registration, running: Activation, drive: Drive): Effect.Effect<void> => Effect.gen(function* () {
+  const stopOnce = (r: Registration, running: Activation, drive: Drive, closes: () => void): Effect.Effect<void> => Effect.gen(function* () {
     // A close gives every plugin until its one limit, but reports who needed more than a plugin normally gets.
     const drained = !isClosing() ? noLeases(running) : Effect.flatMap(Effect.timeoutOption(noLeases(running), options.drainTimeout), (inTime) => {
       if (Option.isSome(inTime)) return Effect.void
@@ -825,9 +862,29 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
     const { status } = r
     if (drive.settled || status.state !== "stopping" || status.drive !== drive) return undefined
+    closes()
     r.status = { ...status, phase: "closing" }
     return yield* closeStopped(r, running)
   }).pipe(traced("stop", r.def.id, running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
+  const stop = (r: Registration, running: Activation, drive: Drive): Effect.Effect<void> => {
+    /** Set by the stop that closes the scope: from there on the run is its own to end. */
+    let closing = false
+    const closes = () => { closing = true }, once = stopOnce(r, running, drive, closes)
+    /** Its provider closes next, so it has to be closed itself, whatever cannot be told or waited for any more. */
+    const atOnce = Effect.suspend(() => {
+      closes()
+      if (r.status.state === "stopping") r.status = { ...r.status, phase: "closing" }
+      return Effect.flatMap(Effect.andThen(revoke(running).interrupt, closeStopped(r, running)), stopEnded(r, running))
+    })
+    const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
+      if (closing) return giveUpOn(r, running)
+      const { status } = r
+      // Else another stop has taken over, or the drive gave up: the run is not this one's to end.
+      return status.state === "stopping" && status.running === running && status.drive === drive && !drive.settled ? goOn : Effect.void
+    })
+    // Nothing has closed when it dies the first time, so beginning again repeats nothing.
+    return rescued(once, orElse(rescued(once, orElse(rescued(atOnce, giveUpOn(r, running))))))
+  }
   const closeStopped = (r: Registration, running: Activation) => Effect.tap(partOfChange(r)(close(r, running, options.closeTimeout)), (leaks) =>
     leaks.length > 0 ? Effect.annotateCurrentSpan("leaks", leaks.length) : Effect.void)
   /** Outside the stop's span: what the host starts next is not part of the stop. */
@@ -911,16 +968,19 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const mount = (owner: Owner, cause: Origin): Plugin.RuntimeShape["install"] => (def, { config, disabled = false } = {}) => Effect.uninterruptible(Effect.gen(function* () {
     const { registration: parent, running } = owner, raw = copied(config)
     const mounted: Origin = { correlationId: cause.correlationId, recordId: audit && (yield* options.nextId) }
-    const { handle, r } = yield* following(mounted)(transact((): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, InstallError | Conflict | HostClosed> => {
+    // Before it is there: it has to go also when the news of its mount is lost.
+    let child: Registration | undefined
+    yield* Scope.addFinalizer(yield* Effect.scope, Effect.suspend(() => child ? unmounted(child) : Effect.void))
+    const handle = yield* following(mounted)(transact((): Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed> => {
       if (isClosing()) return Effect.fail(new HostClosed())
       if (isOver(owner)) return Effect.fail(conflict(parent, parent.status.state === "stopping" && parent.status.running === running ? reasonOf(parent, parent.status) as Exclude<StopReason, "shutdown"> : "activation-over"))
-      const child = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, child, disabled, parent)
+      const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, named, disabled, parent)
       if (error) return Effect.fail(error)
-      const r: Registration = { def: child, parent: { ...owner, mounted, bond: { state: "kept" } }, discardedFailures: 0, ...(config !== undefined && { override: { raw } }), status: firstStatus(child, disabled) }
+      const r: Registration = { def: named, parent: { ...owner, mounted, bond: { state: "kept" } }, discardedFailures: 0, ...(config !== undefined && { override: { raw } }), status: firstStatus(named, disabled) }
       note("system-start", r, cause, {}, mounted.recordId)
-      return Effect.succeed({ handle: register(r), r })
+      child = r
+      return Effect.succeed(register(r))
     }))
-    yield* Scope.addFinalizer(yield* Effect.scope, unmounted(r))
     return { ...handle, awaitActive: (options) => withoutPlace(owner)(handle.awaitActive(options)) }
   }))
   /** The scope that a child was mounted in has closed. */
@@ -1022,7 +1082,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
 
   /** Runs what failed in a cleanup again, in a fiber of the host. */
-  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Deferred.Deferred<void, OperationError>) => Effect.gen(function* () {
+  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Deferred.Deferred<void, OperationError>) => rescued(cleanOnce(r, leaks, over, outcome), Effect.suspend(() => {
+    // Which of them have run again is not known, so none is kept to be tried once more.
+    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) r.status = remainsOf(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]) as Leaked
+    const leak = leakOf(r)
+    return Effect.ensuring(onItsOwn(transact(() => Effect.void)), Effect.andThen(Deferred.succeed(over, undefined), Deferred.done(outcome, leak ? Exit.fail(leak) : isClosing() ? Exit.fail(new HostClosed()) : Exit.void)))
+  }))
+  const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Deferred.Deferred<void, OperationError>) => Effect.gen(function* () {
     const left = yield* partOfChange(r)(closeAgain(r, leaks, options.closeTimeout))
     const remains = remainsOf(undefined, left)
     const exit = yield* transact((): Effect.Effect<Exit.Exit<void, OperationError>> => {
@@ -1142,7 +1208,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (status.state !== "failed" || status.phase !== "leaked") return Effect.fail(conflict(r, "not-cleanup-failed"))
     const cleaned = Deferred.makeUnsafe<void>()
     r.status = { state: "failed", phase: "cleaning", failure: status.failure, over: cleaned }
-    return Effect.as(Effect.forkDetach(onItsOwn(cleanAgain(r, status.leaks, cleaned, outcome))), Deferred.await(outcome))
+    return Effect.as(Effect.forkDetach(cleanAgain(r, status.leaks, cleaned, outcome)), Deferred.await(outcome))
   }
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
   const accepted = ({ call, change: { def, fallback }, limits }: Asking, r: Registration, then: Effect.Effect<void, OperationError>): Decided =>
@@ -1333,6 +1399,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return Effect.succeed(live)
     })
     yield* Effect.all(live, { concurrency: "unbounded", discard: true })
+    // One that was given up may have ended without a word: this tells of it, and that the host has closed.
+    if (life.state !== "closed") yield* transact(() => Effect.void)
     const report: CloseReport = {
       stopped,
       failed: [
@@ -1357,8 +1425,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       yield* Deferred.succeed(report, result)
       if (unheard) for (const { cause, id, message } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`).pipe(identified(id))
       yield* Effect.catchCause(Effect.suspend(() => options.onClose(result)), (cause) => Effect.logError("Bridger: onClose failed", cause))
-      yield* Deferred.succeed(over, undefined)
-    }))), end)
+    }).pipe(Effect.onExit((exit) => Effect.andThen(Exit.isFailure(exit) ? Deferred.failCause(report, exit.cause) : Effect.void, Deferred.succeed(over, undefined)))))), end)
   }))
 
   // ---- the host's members
