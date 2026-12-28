@@ -25,6 +25,12 @@ export interface BridgerOptions<EBase = never> {
   readonly buildTimeout?: Duration.Input
   /** How long closing one activation may take. Default 30 seconds. */
   readonly closeTimeout?: Duration.Input | "forever"
+  /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. Default 30 seconds. */
+  readonly drainTimeout?: Duration.Input | "forever"
+  /** How long a closing host waits for leases before it takes them back. Default 60 seconds. */
+  readonly shutdownTimeout?: Duration.Input
+  /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
+  readonly staleFailureLimit?: number
   /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
   readonly eventBuffer?: number
   /** How long a plugin may wait for a provider before a `plugin-stalled` event reports it. Default 30 seconds. */
@@ -36,6 +42,9 @@ const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config">
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
+  drainTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
+  shutdownTimeout: [isPositiveFinite, "a positive finite duration"],
+  staleFailureLimit: [isCount, "a positive integer"],
   eventBuffer: [isCount, "a positive integer"],
   stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
 }
@@ -59,14 +68,18 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   const generator = yield* Effect.serviceOption(IdGenerator)
   const hostId = yield* Option.getOrElse(generator, () => defaultIdGenerator).next
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
+  const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, buildTimeout, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
     buildTimeout,
     closeTimeout: options.closeTimeout ?? "30 seconds",
+    drainTimeout: options.drainTimeout ?? "30 seconds",
+    shutdownTimeout: Duration.fromInputUnsafe(options.shutdownTimeout ?? "60 seconds"),
+    staleFailureLimit,
     eventBuffer: options.eventBuffer ?? 1024,
     stallWarning: options.stallWarning ?? "30 seconds"
   })

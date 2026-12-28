@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
-import { Effect } from "effect"
+import { Context, Effect, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, type ActivationFailed, type Host, type PluginHandle, type PluginId } from "../../src/index.js"
+import { Bridger, type ActivationFailed, type CleanupError, type DrainTimeout, type Host, type HostClosed, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ServiceUnavailable, type UnknownPlugin, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -22,4 +22,29 @@ test("a handle is not a reference: only its name can be given to an operation of
 test("the phase and code of a failure are closed lists", () => {
   expect<ActivationFailed["phase"]>().type.toBe<"build" | "activation" | "cleanup">()
   expect<ActivationFailed["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "NotProvided" | "CleanupFailed">()
+})
+
+class Db extends Context.Service<Db, { readonly query: () => number }>()("types/Db") {}
+class Log extends Context.Service<Log, string>()("types/Log") {}
+declare const effectOf: <A, E, R>(effect: Effect.Effect<A, E, R>) => { readonly a: A; readonly e: E; readonly r: R }
+
+test("a callback gets the services in the order of its keys, and keeps its own result, errors and requirements", () => {
+  const call = effectOf(host.useAll([Db, Log], ([db, log]) => {
+    expect(db).type.toBe<{ readonly query: () => number }>()
+    expect(log).type.toBe<string>()
+    return Effect.andThen(Log, Effect.fail("mine" as const))
+  }))
+  expect(call.a).type.toBe<never>()
+  expect(call.e).type.toBe<"mine" | ServiceUnavailable | LeaseRevoked | LeaseTimeout>()
+  expect(call.r).type.toBe<Log>()
+  expect(effectOf(host.use(Db, (db) => Effect.succeed(db.query()))).a).type.toBe<number>()
+})
+
+test("a scoped lease needs a scope and cannot time out; a removal says all that can stop it", () => {
+  const lease = effectOf(host.lease([Log, Db]))
+  expect(lease.a).type.toBe<readonly [string, { readonly query: () => number }]>()
+  expect(lease.e).type.toBe<ServiceUnavailable>()
+  expect(lease.r).type.toBe<Scope.Scope>()
+  expect(effectOf(host.remove("a")).e).type.toBe<UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
+  expect(host.remove).type.not.toBeCallableWith(handle)
 })

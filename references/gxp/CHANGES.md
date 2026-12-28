@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.9 (2026-11-11): CCR-GX-009 registered (round 6 findings of the specification audit of 2026-11-11, GxP side); coupling answer to core CCR-BR-038 (`HostControlsData`) and audit-chain CCR-AC-008 (CCR-GX-009)
 - 0.8 (2026-11-11): CCR-GX-008 registered (round 5 findings of the specification audit of 2026-11-11, GxP side); coupling answer to core CCR-BR-037, core interface map re-pinned (CCR-GX-008)
 - 0.7 (2026-11-10): CCR-GX-007 registered (round 4 findings of the specification audit of 2026-11-10, GxP side); coupling answer to core CCR-BR-036 and audit-chain CCR-AC-007, core interface map re-pinned (CCR-GX-007)
 - 0.6 (2026-11-10): CCR-GX-006 registered (round 3 findings of the specification audit of 2026-11-10, GxP side; GxP half of audit-chain CCR-AC-006) (CCR-GX-006)
@@ -36,6 +37,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.15 (2026-11-22): §6 re-pinned: RSK-BR-008 residual on plugin error text (improvement report 06, follow-up review); no behaviour the companion uses changed
 - 0.14 (2026-11-22): §6 re-pinned after assessing the core and audit-chain changes of improvement report 06 (closed plugin context, declared emits and mounts, reversibility, anchor-before-irreversible, `bridger:via`): additive to the companion's reliance, no behaviour it uses changed meaning
 - 0.13 (2026-11-22): row for BEH-BR-327, `reversibility` bound when present (improvement report 06, R4)
 - 0.12 (2026-11-11): §6 re-pinned for core 22 (0.18) and audit-chain README (0.12); §8 row for CCR-AC-011 (`packageSelf`), audit-chain range through CCR-AC-011; §6 re-pinned to the CCR-BR-041 revisions and its intro range extended to CCR-BR-041; §8 row for core CCR-BR-041 (take-over waits only for the stop step; a child whose cleanup failed unregistered outside shutdown, re-mount succeeding; cascade waits; "begun" from a failed activation; background fibers re-forked; lease inheritance; fewer `unmount-requested` records; assessed: nothing the companion relies on) (CCR-GX-012); second pass (cleanest design): §1 BEH-BR-195 row (Settled (2)–(7), `leak-acknowledged`) and BEH-BR-199 row; §7 OQ run evidence relies on core's `PackageSelf`/`packageSelf` and audit-chain's `packageSelf`, the core range starting at CCR-BR-041; §8 CCR-BR-041 row restates core's system acknowledgement (`pruneAcknowledgeLeaks`, `leak-acknowledged`) and `packageSelf`, and the CCR-GX-012 answer assesses them (CCR-GX-012)

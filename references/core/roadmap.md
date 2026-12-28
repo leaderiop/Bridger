@@ -5,24 +5,23 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ROADMAP                                              |
-> | Revision       | 0.38                                                         |
+> | Revision       | 0.39                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Planning Document — Informative                              |
-> | Change History | 0.38 (2026-12-28): CCR-BR-048 row (CCR-BR-048)<br>0.37 (2026-12-28): CCR-BR-047 row (CCR-BR-047)<br>0.36 (2026-12-27): CCR-BR-046 row (CCR-BR-046)<br>0.35 (2026-12-27): CCR-BR-045 row (CCR-BR-045)<br>0.34 (2026-12-27): `packages/core` scaffold; CCR-BR-044 row (CCR-BR-044)<br>0.33 (2026-12-27): CCR-BR-043 row (CCR-BR-043)<br>0.32 (2026-12-27): CCR-BR-042 row (CCR-BR-042)<br>0.31 (2026-11-22): retry of bare layer finalizers is built; only finalizers on a hand-made scope stay not planned (improvement report 03, R8)<br>0.30 (2026-11-22): retry of a finalizer outside `Runtime.acquire` recorded as explicitly not planned, with the reason (improvement report 03, R8)<br>0.29 (2026-11-11): B4 row: the kill switch removes revoked plugins of its own scope and only reports one outside it (CL8); CCR-BR-040 row impact copied from the README entry (CL9); "Round 2 core fixes" table carried through CCR-BR-041 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.28 (2026-11-11): CCR-BR-039 row impact names core 04 (CL4); "Round 2 core fixes" table carried through CCR-BR-040 (SPEC-AUDIT-08) (CCR-BR-040)<br>0.27 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-038 (CL6) and CCR-BR-039; B4 row: the kill switch removes revoked plugins with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.26 (2026-11-11): CCR-BR-037 row names INV-BR-001 (CL10) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.25 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-037 (SPEC-AUDIT-05) (CCR-BR-037)<br>0.24 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-036 (CCR-BR-036)<br>0.23 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-031 to CCR-BR-035 (Low) (CCR-BR-035)<br>0.22 (2026-11-10): Core seams: the prototype passes of files 26–34 are noted in place of "no seam is prototyped" (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-roadmap) |
+> | Change History | 0.39 (2026-12-28): CCR-BR-049 row; the current state names what `packages/core` implements (CCR-BR-049)<br>0.38 (2026-12-28): CCR-BR-048 row (CCR-BR-048)<br>0.37 (2026-12-28): CCR-BR-047 row (CCR-BR-047)<br>0.36 (2026-12-27): CCR-BR-046 row (CCR-BR-046)<br>0.35 (2026-12-27): CCR-BR-045 row (CCR-BR-045)<br>0.34 (2026-12-27): `packages/core` scaffold; CCR-BR-044 row (CCR-BR-044)<br>0.33 (2026-12-27): CCR-BR-043 row (CCR-BR-043)<br>0.32 (2026-12-27): CCR-BR-042 row (CCR-BR-042)<br>0.31 (2026-11-22): retry of bare layer finalizers is built; only finalizers on a hand-made scope stay not planned (improvement report 03, R8)<br>0.30 (2026-11-22): retry of a finalizer outside `Runtime.acquire` recorded as explicitly not planned, with the reason (improvement report 03, R8)<br>0.29 (2026-11-11): B4 row: the kill switch removes revoked plugins of its own scope and only reports one outside it (CL8); CCR-BR-040 row impact copied from the README entry (CL9); "Round 2 core fixes" table carried through CCR-BR-041 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.28 (2026-11-11): CCR-BR-039 row impact names core 04 (CL4); "Round 2 core fixes" table carried through CCR-BR-040 (SPEC-AUDIT-08) (CCR-BR-040)<br>0.27 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-038 (CL6) and CCR-BR-039; B4 row: the kill switch removes revoked plugins with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.26 (2026-11-11): CCR-BR-037 row names INV-BR-001 (CL10) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.25 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-037 (SPEC-AUDIT-05) (CCR-BR-037)<br>0.24 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-036 (CCR-BR-036)<br>0.23 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-031 to CCR-BR-035 (Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-roadmap) |
 
 ---
 
 ## Current state
 
 Specification, plus two throwaway prototypes in `prototypes/` (an Effect API
-check and a host-core prototype). `packages/core` exists as an empty package
-with its toolchain and the Effect API smoke test; no behaviour is implemented
-and no example exists. Every decision is Proposed and every source path is Planned;
-the prototypes are not the implementation and evidence no requirement.
+check and a host-core prototype). `packages/core` implements part of the
+behaviours, as the [README](./README.md) states; no example exists. Every
+decision is Proposed; the prototypes are not the implementation and evidence no requirement.
 
 ## Implementation order
 
@@ -106,6 +105,7 @@ requirement:
 | CCR-BR-046 | P1, second step in `packages/core`: installation, activation, configuration at activation, snapshots, and the ordered close of the host's scope | core 03–06, 11, 12 (BEH-BR-038, 098, 103) | `pnpm check` passes |
 | CCR-BR-047 | Review of the public interface, then P1, third step in `packages/core`: host events, `inspect` and the stall report | core 02–05, 09, 13, 17; ADR-BR-007, 008, 014, 016 | `pnpm check` passes |
 | CCR-BR-048 | P1 in `packages/core`: `Host.controls`, with the fields that have something to report | core 02, 24 (BEH-BR-013, 212) | `pnpm check` passes |
+| CCR-BR-049 | P1 in `packages/core`: leases (`use`, `useAll`, `lease`) and `remove`, with parked stops and stale builds | core 02 to 06, 08, 09, 12, 13, 24 (BEH-BR-039, 041 to 047, 073, 074, 079 to 088) | `pnpm check` passes; a test of random interleavings finds no scope closed under a user of it |
 
 ## Blocking first release
 

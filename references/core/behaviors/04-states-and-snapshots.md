@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-04                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)<br>0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)<br>0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)<br>0.16 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing while `starting` (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-027 `parked`: a sub-scope close or `unmount` resumes a stop parked outside the parent's stop only before the parent's stop has begun (C1); a taken-over outside stop of any origin, the child's own system stop included, keeps its `reason` and `next` until the removal run once its operation has settled (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-027 `PluginCommon.scope`, the owning reconcile scope, absent when unowned (L4); a draining outside stop taken over by a sub-scope close or unmount keeps its `reason` and `next` (C4) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
+> | Change History | 0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)<br>0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)<br>0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)<br>0.16 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing while `starting` (C6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-027 `parked`: a sub-scope close or `unmount` resumes a stop parked outside the parent's stop only before the parent's stop has begun (C1); a taken-over outside stop of any origin, the child's own system stop included, keeps its `reason` and `next` until the removal run once its operation has settled (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-027 `PluginCommon.scope`, the owning reconcile scope, absent when unowned (L4); a draining outside stop taken over by a sub-scope close or unmount keeps its `reason` and `next` (C4) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
 
 ---
 
@@ -29,7 +29,8 @@ BEH-BR-025–032 and uses all eight.
 
 Source: `packages/core/src/Snapshot.ts` and `packages/core/src/Host.ts`. Six of
 the seven states exist (`dormant` does not), and a snapshot carries only the
-fields that the implemented behaviours give a meaning.
+fields that the implemented behaviours give a meaning. A stop has the reason
+"remove", "dependency-loss" or "shutdown" and goes to "waiting" or "gone".
 
 ## BEH-BR-025: A registered plugin is in exactly one of seven states
 

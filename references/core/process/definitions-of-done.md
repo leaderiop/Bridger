@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-PROC-02                                              |
-> | Revision       | 0.15                                                          |
+> | Revision       | 0.16                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Process Specification                                        |
-> | Change History | 0.15 (2026-12-28): What a pass of `pnpm check` speaks for (CCR-BR-048)<br>0.14 (2026-12-28): What a pass of `pnpm check` speaks for (CCR-BR-047)<br>0.13 (2026-12-27): What a pass of `pnpm check` speaks for (CCR-BR-046)<br>0.12 (2026-12-27): `pnpm check` runs through Turborepo; row 6 runnable (CCR-BR-045)<br>0.11 (2026-12-27): Rows 1 to 5 and 7 of the merge gate are runnable (CCR-BR-044)<br>0.10 (2026-11-22): gate D6 also runs the invariant, history and risk-row checks (improvement report 07, R6)<br>0.9 (2026-11-22): documentation gate D6, `verify-spec.sh`, and the per-change checklist items 6 and 7 (improvement report 07, R2, R3, R5)<br>0.8 (2026-11-22): documentation gate D5, `verify-cli.sh` (improvement report 05, R10)<br>0.7 (2026-11-22): documentation gate D4, `verify-errors.sh` (improvement report 05, R3)<br>0.6 (2026-11-22): documentation gate D3, `doc-typecheck.sh` (improvement report 05, R2)<br>0.5 (2026-11-22): documentation gate D2, `verify-events.sh` (improvement report 04, R2)<br>0.4 (2026-11-10): Merge gate: the pack-and-install row moves to row 8, before the acceptance scenarios (now row 9) that import the packed package, rows 9–12 renumbered (Low); row 13 runs the acceptance scenarios against packed mutants (C16) (CCR-BR-035)<br>0.3 (2026-11-10): Merge gate row 8 runs the acceptance scenarios against the packed package (C25) (CCR-BR-034)<br>0.2 (2026-10-03): What `implementation: partial` changes, as the script implements it (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.16 (2026-12-28): What a pass of `pnpm check` speaks for (CCR-BR-049)<br>0.15 (2026-12-28): What a pass of `pnpm check` speaks for (CCR-BR-048)<br>0.14 (2026-12-28): What a pass of `pnpm check` speaks for (CCR-BR-047)<br>0.13 (2026-12-27): What a pass of `pnpm check` speaks for (CCR-BR-046)<br>0.12 (2026-12-27): `pnpm check` runs through Turborepo; row 6 runnable (CCR-BR-045)<br>0.11 (2026-12-27): Rows 1 to 5 and 7 of the merge gate are runnable (CCR-BR-044)<br>0.10 (2026-11-22): gate D6 also runs the invariant, history and risk-row checks (improvement report 07, R6)<br>0.9 (2026-11-22): documentation gate D6, `verify-spec.sh`, and the per-change checklist items 6 and 7 (improvement report 07, R2, R3, R5)<br>0.8 (2026-11-22): documentation gate D5, `verify-cli.sh` (improvement report 05, R10)<br>0.7 (2026-11-22): documentation gate D4, `verify-errors.sh` (improvement report 05, R3)<br>0.6 (2026-11-22): documentation gate D3, `doc-typecheck.sh` (improvement report 05, R2)<br>0.5 (2026-11-22): documentation gate D2, `verify-events.sh` (improvement report 04, R2)<br>0.4 (2026-11-10): Merge gate: the pack-and-install row moves to row 8, before the acceptance scenarios (now row 9) that import the packed package, rows 9–12 renumbered (Low); row 13 runs the acceptance scenarios against packed mutants (C16) (CCR-BR-035)<br>0.3 (2026-11-10): Merge gate row 8 runs the acceptance scenarios against the packed package (C25) (CCR-BR-034)<br>0.2 (2026-10-03): What `implementation: partial` changes, as the script implements it (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 _Previous: [Requirement Identifier Scheme](./requirement-id-scheme.md)_
 
@@ -46,7 +46,7 @@ cache (`turbo.json` lists each row's inputs); a release runs
 `pnpm check --force`, which uses no cached result. The other rows wait for
 the code they check; each row's command is fixed now so that the gate is
 decided before the code that must pass it. `packages/core` implements part of
-behaviours 01 to 06, 11 to 13 and 24, and a pass speaks for that part only.
+behaviours 01 to 06, 08, 09, 11 to 13 and 24, and a pass speaks for that part only.
 
 | # | Command | Gate | Status |
 | - | ------- | ---- | ------ |

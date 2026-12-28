@@ -21,11 +21,18 @@ export const HostEvent = Schema.Union([
   /** The host took up the build step: it reads the configuration, then runs the plugin's build. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-started") }),
   /** "interrupted": the build exceeded its limit. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-finished"), durationMs: Schema.Number, outcome: Schema.Literals(["success", "failure", "interrupted"]) }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-finished"), durationMs: Schema.Number, outcome: Schema.Literals(["success", "failure", "interrupted"]),
+    /** The result was discarded: while it was built a provider left, the plugin was removed or the host closed. */
+    stale: Schema.optionalKey(Schema.Literal(true)),
+    /** With a stale failure: how many there were in a row. */
+    discardedFailures: Schema.optionalKey(Schema.Number)
+  }),
+  /** `staleFailureLimit` builds in a row failed and were discarded: the plugin itself is likely broken. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-flapping"), discardedFailures: Schema.Number }),
   Schema.Struct({
     ...OfPlugin, type: Schema.Literal("state-changed"), from: PluginState, to: PluginState,
     /** "system": a build or a stop of the host itself ended. "provider-return": the last missing service appeared. */
-    trigger: Schema.Literals(["system", "provider-return", "shutdown"]),
+    trigger: Schema.Literals(["operator", "system", "provider-return", "dependency-loss", "shutdown"]),
     /** The `seq` of the event that caused this one. */
     causeSeq: Schema.optionalKey(Schema.Number),
     /** Exactly when `to` is "stopping". */
@@ -35,6 +42,15 @@ export const HostEvent = Schema.Union([
   }),
   /** Once for each time the plugin waits longer than `stallWarning`. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String) }),
+  /** A call gave up waiting for the leases, or the running build, of `plugin`. `target`: the plugin the call named, when another. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Number, target: Schema.optionalKey(PluginId) }),
+  /** One for each stop that call left unfinished. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-parked"), leases: Schema.Number, target: Schema.optionalKey(PluginId) }),
+  /** `endsIntent`: the parked operation that will now not be completed. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-resumed"), by: Schema.Literals(["operator", "cascade", "shutdown"]), endsIntent: Schema.optionalKey(Schema.Literal("remove")) }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("lease-revoked"), leases: Schema.Number }),
+  /** A caller's own limit passed. No `plugin` when the application provides the service. */
+  Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("lease-timeout"), serviceId: Schema.String }),
   /** The last event of a host. */
   Schema.Struct({ ...Common, type: Schema.Literal("closed") })
 ])
