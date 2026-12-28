@@ -376,7 +376,27 @@ it.effect("BEH-BR-079, 125: a removal that has begun stays its own when the pare
   expect(yield* host.snapshot).toMatchObject({ plugins: [{ id: "app", parked: true }, { id: "app/kid", parked: false, reason: "remove" }] })
   yield* pass("4 seconds")
   expect(yield* Fiber.join(closing)).toEqual(Exit.void)
+  // It let the child go itself, so it can be taken back without it.
+  yield* host.abort("app")
+  expect(states(yield* host.snapshot)).toEqual({ app: "active" })
   yield* host.remove("app")
+  expect((yield* host.snapshot).plugins).toEqual([])
+}))
+
+it.effect("BEH-BR-121, 125: a child whose removal waits for the stop of another call goes for good once its parent stops too", () => Effect.gen(function* () {
+  const { host, runtime } = yield* running()
+  const { end, handle } = yield* mounted(runtime, service("kid", A, []))
+  yield* handle.awaitActive()
+  const until = yield* Deferred.make<void>()
+  yield* holding(host, A, until)
+  yield* settle
+  yield* fork(host.restart("app/kid", { drain: "forever" }))
+  yield* fork(end)
+  expect(yield* entry(host, "app/kid")).toMatchObject({ reason: "restart", next: "starting" })
+  const removing = yield* fork(host.remove("app"))
+  expect(yield* entry(host, "app/kid")).toMatchObject({ reason: "restart", next: "gone" })
+  yield* Deferred.succeed(until, undefined)
+  expect(yield* Fiber.join(removing)).toEqual(Exit.void)
   expect((yield* host.snapshot).plugins).toEqual([])
 }))
 
@@ -704,6 +724,22 @@ it.effect("BEH-BR-105, 126: while the host closes no removal of a child begins, 
   expect(yield* Fiber.join(closing)).toMatchObject({ _tag: "Success", value: { failed: [{ ...id("app/bad"), cause: "cleanup" }] } })
   expect(states(yield* host.snapshot)).toEqual({ "app/bad": "failed" })
   expect(records.some((r) => r.operation === "unmount-requested")).toBe(false)
+}))
+
+it.effect("BEH-BR-105: a host has not closed while a cleanup is being tried again", () => Effect.gen(function* () {
+  let tries = 0
+  const until = yield* Deferred.make<void>()
+  const { host } = yield* installed([service("bad", A, [], [], Effect.suspend(() => ++tries === 1 ? Effect.die("busy") : Deferred.await(until))), service("good", B, [])])
+  yield* Effect.exit(host.remove("bad"))
+  const seen = yield* recorder(host)
+  yield* fork(host.retryCleanup("bad"))
+  const closing = yield* fork(host.shutdown())
+  expect(seen.map(brief)).toContain("plugin-removed good")
+  expect(seen.some((e) => e.type === "closed")).toBe(false)
+  yield* Deferred.succeed(until, undefined)
+  expect(yield* Fiber.join(closing)).toMatchObject({ _tag: "Success", value: { failed: [] } })
+  yield* settle
+  expect(seen.at(-1)!.type).toBe("closed")
 }))
 
 // ---- places among the builds

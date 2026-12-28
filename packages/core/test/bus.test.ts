@@ -198,6 +198,40 @@ it.effect("BEH-BR-140: a build that fails while its listener is already being in
   expect(log).toEqual(["listener ended", "p closed", "a closed"])
 }))
 
+it.effect("BEH-BR-140, 123: a listener is not called any more once its build has failed, though the plugin still waits for a child", () => Effect.gen(function* () {
+  const { events, host } = yield* bus(), until = yield* Deferred.make<void>(), heard: Array<number> = []
+  // It promises A and builds nothing: that fails after the build itself, whose scope is still open while the child closes.
+  yield* host.install(Plugin.define({ id: "app", requires: [Bridger.Events], provides: [A], build: Layer.effectDiscard(Effect.gen(function* () {
+    yield* (yield* Bridger.Events).on(Told, (n) => Effect.sync(() => { heard.push(n) }))
+    yield* (yield* (yield* Plugin.Runtime).install(service("kid", B, [], [], Deferred.await(until)))).awaitActive()
+  })) as never }))
+  yield* settle
+  expect(states(yield* host.snapshot)).toEqual({ app: "starting", "app/kid": "stopping" })
+  yield* events.emit(Told, 1)
+  yield* settle
+  expect(heard).toEqual([])
+  yield* Deferred.succeed(until, undefined)
+  yield* settle
+  expect(yield* entry(host, "app")).toMatchObject({ state: "failed", failure: { code: "NotProvided" } })
+}))
+
+it.effect("BEH-BR-140: a listener is not called any more once its plugin has reported itself broken, though the build goes on", () => Effect.gen(function* () {
+  const { events, host } = yield* bus(), until = yield* Deferred.make<void>(), heard: Array<number> = []
+  yield* host.install(listening("p", (events) => Effect.gen(function* () {
+    yield* events.on(Told, (n) => Effect.sync(() => { heard.push(n) }))
+    yield* events.emit(Told, 1)
+    yield* (yield* Plugin.Runtime as unknown as Effect.Effect<Plugin.RuntimeShape>).reportFailure(Cause.fail("no"))
+    yield* Deferred.await(until)
+  })))
+  yield* settle
+  yield* events.emit(Told, 2)
+  yield* settle
+  expect(heard).toEqual([1])
+  yield* Deferred.succeed(until, undefined)
+  yield* settle
+  expect(yield* entry(host, "p")).toMatchObject({ state: "failed", failure: { message: "no" } })
+}))
+
 it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it is the plugin's", () => Effect.gen(function* () {
   const { events, host } = yield* bus(), outside = yield* Scope.make(), again = yield* Deferred.make<void>(), heard: Array<string> = []
   const Later = (name: string) => Event.make<[]>()(`later/${name}`, { mode: "emit" })

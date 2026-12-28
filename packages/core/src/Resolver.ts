@@ -1,5 +1,5 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
-import { Context, Option, type Deferred, type Effect, type Exit, type Scope, type SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { OperationContext, Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
@@ -119,16 +119,6 @@ export interface Activation extends Held {
   reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
   /** Done when the plugin stops being active; another one when that is aborted. Absent until it is active. */
   leaving?: Deferred.Deferred<void>
-  /** What began it. Set once the build begins. */
-  cause?: Origin
-  /** Its own place among the builds that may run at once; one that waits for a child gives it back (BEH-BR-124). */
-  hasPlace: boolean
-  /** How many times at once its build waits for a child: it needs no place until the last of them ends. */
-  awaiting: number
-  /** Set when it goes without ever having been active: under this its children stop. */
-  clearing?: Drive
-  /** Its stop has removed a child, so it can no longer be taken back. */
-  childGone?: true
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
 }
@@ -146,25 +136,51 @@ export interface Stopping {
   readonly system: boolean
   /** The plugin broke while it ran: where it goes. Such a stop takes the leases back at its limit, so it never parks (BEH-BR-095). */
   readonly failure?: Failure
-  /** Absent for a build that was discarded: nobody ever held it, so it closes at once. */
-  readonly drive?: Drive
+  /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
+  readonly drive: Drive
+  /** It has removed a child, so it can no longer be taken back. */
+  childGone: boolean
 }
 
+/** The place of a build among those that may run at once (BEH-BR-124). */
+export type Place =
+  | { readonly state: "held" }
+  /** Left to the builds of its children while it waits for them, so many times at once. */
+  | { readonly state: "lent"; readonly waits: number }
+  /** The last wait is over: it is in line for a place again. */
+  | { readonly state: "returning" }
+export interface Building {
+  readonly state: "starting"
+  readonly phase: "building"
+  readonly activation: number
+  readonly running: Activation
+  place: Place
+}
+
+/** `state` is what a snapshot shows, `phase` what the host has to tell apart within it. */
 export type Status =
   | { readonly state: "waiting" }
-  /** `running` is absent while the build is queued; `origin` is the context of the change that made it start, not of the one that frees its place. */
-  | { readonly state: "starting"; readonly activation: number; readonly running?: Activation; origin?: Context.Context<never> }
+  /** `origin` is the context of the change that made it start, not of the one that frees its place. */
+  | { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; origin?: Context.Context<never> }
+  | Building
+  /** The build has failed. Its children stop under `drive`, then its scope closes. */
+  | { readonly state: "starting"; readonly phase: "clearing"; readonly activation: number; readonly running: Activation; readonly drive: Drive }
   | { readonly state: "active"; readonly running: Activation; readonly services: Context.Context<never> }
   | Stopping
-  | { readonly state: "failed"; readonly failure: Failure; readonly leaks: ReadonlyArray<Leak> }
+  | { readonly state: "failed"; readonly phase: "settled"; readonly failure: Failure; readonly leaks: ReadonlyArray<Leak> }
+  /** What failed in its cleanup runs again. `over` tells only that this has ended; every other operation waits for it. */
+  | { readonly state: "failed"; readonly phase: "cleaning"; readonly failure: Failure; readonly over: Deferred.Deferred<void> }
   | { readonly state: "disabled" }
+
+/** Whether a child lives as long as the run that mounted it, or the host removes it before. */
+export type Bond =
+  | { readonly state: "kept" }
+  | { readonly state: "leaving"; readonly by: "sub-scope" | "unmount"; readonly drive: Drive }
 
 export interface Registration {
   def: Plugin.Any
-  /** Of a child: the run of the plugin that mounted it, for which it lives, and the record of that. */
-  readonly parent?: Owner & { readonly mounted: Origin }
-  /** Set once the host removes this child though its parent runs on. */
-  removal?: { readonly by: "sub-scope" | "unmount"; readonly drive: Drive }
+  /** Of a child: the run of the plugin that mounted it, and the record of that. */
+  readonly parent?: Owner & { readonly mounted: Origin; bond: Bond }
   override?: Override
   /** Held for a `replace` that still waits to see whether `def` starts. */
   fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }
@@ -174,8 +190,6 @@ export interface Registration {
   correlation?: string | undefined
   /** The operation in flight on this plugin, also while it is parked. */
   pending?: Flight
-  /** Set while the finalizers of a failed cleanup run again; done when that is over. Every other operation waits for it. */
-  retrying?: Deferred.Deferred<void, OperationError>
   /** Set while a `reconfigure` reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
   configuring?: Deferred.Deferred<void>
   /** The `seq` of the event that told its latest stop. */
@@ -190,7 +204,53 @@ export interface Owner { readonly registration: Registration; readonly running: 
 export const ActivePlugin = Context.Reference<Option.Option<Owner>>("@bridger/core/ActivePlugin", { defaultValue: Option.none })
 
 /** The run has ended or begun to: it mounts nothing any more, and what it mounted goes (BEH-BR-121). */
-export const isOver = ({ registration: { status }, running }: Owner) => running.clearing !== undefined || status.state === "stopping" || !("running" in status) || status.running !== running
+export const isOver = ({ registration: { status }, running }: Owner): boolean => {
+  switch (status.state) {
+    case "starting": return status.phase !== "building" || status.running !== running
+    case "active": return status.running !== running
+    case "waiting": case "stopping": case "failed": case "disabled": return true
+  }
+}
+/** The build of this very run, while it lasts. */
+export const buildOf = ({ registration: { status }, running }: Owner): Building | undefined => {
+  switch (status.state) {
+    case "starting": return status.phase === "building" && status.running === running ? status : undefined
+    case "waiting": case "active": case "stopping": case "failed": case "disabled": return undefined
+  }
+}
+export const isQueued = (status: Status) => status.state === "starting" && status.phase === "queued"
+/** A build of it has begun and not ended, one that has failed and is being cleared included. */
+export const isUnderway = (status: Status) => status.state === "starting" && status.phase !== "queued"
+export const holdsPlace = (status: Status) => status.state === "starting" && status.phase === "building" && status.place.state === "held"
+export const isCleaning = (status: Status) => status.state === "failed" && status.phase === "cleaning"
+/** What `r` goes under, and with it all that goes with it. Nothing for one that is up, builds or is at rest. */
+export const driveOf = ({ status }: Registration): Drive | undefined => {
+  switch (status.state) {
+    case "stopping": return status.drive
+    case "starting": return status.phase === "clearing" ? status.drive : undefined
+    case "waiting": case "active": case "failed": case "disabled": return undefined
+  }
+}
+/** It has no scope, and no code of it runs: it can be forgotten in one step. */
+export const isAtRest = (status: Status): boolean => {
+  switch (status.state) {
+    case "waiting": case "disabled": return true
+    case "starting": return isQueued(status)
+    case "failed": return !isCleaning(status)
+    case "active": case "stopping": return false
+  }
+}
+/** Until its scope has closed (`ended` tells), or what had failed in its cleanup has run again (`cleanAgain` tells). */
+export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
+  switch (status.state) {
+    case "waiting": case "disabled": return Effect.void
+    case "starting": return status.phase === "queued" ? Effect.void : Deferred.await(status.running.ended)
+    case "active": case "stopping": return Deferred.await(status.running.ended)
+    case "failed": return status.phase === "cleaning" ? Deferred.await(status.over) : Effect.void
+  }
+}
+/** The run that has not ended yet, one that is stopping included. */
+export const runOf = ({ status }: Registration): Activation | undefined => "running" in status ? status.running : undefined
 
 export const nameOf = ({ def }: Registration): PluginId => ({ id: def.id, realm: REALM })
 

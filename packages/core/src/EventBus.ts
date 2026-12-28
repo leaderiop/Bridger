@@ -6,7 +6,7 @@ import type { HostEvent } from "./Events.js"
 import { closedContext } from "./internal/closedContext.js"
 import { HeldPlugins, noLeases, revoke, underLease } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, nameOf, type Held, type Owner } from "./Resolver.js"
+import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Resolver.js"
 import { identified } from "./Telemetry.js"
 
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */
@@ -136,8 +136,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   /** Like the services of its plugin, but from the build on: a plugin that listens before it reads a state misses no change of it. */
   const admits = ({ owner, removed }: Listener) => {
     if (removed || !owner) return !removed
-    const { registration: { status }, running } = owner
-    return (status.state === "active" || (status.state === "starting" && !running.signal)) && status.running === running
+    return !isOver(owner) && !owner.running.signal // reported broken: it will be stopped
   }
   const of = (event: string) => (listeners.get(event) ?? []).filter(admits)
   const whose = ({ event, id, owner }: Listener) => ({ event, listenerId: id, ...(owner && { plugin: nameOf(owner.registration), activation: owner.running.number }) })
