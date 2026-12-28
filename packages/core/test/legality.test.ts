@@ -49,7 +49,7 @@ const FOLLOWS: Readonly<Record<string, Readonly<Record<string, Verdict["kind"]>>
   "failed-cleanup": { remove: "forgets", retryCleanup: "cleans" },
   disabled: { remove: "forgets", replace: "replaces", reconfigure: "stores", enable: "enables" }
 }
-/** An outcome in the words of the ledger, but for what `FOLLOWS` and "waits" say more closely. */
+/** An outcome in the words of the ledger, but for what `FOLLOWS` says more closely. */
 const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, value?: unknown): string => {
   if (asked === "install") return checkInstall(registry, { realm: everywhere }, service("a", A, []), false)?._tag === "DuplicatePlugin" ? "duplicate-plugin" : "proceed"
   if (asked === "abort") {
@@ -63,7 +63,8 @@ const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, val
     case "joins": return "join"
     case "overtakes": return "supersede"
     case "resumes": return verdict.met ? { joins: "join", overtakes: "supersede" }[verdict.met.kind] : "resumes"
-    case "going": case "waits": case "stops": case "awaits build": case "cleans": case "forgets": case "disables": case "enables": case "replaces": case "starts": case "stores": return verdict.kind
+    case "waits": return "wait"
+    case "going": case "stops": case "awaits build": case "cleans": case "forgets": case "disables": case "enables": case "replaces": case "starts": case "stores": return verdict.kind
   }
 }
 
@@ -71,12 +72,10 @@ describe("BEH-BR-071", () => {
   const STANDINGS: Readonly<Record<string, ReadonlyArray<Standing>>> = {
     waiting: ["waiting", "queued"], starting: ["building", "clearing"], active: ["active"], failed: ["broken"], "failed-cleanup": ["leaked"], disabled: ["disabled"], stopping: ["draining", "closing"]
   }
-  /** Remove this once the ledger's row says it: a stop of the host's own is not redirected but waited for (BEH-BR-073), and is nobody's to take back. */
-  const STOPPING = (asked: string, expected: string) => asked === "install" ? expected : asked === "abort" ? "conflict:dependency-loss" : "waits"
   // `dormant` does not exist yet. Of `unknown` only `install` is asked here: for the others there is no plugin to ask about, and operations.test.ts sees the host refuse them.
   for (const { cells, name } of rows("rows")) if (name !== "unknown" && name !== "dormant") for (const [asked, expected] of cells) for (const standing of STANDINGS[name]!)
     it(`${asked} of a plugin that is ${standing}`, () => {
-      expect(outcomeOf(given(standing), asked)).toBe(name === "stopping" ? STOPPING(asked, expected) : expected === "proceed" ? FOLLOWS[name]![asked] : expected)
+      expect(outcomeOf(given(standing), asked)).toBe(expected === "proceed" ? FOLLOWS[name]![asked] : expected)
     })
   it("install of a plugin that is unknown", () => {
     expect(rows("rows").find(({ name }) => name === "unknown")!.cells).toContainEqual(["install", "proceed"])
@@ -98,7 +97,7 @@ it("BEH-BR-073, 074: a parked stop of the host is taken up by an operation that 
 })
 
 it("BEH-BR-073, 074: a cleanup that runs again is waited for, and has nothing to take back", () => {
-  for (const asked of [...STOPS, "enable", "retry", "retryCleanup"]) expect(outcomeOf(given("cleaning"), asked)).toBe("waits")
+  for (const asked of [...STOPS, "enable", "retry", "retryCleanup"]) expect(outcomeOf(given("cleaning"), asked)).toBe("wait")
   expect(outcomeOf(given("cleaning"), "abort")).toBe("conflict:not-parked")
 })
 

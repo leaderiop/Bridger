@@ -2553,7 +2553,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     return mutating<void, UnknownPlugin | DuplicatePlugin | Conflict>({
       operation: "abort", target: toRef(ref), options: opts, validate: legalEarly(id, "abort"),
       linearize: (call) => immediate(call, Effect.gen(function* () {
-        yield* legal(id, "abort")
+        if (!flights.has(id)) yield* legal(id, "abort")   // the table is for a plugin with nothing in flight
         const e = entries.get(id)!
         const f = flights.get(id)
         if (e.parkedSystem && !f) return yield* Effect.fail(new Conflict({ id, pending: "dependency-loss" }))   // abort the root of the cascade
