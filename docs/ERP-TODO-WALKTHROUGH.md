@@ -259,7 +259,7 @@ This demo reasserts its module installation and role grant on every startup, so 
 `client/main.ts`:
 
 ```ts
-import { BrowserHost } from "@effect/ui/html"
+import { BrowserHost } from "effect/ui/html"
 import { Effect, Layer } from "effect"
 import { BridgerEffectUi } from "@bridger/effect-ui"
 import { ErpApp, ErpUi } from "@bridger/erp-ui"
