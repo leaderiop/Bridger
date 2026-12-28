@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.18                                                         |
+> | Revision       | 0.19                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -31,7 +31,7 @@ places of builds, `packages/core/src/Resolver.ts` for the cycle check and for
 when an activation is over, `packages/core/src/Plugin.ts` for `Plugin.group`,
 and `packages/core/src/Handle.ts` for the handle. Not implemented, as what
 they concern does not exist: `ChildNotAllowed` and the `RefusalList` (28),
-lazy definitions (27), realms and interceptions (17), handoffs (34) and
+lazy definitions (27), interceptions (17), handoffs (34) and
 `reconcile` (18).
 
 ## BEH-BR-121: A child lives for the parent's activation

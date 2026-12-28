@@ -4,6 +4,7 @@ import { Annotation, withinDeadline } from "./Annotations.js"
 import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
 import { nameOf, resolve, type Activation, type Held, type Lease, type Registry } from "./Resolver.js"
+import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
 /**
@@ -40,10 +41,13 @@ type ServicesOf<K extends Plugin.Keys> = Plugin.ServicesOf<K>
 export interface UseOptions {
   /** From the moment the lease is granted. On expiry the callback is interrupted, and its finalizers run, before the call fails. An earlier `Annotation.Deadline` of the caller counts instead. */
   readonly timeout?: Duration.Input
+  /** The realm in which the services are looked up. Default: "default". */
+  readonly realm?: string
 }
 
+/** For whoever asks from one realm. */
 export interface Leases {
-  readonly useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, options?: UseOptions) =>
+  readonly useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, options?: Pick<UseOptions, "timeout">) =>
     Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
   readonly lease: <const K extends Plugin.Keys>(keys: K) => Effect.Effect<ServicesOf<K>, ServiceUnavailable, Scope.Scope>
   /** Whether a lease on all of `keys` would be granted now. */
@@ -115,14 +119,14 @@ export const holding = <A, E>(running: Activation, plugin: PluginId, mayStart: (
 
 export const makeLeases = (
   registry: Registry, isClosing: () => boolean, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
-): Leases => {
+): ((realm: Realm) => Leases) => (realm) => {
   /** All or none, in one step, so two calls cannot each hold what the other waits for. Ascending ids fix which missing one is named. */
   const admit = <K extends Plugin.Keys>(keys: K, interrupt: Effect.Effect<void>) => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
     const services = new Map<string, unknown>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>(), lease: Lease = { on, interrupt }
     for (const serviceId of ids) {
-      const provider = isClosing() ? undefined : resolve(registry, serviceId)
+      const provider = isClosing() ? undefined : resolve(registry, realm, serviceId)
       if (provider === undefined) return new ServiceUnavailable({ serviceId })
       services.set(serviceId, provider.service)
       if (provider.owner === "base") continue
@@ -134,15 +138,15 @@ export const makeLeases = (
     return { lease, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
   }
 
-  const available = (keys: Plugin.Keys) => !isClosing() && keys.every(({ key }) => resolve(registry, key) !== undefined)
+  const available = (keys: Plugin.Keys) => !isClosing() && keys.every(({ key }) => resolve(registry, realm, key) !== undefined)
   return {
     available,
     leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap(({ key }) => {
-      const { owner } = resolve(registry, key)!
+      const { owner } = resolve(registry, realm, key)!
       return owner === "base" ? [] : [Deferred.await(owner.leaving)]
     })]),
     // The callback runs in a child, so that the host can end it without interrupting its caller.
-    useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, { timeout }: UseOptions = {}) =>
+    useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, { timeout }: Pick<UseOptions, "timeout"> = {}) =>
       Effect.uninterruptibleMask((restore) => Effect.withFiber((caller): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R> => {
       const child = childOf(), granted = admit(keys, child.interrupt)
       if (granted instanceof ServiceUnavailable) return Effect.fail(granted)

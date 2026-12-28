@@ -5,6 +5,8 @@ import type { ActivationFailed, PluginRemoved, RemoveError, StopError, WaitTimeo
 import type { PluginId, PluginState } from "./Snapshot.js"
 
 export interface InstallOptions extends OperationOptions {
+  /** The realm to install it into, which `Host.defineRealm` has defined. Default: "default", or for a child that of its parent. */
+  readonly realm?: string
   /** Replaces the configuration source for this plugin. Decoded at each activation, not here. */
   readonly config?: unknown
   /** Registers the plugin without starting it; it holds none of the services it provides. */

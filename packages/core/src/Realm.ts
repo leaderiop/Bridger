@@ -1,0 +1,37 @@
+// Which provider a service means, by where it is asked for (references/core behaviour 17).
+import type { Keys } from "./Plugin.js"
+import type { PluginId } from "./Snapshot.js"
+
+/** The realm of the application's own services, and of whatever names no other. */
+export const DEFAULT = "default"
+export const HOST_SERVICE = "@bridger/core/Host"
+
+/**
+ * A realm changes which provider a service means, and nothing else: its plugins share the process, the host and the event bus
+ * with all others and can reach what those can. To keep the data of tenants apart is the services' own work.
+ */
+export interface RealmOptions {
+  /** The services that only plugins of this realm provide to it, and to nobody else. Any other is that of the "default" realm. */
+  readonly isolate: Keys
+  /**
+   * Of a plugin in this realm that provides a service which `isolate` does not list. "allow", the default: it provides it to
+   * the "default" realm. "refuse": it cannot be installed, so that a service forgotten in `isolate` does not reach every realm.
+   */
+  readonly provideNonIsolated?: "allow" | "refuse"
+}
+/** Fixed when it is defined. */
+export interface Realm {
+  readonly id: string
+  readonly isolated: ReadonlySet<string>
+  readonly provideNonIsolated: "allow" | "refuse"
+}
+/** Read at once, so that it stays what it was whatever becomes of the caller's object. */
+export const realmOf = (id: string, { isolate, provideNonIsolated = "allow" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated })
+
+/** The realm whose provider the service means for a plugin of `realm`, and for which such a plugin provides it. */
+export const scopeOf = ({ id, isolated }: Realm, serviceId: string): string => isolated.has(serviceId) ? id : DEFAULT
+/** Whether the service means one and the same provider in both. */
+export const sharesSlot = (a: Realm, b: Realm, serviceId: string): boolean => scopeOf(a, serviceId) === scopeOf(b, serviceId)
+
+/** A plugin's name as one string. No separator would do: neither part has a grammar that keeps it out (BEH-BR-147). */
+export const keyOf = ({ id, realm }: PluginId): string => JSON.stringify([realm, id])

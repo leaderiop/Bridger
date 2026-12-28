@@ -148,7 +148,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   const whose = ({ event, id, owner }: Listener) => ({ event, listenerId: id, ...(owner && { plugin: nameOf(owner.registration), activation: owner.running.number }) })
   const failed = (listener: Listener, message: string, cause: Cause.Cause<unknown> = Cause.empty) => {
     const log = Effect.logWarning(`Bridger: a listener of ${listener.event} failed: ${message}`, cause)
-    return Effect.andThen(listener.owner ? identified(listener.owner.registration.def.id)(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
+    return Effect.andThen(listener.owner ? identified(nameOf(listener.owner.registration))(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
   const failedWith = (listener: Listener, cause: Cause.Cause<unknown>) => {
     const error = Cause.squash(cause)

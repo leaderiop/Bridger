@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.41 (2026-12-27): CCR-BR-046 registered; what `packages/core` implements (CCR-BR-046)
+- 0.40 (2026-12-27): CCR-BR-045 registered; implementation partial (CCR-BR-045)
 - 0.39 (2026-12-27): CCR-BR-044 registered (package scaffold) (CCR-BR-044)
 - 0.38 (2026-12-27): CCR-BR-043 registered (absent vetoes) (CCR-BR-043)
 - 0.37 (2026-12-27): CCR-BR-042 registered (proposal contracts) (CCR-BR-042)
@@ -129,6 +131,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.29 (2026-11-11): B4 row: the kill switch removes revoked plugins of its own scope and only reports one outside it (CL8); CCR-BR-040 row impact copied from the README entry (CL9); "Round 2 core fixes" table carried through CCR-BR-041 (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.28 (2026-11-11): CCR-BR-039 row impact names core 04 (CL4); "Round 2 core fixes" table carried through CCR-BR-040 (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.27 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-038 (CL6) and CCR-BR-039; B4 row: the kill switch removes revoked plugins with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.26 (2026-11-11): CCR-BR-037 row names INV-BR-001 (CL10) (SPEC-AUDIT-06) (CCR-BR-038)
@@ -341,6 +344,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.7 (2026-11-10): BEH-BR-052, BEH-BR-057 and BEH-BR-062 name the two other landings of a reactivating operation: `dormant` for a lazy registration not yet loaded (BEH-BR-247), and `disabled` ("refused-digest") for a start refused after step 4b (C3) (CCR-BR-034)
 - 0.6 (2026-11-09): BEH-BR-050 and BEH-BR-061 a `replace` that leaves the plugin disabled runs the disabled-install checks only and reserves nothing (U-07); BEH-BR-051 and BEH-BR-061 dependents end `waiting` except where their own stop ends otherwise (C-17); BEH-BR-059 `PluginHandle.restart` takes `HandoffCallOptions` (C-01); BEH-BR-062 every `enable` re-check listed in BEH-BR-018's order, with its place in the call order (U-08); BEH-BR-060 shutdown unregisters a disabled plugin when it begins (U-01) (CCR-BR-032)
 - 0.5 (2026-11-08): BEH-BR-058 `restart` takes `HandoffCallOptions`; handoff on restart when declared (34, BEH-BR-353) (CCR-BR-025)
 - 0.4 (2026-11-08): BEH-BR-049: branded generic overload and the `Plugin.Any | LazyPluginDefinition` overload (CCR-BR-022)
@@ -743,6 +747,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.29 (2026-11-22): §7 Controls cells regenerated from the risk entries and the behaviours' own Risk fields; BEH-BR-337, 248, 323 to 326 and INV-BR-031 dropped where no source names the risk (improvement report 07, R6)
+- 0.28 (2026-11-22): section 2 gains the generated Prototype evidence column (improvement report 07, R8)
 - 0.27 (2026-11-11): REQ-BR-005, 048, 085, 088, 089 rows follow checks 5, 48, 85, 88 and 89; RSK-BR-009, 011, 023, 034, 044, 053 rows cite the controls gxp/03 now names (R1, CL3, CL4); second pass (cleanest design): REQ-BR-085 and REQ-BR-089 name the system acknowledgement and its `leak-acknowledged` record, RSK-BR-009 row adds BEH-BR-155 and BEH-BR-199 (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.26 (2026-11-11): RSK-BR-053 row title restated: offline boot drops plugins the resolver cannot supply or a stale revocation set refuses (SPEC-AUDIT-08 H2, F2) (federation CCR-FD-011)
 - 0.25 (2026-11-11): REQ-BR-088 a superseding `restart` or `reconfigure` keeps the value unless it passes `cold: true`; REQ-BR-103 the `cold` mismatch `Conflict` carries `reason` "cold-mismatch" and `inspect().pending.cold` (C6, CL1); REQ-BR-089 shutdown counts as the parent's stop having begun, the take-over of any outside stop waits for the owning operation's build, `unmount` refuses on `CurrentTransition`, cleanup failure and `HostClosed` (H1, C2, C3, CL5, CL11); §7 RSK-BR-011 row adds BEH-BR-121, BEH-BR-126 and REQ-BR-089, RSK-BR-035 row adds BEH-BR-318, BEH-BR-319 and REQ-BR-083 (CL6) (SPEC-AUDIT-08) (CCR-BR-040)

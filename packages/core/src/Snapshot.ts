@@ -57,7 +57,7 @@ const Running = { activation: Schema.Natural, providerIds: Schema.Array(Provider
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
 /** Everything a caller can ask the host to change. */
-export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "shutdown"])
+export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "shutdown"])
@@ -93,8 +93,16 @@ export const HostSnapshot = Schema.Struct({
   revision: Schema.Natural,
   /** In registration order. */
   plugins: Schema.Array(PluginSnapshot),
-  /** The services a plugin can use now, sorted. */
+  /** The services a plugin of the "default" realm can use now, sorted. */
   availableServiceIds: Strings,
+  /** In the order of their definition, "default" first. */
+  realms: Schema.Array(Schema.Struct({
+    id: Schema.String,
+    /** Those that only its own plugins provide to it. */
+    isolatedServiceIds: Strings,
+    /** Those that a plugin in it can use now. */
+    availableServiceIds: Strings
+  })),
   /** Whether changes are handed to an audit sink at all; it never changes. */
   audit: Schema.Literals(["wired", "unwired"]),
   /** Records may be missing: every change is refused until `acknowledgeAuditDegraded`. */
