@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-PROC-02                                           |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Procedure                                                    |
-> | Change History | 0.3 (2026-12-29): Row 4 runs a TypeScript file, as in core (CCR-GX-044)<br>0.2 (2026-11-09): Gate D1 runs eighteen checks, including the pin-freshness check 18 (F-01) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): Rows 13 and 14 name TypeScript files, as in core (CCR-GX-045)<br>0.3 (2026-12-29): Row 4 runs a TypeScript file, as in core (CCR-GX-044)<br>0.2 (2026-11-09): Gate D1 runs eighteen checks, including the pin-freshness check 18 (F-01) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 _Previous: [Requirement Identifier Scheme](./requirement-id-scheme.md)_
 
@@ -54,8 +54,8 @@ runnable* until the package exists; the command is fixed now.
 | 10 | `pnpm --filter @bridger/gxp test:vectors` | The implementation reproduces every ```` ```vector ```` block of files 09 and 13 | Not yet runnable |
 | 11 | `pnpm --filter @bridger/gxp test:evidence-selftest` | The OQ evidence generator reports the expected fail, skipped and not-covered results on its known-bad corpus | Not yet runnable |
 | 12 | `bash references/gxp/scripts/verify-traceability.sh --strict` | Gate D1 | Runnable |
-| 13 | `node scripts/check-api-surface.mjs --package gxp` | `overview.md` names every export | Not yet runnable |
-| 14 | `node scripts/check-package-install.mjs --package gxp` | The packed package installs beside the packed core and runs a smoke host | Not yet runnable |
+| 13 | `node scripts/check-api-surface.ts --package gxp` | `overview.md` names every export | Not yet runnable |
+| 14 | `node scripts/check-package-install.ts --package gxp` | The packed package installs beside the packed core and runs a smoke host | Not yet runnable |
 | 15 | `stryker run` | Mutation score ≥ 80% on `packages/gxp` ([NFR-GX-004](../urs.md#nfr-gx-004-mutation-testing)) | Not yet runnable |
 
 When code exists, `implementation:` in the README moves to `partial`; the
