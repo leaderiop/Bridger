@@ -1,11 +1,11 @@
 // The host: the only place that changes a plugin's state (references/core behaviours 03 to 06 and 08, 13 for events and `inspect`, and 12 for the close of its scope).
 import { Cause, Clock, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, identity, Option, PubSub, Scope, Semaphore, Stream, SubscriptionRef, Context } from "effect"
-import { ActivationFailed, AuditUnavailable, CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DrainTimeout, HostClosed, IdleTimeout, InvalidDefinition, OperationRejected, PluginRemoved, ReplaceError, ReplaceRolledBack, Superseded, UnknownPlugin, WaitTimeout, WouldDeadlock, type InstallError, type LeaseRevoked, type LeaseTimeout, type OperationError, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
+import { ActivationFailed, AuditUnavailable, CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DrainTimeout, DuplicateRealm, HostClosed, IdleTimeout, InvalidDefinition, OperationRejected, PluginRemoved, ReplaceError, ReplaceRolledBack, Superseded, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type OperationError, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
 import type { InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
-import { HeldPlugins, makeLeases, noLeases, revoke, type Leases, type UseOptions } from "./Lease.js"
+import { HeldPlugins, makeLeases, noLeases, revoke, type UseOptions } from "./Lease.js"
 import { Annotations, recorded } from "./Annotations.js"
 import { Actor, checkAttribution, correlated, CurrentCorrelation, CurrentOrigin, following, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
 import { describeChange, type ConfigFingerprinter, type FingerprintQuery } from "./ConfigFingerprinter.js"
@@ -19,11 +19,14 @@ import { ask, type OperationGate, type OperationRequest } from "./OperationGate.
 import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, close, closeAgain, CurrentTransition, keeping, partOfChange, remainsOf, tryConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
-import { ActivePlugin, buildOf, checkAgain, checkInstall, driveOf, holdsPlace, incoming, isAtRest, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, missing, nameOf, REALM, resolve, runOf, untilAtRest, type Activation, type Active, type Owner, type Call, type Override, type Who, type Change, type Drive, type Flight, type Leak, type Leaked, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
+import { DEFAULT, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
+import { ActivePlugin, availableIn, buildOf, checkAgain, checkInstall, driveOf, holdsPlace, incoming, isAtRest, isCleaning, isOver, isParked, isQueued, isRequiredBy, isUnderway, isUp, missing, nameOf, resolve, runOf, untilAtRest, type Activation, type Active, type Owner, type Call, type Override, type Who, type Change, type Drive, type Flight, type Leak, type Leaked, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CleanupFailure, CloseReport, Failure, Health, HostSnapshot, Mutation, Operation, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
 export interface ReplaceOptions extends RemoveOptions {
+  /** The realm of the plugin to replace. Default: "default". */
+  readonly realm?: string
   /**
    * What happens when the new definition fails to start. "stay-failed", the default: the plugin stays `failed`. `rollback`:
    * the call waits for the new build, and if that fails puts this definition in its place, once. That is a second
@@ -44,6 +47,12 @@ export interface Host {
    * starts by itself once all it requires is active. A plugin that cannot start is a state, not an error of this call.
    */
   readonly install: (plugin: Plugin.Any, options?: InstallOptions) => Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>
+  /**
+   * Defines a realm, which `install` can then name: the services that `isolate` lists mean the providers of that realm to its
+   * plugins, and any other service those of the "default" realm. So one definition can run once for each tenant or database.
+   * A realm does not change after that. It is no security boundary: see `RealmOptions`.
+   */
+  readonly defineRealm: (id: string, options: RealmOptions, operation?: OperationOptions) => Effect.Effect<void, InvalidRealm | DuplicateRealm | HostClosed | Refusal>
   /**
    * Stops the plugin, after every plugin that uses it, and forgets it. Those others stay installed and wait for another
    * provider. New calls are refused at once; running ones may finish. Interrupting the caller does not stop the removal.
@@ -72,7 +81,7 @@ export interface Host {
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
   readonly disable: (ref: PluginRef, options?: RemoveOptions) => Effect.Effect<void, StopError>
   /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. */
-  readonly enable: (ref: PluginRef, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | InstallError | WouldDeadlock | HostClosed>
+  readonly enable: (ref: PluginRef, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | Exclude<InstallError, UnknownRealm> | WouldDeadlock | HostClosed>
   /** Lets a plugin that failed start again. Does nothing to one that did not fail; never happens by itself. It does not wait for the build. */
   readonly retry: (ref: PluginRef, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
   /**
@@ -88,14 +97,15 @@ export interface Host {
   readonly retryCleanup: (ref: PluginRef, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>
   /** Runs the callback with the service of an active plugin, or of the application, which stays open until the callback has ended. */
   readonly use: <I, S, A, E, R>(key: Context.Key<I, S>, run: (service: S) => Effect.Effect<A, E, R>, options?: UseOptions) =>
-    Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
+    Effect.Effect<A, E | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout, R>
   /** `use` for several services: all of them or none. */
-  readonly useAll: Leases["useAll"]
+  readonly useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: Plugin.ServicesOf<K>) => Effect.Effect<A, E, R>, options?: UseOptions) =>
+    Effect.Effect<A, E | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout, R>
   /**
    * Holds the services until the scope closes. A removal with `force`, and a closing host, interrupt the fiber that called
    * this; where that is unacceptable use `use`, which runs its callback in a fiber of its own.
    */
-  readonly lease: Leases["lease"]
+  readonly lease: <const K extends Plugin.Keys>(keys: K, options?: Pick<UseOptions, "realm">) => Effect.Effect<Plugin.ServicesOf<K>, ServiceUnavailable | UnknownRealm, Scope.Scope>
   readonly snapshot: Effect.Effect<HostSnapshot>
   /** The current snapshot, then every later one, latest-wins, until the host closes. A state feed, not an audit trail. */
   readonly changes: Stream.Stream<HostSnapshot>
@@ -194,7 +204,7 @@ const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "
 const isBusy = (status: Status) => status.state === "starting" || (status.state === "stopping" && !isParked(status)) || isCleaning(status)
 
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
-  const plugins = new Map<string, Registration>(), telemetry = makeTelemetry(yield* Effect.context<never>())
+  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, realmOf(DEFAULT, { isolate: [] })]]), telemetry = makeTelemetry(yield* Effect.context<never>())
   let revision = 0, activations = 0, seq = 0
   /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `origin` is the shutdown's. */
   let life: { readonly state: "open" } | { readonly state: "closing"; readonly origin: Origin } | { readonly state: "closed"; readonly origin: Origin; readonly revision: number } = { state: "open" }
@@ -206,11 +216,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const stopped: Array<PluginId> = [], overran = new Map<Registration, number>(), forced = new Set<Registration>()
 
   // ---- observation
-  const providerIds = (def: Plugin.Any, captured?: ReadonlyMap<string, Provider>): ReadonlyArray<ProviderId> => {
+  const providerIds = ({ def, realm }: Registration, captured?: ReadonlyMap<string, Provider>): ReadonlyArray<ProviderId> => {
     const owners = new Map<Provider["owner"] | Registration, ProviderId>()
     for (const { key } of def.requires) {
       // All are there: a build that waits for its place goes back to `waiting` when one leaves.
-      const { owner } = (captured ? captured.get(key) : resolve(registry, key))!
+      const { owner } = (captured ? captured.get(key) : resolve(registry, realm, key))!
       if (owner === "base") owners.set(owner, owner)
       else owners.set(owner.registration, { ...nameOf(owner.registration), activation: owner.running.number })
     }
@@ -235,24 +245,25 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (failure) return "failed"
     if (!system && r.pending?.operation === "remove") return "gone"
     if (!system && r.pending?.operation === "disable") return "disabled"
-    return missing(registry, incoming(r) ?? r.def).length > 0 ? "waiting" : "starting"
+    return missing(registry, r.realm, incoming(r) ?? r.def).length > 0 ? "waiting" : "starting"
   }
   const snapshotOf = (r: Registration): PluginSnapshot => {
     const { def, status, discardedFailures } = r
     const { version, digest, description } = def.meta ?? {}
-    const common = { id: def.id, realm: REALM, ...(r.parent && { parentId: nameOf(r.parent.registration) }), ...declared(def), ...(def.meta && { meta: { ...(version !== undefined && { version }), ...(digest !== undefined && { digest }), ...(description !== undefined && { description }) } }) }
+    const common = { ...nameOf(r), ...(r.parent && { parentId: nameOf(r.parent.registration) }), ...declared(def), ...(def.meta && { meta: { ...(version !== undefined && { version }), ...(digest !== undefined && { digest }), ...(description !== undefined && { description }) } }) }
     switch (status.state) {
-      case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(registry, def), ...(discardedFailures >= options.staleFailureLimit && { flapping: { discardedFailures } }) }
-      case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(def, runOf(r)?.providers) }
-      case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(def, status.running.providers), health: status.running.health }
+      case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(registry, r.realm, def), ...(discardedFailures >= options.staleFailureLimit && { flapping: { discardedFailures } }) }
+      case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(r, runOf(r)?.providers) }
+      case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(r, status.running.providers), health: status.running.health }
       case "stopping": return { ...common, state: "stopping", reason: reasonOf(r, status), next: nextOf(r, status), parked: status.phase === "parked" }
-      case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, def) }
+      case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, r.realm, def) }
       case "disabled": return { ...common, state: "disabled" }
     }
   }
   const hostSnapshot = (): HostSnapshot => ({
     hostId: options.hostId, revision, plugins: Array.from(plugins.values(), snapshotOf),
-    availableServiceIds: [...registry.base.mapUnsafe.keys(), ...Array.from(plugins.values()).flatMap(({ def, status }) => status.state === "active" ? def.provides.map((k) => k.key) : [])].sort(),
+    availableServiceIds: availableIn(registry, realms.get(DEFAULT)!),
+    realms: Array.from(realms.values(), (realm) => ({ id: realm.id, isolatedServiceIds: [...realm.isolated].sort(), availableServiceIds: availableIn(registry, realm) })),
     audit: audit ? "wired" : "unwired", auditDegraded: shownDegraded, auditDropped: shownDropped
   })
 
@@ -331,7 +342,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const { status } = r.parent.registration
       if (status.state === "stopping") status.childGone = true
     }
-    plugins.delete(r.def.id)
+    plugins.delete(keyOf(nameOf(r)))
     drafts.push({ type: "plugin-removed", ...about(r) })
   }
   const buildFinished = (r: Registration, outcome: "success" | "failure" | "interrupted", durationMs: number, stale: boolean) => {
@@ -371,7 +382,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   type Oversight = ReturnType<typeof overseeing>
   type Requested = Effect.Success<ReturnType<AuditWriter["add"]>>
   /** What it brings, in the words of the request for the gate and of the first record. */
-  const presenting = ({ def, find, target }: Oversight, { configChange }: Found) => ({ ...concerns(configChange), ...only("definition", target && versionOf(def ?? find()?.def)) })
+  const presenting = ({ def, find, operation, target }: Oversight, { configChange }: Found) => ({ ...concerns(configChange), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? find()?.def) : undefined) })
   type Presented = ReturnType<typeof presenting>
   const asRequested = ({ acknowledges, common, find }: Oversight, presented: Presented) =>
     ({ ...common, ...presented, ...described("before", find()), ...only("droppedSinceAck", acknowledges ? audit?.sinceAck : undefined) })
@@ -515,8 +526,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Only inside `apply`. In order of becoming ready, then of registration (BEH-BR-034). A closing host has nothing left that waits or is queued. */
   const startReady = Effect.gen(function* () {
     /** The last of its providers to become active in this change. */
-    const causeOf = ({ def }: Registration) => drafts.findLast((draft) => draft.type === "state-changed" && draft.to === "active" && plugins.get(draft.plugin.id)?.def.provides.some(({ key }) => def.requires.some((k) => k.key === key)))
-    for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.def).length === 0)
+    const causeOf = (r: Registration) => drafts.findLast((draft) => {
+      const provider = draft.type === "state-changed" && draft.to === "active" ? find(draft.plugin) : undefined
+      return provider !== undefined && isRequiredBy(provider, r)
+    })
+    for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.realm, r.def).length === 0)
       move(r, queued(), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
     // Before any new build: these hold resources already.
     for (const x of returning.splice(0)) {
@@ -533,7 +547,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     for (const { status } of waiting) status.madeReadyIn ??= here
     for (const { r, status: { activation: number, madeReadyIn = here } } of waiting.sort((a, b) => a.status.activation - b.status.activation)) {
       if (!hasFreePlace()) break
-      const providers = new Map(r.def.requires.map(({ key }) => [key, resolve(registry, key)!]))
+      const providers = new Map(r.def.requires.map(({ key }) => [key, resolve(registry, r.realm, key)!]))
       const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
       r.status = { state: "starting", phase: "building", activation: number, running, place: { state: "held" } }
       drafts.push({ type: "build-started", ...about(r) })
@@ -587,7 +601,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })))
   /** Nobody wants what was built: it stops before it was ever active. */
   const throwAway = (r: Registration, running: Activation, { drive }: Discard) => following(drive.origin)(
-    Effect.flatMap(traced("stop", r.def.id, running.number)(Effect.andThen(clear(r, drive), closeStopped(r, running))), stopEnded(r, running)))
+    Effect.flatMap(traced("stop", nameOf(r), running.number)(Effect.andThen(clear(r, drive), closeStopped(r, running))), stopEnded(r, running)))
   /** It built without a failure of its own, and has reported itself broken meanwhile. */
   const brokeWhileBuilding = ({ signal }: Activation, otherwise = "unknown error"): BuildFailure => {
     const message = signal?.message ?? otherwise
@@ -616,7 +630,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const buildOnce = (r: Registration, running: Activation): Effect.Effect<void> => Effect.gen(function* () {
     const mine = yield* origin, owner: Owner = { registration: r, running }
     const children = { install: mount(owner, mine), unmount: unmount(owner) }
-    const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running), leases, SubscriptionRef.changes(feed), children), options)))
+    const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running), leasesIn(r.realm), SubscriptionRef.changes(feed), children), options)))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, running, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
@@ -680,7 +694,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
   /** The activation holds nothing any more, or has leaked: a leak stays visible until an operator acts. */
   const ended = (r: Registration, running: Activation, remains: Remains, why: Ending["why"] = { trigger: "system" }) => Effect.gen(function* () {
-    if (hasLeaked(remains)) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${remains.leaks.map(({ message }) => message).join("; ")}`).pipe(identified(r.def.id))
+    if (hasLeaked(remains)) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${remains.leaks.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r)))
     const recordId = audit && (yield* options.nextId)
     yield* locked(Effect.suspend(() => {
       const { pending, status } = r, fate = fateOf(r), ending: Ending = { r, remains, stop: status.state === "stopping" ? status : undefined, pending, why }
@@ -756,7 +770,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     launch.push(stop(r, running, drive))
     cascade(r, drive)
     for (const d of plugins.values())
-      if (isQueued(d.status) && d.def.requires.some(({ key }) => r.def.provides.some((k) => k.key === key))) move(d, { state: "waiting" }, lostTo(r))
+      if (isQueued(d.status) && isRequiredBy(r, d)) move(d, { state: "waiting" }, lostTo(r))
   }
 
   /**
@@ -865,7 +879,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     closes()
     r.status = { ...status, phase: "closing" }
     return yield* closeStopped(r, running)
-  }).pipe(traced("stop", r.def.id, running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
+  }).pipe(traced("stop", nameOf(r), running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
   const stop = (r: Registration, running: Activation, drive: Drive): Effect.Effect<void> => {
     /** Set by the stop that closes the scope: from there on the run is its own to end. */
     let closing = false
@@ -909,7 +923,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   /** The first signal of an activation counts (BEH-BR-091). One that comes during the build fails it; one that comes during a stop changes nothing, unless that is aborted. */
   const signal = (r: Registration, running: Activation) => (message: string, cause: Cause.Cause<unknown>) => Effect.andThen(
-    identified(r.def.id)(Effect.logError(`Bridger: plugin ${r.def.id} failed: ${message}`, cause)),
+    identified(nameOf(r))(Effect.logError(`Bridger: plugin ${r.def.id} failed: ${message}`, cause)),
     // Part of the request that found out, if one did (BEH-BR-199).
     correlated(undefined, options.nextId)(locked(Effect.suspend(() => {
       const { status } = r
@@ -924,7 +938,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Unregisters a plugin that holds nothing. One whose cleanup had failed leaves a leak behind, which the log keeps (BEH-BR-047). */
   const forget = (r: Registration) => {
     const leak = leakOf(r)
-    if (leak) launch.push(Effect.logWarning(`Bridger: plugin ${r.def.id} was removed although its cleanup had failed; what it leaked is acknowledged, not released: ${leak.causes.map(({ message }) => message).join("; ")}`).pipe(identified(r.def.id)))
+    if (leak) launch.push(Effect.logWarning(`Bridger: plugin ${r.def.id} was removed although its cleanup had failed; what it leaked is acknowledged, not released: ${leak.causes.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r))))
     unregister(r)
   }
   /** Why it could not be cleaned up, if that is so. */
@@ -957,15 +971,15 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return waits(r)
   }
   const register = (r: Registration): PluginHandle => {
-    plugins.set(r.def.id, r)
+    plugins.set(keyOf(nameOf(r)), r)
     drafts.push({ type: "plugin-installed", ...about(r), state: r.status.state })
     if (r.status.state === "waiting") launch.push(watchForStall(r))
     return handleOf(r)
   }
   const queued = (): Status => ({ state: "starting", phase: "queued", activation: ++activations })
-  const firstStatus = (def: Plugin.Any, disabled: boolean): Status => disabled ? { state: "disabled" } : missing(registry, def).length > 0 ? { state: "waiting" } : queued()
+  const firstStatus = (realm: Realm, def: Plugin.Any, disabled: boolean): Status => disabled ? { state: "disabled" } : missing(registry, realm, def).length > 0 ? { state: "waiting" } : queued()
 
-  const mount = (owner: Owner, cause: Origin): Plugin.RuntimeShape["install"] => (def, { config, disabled = false } = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  const mount = (owner: Owner, cause: Origin): Plugin.RuntimeShape["install"] => (def, { config, disabled = false, realm: into = owner.registration.realm.id } = {}) => Effect.uninterruptible(Effect.gen(function* () {
     const { registration: parent, running } = owner, raw = copied(config)
     const mounted: Origin = { correlationId: cause.correlationId, recordId: audit && (yield* options.nextId) }
     // Before it is there: it has to go also when the news of its mount is lost.
@@ -974,12 +988,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const handle = yield* following(mounted)(transact((): Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed> => {
       if (isClosing()) return Effect.fail(new HostClosed())
       if (isOver(owner)) return Effect.fail(conflict(parent, parent.status.state === "stopping" && parent.status.running === running ? reasonOf(parent, parent.status) as Exclude<StopReason, "shutdown"> : "activation-over"))
-      const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, named, disabled, parent)
-      if (error) return Effect.fail(error)
-      const r: Registration = { def: named, parent: { ...owner, mounted, bond: { state: "kept" } }, discardedFailures: 0, ...(config !== undefined && { override: { raw } }), status: firstStatus(named, disabled) }
-      note("system-start", r, cause, {}, mounted.recordId)
-      child = r
-      return Effect.succeed(register(r))
+      return inRealm(into, (realm) => {
+        const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, { realm, parent: owner }, named, disabled)
+        if (error) return Effect.fail(error)
+        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, discardedFailures: 0, ...(config !== undefined && { override: { raw } }), status: firstStatus(realm, named, disabled) }
+        note("system-start", r, cause, {}, mounted.recordId)
+        child = r
+        return Effect.succeed(register(r))
+      })
     }))
     return { ...handle, awaitActive: (options) => withoutPlace(owner)(handle.awaitActive(options)) }
   }))
@@ -987,7 +1003,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const unmounted = (r: Registration) => Effect.gen(function* () {
     if (!isInstalled(r)) return
     if (!waitsFor(yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
-    yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(r.def.id))
+    yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(nameOf(r)))
     yield* Effect.forkDetach(onItsOwn(dismiss(r, "sub-scope")), { startImmediately: true })
   })
   const unmount = (owner: Owner): Plugin.RuntimeShape["unmount"] => (ref, { context }) => Effect.gen(function* () {
@@ -1039,7 +1055,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // ---- operations (behaviours 07 and 08)
   const conflict = (r: Registration, pending: Conflict["pending"]) => new Conflict({ ...nameOf(r), pending })
   const unfit = (r: Registration, { def, fallback }: Change) => {
-    const check = (def: Plugin.Any | undefined) => def && checkAgain(registry, def, r.status.state === "disabled")
+    const check = (def: Plugin.Any | undefined) => def && checkAgain(registry, r, def, r.status.state === "disabled")
     const cause = check(def) ?? (fallback && fallback.id !== r.def.id ? new InvalidDefinition({ id: fallback.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback))
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
@@ -1054,7 +1070,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const land = (r: Registration, trigger: StateChange["trigger"]) => {
     // A build that failed and was discarded ends its start; what follows is another one.
     if (isUnderway(r.status)) move(r, { state: "waiting" }, { trigger })
-    if (missing(registry, r.def).length > 0) { if (r.status.state !== "waiting") move(r, { state: "waiting" }, { trigger }) }
+    if (missing(registry, r.realm, r.def).length > 0) { if (r.status.state !== "waiting") move(r, { state: "waiting" }, { trigger }) }
     else if (r.status.state !== "starting") move(r, queued(), { trigger })
   }
   /** What an operation comes to once nothing of the plugin runs (BEH-BR-071): a refusal, a change to make, or nothing to do. */
@@ -1063,7 +1079,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (operation === "remove") return () => forget(r)
     if (leakOf(r)) return conflict(r, "cleanup-failure")
     if (operation === "disable") return disabled ? undefined : () => move(r, { state: "disabled" }, { trigger })
-    if (operation === "enable") return disabled ? checkAgain(registry, r.def, false) ?? (() => land(r, trigger)) : undefined
+    if (operation === "enable") return disabled ? checkAgain(registry, r, r.def, false) ?? (() => land(r, trigger)) : undefined
     if (operation !== "replace") {
       if (disabled) return operation === "reconfigure" ? () => configure(r, config) : conflict(r, "disabled")
       if (operation === "retry" && status.state !== "failed") return undefined
@@ -1164,7 +1180,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const { def } = r, done = Deferred.makeUnsafe<void>()
       asking.turn = { r, done }
       r.configuring = done
-      return Effect.succeed(Effect.flatMap(call.waits(tryConfig(def, config.override, options)), (result) => { asking.read = { def, result }; return again }))
+      return Effect.succeed(Effect.flatMap(call.waits(tryConfig(nameOf(r), def, config.override, options)), (result) => { asking.read = { def, result }; return again }))
     }
     const { result } = read
     if (Exit.isFailure(result)) {
@@ -1284,7 +1300,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const { config } = change, refused = unfit(r, change)
     if (refused) return yield* refused
     if (!config) return {}
-    const { override } = r, read = { def: r.def, result: yield* tryConfig(r.def, config.override, options) }
+    const { override } = r, read = { def: r.def, result: yield* tryConfig(nameOf(r), r.def, config.override, options) }
     if (Exit.isFailure(read.result)) {
       const message = Option.getOrThrow(Exit.findErrorOption(read.result))
       yield* report(() => { drafts.push({ type: "config-rejected", ...about(r), message }) })
@@ -1293,7 +1309,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // A cleared one names what it had been stored for: what the source holds is nobody's change.
     let described: ConfigChange | undefined = override?.change && { paths: override.change.paths }
     if (config.override) {
-      const current = runOf(r)?.config, now = current ? yield* SubscriptionRef.get(current) : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(r.def, override, options)))
+      const current = runOf(r)?.config, now = current ? yield* SubscriptionRef.get(current) : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(nameOf(r), r.def, override, options)))
       described = yield* fingerprinted({ operation: "reconfigure", target: asked, form: "decoded" }, changesBetween(now ?? {}, read.result.value))
     }
     return { configChange: described, read, config: { change: described, override: config.override && { ...config.override, ...only("change", described) } } }
@@ -1423,18 +1439,18 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.as(Effect.forkDetach(onItsOwn(Effect.gen(function* () {
       const result = yield* stopAll(timeout, origin)
       yield* Deferred.succeed(report, result)
-      if (unheard) for (const { cause, id, message } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`).pipe(identified(id))
+      if (unheard) for (const { cause, id, message, realm } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`).pipe(identified({ id, realm }))
       yield* Effect.catchCause(Effect.suspend(() => options.onClose(result)), (cause) => Effect.logError("Bridger: onClose failed", cause))
     }).pipe(Effect.onExit((exit) => Effect.andThen(Exit.isFailure(exit) ? Deferred.failCause(report, exit.cause) : Effect.void, Deferred.succeed(over, undefined)))))), end)
   }))
 
   // ---- the host's members
-  const isInstalled = (r: Registration) => plugins.get(r.def.id) === r
+  const isInstalled = (r: Registration) => plugins.get(keyOf(nameOf(r))) === r
   const changes: Host["changes"] = Stream.suspend(() => SubscriptionRef.changes(feed)).pipe(Stream.takeUntil((s) => life.state === "closed" && s.revision === life.revision))
 
   /** Reports a plugin that still waits, uninterrupted, once `stallWarning` has passed. Ends with the host at the latest. */
   const watchForStall = (r: Registration, wait = r.status) => options.stallWarning === "never" ? Effect.void : report(() => {
-    if (isInstalled(r) && r.status === wait) drafts.push({ type: "plugin-stalled", ...about(r), missingServiceIds: missing(registry, r.def) })
+    if (isInstalled(r) && r.status === wait) drafts.push({ type: "plugin-stalled", ...about(r), missingServiceIds: missing(registry, r.realm, r.def) })
   }).pipe(Effect.delay(options.stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
 
   const handleOf = (r: Registration): PluginHandle => {
@@ -1463,32 +1479,48 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }
   }
 
-  const parse = (ref: PluginRef): PluginId => typeof ref === "string" ? { id: ref, realm: REALM } : ref
-  const find = ({ id, realm }: PluginId) => realm === REALM ? plugins.get(id) : undefined
+  const parse = (ref: PluginRef): PluginId => typeof ref === "string" ? { id: ref, realm: DEFAULT } : ref
+  const find = (name: PluginId) => plugins.get(keyOf(name))
+  const inRealm = <A, E, R>(id: string, run: (realm: Realm) => Effect.Effect<A, E, R>): Effect.Effect<A, E | UnknownRealm, R> => Effect.suspend((): Effect.Effect<A, E | UnknownRealm, R> => {
+    const realm = realms.get(id)
+    return realm ? run(realm) : Effect.fail(new UnknownRealm({ id }))
+  })
 
   /** Held leases do not count: the close takes them back in the end. */
   const mayClose = Effect.flatMap(CurrentTransition, (step) => Option.isSome(step) ? Effect.fail(new WouldDeadlock(step.value)) : Effect.void)
 
   const host: Host = {
-    install: (def, { config, disabled = false, ...asked } = {}) => {
+    install: (def, { config, disabled = false, realm: into = DEFAULT, ...asked } = {}) => {
       // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
-      const raw = copied(config)
+      const raw = copied(config), target: PluginId = { id: def.id, realm: into }
       return attributed("install", asked, (call) => transact((): Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed> => {
-      if (isClosing()) return Effect.fail(new HostClosed())
-      const error = checkInstall(registry, def, disabled), override: Override | undefined = call.config?.override ?? (config === undefined ? undefined : { raw })
-      if (error) return Effect.fail(error)
-      return Effect.succeed(register({ def, discardedFailures: 0, ...(override && { override }), status: firstStatus(def, disabled) }))
-    }), { target: { id: def.id, realm: REALM }, find: () => plugins.get(def.id), def, check: Effect.suspend((): Effect.Effect<Found, InstallError | ConfigFingerprintUnavailable> => {
-      const error = checkInstall(registry, def, disabled)
-      if (error) return Effect.fail(error)
-      if (config === undefined) return Effect.succeed({})
-      // Not decoded here, so these are the fields as they were given.
-      return Effect.map(fingerprinted({ operation: "install", target: { id: def.id, realm: REALM }, form: "raw" }, isPlain(raw) ? Object.entries(raw).map(([path, value]) => ({ path, value })) : []), (change) => ({ configChange: change, config: { change, override: { raw, change } } }))
-    }) })
+        if (isClosing()) return Effect.fail(new HostClosed())
+        return inRealm(into, (realm) => {
+          const error = checkInstall(registry, { realm }, def, disabled), override: Override | undefined = call.config?.override ?? (config === undefined ? undefined : { raw })
+          if (error) return Effect.fail(error)
+          return Effect.succeed(register({ def, realm, discardedFailures: 0, ...(override && { override }), status: firstStatus(realm, def, disabled) }))
+        })
+      }), { target, find: () => find(target), def, check: inRealm(into, (realm): Effect.Effect<Found, InstallError | ConfigFingerprintUnavailable> => {
+        const error = checkInstall(registry, { realm }, def, disabled)
+        if (error) return Effect.fail(error)
+        if (config === undefined) return Effect.succeed({})
+        // Not decoded here, so these are the fields as they were given.
+        return Effect.map(fingerprinted({ operation: "install", target, form: "raw" }, isPlain(raw) ? Object.entries(raw).map(([path, value]) => ({ path, value })) : []), (change) => ({ configChange: change, config: { change, override: { raw, change } } }))
+      }) })
+    },
+    defineRealm: (id, given, asked) => {
+      const realm = realmOf(id, given)
+      const check = Effect.suspend((): Effect.Effect<void, InvalidRealm | DuplicateRealm> => {
+        const owned = [HOST_SERVICE, Events.key].find((serviceId) => realm.isolated.has(serviceId))
+        if (owned !== undefined) return Effect.fail(new InvalidRealm({ id, reason: `${owned} belongs to the host: every realm shares it` }))
+        return realms.has(id) ? Effect.fail(new DuplicateRealm({ id })) : Effect.void
+      })
+      return attributed("defineRealm", asked, () => transact((): Effect.Effect<void, InvalidRealm | DuplicateRealm | HostClosed> =>
+        isClosing() ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm) }))), { target: { id, realm: id }, check })
     },
     remove: (ref, options) => onRef("remove", ref, options),
-    replace: (def, { onFailure = "stay-failed", ...options } = {}) =>
-      on<StopError | ReplaceError | ReplaceRolledBack>("replace", () => plugins.get(def.id), { id: def.id, realm: REALM }, options, { def, ...(onFailure !== "stay-failed" && { fallback: onFailure.rollback }) }),
+    replace: (def, { onFailure = "stay-failed", realm = DEFAULT, ...options } = {}) =>
+      on<StopError | ReplaceError | ReplaceRolledBack>("replace", () => find({ id: def.id, realm }), { id: def.id, realm }, options, { def, ...(onFailure !== "stay-failed" && { fallback: onFailure.rollback }) }),
     reconfigure: (ref, config, options) => onRef("reconfigure", ref, options, { config: { override: config === undefined ? undefined : { raw: copied(config) } } }),
     restart: (ref, options) => onRef("restart", ref, options),
     disable: (ref, options) => onRef("disable", ref, options),
@@ -1496,9 +1528,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     retry: (ref, options) => onRef("retry", ref, options),
     abort,
     retryCleanup: (ref, options) => onRef("retryCleanup", ref, options),
-    use: (key, run, options) => leases.useAll([key], ([service]) => run(service), options),
-    useAll: (keys, run, options) => leases.useAll(keys, run, options),
-    lease: (keys) => leases.lease(keys),
+    use: (key, run, options) => inRealm(options?.realm ?? DEFAULT, (realm) => leasesIn(realm).useAll([key], ([service]) => run(service), options)),
+    useAll: (keys, run, options) => inRealm(options?.realm ?? DEFAULT, (realm) => leasesIn(realm).useAll(keys, run, options)),
+    lease: (keys, options) => inRealm(options?.realm ?? DEFAULT, (realm) => leasesIn(realm).lease(keys)),
     snapshot: Effect.suspend(() => SubscriptionRef.get(feed)),
     changes,
     // `closed` is the newest event and so never dropped: whoever subscribes, however late, reaches it.
@@ -1538,8 +1570,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
   const bus = makeBus({ ...options, scope: busScope, tell: (event) => report(() => { drafts.push({ ...event, seq: ++seq }) }) })
-  const registry: Registry = { base: Context.add(options.base(host), Events, bus), plugins }
-  const leases = makeLeases(registry, isClosing, () => telemetry.time("hold"), (serviceId, plugin) => report(() => { drafts.push({ type: "lease-timeout", seq: ++seq, ...(plugin && { plugin }), serviceId }) }))
+  const registry: Registry = { base: Context.add(options.base(host), Events, bus), realms, plugins }
+  const leasesIn = makeLeases(registry, isClosing, () => telemetry.time("hold"), (serviceId, plugin) => report(() => { drafts.push({ type: "lease-timeout", seq: ++seq, ...(plugin && { plugin }), serviceId }) }))
   const feed = yield* SubscriptionRef.make(hostSnapshot())
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")

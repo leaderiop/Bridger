@@ -35,7 +35,7 @@ export type Registration = {
   /** Registrations it installs while it is active (BEH-BR-121); a child needs its parent active. */
   readonly children?: ReadonlyArray<Registration>
 }
-/** A realm resolves a service to a provider in its own realm when it isolates it, else in `default` (BEH-BR-062). */
+/** The services each realm isolates. A service means one slot, for its users and its providers: that of the realm when it isolates it, else that of `default` (BEH-BR-146). */
 export type Realms = Readonly<Record<string, ReadonlySet<string>>>
 export type Desired = ReadonlyArray<{ readonly reg: Registration; readonly enabled: boolean }>
 export type Settled = ReadonlyArray<{
@@ -59,8 +59,8 @@ export const quiescent = (desired: Desired, realms: Realms): Settled => {
   const regs = desired.map((d) => ({ reg: d.reg, enabled: d.enabled, parent: undefined as string | undefined }))
   const active = new Set<string>()
   const providerActive = (service: string, realm: string) => {
-    const where = realms[realm]?.has(service) ? realm : "default"
-    return [...pool(regs, active)].some((r) => r.reg.realm === where && r.reg.provides.includes(service) && active.has(keyOf(r.reg)))
+    const slotOf = (realm: string) => realms[realm]?.has(service) ? realm : "default"
+    return [...pool(regs, active)].some((r) => slotOf(r.reg.realm) === slotOf(realm) && r.reg.provides.includes(service) && active.has(keyOf(r.reg)))
   }
   // Children of an active registration join the pool; iterate to the fixed point.
   for (let changed = true; changed;) {

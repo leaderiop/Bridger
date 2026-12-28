@@ -12,10 +12,11 @@ import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Lifecycle.js"
+import { HOST_SERVICE } from "./Realm.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
 
 /** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
-export const Host = Context.Service<HostInterface>("@bridger/core/Host")
+export const Host = Context.Service<HostInterface>(HOST_SERVICE)
 export type Host = HostInterface
 
 /** The event bus, which every host provides to its plugins. */

@@ -13,7 +13,7 @@ it.effect("BEH-BR-009: make and layer give the same host, under its exact key", 
   const made = yield* snapshotOf({ base: Context.make(Db, "x") }).pipe(Effect.provide(counter()))
   const layered = yield* Effect.flatMap(Bridger.Host, (host) => host.snapshot).pipe(
     Effect.provide(Bridger.layer({ base: Context.make(Db, "x") }).pipe(Layer.provide(counter()))))
-  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"], audit: "unwired", auditDegraded: false, auditDropped: 0 })
+  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"], realms: [{ id: "default", isolatedServiceIds: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"] }], audit: "unwired", auditDegraded: false, auditDropped: 0 })
   expect(layered).toEqual(made)
 }))
 

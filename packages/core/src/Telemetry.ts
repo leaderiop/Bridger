@@ -1,8 +1,7 @@
 // What the host tells the application's own metrics, traces and logs (references/core behaviour 13, BEH-BR-116 and 117).
 import { Clock, Context, Duration, Effect, Metric } from "effect"
 import type { HostEvent } from "./Events.js"
-import { REALM } from "./Resolver.js"
-import type { PluginState } from "./Snapshot.js"
+import type { PluginId, PluginState } from "./Snapshot.js"
 
 // Attributes come from small fixed sets, never from a plugin's name: each value is a series that a backend keeps for good.
 const plugins = Metric.gauge("bridger.plugins", { description: "Installed plugins, by state" })
@@ -35,7 +34,7 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
       }
     },
     record: (event) => {
-      const say = (text: string) => "plugin" in event && event.plugin ? identified(event.plugin.id)(Effect.logInfo(`Bridger: plugin ${event.plugin.id} ${text}`)) : Effect.void
+      const say = (text: string) => "plugin" in event && event.plugin ? identified(event.plugin)(Effect.logInfo(`Bridger: plugin ${event.plugin.id} ${text}`)) : Effect.void
       switch (event.type) {
         case "plugin-installed": return say(`is installed, ${event.state}`)
         case "plugin-removed": return say("is removed")
@@ -61,7 +60,7 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
 }
 
 /** Every line that is logged inside names the plugin. */
-export const identified = (plugin: string) => Effect.annotateLogs({ plugin, realm: REALM })
+export const identified = ({ id, realm }: PluginId) => Effect.annotateLogs({ plugin: id, realm })
 /** One step of a plugin, as a span. */
-export const traced = (step: "build" | "stop", plugin: string, activation: number) =>
-  Effect.withSpan(`bridger.plugin.${step}`, { attributes: { plugin, realm: REALM, activation } }, { captureStackTrace: false })
+export const traced = (step: "build" | "stop", { id, realm }: PluginId, activation: number) =>
+  Effect.withSpan(`bridger.plugin.${step}`, { attributes: { plugin: id, realm, activation } }, { captureStackTrace: false })

@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -35,7 +35,7 @@ test("a callback gets the services in the order of its keys, and keeps its own r
     return Effect.andThen(Log, Effect.fail("mine" as const))
   }))
   expect(call.a).type.toBe<never>()
-  expect(call.e).type.toBe<"mine" | ServiceUnavailable | LeaseRevoked | LeaseTimeout>()
+  expect(call.e).type.toBe<"mine" | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout>()
   expect(call.r).type.toBe<Log>()
   expect(effectOf(host.use(Db, (db) => Effect.succeed(db.query()))).a).type.toBe<number>()
 })
@@ -43,7 +43,7 @@ test("a callback gets the services in the order of its keys, and keeps its own r
 test("a scoped lease needs a scope and cannot time out; a removal says all that can stop it", () => {
   const lease = effectOf(host.lease([Log, Db]))
   expect(lease.a).type.toBe<readonly [string, { readonly query: () => number }]>()
-  expect(lease.e).type.toBe<ServiceUnavailable>()
+  expect(lease.e).type.toBe<ServiceUnavailable | UnknownRealm>()
   expect(lease.r).type.toBe<Scope.Scope>()
   expect(effectOf(host.remove("a")).e).type.toBe<Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
   expect(host.remove).type.not.toBeCallableWith(handle)
@@ -60,6 +60,7 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
   expect(effectOf(host.abort("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | HostClosed>()
   expect(effectOf(host.retryCleanup("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>()
+  expect(effectOf(host.defineRealm("tenant", { isolate: [Db] })).e).type.toBe<Refusal | InvalidRealm | DuplicateRealm | HostClosed>()
   expect(host.replace).type.not.toBeCallableWith("a")
   // The host can always be shut down, whatever the state of its audit trail.
   expect(effectOf(host.shutdown()).e).type.toBe<Exclude<Refusal, AuditUnavailable | OperationRejected> | WouldDeadlock>()

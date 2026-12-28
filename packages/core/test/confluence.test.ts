@@ -3,14 +3,18 @@ import { expect, it } from "@effect/vitest"
 import { Arbitrary, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { quiescent, type Desired } from "../../../references/core/formal/model.js"
 import { HostEvent, HostSnapshot, Plugin } from "../src/index.js"
-import { A, B, C, D, closable, settle, states } from "./support.js"
+import { A, B, C, D, closable, settle } from "./support.js"
 
 /** One that takes a while to build, so that the next call finds it under way. */
 const slow = <I>(id: string, key: Plugin.Keys[number] & { readonly key: string }, requires: Plugin.Keys) => Plugin.define({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id as never)) as Layer.Layer<I> as never }) as Plugin.Any
 const defs = { a: slow("a", A, []), b: slow("b", B, [A]), c: slow("c", C, [A]), d: slow("d", D, [B, C]) }
-const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Schema.Literals(["a", "b", "c", "d"]), wait: Schema.Boolean })
-/** Long enough to have several plugins there: of what a Schema gives by itself, most install nothing. */
-const History = Arbitrary.array(Arbitrary.schema(Step), { minLength: 6, maxLength: 24 })
+const Realm = Schema.Literals(["default", "tenant"])
+const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, wait: Schema.Boolean })
+/** The tenant has an A and a C of its own; the B and D of whoever comes first serve both realms. */
+const isolate = [A, C]
+/** Each plugin is there from the start, in one of the realms: of histories without that, few would have a service that crosses them. */
+const Start = Arbitrary.schema(Schema.Struct({ a: Realm, b: Realm, c: Realm, d: Realm }))
+const History = Arbitrary.array(Arbitrary.schema(Step), { maxLength: 24 })
 
 /** A host that never comes to rest is a finding with a history, not a test that runs out of time. */
 const rests = (idle: Effect.Effect<void, unknown>) => Effect.gen(function* () {
@@ -19,21 +23,24 @@ const rests = (idle: Effect.Effect<void, unknown>) => Effect.gen(function* () {
   if (waiting.pollUnsafe() === undefined) return yield* Effect.andThen(Fiber.interrupt(waiting), Effect.die(new Error("the host does not come to rest")))
 })
 
-it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives", [History], ([steps]) => Effect.gen(function* () {
-  const { close, host } = yield* closable({ concurrency: 1 }), enabled = new Map<keyof typeof defs, boolean>()
-  for (const { at, op, wait } of steps) {
-    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? host.install(defs[at]) : host[op](at))
+it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives", [Start, History], ([start, steps]) => Effect.gen(function* () {
+  const { close, host } = yield* closable({ concurrency: 1 }), enabled = new Map<string, { readonly at: keyof typeof defs; readonly realm: string; readonly on: boolean }>()
+  yield* host.defineRealm("tenant", { isolate })
+  for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
+    const name = `${at}@${realm}`
+    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? host.install(defs[at], { realm }) : host[op]({ id: at, realm }))
     if (Exit.isSuccess(exit)) switch (op) {
-      case "install": case "enable": enabled.set(at, true); break
-      case "disable": enabled.set(at, false); break
-      case "remove": enabled.delete(at); break
+      case "install": case "enable": enabled.set(name, { at, realm, on: true }); break
+      case "disable": enabled.set(name, { at, realm, on: false }); break
+      case "remove": enabled.delete(name); break
       case "restart": break
     }
     if (wait) yield* rests(host.awaitIdle())
   }
   yield* rests(host.awaitIdle())
-  const desired: Desired = Array.from(enabled, ([id, on]) => ({ enabled: on, reg: { id, realm: "default", requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
-  expect(states(yield* host.snapshot)).toEqual(Object.fromEntries(quiescent(desired, {}).map(({ id, state }) => [id, state])))
+  const desired: Desired = Array.from(enabled.values(), ({ at: id, on, realm }) => ({ enabled: on, reg: { id, realm, requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
+  const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly realm: string; readonly state: string }>) => Object.fromEntries(plugins.map(({ id, realm, state }) => [`${id}@${realm}`, state]))
+  expect(shown((yield* host.snapshot).plugins)).toEqual(shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })))
   yield* close
 }), { timeout: 30_000, arbitrary: { runs: 100, size: 24 } })
 

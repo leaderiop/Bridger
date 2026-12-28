@@ -35,7 +35,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
     if (Exit.isSuccess(yield* Effect.exit(next(Cause.squash(cause))))) return true
     return yield* Effect.as(fail(`${what}, after ${restarts()} restarts: ${messageOf(cause)}`, cause), false)
   })
-  const logUnclean = (what: string, messages: ReadonlyArray<string>) => Effect.forEach(messages, (message) => identified(def.id)(Effect.logError(`Bridger: plugin ${def.id}: ${what}: a finalizer failed: ${message}`)), { discard: true })
+  const logUnclean = (what: string, messages: ReadonlyArray<string>) => Effect.forEach(messages, (message) => identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: ${what}: a finalizer failed: ${message}`)), { discard: true })
   /** What failed as work was made to end: a part of the cleanup when the plugin itself ends, and not when a scope inside it does. */
   const unclean = (what: string, messages: ReadonlyArray<string>) => Effect.suspend(() => {
     if (isUp({ registration, running })) return logUnclean(what, messages)
@@ -46,7 +46,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
   /** Whether `optional` lists all of them; says so when not. */
   const declared = (keys: Plugin.Keys) => {
     const missing = keys.filter(({ key }) => !def.optional?.some((k) => k.key === key))
-    return Effect.as(Effect.forEach(missing, ({ key }) => identified(def.id)(Effect.logWarning(`Bridger: plugin ${def.id} asks for ${key}, which its definition does not list in \`optional\`: it counts as not there`)), { discard: true }), missing.length === 0)
+    return Effect.as(Effect.forEach(missing, ({ key }) => identified(nameOf(registration))(Effect.logWarning(`Bridger: plugin ${def.id} asks for ${key}, which its definition does not list in \`optional\`: it counts as not there`)), { discard: true }), missing.length === 0)
   }
   let registered = 0
 
@@ -140,5 +140,5 @@ export const watchHealth = (r: Registration, running: Activation, services: Cont
     // Counted before it has ended: a check that cannot be interrupted would otherwise never fail.
     yield* count(Option.getOrElse(end, () => Exit.fail(`no answer in ${Duration.toMillis(timeout)} ms`)))
   }))
-  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(identified(r.def.id), CurrentCorrelation.with(""))
+  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(identified(nameOf(r)), CurrentCorrelation.with(""))
 }

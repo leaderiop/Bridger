@@ -54,10 +54,10 @@ export interface RuntimeShape {
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
-   * must not wait for such a child.
+   * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
   readonly install: (child: Any, options?: MountOptions) => Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed, Scope.Scope>
-  /** Removes a child of this activation as the end of its scope would, and waits for that. `context` says on whose behalf, for the audit trail. */
+  /** Removes a child of this activation as the end of its scope would, and waits for that. `context` says on whose behalf, for the audit trail. A bare string means the "default" realm, as everywhere: use `plugin` of the handle for a child in another. */
   readonly unmount: (child: PluginRef, options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
