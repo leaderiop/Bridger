@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, C, closable, settle, states } from "./support.js"
+import { A, B, C, closable, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const noop = Layer.effectDiscard(Effect.void)
@@ -43,7 +43,7 @@ it.effect("BEH-BR-018 to 020: a definition error names its cause and registers n
   yield* host.install(b)
   const before = yield* host.snapshot
   const refuse = (plugin: Plugin.Any) => Effect.flip(host.install(plugin))
-  const provides = <I>(id: string, key: Context.Key<I, string>) => Plugin.define({ id, requires: [], provides: [key], build: Layer.succeed(key, "x") as unknown as Layer.Layer<Plugin.IdentifiersOf<readonly [Context.Key<I, string>]>> })
+  const provides = <I>(id: string, key: Context.Key<I, string>) => Plugin.define({ id, requires: [], provides: [key], build: Layer.succeed(key, "x") })
   expect(yield* refuse({ ...a, id: " a" })).toMatchObject({ _tag: "InvalidDefinition" })
   expect(yield* refuse({ ...b, provides: [] })).toMatchObject({ _tag: "DuplicatePlugin", id: "b", realm: "default" })
   expect(yield* refuse(provides("other", B))).toMatchObject({ _tag: "DuplicateProvider", serviceId: "test/B", provider: { id: "b", realm: "default" } })
@@ -80,7 +80,7 @@ it.effect("BEH-BR-034: at most `concurrency` builds run, in the order they becam
   }
   yield* settle
   expect(log).toEqual(["p1 began", "p2 began"])
-  yield* Deferred.succeed(gates[1]!, undefined)
+  yield* Deferred.succeed(the(gates[1]), undefined)
   yield* host.changes.pipe(Stream.filter((s) => states(s)["p2"] === "active"), Stream.runHead)
   yield* settle
   expect(log).toEqual(["p1 began", "p2 began", "p3 began"])
@@ -100,8 +100,7 @@ it.effect("BEH-BR-034: plugins made ready together build in registration order",
 
 it.effect("BEH-BR-036: a build sees only what it declares, whatever its installer had in context", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  // A cast hides the undeclared requirement from the compiler, as an untyped plugin would.
-  const sneaky = (id: string, key: typeof B | typeof IdGenerator) => Plugin.define({ id, requires: [], provides: [], build: Layer.effectDiscard(key as unknown as Effect.Effect<void>) })
+  const sneaky = (id: string, key: Effect.Effect<unknown, never, unknown>) => loaded({ id, build: Layer.effectDiscard(key) })
   yield* Effect.provideService(host.install(sneaky("caller", B)), B, "from the caller")
   yield* host.install(sneaky("ports", IdGenerator))
   const s = yield* host.awaitIdle()
@@ -145,7 +144,7 @@ it.effect("BEH-BR-037: failure messages come from the error, one line, or from i
 
 it.effect("BEH-BR-037: a build that omits a provided service, or whose cleanup also fails, says so", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.install(Plugin.define({ id: "omits", requires: [], provides: [A], build: noop as unknown as Layer.Layer<A> }))
+  yield* host.install(loaded({ id: "omits", provides: [A], build: noop }))
   yield* host.install(Plugin.define({ id: "leaks", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Effect.fail("broken"))) }))
   const s = yield* host.awaitIdle()
   expect(failureOf(s, "omits")).toEqual({ phase: "activation", code: "NotProvided", message: "the build did not provide test/A" })
@@ -295,8 +294,8 @@ it.effect("BEH-BR-098: configuration comes from the ambient provider, a given on
     yield* host.install(configured("p", seen))
     yield* host.awaitIdle()
   }
-  yield* hosts[2]!.install(configured("q", seen), { config: { ...raw, port: 7 } })
-  yield* hosts[2]!.awaitIdle()
+  yield* the(hosts[2]).install(configured("q", seen), { config: { ...raw, port: 7 } })
+  yield* the(hosts[2]).awaitIdle()
   expect(seen).toEqual([25, 25, 1, 7].map((port) => [port, "s3cret", true, "Some"]))
 }))
 
@@ -427,8 +426,8 @@ it.effect("BEH-BR-114, 115: every transition is told in order, also to a subscri
     "state-changed b active>stopping shutdown", "state-changed a active>stopping shutdown", "plugin-removed bad", "plugin-removed b", "plugin-removed a", "closed "
   ])
   expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1))
-  expect(events[0]).toEqual({ type: "plugin-installed", hostId: events[0]!.hostId, seq: 1, timestamp: "1970-01-01T00:00:00.000Z", revision: 1, plugin: { id: "b", realm: "default" }, state: "waiting" })
-  expect(events[7]).toMatchObject({ causeSeq: 7, activation: 3, revision: events[6]!.revision })
+  expect(events[0]).toEqual({ type: "plugin-installed", hostId: the(events[0]).hostId, seq: 1, timestamp: "1970-01-01T00:00:00.000Z", revision: 1, plugin: { id: "b", realm: "default" }, state: "waiting" })
+  expect(events[7]).toMatchObject({ causeSeq: 7, activation: 3, revision: the(events[6]).revision })
   expect(events[10]).toMatchObject({ activation: 2, failure: { phase: "build", code: "BuildFailed", message: "broken" } })
   expect(events[13]).toMatchObject({ reason: "shutdown", activation: 3 })
   expect(events[16]).toMatchObject({ activation: 3 })
@@ -457,7 +456,7 @@ it.effect("BEH-BR-114: events folded by revision give the states of every snapsh
     }
     expect(folded).toEqual(states(snapshot))
   }
-  expect(states(snapshots.at(-1)!)).toEqual({ stuck: "failed" })
+  expect(states(the(snapshots.at(-1)))).toEqual({ stuck: "failed" })
   expect(events.at(-1)?.type).toBe("closed")
 }))
 

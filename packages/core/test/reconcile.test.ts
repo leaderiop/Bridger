@@ -1,8 +1,8 @@
 // Making the plugins of a host match a list (references/core behaviour 18).
 import { expect } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect"
 import { Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, OperationRejected, Plugin, type ReconcileReport } from "../src/index.js"
-import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told } from "./support.js"
+import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the } from "./support.js"
 import { it } from "./watched.js"
 
 const one = (id: string) => ({ id, realm: "default" })
@@ -15,10 +15,10 @@ const listing = (plugin: Plugin.Any, more: Partial<DesiredPlugin> = {}): Desired
 const versioned = (id: string, version: string, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({
   id, requires: [], provides: [], config: Schema.UndefinedOr(Schema.Struct({ port: Schema.optionalKey(Schema.Number) })), meta: { version, digest: `sha-${version}` },
   build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port?: number } | undefined>(), ({ value }) => { log.push(`${id} ${version} ${value?.port ?? "-"}`) }))
-}), ...more }) as Plugin.Any
+}), ...more })
 const a = service("a", A, []), b = service("b", B, [A]), c = service("c", C, [B])
 /** What was asked of the host, in order: the names of the operations and their plugins. */
-const operations = (records: ReturnType<typeof audit>["records"]) => records.filter((r) => r.phase === "requested" && r.target).map((r) => `${r.operation} ${r.target!.id}`)
+const operations = (records: ReturnType<typeof audit>["records"]) => records.filter((r) => r.phase === "requested" && r.target).map((r) => `${r.operation} ${the(r.target).id}`)
 
 it.effect("BEH-BR-153, 154, 159: installs what is missing and lets go what is not listed; the same list again changes nothing", () => Effect.gen(function* () {
   const { host } = yield* closable()
@@ -39,7 +39,7 @@ it.effect("BEH-BR-153, 154, 159: installs what is missing and lets go what is no
 
 it.effect("BEH-BR-154: definitions are the same as one object, or by version and digest together", () => Effect.gen(function* () {
   const { host } = yield* closable()
-  const plain = (meta: Plugin.Any["meta"]) => ({ ...broken("p"), build: Layer.empty, ...(meta && { meta }) }) as Plugin.Any
+  const plain = (meta: Plugin.Any["meta"]) => ({ ...broken("p"), build: Layer.empty, ...(meta && { meta }) })
   const first = plain({ version: "1", digest: "x" })
   yield* host.reconcile([listing(first)])
   for (const [next, change] of [
@@ -135,7 +135,7 @@ it.effect("BEH-BR-156: a provider moves from one plugin to another in one go, an
   // In the tenant, b waits for the A of the tenant alone.
   const report = yield* host.reconcile([listing(b, { realm: "tenant" }), listing(service("a2", A, [])), listing(service("a2", A, []), { realm: "tenant" })])
   expect(report.rejected).toEqual([])
-  expect(records.filter((r) => r.phase === "requested" && r.target).map((r) => `${r.operation} ${r.target!.id}@${r.target!.realm}`)).toEqual([
+  expect(records.filter((r) => r.phase === "requested" && r.target).map((r) => `${r.operation} ${the(r.target).id}@${the(r.target).realm}`)).toEqual([
     "remove a@default", "remove a@tenant", "install a2@default", "install a2@tenant", "install b@tenant"
   ])
   expect((yield* host.awaitIdle()).plugins.map((p) => p.state)).toEqual(["active", "active", "active"])
@@ -219,7 +219,7 @@ it.effect("BEH-BR-155, 157: a removal that runs out of time is reported and does
 
 it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plugin is put right too", () => Effect.gen(function* () {
   const { host } = yield* closable({ drainTimeout: "1 second" }), until = yield* Deferred.make<void>()
-  const a = { ...versioned("a", "1"), provides: [A], build: Layer.succeed(A, "a" as never) } as Plugin.Any
+  const a = { ...versioned("a", "1"), provides: [A], build: Layer.succeed(A, "a") }
   yield* host.reconcile([listing(a)])
   yield* host.awaitIdle()
   yield* holding(host, A, until)
@@ -276,7 +276,7 @@ it.effect("BEH-BR-157, 158, 201: the gate decides about each change; the records
   expect(parent).toMatchObject({ operation: "reconcile", phase: "requested", correlationId: "r-1", reason: "monthly" })
   expect(parent).not.toHaveProperty("target")
   expect(parent).not.toHaveProperty("children")
-  expect(records.filter((r) => r.phase !== "system").map((r) => [r.operation, r.target?.id, r.phase, r.children, r.noop, r.causationId === parent!.recordId, r.undoes])).toEqual([
+  expect(records.filter((r) => r.phase !== "system").map((r) => [r.operation, r.target?.id, r.phase, r.children, r.noop, r.causationId === the(parent).recordId, r.undoes])).toEqual([
     ["reconcile", undefined, "requested", undefined, undefined, false, undefined],
     ["install", "a", "requested", undefined, undefined, true, undefined], ["install", "a", "completed", undefined, undefined, true, undefined],
     ["install", "b", "rejected", undefined, undefined, true, undefined],
@@ -377,7 +377,7 @@ it.effect("BEH-BR-108: an outcome that comes after the close is lost, said to be
 it.effect("BEH-BR-124, 156: a build may ask for a list without keeping the place that others need", () => Effect.gen(function* () {
   const { host } = yield* closable({ concurrency: 1 })
   const loader = Plugin.define({ id: "loader", requires: [], provides: [], build: Layer.effectDiscard(Effect.suspend(() => host.reconcile([listing(a), listing(b)], { scope: "loaded" }))) })
-  yield* host.install(loader as Plugin.Any)
+  yield* host.install(loader)
   expect(states(yield* host.awaitIdle())).toEqual({ loader: "active", a: "active", b: "active" })
 }))
 
@@ -401,7 +401,8 @@ it("BEH-BR-153: overlay puts lists together, later over earlier, `config` object
   ])
   expect(JSON.stringify(base)).toBe(before)
   // A value that is no plain object is one value; a name is only a name.
-  const evil = Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: JSON.parse(`{"__proto__":{"y":2}}`) as unknown }])[0]!.config as object
+  const evil = the(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: JSON.parse(`{"__proto__":{"y":2}}`) }])[0]).config
+  if (!Predicate.isObject(evil)) throw new Error("the values are gone")
   expect([Object.getPrototypeOf(evil), Object.keys(evil)]).toEqual([Object.prototype, ["x", "__proto__"]])
-  expect(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: undefined }])[0]!.config).toBeUndefined()
+  expect(the(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: undefined }])[0]).config).toBeUndefined()
 })

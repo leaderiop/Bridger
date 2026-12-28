@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schema, Scope, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { CurrentAnnotations, Plugin } from "../src/index.js"
-import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass } from "./support.js"
+import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass, the } from "./support.js"
 import { it } from "./watched.js"
 
 /** Keeps every span, with the path of names above it. */
@@ -16,15 +16,15 @@ interface Line { readonly level: string; readonly text: string; readonly plugin:
 const journal = () => {
   const lines: Array<Line> = []
   return { lines, layer: Logger.layer([Logger.make(({ cause, fiber, logLevel, message }) => {
-    const { plugin, realm } = fiber.getRef(References.CurrentLogAnnotations), span = Context.getOption(fiber.context as Context.Context<Tracer.ParentSpan>, Tracer.ParentSpan)
+    const { plugin, realm } = fiber.getRef(References.CurrentLogAnnotations), span = Context.getOption(fiber.context, Tracer.ParentSpan)
     lines.push({ level: logLevel, text: String(message), plugin, realm, cause: Cause.pretty(cause), span: Option.isSome(span) && span.value._tag === "Span" ? span.value.name : undefined })
   })]) }
 }
 /** The metrics of `run`, apart from those of other tests, by name and attributes; a duration as [how many, their sum]. */
 const measured = <A, E, R>(run: (read: Effect.Effect<Record<string, unknown>>) => Effect.Effect<A, E, R>) => {
   const read = Effect.map(Metric.snapshot, (all) => Object.fromEntries(all.map((m) => {
-    const { time_unit: _, ...attributes } = (m.attributes ?? {}) as Record<string, string>, { state } = m as { readonly state: { readonly count?: unknown; readonly value?: unknown; readonly sum?: unknown } }
-    return [[m.id, ...Object.values(attributes)].join(" "), "sum" in state ? [state.count, state.sum] : state.value ?? state.count]
+    const { time_unit: _, ...attributes } = (m.attributes ?? {}), { state } = m
+    return [[m.id, ...Object.values(attributes)].join(" "), "sum" in state ? [state.count, state.sum] : "value" in state ? state.value : "count" in state ? state.count : undefined]
   })))
   return Effect.provideService(run(read), Metric.MetricRegistry, new Map())
 }
@@ -103,8 +103,8 @@ it.effect("BEH-BR-116: builds, stops and leases are spans under the call that be
       yield* (yield* Plugin.Runtime).background("sync", Effect.withSpan(Effect.void, "sync"))
     })) })
     const [a, b] = chain()
-    yield* host.install(b!)
-    yield* Effect.withSpan(Effect.andThen(host.install(a!), host.awaitIdle()), "boot")
+    yield* host.install(the(b))
+    yield* Effect.withSpan(Effect.andThen(host.install(the(a)), host.awaitIdle()), "boot")
     yield* host.install(own)
     yield* host.awaitIdle()
     yield* settle
@@ -121,8 +121,8 @@ it.effect("BEH-BR-116: builds, stops and leases are spans under the call that be
       // Effect runs a finalizer in the context that registered it.
       "bridger.plugin.build own / goodbye"
     ])
-    expect(Object.fromEntries(spans[1]!.attributes)).toEqual({ plugin: "a", realm: "default", activation: 1 })
-    expect(Object.fromEntries(spans[9]!.attributes)).toEqual({ services: ["test/A", "test/B"], plugins: ["a", "b"] })
+    expect(Object.fromEntries(the(spans[1]).attributes)).toEqual({ plugin: "a", realm: "default", activation: 1 })
+    expect(Object.fromEntries(the(spans[9]).attributes)).toEqual({ services: ["test/A", "test/B"], plugins: ["a", "b"] })
     expect(spans.filter((s) => s.status._tag !== "Ended")).toEqual([])
   }).pipe(Effect.provideService(Tracer.Tracer, tracer))
 })
@@ -137,7 +137,7 @@ it.effect("BEH-BR-116: a span shows how its step went", () => {
     expect(exitOf("bridger.plugin.build", "leaks").map((x) => x && Exit.isSuccess(x))).toEqual([true])
     expect(exitOf("bridger.plugin.build", "bad").map((x) => x && failureOf(x))).toMatchObject([{ message: "no" }])
     expect(exitOf("bridger.lease").map((x) => x && failureOf(x))).toEqual(["mine"])
-    expect(spans.find((s) => s.name === "bridger.plugin.stop")!.attributes.get("leaks")).toBe(1)
+    expect(the(spans.find((s) => s.name === "bridger.plugin.stop")).attributes.get("leaks")).toBe(1)
   }).pipe(Effect.provideService(Tracer.Tracer, tracer))
 })
 
@@ -197,7 +197,7 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
     const deep = new Error("no database", { cause: new Error("connection refused") })
     yield* host.install(Plugin.define({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(deep)) }))
     yield* host.awaitIdle()
-    expect(lines.find((l) => l.level === "Error")!.cause).toContain("connection refused")
+    expect(the(lines.find((l) => l.level === "Error")).cause).toContain("connection refused")
     expect(errors()).toEqual([{ text: "Bridger: plugin bad did not start: no database", plugin: "bad", cause: "Error: no database" }])
     yield* host.install(service("leaks", A, [], [], Effect.die(new Error("busy"))))
     yield* host.awaitIdle()
@@ -212,8 +212,8 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
 
 it.effect("BEH-BR-081, 291: a missing service is told before the caller's labels are read, for a limit; they are read within the span of the lease", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])]), { layer, lines } = journal()
-  const use = (key: typeof A | typeof B) => Effect.exit(host.use(key as typeof A, Effect.succeed, { timeout: "1 second" })).pipe(
-    Effect.provideService(CurrentAnnotations, { get: () => Option.none(), keys: [] } as never), Effect.provide(layer))
+  const use = (key: Context.Key<A | B, string>) => Effect.exit(host.use(key, Effect.succeed, { timeout: "1 second" })).pipe(
+    Effect.provideService(CurrentAnnotations, { get: () => Option.none(), keys: [] }), Effect.provide(layer))
   expect(failureOf(yield* use(B))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "test/B" })
   expect(lines).toEqual([])
   expect(yield* use(A)).toEqual(Exit.succeed("a"))

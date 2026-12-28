@@ -1,6 +1,6 @@
 // `it` for tests of a host: whatever else a test looks at, a host that closes leaves no fiber behind, and no defect that nobody hears of.
-import { expect, it as plain } from "@effect/vitest"
-import { Cause, Context, Effect, Exit, Fiber, FiberDiagnostics } from "effect"
+import { expect, it as plain, type Vitest } from "@effect/vitest"
+import { Cause, Context, Effect, Exit, Fiber, FiberDiagnostics, type Scope } from "effect"
 import { TestClock } from "effect/testing"
 
 type Left = "fibers" | "defects"
@@ -12,7 +12,7 @@ export const closeAfter = (close: Effect.Effect<void>) => Effect.map(Watched, ({
 export const plants = (left: Left) => Effect.map(Watched, ({ planted }) => { planted.add(left) })
 
 const watched = <X, E, R>(test: Effect.Effect<X, E, R>): Effect.Effect<X, E, R> => Effect.gen(function* () {
-  const seen = FiberDiagnostics.makeUnsafe(), mine = { closes: [] as Array<Effect.Effect<void>>, planted: new Set<Left>() }
+  const closes: Array<Effect.Effect<void>> = [], seen = FiberDiagnostics.makeUnsafe(), mine = { closes, planted: new Set<Left>() }
   const exit = yield* test.pipe(Effect.provideService(Watched, mine), Effect.withSupervisor(seen), Effect.exit)
   if (Exit.isFailure(exit)) return yield* exit
   const closing = yield* Effect.forkChild(Effect.forEach(mine.closes, Effect.exit, { concurrency: "unbounded", discard: true }))
@@ -32,9 +32,8 @@ const watched = <X, E, R>(test: Effect.Effect<X, E, R>): Effect.Effect<X, E, R> 
   return yield* exit
 })
 
-const effect: typeof plain.effect = Object.assign(
-  ((name, self, options) => plain.effect(name, (context) => watched(self(context)), options)) as typeof plain.effect,
-  plain.effect,
-  { each: (<T>(cases: ReadonlyArray<T>): ReturnType<typeof plain.effect.each<T>> => (name, self, options) => plain.effect.each(cases)(name, (x, context) => watched(self(x, context)), options)) as typeof plain.effect.each }
-)
-export const it: typeof plain = new Proxy(plain, { get: (target, key) => key === "effect" ? effect : Reflect.get(target, key) as unknown })
+type Tester = Vitest.Tester<Scope.Scope>
+const one: Vitest.Test<Scope.Scope> = (name, self, options) => plain.effect(name, (context) => watched(self(context)), options)
+const each: Tester["each"] = (cases) => (name, self, options) => plain.effect.each(cases)(name, (x, context) => watched(self(x, context)), options)
+const effect: Tester = Object.assign(one, plain.effect, { each })
+export const it: typeof plain = new Proxy(plain, { get: (target, key): unknown => key === "effect" ? effect : Reflect.get(target, key) })

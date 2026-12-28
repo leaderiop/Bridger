@@ -1,5 +1,5 @@
 // What the tests of a running host share.
-import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Scope, Stream, type Duration } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Predicate, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
 import { closeAfter } from "./watched.js"
@@ -9,6 +9,11 @@ export class B extends Context.Service<B, string>()("test/B") {}
 export class C extends Context.Service<C, string>()("test/C") {}
 export class D extends Context.Service<D, string>()("test/D") {}
 
+/** What has to be there for the test to make sense. */
+export const the = <X>(x: X): NonNullable<X> => {
+  if (x === undefined || x === null) throw new Error("the test expected a value here")
+  return x
+}
 export const id = (name: string) => ({ id: name, realm: "default" })
 export const settle = Effect.gen(function* () { for (let i = 0; i < 40; i++) yield* Effect.yieldNow })
 /** Lets time go by, once everything waits for it, and what follows happen. */
@@ -31,11 +36,13 @@ export const service = <I>(name: string, key: Context.Key<I, string>, requires: 
   id: name, requires, provides: [key] as const,
   build: Layer.effect(key, Effect.gen(function* () {
     const used: Array<string> = []
-    for (const k of requires) used.push(yield* k as Context.Key<never, string>)
+    for (const k of requires) used.push(String(yield* k))
     yield* Effect.addFinalizer(() => Effect.andThen(onClose, Effect.sync(() => { log.push(`${name} closed${used.length > 0 ? ` before ${used.join()}` : ""}`) })))
     return name
-  })) as never
+  }))
 })
+/** A definition as an untyped loader hands it over: nobody has checked that its parts fit. */
+export const loaded = (given: Partial<Plugin.Any>): Plugin.Any => ({ ...Plugin.define({ id: "loaded", requires: [], provides: [], build: Layer.empty }), ...given })
 /** Its build fails. */
 export const broken = (name: string, message = "broken"): Plugin.Any => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(message)) })
 /** Provides `A`, told apart by its version and digest. */
@@ -53,6 +60,10 @@ export const installed = (plugins: ReadonlyArray<Plugin.Any>, options?: Bridger.
 export const holding = <I>(host: Bridger.Host, key: Context.Key<I, string>, gate: Deferred.Deferred<void>, log: Array<string> = []) =>
   Effect.forkChild(Effect.exit(host.use(key, (x) => Effect.as(Deferred.await(gate), x).pipe(Effect.onExit((exit) => Effect.sync(() => { log.push(Exit.isSuccess(exit) ? "callback done" : "callback interrupted") }))))))
 export const failureOf = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
+/** What a call fails with, whichever call it is. */
+export const errorOf = (call: Effect.Effect<unknown, unknown>) => Effect.flip(call)
+/** A field of something of which nothing is known. */
+export const field = (x: unknown, name: string): unknown => Predicate.hasProperty(x, name) ? x[name] : undefined
 /** The events from here on, by type, plugin and what sets them apart. */
 export const recorder = (host: Bridger.Host) => Effect.gen(function* () {
   const seen: Array<HostEvent> = []

@@ -56,8 +56,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       yield* events.parallel(Asked)
       yield* work("a build")
       return { start: work("a call").pipe(Effect.provideService(Plugin.Runtime, runtime), Scope.provide(scope)) }
-    })) as never
-  }) as Plugin.Any
+    }))
+  })
   yield* as("install")(Effect.gen(function* () {
     for (const plugin of [service("a", A, []), service("b", B, []), service("holder", C, []), p]) yield* host.install(plugin)
   }))

@@ -1,11 +1,11 @@
 // Closing a host and what it reports (references/core behaviour 12). The order of the stops themselves is in removal.test.ts.
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
+import { type Context, Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
 import { Bridger, CloseReport, Plugin } from "../src/index.js"
-import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass } from "./support.js"
+import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass, the } from "./support.js"
 import { it } from "./watched.js"
 
-const leaky = (name: string, key: typeof A, message = "busy") => service(name, key, [], [], Effect.die(message))
+const leaky = <I>(name: string, key: Context.Key<I, string>, message = "busy") => service(name, key, [], [], Effect.die(message))
 
 it.effect("BEH-BR-105, 106, 109: shutdown stops everything and reports it; a later call gets the same report, every other one HostClosed", () => Effect.gen(function* () {
   const log: Array<string> = []
@@ -25,7 +25,7 @@ it.effect("BEH-BR-105, 106, 109: shutdown stops everything and reports it; a lat
 }))
 
 it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers were interrupted, and what leaked, now or before", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, []), service("slow", B, []), leaky("leaks", C as never), leaky("old", D as never, "stuck")], { drainTimeout: "5 seconds" })
+  const { host } = yield* installed([service("a", A, []), service("slow", B, []), leaky("leaks", C), leaky("old", D, "stuck")], { drainTimeout: "5 seconds" })
   yield* Effect.exit(host.disable("old"))
   const gate = yield* Deferred.make<void>()
   const using = [yield* holding(host, A, yield* Deferred.make<void>()), yield* holding(host, B, gate)]
@@ -36,9 +36,9 @@ it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers 
   yield* pass("1 millis")
   yield* Deferred.succeed(gate, undefined)
   yield* pass("14999 millis")
-  expect(using[0]!.pollUnsafe()).toBeUndefined()
+  expect(the(using[0]).pollUnsafe()).toBeUndefined()
   yield* pass("1 millis")
-  expect(failureOf(yield* Fiber.join(using[0]!))).toMatchObject({ _tag: "LeaseRevoked" })
+  expect(failureOf(yield* Fiber.join(the(using[0])))).toMatchObject({ _tag: "LeaseRevoked" })
   const report = yield* Fiber.join(closing), late = "1 still in use after 5000 ms"
   expect(report).toEqual({
     stopped: [id("slow"), id("a")], forced: [id("a")], durationMs: 20_000, auditDegraded: false,

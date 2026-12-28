@@ -8,7 +8,8 @@ it("copies plain data in depth, and shares what has a class", () => {
   const own = new Own(), date = new Date(0), loop: { self?: unknown } = {}, sparse = [1]
   sparse[2] = 3
   loop.self = loop
-  const value = { list: [{ a: 1 }, own], date, none: undefined, bare: Object.assign(Object.create(null) as object, { b: 1 }), loop, sparse, ["__proto__"]: { polluted: true } }
+  const bare: object = Object.create(null)
+  const value = { list: [{ a: 1 }, own], date, none: undefined, bare: Object.assign(bare, { b: 1 }), loop, sparse, ["__proto__"]: { polluted: true } }
   const copy = copied(value)
   expect(copy).toEqual(value)
   expect(at(copy, "list")).not.toBe(value.list)

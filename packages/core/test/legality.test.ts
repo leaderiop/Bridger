@@ -1,17 +1,20 @@
 // The two tables of behaviour 08, checked cell by cell against their single source: no host, no clock and no fibers.
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "@effect/vitest"
-import { Deferred } from "effect"
-import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
+import { Deferred, Schema, Struct } from "effect"
+import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Verdict } from "../src/Legality.js"
 import { become, type Flight, type Registration, type Status } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
-import { A, B, service } from "./support.js"
+import { A, B, service, the } from "./support.js"
 import { drive, everywhere, flight, stop, unlocked, world } from "./world.js"
 
 const ledger = readFileSync(new URL("../../../references/core/transitions.yaml", import.meta.url), "utf8")
-const rows = (part: "rows" | "in-flight") => ledger.slice(ledger.indexOf(`\n${part}:\n`) + part.length + 3).split(/\n(?=\S)/)[0]!.trim().split("\n").map((line) => {
-  const [, name, cells] = /^\s*([\w-]+): \{(.*)\}$/.exec(line)!
-  return { name: name!, cells: cells!.split(", ").map((cell) => /^(\w+): (.+)$/.exec(cell)!.slice(1) as [string, string]) }
+const rows = (part: "rows" | "in-flight") => the(ledger.slice(ledger.indexOf(`\n${part}:\n`) + part.length + 3).split(/\n(?=\S)/)[0]).trim().split("\n").map((line) => {
+  const [, name, cells] = the(/^\s*([\w-]+): \{(.*)\}$/.exec(line))
+  return { name: the(name), cells: the(cells).split(", ").map((cell): readonly [string, string] => {
+    const [, asked, expected] = the(/^(\w+): (.+)$/.exec(cell))
+    return [the(asked), the(expected)]
+  }) }
 })
 
 const failure = { phase: "cleanup", code: "CleanupFailed", message: "stuck", causes: [{ message: "stuck" }] } as const, STOPS = ["remove", "replace", "restart", "reconfigure", "disable"] as const
@@ -49,6 +52,7 @@ const FOLLOWS: Readonly<Record<string, Readonly<Record<string, Verdict["kind"]>>
   "failed-cleanup": { remove: "forgets", retryCleanup: "cleans" },
   disabled: { remove: "forgets", replace: "replaces", reconfigure: "stores", enable: "enables" }
 }
+const isAsked = Schema.is(Schema.Literals([...STOPS, "enable", "retry", "retryCleanup"]))
 /** An outcome in the words of the ledger, but for what `FOLLOWS` says more closely. */
 const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, value?: unknown): string => {
   if (asked === "install") return checkInstall(registry, { realm: everywhere }, service("a", A, []), false)?._tag === "DuplicatePlugin" ? "duplicate-plugin" : "proceed"
@@ -56,7 +60,8 @@ const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, val
     const verdict = verdictOnAbort(registry, r)
     return verdict.kind === "refused" ? `conflict:${verdict.pending}` : "abort"
   }
-  const verdict = verdictOn(registry, r, asked as Asked, asked === "reconfigure" ? { override: { raw: value } } : undefined)
+  if (!isAsked(asked)) throw new Error(`the ledger names an operation that does not exist: ${asked}`)
+  const verdict = verdictOn(registry, r, asked, asked === "reconfigure" ? { override: { raw: value } } : undefined)
   switch (verdict.kind) {
     case "refused": return `conflict:${verdict.pending}`
     case "nothing": return "noop"
@@ -73,12 +78,12 @@ describe("BEH-BR-071", () => {
     waiting: ["waiting", "queued"], starting: ["building", "clearing"], active: ["active"], failed: ["broken"], "failed-cleanup": ["leaked"], disabled: ["disabled"], stopping: ["draining", "closing"]
   }
   // `dormant` does not exist yet. Of `unknown` only `install` is asked here: for the others there is no plugin to ask about, and operations.test.ts sees the host refuse them.
-  for (const { cells, name } of rows("rows")) if (name !== "unknown" && name !== "dormant") for (const [asked, expected] of cells) for (const standing of STANDINGS[name]!)
+  for (const { cells, name } of rows("rows")) if (name !== "unknown" && name !== "dormant") for (const [asked, expected] of cells) for (const standing of the(STANDINGS[name]))
     it(`${asked} of a plugin that is ${standing}`, () => {
-      expect(outcomeOf(given(standing), asked)).toBe(expected === "proceed" ? FOLLOWS[name]![asked] : expected)
+      expect(outcomeOf(given(standing), asked)).toBe(expected === "proceed" ? the(FOLLOWS[name])[asked] : expected)
     })
   it("install of a plugin that is unknown", () => {
-    expect(rows("rows").find(({ name }) => name === "unknown")!.cells).toContainEqual(["install", "proceed"])
+    expect(the(rows("rows").find(({ name }) => name === "unknown")).cells).toContainEqual(["install", "proceed"])
     expect(checkInstall(world().registry, { realm: everywhere }, service("a", A, []), false)).toBeUndefined()
   })
 })
@@ -87,7 +92,7 @@ describe("BEH-BR-072, 074", () => {
   for (const { cells, name } of rows("in-flight")) for (const [asked, expected] of cells) for (const standing of ["building", "clearing", "draining", "closing", "parked"] as const) for (const value of ["same", "other"])
     it(`${asked} while ${name} is in flight on a plugin that is ${standing}, ${value} value`, () => {
       const abort = standing === "parked" ? "abort" : `conflict:${name}`, equal = value === "same" ? "join" : "supersede"
-      expect(outcomeOf(given(standing, name as Flight["operation"], "same"), asked, value)).toBe(expected === "abort-if-parked" ? abort : expected === "join-if-equal" ? equal : expected)
+      expect(outcomeOf(given(standing, the(STOPS.find((x) => x === name)), "same"), asked, value)).toBe(expected === "abort-if-parked" ? abort : expected === "join-if-equal" ? equal : expected)
     })
 })
 
@@ -132,7 +137,7 @@ it("BEH-BR-074: abort names the provider that stops before the child that is gon
 
 it("BEH-BR-077, 154: only a removal in flight makes a plugin one that is leaving", () => {
   for (const operation of STOPS) expect([operation, isLeaving(...asArgs(given("draining", operation)))]).toEqual([operation, operation === "remove"])
-  for (const standing of Object.keys(PUT) as ReadonlyArray<Standing>) expect([standing, isLeaving(...asArgs(given(standing)))]).toEqual([standing, false])
+  for (const standing of Struct.keys(PUT)) expect([standing, isLeaving(...asArgs(given(standing)))]).toEqual([standing, false])
 })
 const asArgs = ({ r, registry }: ReturnType<typeof given>) => [registry, r] as const
 

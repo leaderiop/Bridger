@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber } from "effect"
 import { makePlaces, type Placed } from "../src/Places.js"
-import { settle } from "./support.js"
+import { settle, the } from "./support.js"
 
 const world = (limit: number, ...line: Array<string>) => {
   const builds = new Map<string, Placed>(), log: Array<string> = []
@@ -84,7 +84,7 @@ it.effect("a build that is over takes no place, and whoever waited goes on; a wa
   yield* admit
   const waiting = yield* leave("a", never)
   yield* Fiber.interrupt(waiting)
-  expect([builds.get("a")!.place.state, held()]).toEqual(["returning", ["b"]])
+  expect([the(builds.get("a")).place.state, held()]).toEqual(["returning", ["b"]])
   builds.delete("b")
   yield* places.refill
   expect(yield* Effect.exit(places.leave(find("a"))(Effect.fail("no")))).toEqual(Exit.fail("no"))

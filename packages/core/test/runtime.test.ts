@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
 import { Bridger, CurrentTransition, HeldPlugins, Plugin } from "../src/index.js"
-import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass } from "./support.js"
+import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, the } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -36,8 +36,8 @@ it.effect("BEH-BR-094, 096: a plugin that breaks is hidden, stops after its depe
   expect(yield* host.snapshot).toMatchObject({ plugins: [{ id: "a", state: "failed", failure }, { id: "b", state: "waiting" }] })
   yield* settle
   expect(seen.map(brief)).toEqual(["runtime-failure a", "active>stopping a runtime-failure", "active>stopping b dependency-loss", "stopping>waiting b system", "stopping>failed a system"])
-  expect(seen[0]).toMatchObject({ message: failure.message, revision: seen[1]!.revision })
-  expect(seen.slice(1, 3)).toMatchObject([{ causeSeq: seen[0]!.seq }, { causeSeq: seen[1]!.seq }])
+  expect(seen[0]).toMatchObject({ message: failure.message, revision: the(seen[1]).revision })
+  expect(seen.slice(1, 3)).toMatchObject([{ causeSeq: the(seen[0]).seq }, { causeSeq: the(seen[1]).seq }])
   yield* pass("1 hour")
   expect(states(yield* host.snapshot)).toEqual({ a: "failed", b: "waiting" })
 }))
@@ -148,7 +148,7 @@ it.effect("BEH-BR-091, 074: a failure during another stop does not redirect it; 
       yield* host.abort("a")
       yield* settle
       expect(seen.map(brief)).toEqual(["runtime-failure a", "stop-aborted a ends disable", "stopping>active a operator", "active>stopping a runtime-failure"])
-      expect(seen[3]).toMatchObject({ causeSeq: seen[0]!.seq, revision: seen[2]!.revision + 1 })
+      expect(seen[3]).toMatchObject({ causeSeq: the(seen[0]).seq, revision: the(seen[2]).revision + 1 })
     }
     yield* Deferred.succeed(gate, undefined)
     yield* abort ? Effect.asVoid(host.awaitIdle()) : host.disable("a")
@@ -213,13 +213,13 @@ it.effect("BEH-BR-089, 091: an activation that is over speaks neither for the ne
   const seen = yield* recorder(host)
   yield* host.restart("a")
   yield* host.awaitIdle()
-  yield* runtimes[0]!.reportFailure(lost)
+  yield* the(runtimes[0]).reportFailure(lost)
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ a: "active", c: "active" })
   const closing = yield* Effect.forkChild(close)
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ c: "stopping" })
-  yield* runtimes[1]!.reportFailure(lost)
+  yield* the(runtimes[1]).reportFailure(lost)
   yield* pass("1 second")
   yield* Fiber.join(closing)
   expect(seen.map(brief).filter((e) => e.startsWith("runtime"))).toEqual([])

@@ -293,7 +293,7 @@ it.effect("BEH-BR-132, 136: one that a caller's request registers is not the cal
 it.effect("BEH-BR-132: a registration that waits does nothing meanwhile, and a service of the host is always there", () => Effect.gen(function* () {
   let asked = 0
   // Counts every look at what it waits for, however the host takes it.
-  const keys = { A: new Proxy(A, { get: (target, name) => { asked++; return Reflect.get(target, name) as unknown } }) }, log: Array<string> = []
+  const keys = { A: new Proxy(A, { get: (target, name): unknown => { asked++; return Reflect.get(target, name) } }) }, log: Array<string> = []
   let runtime!: Plugin.RuntimeShape
   const { close, host } = yield* installed([feature((x) => Effect.andThen((runtime = x).whenAvailable(keys, () => Effect.void),
     runtime.whenAvailable({ C }, (x) => lit(log)(x.C))), [A, C])], { base: Layer.succeed(C, "base") })

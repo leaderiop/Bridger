@@ -1,12 +1,12 @@
 // Random histories against the model of the specification (references/core/formal/model.ts), and random values through JSON.
 import { expect, it } from "@effect/vitest"
-import { Arbitrary, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { type Context, Arbitrary, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { quiescent, type Desired } from "../../../references/core/formal/model.js"
 import { HostEvent, HostSnapshot, Plugin } from "../src/index.js"
 import { A, B, C, D, closable, settle } from "./support.js"
 
 /** One that takes a while to build, so that the next call finds it under way. */
-const slow = <I>(id: string, key: Plugin.Keys[number] & { readonly key: string }, requires: Plugin.Keys) => Plugin.define({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id as never)) as Layer.Layer<I> as never }) as Plugin.Any
+const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.define({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id)) })
 const defs = { a: slow("a", A, []), b: slow("b", B, [A]), c: slow("c", C, [A]), d: slow("d", D, [B, C]) }
 const Realm = Schema.Literals(["default", "tenant"])
 const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, wait: Schema.Boolean })

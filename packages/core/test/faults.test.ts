@@ -1,8 +1,8 @@
 // Faults that a review of the whole core found, each as the caller sees it.
 import { expect } from "@effect/vitest"
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
-import { Bridger, Event, IdGenerator, Plugin } from "../src/index.js"
-import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork } from "./support.js"
+import { Bridger, Event, IdGenerator, Plugin, type PluginHandle } from "../src/index.js"
+import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -69,7 +69,8 @@ it.effect("BEH-BR-098, CCR-BR-046: a configuration source that cannot be interru
   expect(yield* host.shutdown()).toMatchObject({ failed: [] })
 }))
 
-for (const [name, end] of [["handle.remove", (_, kid) => kid.remove()], ["handle.restart", (_, kid) => kid.restart()], ["host.remove", (host) => host.remove("app/kid")]] as ReadonlyArray<readonly [string, (host: Bridger.Host, kid: { readonly remove: () => Effect.Effect<void, unknown>; readonly restart: () => Effect.Effect<void, unknown> }) => Effect.Effect<void, unknown>]>)
+const ENDS: ReadonlyArray<readonly [string, (host: Bridger.Host, kid: PluginHandle) => Effect.Effect<void, unknown>]> = [["handle.remove", (_, kid) => kid.remove()], ["handle.restart", (_, kid) => kid.restart()], ["host.remove", (host) => host.remove("app/kid")]]
+for (const [name, end] of ENDS)
   it.effect(`BEH-BR-124: a build that waits for ${name} of a child gives its place back, as a build below it may need it`, () => Effect.gen(function* () {
     const { host } = yield* closable({ concurrency: 1, buildTimeout: "60 seconds" }), goOn = yield* Deferred.make<void>()
     const kid = plugin("kid", (x) => Effect.flatMap(Effect.andThen(Deferred.await(goOn), x.install(service("grand", B, []))), (grand) => grand.awaitActive()))
@@ -121,12 +122,12 @@ it.effect("BEH-BR-088: every fiber that a holder forks holds the lease too, also
 
 it.effect("BEH-BR-088: a lease that has ended is held no longer, also when a span that began under it ends later", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  yield* Effect.scoped(Effect.gen(function* () {
+  const scope = yield* Scope.make()
+  yield* Scope.provide(Effect.gen(function* () {
     yield* host.lease({ A })
-    const scope = yield* Effect.scope
-    yield* Effect.withSpan(Scope.close(scope as Scope.Closeable, Exit.void), "mine")
+    yield* Effect.withSpan(Scope.close(scope, Exit.void), "mine")
     yield* host.remove("a")
-  }))
+  }), scope)
 }))
 
 // ---- the gate
@@ -211,7 +212,7 @@ it.effect("BEH-BR-034: a build that has failed holds no other back while it is c
 }))
 
 it.effect("BEH-BR-037: only a missing service is an undeclared access, whatever else a failure says", () => Effect.gen(function* () {
-  const { host } = yield* installed([plugin("dns", () => Effect.fail(new Error("Service not found: my-record"))), plugin("sneaky", () => D as never)])
+  const { host } = yield* installed([plugin("dns", () => Effect.fail(new Error("Service not found: my-record"))), loaded({ id: "sneaky", build: Layer.effectDiscard(D) })])
   expect(yield* entry(host, "dns")).toMatchObject({ failure: { code: "BuildFailed", message: "Service not found: my-record" } })
   expect(yield* entry(host, "sneaky")).toMatchObject({ failure: { code: "UndeclaredAccess" } })
 }))
@@ -275,7 +276,7 @@ it.effect("BEH-BR-114: a start names the provider that it had waited for, not an
   yield* host.abort("p")
   yield* host.awaitIdle()
   yield* settle
-  const active = seen.find((e) => e.type === "state-changed" && e.plugin.id === "d" && e.to === "active")!
+  const active = the(seen.find((e) => e.type === "state-changed" && e.plugin.id === "d" && e.to === "active"))
   expect(seen.find((e) => brief(e) === "waiting>starting w provider-return")).toMatchObject({ causeSeq: active.seq })
 }))
 
@@ -438,7 +439,7 @@ for (const [way, hour] of [["back", "-1 hour"], ["forward", "1 hour"]] as const)
 it.effect("BEH-BR-045: whether a call would wait for itself is decided at once, however many ways lead there", () => Effect.gen(function* () {
   // Two plugins a layer, each of which uses both below it: 2^30 ways from the first to the last.
   const keys = Array.from({ length: 60 }, (_, i) => Context.Service<A, string>(`test/L${i}`))
-  const { host } = yield* installed(keys.map((key, i) => { const layer = i - i % 2; return service(`p${i}`, key, layer === 0 ? [] : [keys[layer - 2]!, keys[layer - 1]!]) }))
+  const { host } = yield* installed(keys.map((key, i) => { const layer = i - i % 2; return service(`p${i}`, key, layer === 0 ? [] : [the(keys[layer - 2]), the(keys[layer - 1])]) }))
   yield* host.remove("p0")
   expect((yield* host.snapshot).plugins).toHaveLength(59)
 }))
@@ -457,7 +458,7 @@ it.effect("BEH-BR-210: an IdGenerator that dies is reported, and the default tak
     yield* host.disable("b")
     yield* settle
     expect(store.records.at(-1)).toMatchObject({ operation: "disable", phase: "completed" })
-    expect(store.records.at(-1)!.recordId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4/)
+    expect(the(store.records.at(-1)).recordId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4/)
     expect(lines).toContain("Error Bridger: the IdGenerator failed; the default gives this identifier")
   }).pipe(Effect.provideService(IdGenerator, ids), Effect.provide(layer))
 }))

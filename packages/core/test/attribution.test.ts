@@ -1,13 +1,14 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22, BEH-BR-185 to 192).
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Fiber, Layer, Option, Scope, Stream, Tracer, type Context } from "effect"
+import { Cause, Deferred, Effect, Fiber, Layer, Option, Scope, Stream, Tracer, type Context, Struct } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
-import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann } from "./support.js"
+import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann, field, loaded } from "./support.js"
 import { it } from "./watched.js"
 
 const by = (actor: Actor, reason?: string): OperationOptions => ({ context: { actor, ...(reason !== undefined && { reason }) } })
 const correlate = (correlationId: string): { readonly context: OperationContext } => ({ context: { actor: ann, correlationId } })
+type Call = (host: Bridger.Host, options?: OperationOptions) => Effect.Effect<unknown, { readonly _tag: string }>
 /** Every call that changes something. None but `install`, `disable` and `shutdown` of an active "a" would; the rest are refused before that shows. */
 const calls = {
   install: (host: Bridger.Host, options?: OperationOptions) => host.install(service("new", B, []), options),
@@ -22,8 +23,8 @@ const calls = {
   retryCleanup: (host: Bridger.Host, options?: OperationOptions) => host.retryCleanup("a", options),
   shutdown: (host: Bridger.Host, options?: OperationOptions) => host.shutdown(options)
 }
-const each = Object.entries(calls) as unknown as ReadonlyArray<readonly [keyof typeof calls, (host: Bridger.Host, options?: OperationOptions) => Effect.Effect<unknown, { readonly _tag: string }>]>
-const tagOf = (call: Effect.Effect<unknown, { readonly _tag: string }>) => Effect.map(Effect.exit(call), (exit) => (failureOf(exit) as { readonly _tag: string } | undefined)?._tag)
+const each = Struct.keys(calls).map((name): readonly [keyof typeof calls, Call] => [name, calls[name]])
+const tagOf = (call: Effect.Effect<unknown, { readonly _tag: string }>) => Effect.map(Effect.exit(call), (exit) => field(failureOf(exit), "_tag"))
 
 it.effect("INV-BR-025, BEH-BR-186, 189: a call without the actor or the reason the host requires is refused and changes nothing", () => Effect.gen(function* () {
   for (const [operation, call] of each) {
@@ -87,7 +88,8 @@ it.effect("BEH-BR-108, 110, 189: the end of the scope needs nobody's name; a shu
 }))
 
 it.effect("BEH-BR-011: a policy that names no operation is refused at construction", () => Effect.gen(function* () {
-  const exit = yield* Effect.exit(closable({ attribution: { requireReason: ["remove", "instal" as never] } }))
+  // @ts-expect-error no operation has that name
+  const exit = yield* Effect.exit(closable({ attribution: { requireReason: ["remove", "instal"] } }))
   expect(String(failureOf(exit))).toContain(`BridgerOptions.attribution.requireReason names "instal"`)
 }))
 
@@ -103,7 +105,7 @@ it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup 
     yield* probe(seen, `${name} builds`)
     yield* Effect.addFinalizer(() => probe(seen, `${name} closes`))
     return name
-  })) as never })
+  })) })
   const a: Plugin.Any = Plugin.define({ id: "a", requires: [], provides: [A], health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe(seen, "a is checked") }, build: Layer.effect(A, Effect.gen(function* () {
     yield* probe(seen, "a builds")
     yield* Effect.addFinalizer(() => probe(seen, "a closes"))
@@ -148,7 +150,7 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
   yield* host.awaitIdle()
   yield* Effect.exit(host.disable("a", correlate("five")))
   yield* host.retryCleanup("a", correlate("six"))
-  yield* host.install(Plugin.define({ id: "b", requires: [], provides: [A], build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) as never }), correlate("seven"))
+  yield* host.install(loaded({ id: "b", provides: [A], build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) }), correlate("seven"))
   yield* host.awaitIdle()
   expect((yield* host.inspect("b")).state).toBe("failed")
   expect(seen).toEqual(["one", "three", "five", "six", "seven"].map((x) => `closes: nobody, ${x}`))
@@ -164,11 +166,11 @@ it.effect("BEH-BR-187: what follows a build whose plugin has to go is part of th
     const seen: Array<string> = [], gate = yield* Deferred.make<void>()
     const { host } = yield* installed([service("p", A, [])])
     // Registers its finalizer in the activation's scope, which Effect does not close when the build fails.
-    const a: Plugin.Any = Plugin.define({ id: "a", requires, provides: fails ? [B] : [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const a = loaded({ id: "a", requires, provides: fails ? [B] : [], build: Layer.effectDiscard(Effect.gen(function* () {
       yield* probe(seen, "a builds")
       yield* Effect.addFinalizer(() => probe(seen, "a closes"))
       yield* Deferred.await(gate)
-    })) as never })
+    })) })
     yield* host.install(a, correlate("early"))
     yield* settle
     const changing = yield* Effect.forkChild(Effect.exit(change(host)))
