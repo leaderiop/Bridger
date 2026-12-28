@@ -6,6 +6,7 @@ export type Row = PluginState | "unknown" | "failed-cleanup"
 export type Op = "install" | "remove" | "replace" | "retry" | "reconfigure" | "restart" | "disable" | "enable" | "abort" | "retryCleanup"
 export type Outcome =
   | { readonly kind: "proceed" }
+  | { readonly kind: "wait" }              // until a stop of the host has settled (BEH-BR-073)
   | { readonly kind: "noop" }
   | { readonly kind: "conflict"; readonly pending: string }
   | { readonly kind: "unknown-plugin" }
@@ -19,7 +20,7 @@ export const ROWS: ReadonlyArray<Row> = ["unknown", "waiting", "starting", "acti
 export const OPS: ReadonlyArray<Op> = ["install", "remove", "replace", "retry", "reconfigure", "restart", "disable", "enable", "abort", "retryCleanup"]
 
 const outcomeOf = (cell: string): Outcome =>
-  cell === "proceed" ? P : cell === "noop" ? N : cell === "unknown-plugin" || cell === "duplicate-plugin" ? { kind: cell } : C(cell.replace(/^conflict:/, ""))
+  cell === "proceed" ? P : cell === "wait" ? { kind: "wait" } : cell === "noop" ? N : cell === "unknown-plugin" || cell === "duplicate-plugin" ? { kind: cell } : C(cell.replace(/^conflict:/, ""))
 
 /** BEH-BR-071, from the transition ledger (references/core/transitions.yaml). Every route to an operation consults it (BEH-BR-077). */
 export const legality = (row: Row, op: Op): Outcome => outcomeOf(STATE_TABLE[row]![op]!)
