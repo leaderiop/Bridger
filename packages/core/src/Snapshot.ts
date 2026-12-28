@@ -83,6 +83,24 @@ export const HostSnapshot = Schema.Struct({
 })
 export type HostSnapshot = typeof HostSnapshot.Type
 
+/** How the host closed. One plugin can be in more than one list: its callers had to be interrupted, and then it stopped. */
+export const CloseReport = Schema.Struct({
+  /** Stopped, and everything they held is closed. Plugins that held nothing are not listed. */
+  stopped: Schema.Array(PluginId),
+  failed: Schema.Array(Schema.Struct({
+    ...Id,
+    /** "cleanup": closing it failed, now or before, and something may have leaked. "drain": it was still in use after the host's `drainTimeout`. */
+    cause: Schema.Literals(["cleanup", "drain"]),
+    message: Schema.String
+  })),
+  /** Those whose callers the host interrupted when the time was up. */
+  forced: Schema.Array(PluginId),
+  durationMs: Schema.Number,
+  /** Changes may be missing from the audit trail. Without an audit sink: false. */
+  auditDegraded: Schema.Boolean
+})
+export type CloseReport = typeof CloseReport.Type
+
 /** One plugin's own view; the counts of what it holds arrive with the behaviours that create them. */
 export const PluginInspection = Schema.Struct({
   ...Id,

@@ -5,6 +5,7 @@ import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import type { ConfigSource } from "./Lifecycle.js"
+import type { CloseReport } from "./Snapshot.js"
 
 /** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
 export const Host = Context.Service<HostInterface>("@bridger/core/Host")
@@ -29,6 +30,11 @@ export interface BridgerOptions<EBase = never> {
   readonly drainTimeout?: Duration.Input | "forever"
   /** How long a closing host waits for leases before it takes them back. Default 60 seconds. */
   readonly shutdownTimeout?: Duration.Input
+  /**
+   * Gets the report of the close, once, whether `shutdown` or the end of the host's scope began it. The scope, but not
+   * `shutdown`, waits for it; what it throws is logged.
+   */
+  readonly onClose?: (report: CloseReport) => Effect.Effect<void>
   /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
   readonly staleFailureLimit?: number
   /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
@@ -38,7 +44,7 @@ export interface BridgerOptions<EBase = never> {
 }
 
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) > 0
-const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
+const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" | "onClose">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
@@ -79,6 +85,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     closeTimeout: options.closeTimeout ?? "30 seconds",
     drainTimeout: options.drainTimeout ?? "30 seconds",
     shutdownTimeout: Duration.fromInputUnsafe(options.shutdownTimeout ?? "60 seconds"),
+    onClose: options.onClose ?? (() => Effect.void),
     staleFailureLimit,
     eventBuffer: options.eventBuffer ?? 1024,
     stallWarning: options.stallWarning ?? "30 seconds"

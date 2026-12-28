@@ -8,7 +8,7 @@ import { build, type BuildFailure, changedFields, close, closeAgain, CurrentTran
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { checkAgain, checkInstall, incoming, missing, nameOf, REALM, resolve, type Activation, type Change, type Drive, type Flight, type Leak, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
-import type { Failure, HostSnapshot, Operation, PluginId, PluginInspection, PluginRef, PluginSnapshot, PluginState, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+import type { CloseReport, Failure, HostSnapshot, Operation, PluginId, PluginInspection, PluginRef, PluginSnapshot, PluginState, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
 export interface InstallOptions {
   /** Replaces the configuration source for this plugin. Decoded at each activation, not here. */
@@ -31,6 +31,11 @@ export interface ReplaceOptions extends RemoveOptions {
    * replacement, not an undo: its build runs its effects again.
    */
   readonly onFailure?: "stay-failed" | { readonly rollback: Plugin.Any }
+}
+
+export interface ShutdownOptions {
+  /** How long the whole close waits for leases before it takes them back. Default: the host's `shutdownTimeout`. */
+  readonly timeout?: Duration.Input
 }
 
 /** Bound to one installation: it never speaks for a later plugin with the same id. */
@@ -114,6 +119,12 @@ export interface Host {
    */
   readonly events: Stream.Stream<HostEvent>
   readonly inspect: (ref: PluginRef) => Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
+  /**
+   * Stops every plugin, dependents first, and reports what went wrong. The end of the host's scope does the same, but can
+   * report only to `onClose` and the log. A second call gets the same report; the first one's `timeout` counts.
+   * Interrupting the caller does not stop the shutdown. The `base` layer is released with the scope, not here.
+   */
+  readonly shutdown: (options?: ShutdownOptions) => Effect.Effect<CloseReport, WouldDeadlock>
   /** How the host was set up. Also readable after it has closed. */
   readonly controls: Effect.Effect<HostControls>
   /** The first snapshot in which nothing is starting or stopping. Plugins that wait for a missing provider, and parked ones, do not count. */
@@ -131,6 +142,7 @@ export interface HostConfig {
   readonly closeTimeout: Duration.Input | "forever"
   readonly drainTimeout: Duration.Input | "forever"
   readonly shutdownTimeout: Duration.Duration
+  readonly onClose: (report: CloseReport) => Effect.Effect<void>
   readonly staleFailureLimit: number
   readonly eventBuffer: number
   readonly stallWarning: Duration.Input | "never"
@@ -153,8 +165,10 @@ const isMoving = (x: { readonly state: PluginState; readonly parked?: boolean })
 
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
   const plugins = new Map<string, Registration>()
-  let revision = 0, activations = 0, building = 0, seq = 0, closing = false
+  let revision = 0, activations = 0, building = 0, seq = 0, closing = false, silent = false
   let lastRevision: number | undefined
+  /** What the report of the close needs and the last snapshot does not show. */
+  const stopped: Array<PluginId> = [], overran = new Map<Registration, number>(), forced = new Set<Registration>()
 
   // ---- observation
   const providerIds = (def: Plugin.Any, captured?: ReadonlyMap<string, Provider>): ReadonlyArray<ProviderId> => {
@@ -197,6 +211,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const pubsub = yield* PubSub.sliding<HostEvent>({ capacity: options.eventBuffer, replay: options.eventBuffer })
   let drafts: Array<Draft> = []
   const publish = Effect.gen(function* () {
+    // `closed` stays the newest event, whoever still has something to report.
+    if (silent) { drafts = []; return }
+    silent = drafts.some(({ type }) => type === "closed")
     const common = { hostId: options.hostId, timestamp: new Date(yield* Clock.currentTimeMillis).toISOString(), revision }
     const events = drafts.map((draft): HostEvent => ({ ...draft, ...common }))
     drafts = []
@@ -316,7 +333,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const { pending, status } = r, system = status.state === "stopping" && status.system
       delete r.pending
       if (leak) move(r, { state: "failed", failure: leak, leaks }, { trigger: "system" })
-      if (closing) { if (!leak) unregister(r) }
+      if (closing) {
+        if (!leak && status.state === "stopping") stopped.push(nameOf(r))
+        if (!leak) unregister(r)
+      }
       else if (!pending) { if (!leak) move(r, failure ? { state: "failed", failure, leaks } : { state: "waiting" }, why) }
       else if (leak && !system) settle(pending, Exit.fail(new CleanupError({ ...nameOf(r), message: leak.message, causes: leak.causes! })))
       else {
@@ -374,6 +394,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (yield* Effect.raceFirst(Effect.as(step, true), Effect.as(drive.expiry, false))) return
     if (!drive.force) return yield* Effect.andThen(giveUp(drive, who, running), Effect.never)
     const { count, interrupt } = revoke(running)
+    if (closing && count > 0) forced.add(who)
     if (count > 0) yield* report(() => { drafts.push({ type: "lease-revoked", ...about(who), leases: count }) })
     yield* interrupt
     yield* step
@@ -409,8 +430,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
   const stop = (r: Registration, running: Activation, drive: Drive): Effect.Effect<void> => Effect.gen(function* () {
+    // A close gives every plugin until its one limit, but reports who needed more than a plugin normally gets.
+    const drained = !closing || options.drainTimeout === "forever" ? noLeases(running) : Effect.flatMap(Effect.timeoutOption(noLeases(running), options.drainTimeout), (inTime) => {
+      if (Option.isSome(inTime)) return Effect.void
+      overran.set(r, running.leases.size)
+      return noLeases(running)
+    })
     const ready = Effect.all(dependentsOf(r).map((x) => awaitDependent(x.d, x.running, drive)), { concurrency: "unbounded", discard: true }).pipe(
-      Effect.andThen(within(noLeases(running), r, running, drive)))
+      Effect.andThen(within(drained, r, running, drive)))
     yield* Effect.raceFirst(ready, Effect.exit(Deferred.await(drive.over)))
     const { status } = r
     if (drive.settled || status.state !== "stopping" || status.drive !== drive) return
@@ -503,7 +530,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     yield* transact(() => {
       delete r.retrying
       if (failure) r.status = { state: "failed", failure, leaks: left }
-      else if (closing) unregister(r)
+      else if (closing) {
+        stopped.push(nameOf(r))
+        unregister(r)
+      }
       else move(r, { state: "disabled" }, { trigger: "operator" })
       return Effect.void
     })
@@ -644,8 +674,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.void
   })
   /** Builds that run are left to end, bounded by `buildTimeout`; everything without a scope is unregistered at once (BEH-BR-105). */
-  const shutdown = Effect.gen(function* () {
-    const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(options.shutdownTimeout)
+  const stopAll = (timeout: Duration.Input) => Effect.gen(function* () {
+    const began = yield* Clock.currentTimeMillis, deadline = began + Duration.toMillis(timeout)
     // One limit for the whole close, not one per stop; nobody is left to repeat a call, so it takes the leases back.
     const drive: Drive = { expiry: Effect.flatMap(Clock.currentTimeMillis, (now) => Effect.sleep(Math.max(0, deadline - now))), force: true, over: yield* Deferred.make<void, OperationError>(), settled: false }
     const live = yield* transact(() => {
@@ -659,6 +689,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
           move(r, { state: "stopping", running: status.running, services: status.services, parked: false, closing: false, system: false, drive }, { trigger: "shutdown" })
           launch.push(stop(r, status.running, drive))
         } else if (status.state === "stopping") {
+          // Ends what still waits under it, and with that its limit.
+          if (status.drive) settle(status.drive, Exit.fail(new HostClosed()))
           if (status.parked) resume(r, status, drive, "shutdown")
           else {
             r.status = { ...status, drive }
@@ -671,7 +703,30 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return Effect.succeed(live)
     })
     yield* Effect.all(live, { concurrency: "unbounded", discard: true })
+    const report: CloseReport = {
+      stopped,
+      failed: [
+        ...Array.from(overran, ([r, leases]) => ({ ...nameOf(r), cause: "drain" as const, message: `${leases} still in use after ${Duration.toMillis(options.drainTimeout as Duration.Input)} ms` })),
+        // Only a leak outlives the close.
+        ...Array.from(plugins.values()).flatMap((r) => r.status.state === "failed" ? [{ ...nameOf(r), cause: "cleanup" as const, message: r.status.failure.message }] : [])
+      ],
+      forced: Array.from(forced, nameOf), durationMs: (yield* Clock.currentTimeMillis) - began, auditDegraded: false
+    }
+    return report
   })
+  let end: { readonly report: Deferred.Deferred<CloseReport>; readonly over: Deferred.Deferred<void> } | undefined
+  /** Begins the one close of this host, or joins it. `over` follows `onClose`, which may itself ask for the report. */
+  const shutdown = (timeout: Duration.Input, unheard: boolean) => Effect.uninterruptible(Effect.suspend(() => {
+    if (end) return Effect.succeed(end)
+    const { over, report } = end = { report: Deferred.makeUnsafe<CloseReport>(), over: Deferred.makeUnsafe<void>() }
+    return Effect.as(Effect.forkDetach(Effect.gen(function* () {
+      const result = yield* stopAll(timeout)
+      yield* Deferred.succeed(report, result)
+      if (unheard) for (const { cause, id, message } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`)
+      yield* Effect.catchCause(Effect.suspend(() => options.onClose(result)), (cause) => Effect.logError("Bridger: onClose failed", cause))
+      yield* Deferred.succeed(over, undefined)
+    })), end)
+  }))
 
   // ---- the host's members
   const isInstalled = (r: Registration) => plugins.get(r.def.id) === r
@@ -732,6 +787,12 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     changes,
     // `closed` is the newest event and so never dropped: whoever subscribes, however late, reaches it.
     events: Stream.fromPubSub(pubsub).pipe(Stream.takeUntil((event) => event.type === "closed")),
+    shutdown: ({ timeout = options.shutdownTimeout } = {}) => Effect.gen(function* () {
+      const step = yield* CurrentTransition
+      // Held leases do not count: the close takes them back in the end.
+      if (Option.isSome(step)) return yield* new WouldDeadlock(step.value)
+      return yield* Deferred.await((yield* shutdown(timeout, false)).report)
+    }),
     controls: Effect.succeed(options.controls),
     // Between two changes, so that the state and the revision belong together.
     inspect: (ref) => Semaphore.withPermit(lock, Effect.suspend((): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed> => {
@@ -758,6 +819,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const feed = yield* SubscriptionRef.make(hostSnapshot())
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
-  yield* Effect.addFinalizer(() => shutdown)
+  yield* Effect.addFinalizer(() => Effect.flatMap(shutdown(options.shutdownTimeout, true), ({ over }) => Deferred.await(over)))
   return host
 })
