@@ -4,13 +4,14 @@ import { expect, it } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Plugin, type RemoveOptions } from "../src/index.js"
-import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states } from "./support.js"
+import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing } from "./support.js"
 
 /** `service`, told apart by its version. */
 const versioned = (version: string, ...args: Parameters<typeof service>): Plugin.Any => ({ ...service(...args), config: Schema.String, meta: { version } })
 /** Where the plugins with a configuration find it. */
 const config = () => Effect.succeed("source")
-const broken = (name: string, provides: Plugin.Keys = []) => Plugin.define({ id: name, requires: [], provides, build: Layer.effectDiscard(Effect.fail("broken")), config: Schema.String } as never) as Plugin.Any
+/** Its configuration is read, so that any operation can bring it. */
+const broken = (name: string, provides: Plugin.Keys = []): Plugin.Any => ({ ...failing(name), provides, config: Schema.String })
 const leaky = (name: string) => Plugin.define({ id: name, requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.die("stuck")), "x")) })
 /** Provides `A`; its finalizer fails `times` times. */
 const leakyFor = (name: string, times: number, log: Array<string> = []) => Plugin.define({ id: name, requires: [], provides: [A], config: Schema.String, build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => { log.push(name); return times-- > 0 ? Effect.die("busy") : Effect.void }), "x")) })
@@ -62,7 +63,12 @@ for (const row of ["unknown", "waiting", "starting", "active", "failed", "failed
       else if (operation === "remove") expect(after).toBeUndefined()
       else if (operation === "disable" || operation === "retryCleanup") expect(after?.state).toBe("disabled")
       else if (operation === "replace") expect(after).toMatchObject({ state: row === "disabled" ? "disabled" : "active", meta: { version: "2" } })
-      else expect(after?.state).toBe(row === "starting" || operation === "enable" ? "active" : row)
+      else {
+        expect(after?.state).toBe(row === "starting" || operation === "enable" ? "active" : row)
+        // It did run again.
+        const old = before.plugins[0]
+        if (old && "activation" in old && after && "activation" in after) expect(after.activation).toBeGreaterThan(old.activation!)
+      }
     }
   }))
 
@@ -623,6 +629,7 @@ it.effect("BEH-BR-065: a call that comes while a reconfigure still reads its sou
   expect([later.pollUnsafe(), disabling.pollUnsafe(), states(yield* host.snapshot)]).toEqual([undefined, undefined, { a: "active" }])
   yield* Fiber.interrupt(reading)
   yield* Fiber.join(disabling)
+  expect(failureOf(yield* Fiber.await(later))).toMatchObject({ _tag: "Superseded" })
   expect(yield* entry(host, "a")).toMatchObject({ state: "disabled" })
   yield* host.enable("a")
   yield* settle

@@ -1,9 +1,8 @@
 // What a running plugin does beside answering calls, and how it fails (references/core behaviour 10).
 import { expect, it } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
-import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HeldPlugins, Plugin } from "../src/index.js"
-import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states } from "./support.js"
+import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass } from "./support.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 /** Provides A; `run` gets the runtime inside the build. */
@@ -17,7 +16,6 @@ const fragile = Effect.gen(function* () {
   const breaks = yield* Deferred.make<never, unknown>()
   return { breaks, a: working(({ background }) => background("loop", Deferred.await(breaks))) }
 })
-const pass = (time: Parameters<typeof TestClock.adjust>[0]) => Effect.andThen(TestClock.adjust(time), settle)
 
 // ---- the failure of a running plugin
 it.effect("BEH-BR-094, 096: a plugin that breaks is hidden, stops after its dependents and stays failed until someone acts", () => Effect.gen(function* () {
@@ -64,7 +62,7 @@ it.effect("BEH-BR-091: the first signal counts, a plugin can give it itself, and
 })
 
 it.effect("BEH-BR-073, 096: a call that meets the failing stop waits for it and is decided by the failure", () => Effect.gen(function* () {
-  for (const [call, end] of [["retry", "active"], ["restart", "active"], ["disable", "disabled"], ["remove", undefined], ["enable", "failed"]] as const) {
+  for (const [call, end] of [["retry", "starting"], ["restart", "starting"], ["disable", "disabled"], ["remove", undefined], ["enable", "failed"]] as const) {
     const { a, breaks } = yield* fragile, gate = yield* Deferred.make<void>()
     const { host } = yield* installed([a])
     yield* holding(host, A, gate)
@@ -77,9 +75,8 @@ it.effect("BEH-BR-073, 096: a call that meets the failing stop waits for it and 
     expect(yield* host.inspect("a")).not.toHaveProperty("pending")
     yield* Deferred.succeed(gate, undefined)
     yield* Fiber.join(calling)
-    // `breaks` has failed for good, so what starts again breaks again: only that it started counts.
-    const state = (yield* entry(host, "a"))?.state
-    expect([call, end === "active" ? state === "starting" || state === "active" || state === "stopping" : state === end]).toEqual([call, true])
+    // `breaks` has failed for good, so what starts again breaks again.
+    expect([call, (yield* entry(host, "a"))?.state]).toEqual([call, end])
   }
 }))
 
@@ -455,8 +452,12 @@ it.effect("BEH-BR-092: a check holds its plugin, so a call from it that waits fo
 }))
 
 it.effect("BEH-BR-075, 092: a closing host ends the checks and the work", () => Effect.gen(function* () {
-  const { close, host } = yield* installed([checked(Effect.never), ...chain().slice(1)])
+  let ended = 0
+  const { close, host } = yield* installed([checked(Effect.onInterrupt(Effect.never, () => Effect.sync(() => { ended++ }))), ...chain().slice(1),
+    Plugin.define({ id: "works", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (x) => x.background("job", Effect.onInterrupt(Effect.never, () => Effect.sync(() => { ended++ }))))) })])
   yield* pass("10 seconds")
+  expect(ended).toBe(0)
   yield* close
+  expect(ended).toBe(2)
   expect((yield* host.snapshot).plugins).toEqual([])
 }))

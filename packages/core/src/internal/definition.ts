@@ -4,6 +4,7 @@ import { Context, SchemaAST, type Schema } from "effect"
 import { InvalidDefinition } from "../Errors.js"
 import type * as Plugin from "../Plugin.js"
 import { isPositiveFinite } from "./duration.js"
+import { isCount } from "./isCount.js"
 
 const fieldsOf = (config: Schema.Codec<unknown, unknown>): ReadonlyArray<PropertyKey> => {
   if ("fields" in config) return Object.keys(config.fields as object)
@@ -32,8 +33,8 @@ const problem = (def: Plugin.Any): string | undefined => {
     if (unknown !== undefined) return `volatile names ${unknown}, which is not a top-level field of config`
   }
   if (def.health !== undefined) {
-    const health = def.health as { readonly failureThreshold: number; readonly every: unknown; readonly timeout: unknown }
-    if (!(health.failureThreshold >= 1)) return "health.failureThreshold is below 1"
+    const health = def.health as { readonly failureThreshold: unknown; readonly every: unknown; readonly timeout: unknown }
+    if (!isCount(health.failureThreshold)) return "health.failureThreshold is not a positive integer"
     for (const name of ["every", "timeout"] as const) if (!isPositiveFinite(health[name])) return `health.${name} is not a positive finite duration`
   }
   if (def.closeTimeout !== undefined && def.closeTimeout !== "forever" && !isPositiveFinite(def.closeTimeout)) return `closeTimeout is neither a positive finite duration nor "forever"`

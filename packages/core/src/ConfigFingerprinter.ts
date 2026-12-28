@@ -39,8 +39,8 @@ export const describeChange = (port: ConfigFingerprinter["Service"] | undefined,
   if (!port || paths.length === 0) return Effect.succeed({ paths })
   const refused = (why: string) => Effect.fail(new ConfigFingerprintUnavailable({ operation: query.operation, message: `configuration fingerprints unavailable: ${why}` }))
   const answer = detached(() => Effect.gen(function* () {
-    const selected = new Set<string>(), selection = yield* port.select({ ...query, paths: [...paths] })
-    for (const path of selection) if (!paths.includes(path) || selected.size === selected.add(path).size) return yield* refused("selection outside the changed paths")
+    const selection = yield* port.select({ ...query, paths: [...paths] }), selected = new Set(selection)
+    if (selected.size !== selection.length || selection.some((path) => !paths.includes(path))) return yield* refused("selection outside the changed paths")
     if (selected.size === 0) return { paths }
     const chosen = entries.filter(({ path }) => selected.has(path))
     // A field "a.b" beside a field "b" of "a": a fingerprint could stand for either.

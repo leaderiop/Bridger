@@ -623,16 +623,17 @@ it.effect("INV-BR-006, BEH-BR-074: the stop after an aborted one waits for the l
 /** Runs `effect` in a fiber that gives way to others after every `ops` steps: with 1, 2, 3 and so on it is caught between any two. */
 const givingWay = (ops: number) => <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.forkChild(Effect.andThen(Effect.withFiber((fiber) => Effect.sync(() => fiber.setContext(Context.add(fiber.context, References.MaxOpsBeforeYield, ops)))), effect))
 it.effect("INV-BR-006, BEH-BR-140: a plugin that closes as an event reaches it does not hear it any more", () => Effect.gen(function* () {
-  let closed = false, late = 0
+  let closed = false, late = 0, heard = 0, calls = 0
   const { host } = yield* installed([]), bus = yield* host.use(Bridger.Events, Effect.succeed)
   const ear = Plugin.define({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     closed = false
     yield* Effect.addFinalizer(() => Effect.sync(() => { closed = true }))
-    yield* (yield* Bridger.Events).on(Asked, () => Effect.sync(() => { if (closed) late++ }))
+    yield* (yield* Bridger.Events).on(Asked, () => Effect.sync(() => { heard++; if (closed) late++ }))
   })) })
   for (let ops = 1; ops <= 4; ops++) for (let turns = 0; turns < 60; turns++) {
     yield* host.install(ear)
     yield* host.awaitIdle()
+    calls++
     const asking = yield* givingWay(ops)(Effect.exit(bus.parallel(Asked)))
     for (let i = 0; i < turns; i++) yield* Effect.yieldNow
     const removing = yield* Effect.forkChild(host.remove("ear"))
@@ -640,6 +641,9 @@ it.effect("INV-BR-006, BEH-BR-140: a plugin that closes as an event reaches it d
     yield* Fiber.join(asking)
   }
   expect(late).toBe(0)
+  // Both orders came up, or this has shown nothing.
+  expect(heard).toBeGreaterThan(0)
+  expect(heard).toBeLessThan(calls)
 }))
 
 it.effect("BEH-BR-086: a lease that is taken back before its callback has begun ends all the same", () => Effect.gen(function* () {
@@ -661,6 +665,7 @@ it.effect("BEH-BR-086: a lease that is taken back before its callback has begun 
 /** Small, seeded and repeatable: a failure names its seed. */
 const random = (seed: number) => (below: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % below }
 const RUNS = Number(process.env["RACE_RUNS"] ?? 150), FROM = Number(process.env["RACE_FROM"] ?? 1)
+if (!(Number.isInteger(RUNS) && RUNS > 0 && Number.isInteger(FROM))) throw new Error("RACE_RUNS and RACE_FROM have to be integers: a run without seeds would pass")
 
 const Told = Event.make<[]>()("random/told", { mode: "emit" }), Asked = Event.make<[]>()("random/asked", { mode: "parallel" }), Found = Event.make<[]>()("random/found", { mode: "serial" }), Wrapped = Event.make<[]>()("random/wrapped", { mode: "waterfall" })
 it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest", () => Effect.gen(function* () {

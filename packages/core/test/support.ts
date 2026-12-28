@@ -1,6 +1,7 @@
 // What the tests of a running host share.
-import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Scope, Stream } from "effect"
-import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type AuditRecord, type AuditWriteFailed } from "../src/index.js"
+import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Scope, Stream, type Duration } from "effect"
+import { TestClock } from "effect/testing"
+import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
 export class B extends Context.Service<B, string>()("test/B") {}
@@ -9,6 +10,14 @@ export class D extends Context.Service<D, string>()("test/D") {}
 
 export const id = (name: string) => ({ id: name, realm: "default" })
 export const settle = Effect.gen(function* () { for (let i = 0; i < 40; i++) yield* Effect.yieldNow })
+/** Lets time go by, once everything waits for it, and what follows happen. */
+export const pass = (time: Duration.Input) => Effect.andThen(settle, Effect.andThen(TestClock.adjust(time), settle))
+/** What a list has got since the last time. */
+export const next = <X>(list: Array<X>) => Effect.andThen(settle, Effect.sync(() => list.splice(0)))
+export const fork = <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.tap(Effect.forkChild(Effect.exit(effect), { startImmediately: true }), () => settle)
+export const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
+/** The context of a request by `ann`. */
+export const by = (correlationId: string, reason?: string): OperationOptions & { readonly context: object } => ({ context: { actor: ann, correlationId, ...(reason !== undefined && { reason }) } })
 export const states = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [p.id, p.state]))
 export const entry = (host: Bridger.Host, name: string) => Effect.map(host.snapshot, (s) => s.plugins.find((p) => p.id === name))
 export const closable = (options?: Bridger.BridgerOptions) => Effect.gen(function* () {
@@ -25,6 +34,10 @@ export const service = <I>(name: string, key: Context.Key<I, string>, requires: 
     return name
   })) as never
 })
+/** Its build fails. */
+export const broken = (name: string, message = "broken"): Plugin.Any => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(message)) })
+/** Provides `A`, told apart by its version and digest. */
+export const digested = (version: string, build: Effect.Effect<string, string> = Effect.succeed(version)): Plugin.Any => Plugin.define({ id: "a", requires: [], provides: [A], meta: { version, digest: `sha-${version}` }, build: Layer.effect(A, build) })
 /** b and c use a; d uses both. */
 export const diamond = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log), service("c", C, [A], log), service("d", D, [B, C], log)]
 export const chain = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log)]

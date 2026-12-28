@@ -3,9 +3,8 @@ import { expect, it } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schema, Scope, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { Plugin } from "../src/index.js"
-import { A, B, chain, closable, failureOf, holding, installed, service, settle } from "./support.js"
+import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass } from "./support.js"
 
-const pass = (time: Parameters<typeof TestClock.adjust>[0]) => Effect.andThen(TestClock.adjust(time), settle)
 /** Keeps every span, with the path of names above it. */
 const traces = () => {
   const spans: Array<Tracer.Span> = []
@@ -191,7 +190,7 @@ it.effect("BEH-BR-116: also the stop of a build that was discarded, and a failur
 
 it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never what a configuration held", () => {
   const { layer, lines } = journal()
-  const errors = () => lines.splice(0).filter((l) => l.level === "Error").map(({ cause, plugin, text }) => ({ text, plugin, cause: cause.split("\n")[0] }))
+  const all: Array<unknown> = [], errors = () => lines.splice(0).filter((l) => l.level === "Error").map((l) => { all.push(l); return { text: l.text, plugin: l.plugin, cause: l.cause.split("\n")[0] } })
   return Effect.gen(function* () {
     const { host } = yield* closable({ config: () => Effect.fail("token s3cret is refused") })
     const deep = new Error("no database", { cause: new Error("connection refused") })
@@ -206,5 +205,6 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
     yield* host.install(Plugin.define({ id: "secret", requires: [], provides: [], config: Schema.Struct({ token: Schema.String }), build: Layer.empty }))
     yield* host.awaitIdle()
     expect(errors()).toEqual([{ text: "Bridger: plugin secret did not start: the source failed", plugin: "secret", cause: "" }])
+    expect(JSON.stringify([all, lines, yield* host.snapshot])).not.toContain("s3cret")
   }).pipe(Effect.provide(layer))
 })

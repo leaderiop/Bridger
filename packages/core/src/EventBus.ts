@@ -1,9 +1,10 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Exit, HashSet, Option, Scope, type Duration, type Types } from "effect"
+import { Cause, Context, Deferred, Effect, Equal, Exit, HashSet, Option, Scope, type Duration, type Types } from "effect"
 import { Annotation, Annotations, CurrentAnnotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
 import type { HostEvent } from "./Events.js"
 import { closedContext } from "./internal/closedContext.js"
+import { isCount } from "./internal/isCount.js"
 import { HeldPlugins, noLeases, revoke, underLease } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Resolver.js"
@@ -31,7 +32,6 @@ export interface ParallelOptions {
   readonly failure?: "settle" | "fail-fast"
 }
 
-const isCount = (value: number) => Number.isInteger(value) && value > 0
 export const Event = {
   /** `Event.make<[id: string], void, PostingError>()("billing/invoice-posted", { mode: "emit" })`: arguments, result, error of listeners. */
   make: <Args extends ReadonlyArray<unknown>, Result = void, E = never>() =>
@@ -110,8 +110,14 @@ interface Listener extends Held, ListenerOptions {
   last?: Deferred.Deferred<void>
 }
 interface Dispatch { readonly event: string; readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: string }
-/** Its result is missing because its plugin had to go: nobody's failure. */
-class Removed extends Error {}
+/** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
+class Removed extends Error {
+  constructor(readonly listener: Listener) {
+    super(`a listener of ${listener.event} was removed during the dispatch`)
+    // Effect compares the reasons of a cause, and would otherwise walk through the whole host.
+    Equal.byReferenceUnsafe(this)
+  }
+}
 
 type Told = Extract<HostEvent, { readonly type: "listener-failed" | "listener-overflow" }>
 export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "hostId" | "seq" | "timestamp" | "revision"> : never : never) => Effect.Effect<void>
@@ -144,7 +150,10 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     const log = Effect.logWarning(`Bridger: a listener of ${listener.event} failed: ${message}`, cause)
     return Effect.andThen(listener.owner ? identified(listener.owner.registration.def.id)(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
-  const failedWith = (listener: Listener, cause: Cause.Cause<unknown>) => Cause.squash(cause) instanceof Removed ? Effect.void : failed(listener, messagesOf(Exit.failCause(cause))[0] ?? "it was interrupted", cause)
+  const failedWith = (listener: Listener, cause: Cause.Cause<unknown>) => {
+    const error = Cause.squash(cause)
+    return error instanceof Removed && error.listener === listener ? Effect.void : failed(listener, messagesOf(Exit.failCause(cause))[0] ?? "it was interrupted", cause)
+  }
 
   const register = (key: { readonly id: string; readonly mode: EventMode }, used: "on" | "around", run: Run, { maxInFlight, prepend = false, priority = 0, role, serialised }: ListenerOptions & Partial<AroundOptions> = {}) => Effect.uninterruptible(Effect.gen(function* () {
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "serial"] : ["waterfall"])
@@ -198,7 +207,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   }
   /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. */
   const invoke = (dispatch: Dispatch, listener: Listener, call: (run: Run) => Effect.Effect<unknown, unknown>): Effect.Effect<unknown, unknown> => Effect.suspend(() => {
-    const gone = Effect.die(new Removed(`a listener of ${dispatch.event} was removed during the dispatch`)), { owner } = listener
+    const gone = Effect.die(new Removed(listener)), { owner } = listener
     const of = { serviceId: "", ...(owner && { plugin: nameOf(owner.registration) }) }
     return Effect.flatMap(underLease(new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]), () => admits(listener),
       Effect.suspend(() => call(listener.run)).pipe(CurrentCorrelation.with(dispatch.correlationId), Effect.updateContext(inside(dispatch, listener)))), Option.match({ onNone: () => gone, onSome: (exit) => exit }))
@@ -256,14 +265,20 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
         if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => Context.add(dispatcher, HeldPlugins, Context.get(inner, HeldPlugins)))
         return invoke(dispatch, listener, (run) => {
-          let calls = 0
-          const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`)), next = Effect.suspend(() => ++calls > 1 ? twice : from(i + 1))
-          return Effect.flatMap(Effect.exit(run(args, next)), (exit) => {
+          let next: "unused" | "used" | "used twice" | "too late" = "unused"
+          const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))
+          const runNext = Effect.suspend(() => {
+            switch (next) {
+              case "unused": next = "used"; return from(i + 1)
+              case "used": case "used twice": next = "used twice"; return twice
+              case "too late": return twice
+            }
+          })
+          return Effect.flatMap(Effect.exit(run(args, runNext)), (exit) => {
             // Also when the listener has caught it.
-            if (calls > 1) return twice
-            const skipped = calls === 0
-            // It has answered: `next` would be of no use to it any more.
-            calls = 1
+            if (next === "used twice") return twice
+            const skipped = next === "unused"
+            next = "too late"
             return skipped && listener.role === "observe" && Exit.isSuccess(exit) ? Effect.andThen(failed(listener, "observer skipped next"), from(i + 1)) : exit
           })
         })

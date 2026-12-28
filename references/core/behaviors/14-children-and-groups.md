@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>0.16 (2026-11-11): BEH-BR-121 "begun" also from the parent's activation failing, removed as the parent's stop with no caller; a parent's cascade waits for a removal or take-over begun earlier; the take-over waits only for the owning stop step (drain under `drainTimeout`, an export under `handoffTimeout`), never a build or slot, begins the removal as that step ends, and the owning operation and every waiting or queued call are decided against it (bound `drainTimeout` + `handoffTimeout` + the removal's steps); a removal begun on a `starting` child abandons a build still queued for a slot; a child whose cleanup fails outside shutdown is recorded `failed(cleanup)` and unregistered at once, the leak logged as acknowledged by the system, `unmount` failing `CleanupError`, a later mount succeeding (re-mount `DuplicatePlugin` removed), a system removal meeting a `failed(cleanup)` child unregistering it likewise; CCR-BR-039 rationale gives the current "begun"; BEH-BR-125 a failed activation in the list, with no-caller limits, and the cleanup rule; BEH-BR-126 a retried `unmount` after `CleanupError` fails `UnknownPlugin` (H1, C1–C6, C10, CL2); second pass (cleanest design): BEH-BR-121, BEH-BR-125 and BEH-BR-126 cite the one system acknowledgement of 06, BEH-BR-047 (with its `leak-acknowledged` record) instead of restating it (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -595,8 +595,9 @@ REQUIREMENT: A build that waits for several children at once MUST take a slot
              an earlier one goes on without a slot, since a child still
              awaited may need it. A build MUST never hold more than one
              slot. A build that waits for the removal of a child — by the
-             close of a sub-scope or `unmount` — MUST give its slot back
-             too, and MUST NOT wait for a slot afterwards: it counts again
+             close of a sub-scope or `unmount` — or for any operation of
+             the host or of a `PluginHandle` (CCR-BR-064) MUST give its slot
+             back too, and MUST NOT wait for a slot afterwards: it counts again
              as soon as one is free (CCR-BR-063).
 ```
 
