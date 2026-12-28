@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-25                                               |
-> | Revision       | 0.11                                                         |
+> | Revision       | 0.12                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>0.10 (2026-11-11): BEH-BR-219 `OperationRequest.cold`, present on a call that passes `cold: true` and on the actions a cold `reconcile` issues (core 34, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-10): BEH-BR-222 a refused entry stops an atomic `reconcile` (C1); BEH-BR-217 unwired equivalence covers files 02–21 and 26–34 (audit round 2, Low); the GxP companion is cited as a Draft (C20) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-223 lists every `SystemTransition`, `lazy-idle` and `unmount-requested` included (agent review R1-15) (CCR-BR-029)<br>0.7 (2026-11-08): BEH-BR-219 `allowChildren` and `mandatoryInterceptions` on the request of plugin-addressed operations (G41), revocation paragraph points to the `RefusalList`; BEH-BR-218 and BEH-BR-220 the refusal list at step 4b, before the gate; BEH-BR-223 "start-refused" among system transitions, and the list consulted on system starts without gating them (CCR-BR-026); `OperationRequest.undo` (CCR-BR-025)<br>0.6 (2026-11-08): BEH-BR-219: what a gate can and cannot do with the installed digest (revocation) (CCR-BR-022)<br>0.5 (2026-11-08): BEH-BR-219 `definition.manifest` and `previousManifest`, a manifest is allowed (CCR-BR-017); `onBehalfOf` and gate-flow `annotations`, BEH-BR-221 bound by `Annotation.Deadline` (CCR-BR-018); BEH-BR-217 adapters `OperationGate.fromGate`/`asGate` are not implementations (CCR-BR-019); `_Next` to 26 (CCR-BR-017)<br>0.4 (2026-10-03): BEH-BR-219 `configChange: ConfigChange` with optional `fingerprints` from the consumer's `ConfigFingerprinter`, equal to the records'; a fingerprint is not a configuration value; Settled (3) (CCR-BR-014)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
+> | Change History | 0.12 (2026-12-28): Source: the port, the request and the refusals exist; BEH-BR-218 an approval holds for the definition the request named; BEH-BR-219 `undo` marks the fallback of a `replace` too; BEH-BR-221 a host that closes while the gate decides (CCR-BR-058)<br>0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>0.10 (2026-11-11): BEH-BR-219 `OperationRequest.cold`, present on a call that passes `cold: true` and on the actions a cold `reconcile` issues (core 34, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-10): BEH-BR-222 a refused entry stops an atomic `reconcile` (C1); BEH-BR-217 unwired equivalence covers files 02–21 and 26–34 (audit round 2, Low); the GxP companion is cited as a Draft (C20) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-223 lists every `SystemTransition`, `lazy-idle` and `unmount-requested` included (agent review R1-15) (CCR-BR-029)<br>0.7 (2026-11-08): BEH-BR-219 `allowChildren` and `mandatoryInterceptions` on the request of plugin-addressed operations (G41), revocation paragraph points to the `RefusalList`; BEH-BR-218 and BEH-BR-220 the refusal list at step 4b, before the gate; BEH-BR-223 "start-refused" among system transitions, and the list consulted on system starts without gating them (CCR-BR-026); `OperationRequest.undo` (CCR-BR-025)<br>0.6 (2026-11-08): BEH-BR-219: what a gate can and cannot do with the installed digest (revocation) (CCR-BR-022)<br>0.5 (2026-11-08): BEH-BR-219 `definition.manifest` and `previousManifest`, a manifest is allowed (CCR-BR-017); `onBehalfOf` and gate-flow `annotations`, BEH-BR-221 bound by `Annotation.Deadline` (CCR-BR-018); BEH-BR-217 adapters `OperationGate.fromGate`/`asGate` are not implementations (CCR-BR-019); `_Next` to 26 (CCR-BR-017)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
 
 ---
 
@@ -40,7 +40,12 @@ BEH-BR-217–224 and uses all eight.
 > [`references/gxp/`](../../gxp/README.md). Core guarantees only that a wired gate cannot be bypassed
 > through the `Host` it guards.
 
-Planned source: `packages/core/src/OperationGate.ts` *(Planned)*. The call
+Source: `packages/core/src/OperationGate.ts` (the port, the request, and what
+counts as a refusal) and `packages/core/src/Host.ts` (step 5 of the call), for
+the operations that exist. Absent from `OperationRequest` until what they
+describe exists: `manifest`, `previousManifest`, `configChange.fingerprints`,
+`onBehalfOf`, `annotations`, `allowChildren`, `mandatoryInterceptions`,
+`reversibility` and `cold`. The call
 order is [BEH-BR-188](./22-attributable-operations.md) in
 22 — Attributable Operations; the `rejected` record is in
 [23 — Audit Sink and Record](./23-audit-sink-and-record.md).
@@ -120,6 +125,17 @@ REQUIREMENT: The host MUST NOT cache, reuse or infer a gate decision. Two
 ```
 
 ```
+REQUIREMENT: An approval holds for the definition the request named. When an
+             operation that brings no definition of its own reaches the
+             plugin (step 7 of BEH-BR-188) and finds another definition
+             installed than the one its request described, it MUST fail
+             with `OperationRejected`, reason "definition-changed", and
+             change nothing. By then its `requested` record exists, so its
+             terminal record is `failed` with that error, not `rejected`
+             (CCR-BR-058).
+```
+
+```
 REQUIREMENT: A gate MUST NOT call mutating operations of the host it guards.
              Core does not detect such a call; it would be submitted to the
              gate in turn and is bounded only by `gateTimeout`.
@@ -161,7 +177,7 @@ interface OperationRequest {
     readonly serviceId: ServiceId
     readonly id?: string                           // the catalog id, when the interception has one (18)
   }[]
-  readonly undo?: true                             // an undo action of an atomic reconcile (32, BEH-BR-325)
+  readonly undo?: true                             // an undo action of an atomic reconcile (32, BEH-BR-325), or the fallback of a replace (07, BEH-BR-049)
   readonly reversibility?: "reversible" | "compensable" | "irreversible"   // 32, BEH-BR-327: "irreversible" when the call stops or replaces a plugin holding an irreversible resource; otherwise absent
   readonly cold?: true                             // a call passing cold: true, and each replace and restarting
                                                    // reconfigure a cold reconcile issues (34, BEH-BR-353)
@@ -177,7 +193,9 @@ interface OperationRequest {
 [30 — Operation Context Annotations](./30-operation-context-annotations.md)
 (BEH-BR-292).
 
-`undo` marks the undo actions of an atomic `reconcile`
+`undo` marks the fallback a failed `replace` returns to
+([07 — Replacement and Reactivation](./07-replacement-and-reactivation.md),
+BEH-BR-049; CCR-BR-058) and the undo actions of an atomic `reconcile`
 ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md), BEH-BR-325),
 so that a gate answering from a recorded approval can match them against the
 approved plan's `undo` lists; a gate that refuses them makes the apply end in
@@ -359,8 +377,23 @@ REQUIREMENT: When the caller is interrupted while the gate is deciding, the
 ```
 
 ```
+REQUIREMENT: When shutdown begins while the gate is deciding, the gate MUST
+             be interrupted, whatever `gateTimeout` says, nothing MUST
+             change, the call MUST fail with `HostClosed` and — with a sink
+             wired — a `rejected` record with reason "host-closed" MUST be
+             written (CCR-BR-058).
+```
+
+```
+REQUIREMENT: No call, and no shutdown, MUST wait for a gate that was
+             interrupted and does not end (CCR-BR-058).
+```
+
+```
 REQUIREMENT: In every case the refusal MUST be recorded as BEH-BR-220
-             specifies.
+             specifies. Of a gate that failed otherwise than with
+             `OperationRejected`, the cause MUST be logged at error level;
+             the error of the call and the record carry only "gate-defect".
 ```
 
 ```

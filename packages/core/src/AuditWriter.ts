@@ -1,7 +1,7 @@
 // Hands the records of one host to its sink, one at a time and in order (references/core behaviours 23 and 24).
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
-import { wellFormed } from "./internal/wellFormed.js"
+import { frozen } from "./internal/wellFormed.js"
 
 /** A record before it has an identity and a number. */
 export type RecordDraft = Omit<AuditRecord, "schemaVersion" | "recordId" | "hostId" | "auditSeq" | "timestamp" | "auditDropped" | "sanitized">
@@ -25,12 +25,6 @@ export interface AuditWriter {
   /** Shows the latch and the count; set by the host. */
   changed: Effect.Effect<void>
 }
-
-/** A copy that nobody can change, with every string fit for UTF-8. */
-const frozen = <A>(value: A): A => (typeof value === "string" ? wellFormed(value)
-  : Array.isArray(value) ? Object.freeze(value.map(frozen))
-  : typeof value === "object" && value !== null ? Object.freeze(Object.fromEntries(Object.entries(value).map(([name, x]) => [name, frozen(x)])))
-  : value) as A
 
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout`. */
 export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {

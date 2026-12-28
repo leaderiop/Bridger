@@ -47,7 +47,7 @@ it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode t
   const { hostId } = yield* plain.snapshot
   expect(yield* plain.controls).toMatchObject({ hostId, buildTimeout: Duration.seconds(60), idGenerator: "default" })
   const set = yield* Bridger.make({ buildTimeout: "2 minutes", auditTimeout: "5 seconds", attribution: { requireReason: ["remove"] } }).pipe(Effect.provide(counter()))
-  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
+  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false, gate: false }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, gateTimeout: 60_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
 })))
 
 it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls stay readable after it", () => Effect.gen(function* () {
@@ -70,7 +70,7 @@ it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls s
 
 it.effect.each<Bridger.BridgerOptions>([
   {}, { concurrency: 1 }, { concurrency: "unbounded" }, { buildTimeout: "1 second" },
-  { eventBuffer: 1 }, { stallWarning: "never" }, { stallWarning: 5 }, { closeTimeout: "forever" }, { closeTimeout: 5 }
+  { eventBuffer: 1 }, { stallWarning: "never" }, { stallWarning: 5 }, { closeTimeout: "forever" }, { closeTimeout: 5 }, { gateTimeout: "forever" }, { gateTimeout: 5 }
 ])("BEH-BR-011 accepts %o", (options) => Effect.map(Effect.exit(snapshotOf(options)), (exit) => { expect(Exit.isSuccess(exit)).toBe(true) }))
 
 it.effect.each<readonly [string, unknown]>([
@@ -78,7 +78,7 @@ it.effect.each<readonly [string, unknown]>([
   ["buildTimeout", 0], ["buildTimeout", NaN], ["buildTimeout", "forever"], ["buildTimeout", Infinity],
   ["eventBuffer", 0], ["eventBuffer", 1.5],
   ["stallWarning", -1], ["stallWarning", "Infinity"], ["stallWarning", "forever"],
-  ["closeTimeout", 0], ["closeTimeout", Infinity]
+  ["closeTimeout", 0], ["closeTimeout", Infinity], ["gateTimeout", 0], ["gateTimeout", "never"]
 ])("BEH-BR-011 dies on %s: %s, naming the option, before the base is built", ([name, value]) => Effect.gen(function* () {
   let built = false
   const base = Layer.effect(Db, Effect.sync(() => { built = true; return "x" }))

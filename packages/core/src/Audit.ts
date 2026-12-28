@@ -13,7 +13,7 @@ export type SystemTransition = typeof SystemTransition.Type
 
 /**
  * One fact about one change. A call writes "requested" before it changes anything and exactly one of "completed", "failed",
- * "superseded" and "joined" after; what follows from it is "system". A field that does not apply is absent.
+ * "superseded" and "joined" after; one that the gate refused writes "rejected" and nothing else. What follows is "system". A field that does not apply is absent.
  *
  * Order is `auditSeq` alone: `timestamp` is what the clock said, and a clock can step back or be wrong. Keeping its
  * accuracy, like storing, retaining, protecting and reviewing the records, is the application's part.
@@ -36,7 +36,7 @@ export const AuditRecord = Schema.Struct({
   operation: Schema.Union([Mutation, SystemTransition]),
   /** Absent when the change concerns the whole host. */
   target: Schema.optionalKey(PluginId),
-  phase: Schema.Literals(["requested", "completed", "failed", "superseded", "joined", "system"]),
+  phase: Schema.Literals(["requested", "rejected", "completed", "failed", "superseded", "joined", "system"]),
   /** The call succeeded and changed nothing. */
   noop: Schema.optionalKey(Schema.Literal(true)),
   /** Absent when the plugin was not installed. */
@@ -44,13 +44,15 @@ export const AuditRecord = Schema.Struct({
   after: Schema.optionalKey(Described),
   /** Which fields of the configuration the change concerns, as "db.pool.max". Never a value. */
   configChange: Schema.optionalKey(Schema.Struct({ paths: Schema.Array(Schema.String) })),
-  /** On "requested" for a plugin: what the call would install, or acts on. Empty when that declares neither. */
+  /** On "requested" and "rejected" for a plugin: what the call would install, or acts on. Empty when that declares neither. */
   definition: Schema.optionalKey(Schema.Struct(Version)),
   error: Schema.optionalKey(Schema.Struct({ _tag: Schema.String, message: Schema.String })),
   /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
   droppedSinceAck: Schema.optionalKey(Schema.Number),
   /** Of "intent-ended": the request, parked until now, that will not be carried out. */
   endsIntentOf: Text,
+  /** The request that this one takes back: the fallback of a `replace` that failed. */
+  undoes: Text,
   /** The request, parked until then, that this call carried on. */
   resumes: Text,
   /** How many records had been lost to a full queue when this one got its number. */

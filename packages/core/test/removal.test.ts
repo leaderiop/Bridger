@@ -2,8 +2,8 @@
 import { expect, it } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditWriteFailed, Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, told } from "./support.js"
+import { AuditWriteFailed, Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
+import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told } from "./support.js"
 
 // ---- removal (behaviour 06)
 it.effect("BEH-BR-041, 043, 044: dependents close first and may use their providers meanwhile; they stay installed and start again with a new provider", () => Effect.gen(function* () {
@@ -659,7 +659,10 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     // Every other host has a sink, now and then slow or failing: that changes when things happen, and must change nothing else.
     let busy = false
     const { records, wired } = audit(() => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => pick(12) === 0 ? Effect.fail(new AuditWriteFailed({ message: "busy" })) : Effect.void)))
-    const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000, auditTimeout: "1 minute", config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), { close, host } = yield* seed % 2 === 0 ? wired(made) : made
+    // Every third has a gate that takes its time, refuses, fails or never answers.
+    const { asked, guarded } = gate(({ operation }) => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => [
+      () => Effect.fail(new OperationRejected({ operation, reason: "no" })), () => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.void)))
+    const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000, auditTimeout: "1 minute", gateTimeout: 500, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), kept = seed % 2 === 0 ? wired(made) : made, { close, host } = yield* seed % 3 === 0 ? guarded(kept) : kept
     const use = (n: number) => host.use(keys[n]!, () => Effect.acquireUseRelease(
       Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} leased while closed`); users[n]!++ }), () => Effect.andThen(pause, Effect.sleep(pick(300))), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- }))
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
@@ -699,8 +702,9 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     if (seed % 2 === 0) {
       const tail = yield* (yield* host.controls).closed, owed = new Map<string, string>(), known = new Map<string, string>(), open: Record<string, string> = {}
       for (const x of records) {
-        const call = x.phase === "joined" ? x.causationId! : x.correlationId
+        const call = `${x.phase === "joined" ? x.causationId : x.correlationId} ${x.undoes}`
         if (x.phase === "requested") owed.set(call, x.operation)
+        else if (x.phase === "rejected") { if (owed.has(call)) wrong.push(`${x.auditSeq}: ${told(x)} after its request`) }
         else if (x.phase !== "system" && (owed.get(call) !== x.operation || !owed.delete(call))) wrong.push(`${x.auditSeq}: ${told(x)} without its request`)
         // What follows from something names it, and it comes first.
         if (x.phase === "system" && (x.causationId === undefined ? x.operation !== "runtime-failure" && x.operation !== "health-degraded" : known.get(x.causationId) !== x.correlationId)) wrong.push(`${x.auditSeq}: ${told(x)} without its cause`)
@@ -710,6 +714,13 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
           if (x.operation === "system-start" && open[x.target!.id] === "active") wrong.push(`${x.auditSeq}: ${told(x)} out of turn`)
           open[x.target!.id] = x.operation === "system-start" ? x.after!.state : "stopped"
         }
+      }
+      if (seed % 3 === 0) {
+        // Whoever leaves in time leaves before the gate has heard of it.
+        const questions = asked.map((x) => `${x.operation} ${x.correlationId} ${x.undo ?? false}`), left = ["caller-interrupted", "host-closed"]
+        const answers = records.filter((x) => x.operation !== "shutdown" && (x.phase === "requested" || x.phase === "rejected")).map((x) => ({ x, question: `${x.operation} ${x.correlationId} ${x.undoes !== undefined}` }))
+          .filter(({ question, x }) => questions.includes(question) || !left.includes(x.error?.message ?? ""))
+        if (String(answers.map((a) => a.question).sort()) !== String(questions.sort())) wrong.push("the gate was asked of something else than what is on record")
       }
       if (owed.size > 0) wrong.push(`no outcome of ${[...owed.values()].join()}`)
       if (Object.values(open).includes("active")) wrong.push("never stopped on record")

@@ -9,5 +9,6 @@ export type { Host, InstallOptions, PluginHandle, RemoveOptions, ReplaceOptions,
 export { IdGenerator } from "./IdGenerator.js"
 export { CurrentTransition, type ConfigSource } from "./Lifecycle.js"
 export { HeldPlugins, type ServicesOf, type UseOptions } from "./Lease.js"
+export { OperationGate, type OperationRequest } from "./OperationGate.js"
 export * as Plugin from "./Plugin.js"
 export { CloseReport, Failure, Health, HostSnapshot, PluginId, PluginInspection, PluginSnapshot, PluginState, ProviderId, type PluginRef } from "./Snapshot.js"
