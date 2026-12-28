@@ -1,6 +1,7 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22).
 import { Context, Effect, Option } from "effect"
 import { ReasonRequired, Unattributed } from "./Errors.js"
+import { wellFormed } from "./internal/wellFormed.js"
 import type { Mutation } from "./Snapshot.js"
 
 /**
@@ -37,8 +38,6 @@ export const CurrentActor = Context.Reference<Actor>("@bridger/core/CurrentActor
 
 // An effect, since Effect hands a finalizer the context of the build that registered it: there it must tell the stop's.
 const Correlation = Context.Reference<Effect.Effect<Option.Option<string>>>("@bridger/core/CurrentCorrelation", { defaultValue: () => Effect.succeedNone })
-/** Half of a surrogate pair cannot be stored as UTF-8. */
-const wellFormed = (text: string) => text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD")
 
 /** The id that joins what one request causes: a caller's claim, like the actor. A build or finalizer sees that of the change it is part of. */
 export const CurrentCorrelation = {
@@ -53,6 +52,13 @@ export const correlated = (given: string | undefined, next: Effect.Effect<string
   Effect.flatMap(CurrentCorrelation.get, (current) =>
     Effect.flatMap(given ? Effect.succeed(given) : Option.match(current, { onNone: () => next, onSome: Effect.succeed }), (id) => CurrentCorrelation.with(id)(effect)))
 
+/** What a change follows from: the request or the root it belongs to, and the record of that, when a sink is wired. */
+export interface Origin { readonly correlationId: string; readonly recordId?: string | undefined }
+/** The `recordId` of the origin. Code of a plugin never sees it. */
+export const CurrentOrigin = Context.Reference<string | undefined>("@bridger/core/CurrentOrigin", { defaultValue: () => undefined })
+export const following = ({ correlationId, recordId }: Origin) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  CurrentCorrelation.with(correlationId)(Effect.provideService(effect, CurrentOrigin, recordId))
+
 export interface AttributionPolicy {
   /** Refuses a change that nobody is named for. Default false. */
   readonly require?: boolean
@@ -61,10 +67,11 @@ export interface AttributionPolicy {
 }
 
 const isBlank = (text: string | undefined) => text === undefined || text.trim() === ""
-/** Fails before anything is looked at or changed (BEH-BR-189). */
+/** Who asks, and why. Fails before anything is looked at or changed (BEH-BR-189). */
 export const checkAttribution = (operation: Mutation, given: OperationContext | undefined, { require = false, requireReason = [] }: AttributionPolicy) => Effect.gen(function* () {
   const { actor, reason }: OperationContext = given ?? { actor: yield* CurrentActor }
   // The default stands for "nobody" and is honest about it; any other reserved id would pass for the host.
   if (isBlank(actor.id) || (actor.id.startsWith("bridger:") && (require || actor.id !== Actor.unattributed.id))) return yield* new Unattributed({ operation })
   if (requireReason.includes(operation) && isBlank(reason)) return yield* new ReasonRequired({ operation })
+  return { actor, reason }
 })

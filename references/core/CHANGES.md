@@ -266,6 +266,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.12 (2026-11-10): BEH-BR-010 `HeldPlugins` and `CurrentTransition` hold canonical keys `JSON.stringify([realm, id])`; BEH-BR-013 plugins in different realms are distinct for the re-entrancy check, `WouldDeadlock` carries `realm` (C1); BEH-BR-010 the `ActivePlugin` reference carries `Option<ActivePlugin>` (`pluginId`, `realm`, `report`) (C12) (CCR-BR-036)
 - 0.11 (2026-11-10): BEH-BR-010 the `CurrentTransition` reference, exported for hand-offs, `HeldPlugins` for leases only (H1); BEH-BR-014 `shutdown`'s union includes `WouldDeadlock` (H2), and `declaredContributions` and `offerCallEntry` are listed as not mutating (audit round 3, Low) (CCR-BR-035)
 - 0.10 (2026-11-10): BEH-BR-011 a `baseContracts` entry naming a key the base does not provide fails construction once the base is built, the other option checks before (audit round 2, Low); BEH-BR-010 `HostLink` is set in every fiber running plugin or callback code (Low); BEH-BR-013 `shutdown` gains `WouldDeadlock` (C6) (CCR-BR-034)
 - 0.9 (2026-11-09): BEH-BR-016 the `hostId` is unique among the hosts that share a store, by the uniqueness rule of BEH-BR-210 (F-03) (CCR-BR-033)
@@ -282,6 +283,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/04-states-and-snapshots.md`
 
+- 0.15 (2026-11-11): BEH-BR-027 `parked`: a sub-scope close or `unmount` resumes a stop parked outside the parent's stop only before the parent's stop has begun (C1); a taken-over outside stop of any origin, the child's own system stop included, keeps its `reason` and `next` until the removal run once its operation has settled (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): BEH-BR-027 `PluginCommon.scope`, the owning reconcile scope, absent when unowned (L4); a draining outside stop taken over by a sub-scope close or unmount keeps its `reason` and `next` (C4) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): BEH-BR-027 `parentId` is the parent's `{ id, realm }` (C5); a child stop the parent's stop parked keeps `reason` "dependency-loss" (CL1) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.12 (2026-11-11): BEH-BR-026 the `active → stopping` edge names the refused `whenAvailable` re-run and a child's sub-scope close or unmount (CL8), and the settled legality of `failed` (cleanup) cites BEH-BR-071 (CL7); BEH-BR-027 a child removal by its sub-scope close or unmount shows `reason` "remove", `parked` is cleared by them only for a stop parked outside the parent's stop (H1, CL1), `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -591,6 +593,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/24-time-ids-and-sequence.md`
 
+- 0.8 (2026-11-10): BEH-BR-213 a record mid-retry when the host closes holds its number and leaves no gap, rather than "was never numbered" (CL7); a record unwritten at close is signalled by the error log and `auditPosition`, not `CloseReport.auditDegraded` (C5) (CCR-BR-036)
+- 0.7 (2026-11-10): The GxP companion is cited as a Draft, not as specified later (C20) (CCR-BR-034)
 - 0.6 (2026-11-09): BEH-BR-210 every value an `IdGenerator` returns is unique within its host and across every host whose identified outputs reach a common store; a provided generator carries that obligation, the default meets it with high probability only, and the testing counter within one `TestHost` (F-03); the requirement states what a conforming design is — unique by construction, or at least 122 bits per value drawn independently and uniformly from a cryptographically secure source — so that the default conforms (CCR-BR-033)
 - 0.5 (2026-11-08): BEH-BR-212 `HostControls` gains `buildTimeout` (G61), `policy.refusal` and the call-log counters `dropped` and `refused` with the effective `onFailure` and `queue` (CCR-BR-026)
 - 0.4 (2026-11-08): BEH-BR-215 prose points to the audit-chain companion's `verifyChain` (CCR-BR-021); BEH-BR-212 `HostControls` gains the `policy` block of BEH-BR-265 and the `callLog.failed` counter of BEH-BR-276 (CCR-BR-018)

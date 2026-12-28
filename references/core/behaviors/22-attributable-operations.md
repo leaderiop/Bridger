@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.16 (2026-11-11): BEH-BR-190 a sub-scope close gives the child's mount record as cause to the `system-stop` records of the child's dependents too (SPEC-AUDIT-07 residual of round 6); BEH-BR-185 a companion may attribute to `Actor.system` an end the host caused by stopping its plugin or closing a layer it built (PL1); BEH-BR-190 `unmount-requested` is written only when the unmount begins or takes over the child's removal, never for a refused or joining unmount (C5); step-4b row names the order BEH-BR-072, BEH-BR-073, BEH-BR-071 of 28 (CL4); system-record list: `handoff` also for a handoff skipped by `cold: true` (CL5) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.16 (2026-11-11): BEH-BR-190 a sub-scope close gives the child's mount record as cause to the `system-stop` records of the child's dependents too (SPEC-AUDIT-07 residual of round 6); BEH-BR-185 a companion may attribute to `Actor.system` an end the host caused by stopping its plugin or closing a layer it built (PL1); BEH-BR-190 `unmount-requested` is written only when the unmount begins or takes over the child's removal, never for a refused or joining unmount (C5); step-4b row names the order BEH-BR-072, BEH-BR-073, BEH-BR-071 of 28 (CL4); system-record list: `handoff` also for a handoff skipped by `cold: true` (CL5) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -45,9 +45,9 @@ BEH-BR-185–192 and uses all eight.
 
 Source: `packages/core/src/Attribution.ts` and `packages/core/src/Host.ts`,
 which implement BEH-BR-185 (without `annotations` and `Actor.narrow`), 186,
-187, 189 and 191 for the operations that exist, and steps 1, 2, 4 and 7 of
-BEH-BR-188. There is no gate and no sink yet, so the actor and the reason are
-checked and go nowhere, and nothing is recorded. The record
+187, 189, 190 and 191 for the operations that exist, and steps 1 to 4, 6 and 7
+of BEH-BR-188. There is no gate yet. Without a sink the actor and the reason
+are checked and go nowhere. The record
 written for each step is in [23 — Audit Sink and Record](./23-audit-sink-and-record.md),
 time and identifiers in [24 — Time, Identifiers and Sequence](./24-time-ids-and-sequence.md),
 and the gate in [25 — Operation Gate](./25-operation-gate.md).

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)<br>0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)<br>0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -476,8 +476,8 @@ that writes a `failed` terminal record (`Interrupted`), which is then the
 call's only terminal record, and changes nothing; deciding the outcome at the
 linearization point is uninterruptible; the transition then runs in the
 reconciler's fibers, and the caller awaits its outcome through a `Deferred`.
-`packages/core/src/Audit.ts` *(Planned)* — the terminal record of a call
-whose intent was recorded is written by the reconciler, not by the caller.
+With a sink wired the whole call runs in a fiber of the host, so its terminal
+record is written whatever becomes of the caller.
 Core offers no cancel operation; undoing a request is the opposite operation.
 
 **Implication**: an interrupted caller never leaves a half-applied operation —
@@ -612,7 +612,7 @@ derivative that leaves the module is a list of changed field paths, the
 selected values go only to a wired `ConfigFingerprinter`, and
 `ConfigInvalid.message` is formatted from issue paths and expected forms
 alone. `packages/core/src/Snapshot.ts`, `packages/core/src/Events.ts` and
-`packages/core/src/Audit.ts` *(Planned)* define their types with no field
+`packages/core/src/Audit.ts` define their types with no field
 that can hold a configuration value.
 
 **Implication**: a secret supplied through configuration cannot leak through
@@ -1136,9 +1136,9 @@ terminal record (BEH-BR-108; CCR-BR-036).
 (`HostClosed`, attribution, latch, validation, configuration fingerprints,
 refusal list, gate, `requested` record, intent; for `shutdown`, its
 `WouldDeadlock` check before the `requested` record). `packages/core/src/OperationGate.ts` *(Planned)* creates the
-`rejected` record on refusal. `packages/core/src/Audit.ts` *(Planned)* creates
-the `requested` record before intent and the terminal record from the
-reconciler once the outcome is known, after every system record the
+`rejected` record on refusal. `Host.ts` creates
+the `requested` record before intent and the terminal record, in a fiber of
+the host, once the outcome is known, after every system record the
 transition produced, so neither caller interruption nor a failed transition
 can skip it; for a call interrupted before its intent, the call path's
 interruption finalizer creates the `failed` (`Interrupted`) record instead
@@ -1193,9 +1193,8 @@ The `auditSeq` values a host hands to its sink start at 1 and run 1, 2, 3, …
 with no gap, each number belonging to exactly one record for the life of the
 host.
 
-**Source**: `packages/core/src/AuditSequence.ts` *(Planned)* — a counter
-owned by the host's single audit writer in `packages/core/src/Audit.ts`
-*(Planned)*, assigned at the serialization point immediately before a
+**Source**: `packages/core/src/AuditWriter.ts` — a counter
+owned by the host's single audit writer, assigned at the serialization point immediately before a
 record's first write attempt. A failed or timed-out write is retried with the
 same record — same `recordId`, same `auditSeq` — before any other record is
 handed over, so a failed write does not consume its number. The counter is
@@ -1378,7 +1377,7 @@ CCR-BR-020, CCR-BR-022).
 **Source**: `packages/core/src/Host.ts` — `AuditSink`,
 `OperationGate`, `ConfigFingerprinter`, `EntitlementView` and `IdGenerator` are read once, at construction, with
 `Effect.serviceOption`, and are not in the requirements of `Bridger.layer` or
-`Bridger.make`. With no sink, `packages/core/src/Audit.ts` *(Planned)* creates
+`Bridger.make`. With no sink, `packages/core/src/Host.ts` creates
 no record, `auditTimeout` has no effect and the latch is never set; with no
 gate, `packages/core/src/OperationGate.ts` *(Planned)* skips step 5.
 `HostSnapshot.audit` is fixed at "wired" or "unwired" for the host's
@@ -1430,7 +1429,7 @@ the `requested` record has been written; every check is a pure decision taken
 before the single state update. `packages/core/src/OperationGate.ts`
 *(Planned)* fails closed: a gate that dies, is interrupted by anything other
 than the caller, or exceeds `gateTimeout` is a refusal.
-`packages/core/src/Audit.ts` *(Planned)* fails the call with
+`packages/core/src/Host.ts` fails the call with
 `AuditUnavailable` when the `requested` record is not written in time, and
 follows the eventual write with a `failed` terminal record. For `reconcile`,
 an entry whose `requested` record cannot be written stops the call; entries
@@ -1481,8 +1480,8 @@ that differ from the configuration in effect; for `install`, whose
 `options.config` is not decoded at the call (an override that does not decode
 is an activation failure), takes the top-level keys of the raw override
 object, never its values. It returns nothing else.
-`packages/core/src/Audit.ts` and
-`packages/core/src/OperationGate.ts` *(both Planned)* build records and
+`packages/core/src/Host.ts` and
+`packages/core/src/OperationGate.ts` *(Planned)* build records and
 requests from those paths and the port's fingerprints only, carried
 unchanged after core has checked that each selected path is answered once in
 the fingerprint format, and core-produced `error.message` text is
@@ -1525,8 +1524,8 @@ Once the audit-degraded latch is set, every mutating call except `shutdown`
 and `acknowledgeAuditDegraded` fails with `AuditUnavailable` until an
 `acknowledgeAuditDegraded` call succeeds.
 
-**Source**: `packages/core/src/Audit.ts` *(Planned)* — the latch is a host
-`Ref` set when a terminal, `rejected` or system record is not written within
+**Source**: `packages/core/src/AuditWriter.ts` — the latch is a field
+of the writer, set when a terminal, `rejected` or system record is not written within
 `auditTimeout` or is still unwritten when the close flush ends, numbered or
 not (CCR-BR-038, CCR-BR-039), when `shutdown`'s `requested` record is not
 written, when

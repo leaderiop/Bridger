@@ -57,6 +57,9 @@ export const HostEvent = Schema.Union([
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("lease-revoked"), leases: Schema.Number }),
   /** A caller's own limit passed. No `plugin` when the application provides the service. */
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("lease-timeout"), serviceId: Schema.String }),
+  /** From now on changes are refused: a record was not written in time, or lost. */
+  Schema.Struct({ ...Common, type: Schema.Literal("audit-degraded"), message: Schema.String }),
+  Schema.Struct({ ...Common, type: Schema.Literal("audit-acknowledged") }),
   /** The last event of a host. */
   Schema.Struct({ ...Common, type: Schema.Literal("closed") })
 ])

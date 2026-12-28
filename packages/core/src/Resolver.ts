@@ -1,5 +1,6 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
-import type { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
+import type { Context, Deferred, Effect, Exit, Scope, SubscriptionRef } from "effect"
+import type { Origin } from "./Attribution.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
@@ -29,12 +30,12 @@ export interface Drive {
   /** Then: take the leases back, or give up and park what has not stopped. */
   readonly force: boolean
   readonly over: Deferred.Deferred<void, OperationError>
-  readonly correlationId: string
+  readonly origin: Origin
   /** Its outcome is decided; `over` follows once a snapshot shows it. */
   settled: boolean
 }
 /** The plugin's own raw configuration, which takes the place of the source. */
-export interface Override { readonly raw: unknown }
+export interface Override { readonly raw: unknown; /** Those it was stored for, as a record names them. */ readonly paths?: ReadonlyArray<string> }
 /** What an operation brings along. It takes effect only when the operation does, so one that is ended leaves nothing to undo. */
 export interface Change {
   /** What a `replace` puts in place. */
@@ -42,11 +43,27 @@ export interface Change {
   /** What takes its place again should it fail. */
   readonly fallback?: Plugin.Any
   /** Without `override` the source counts again. A `reconfigure` that joins an operation in flight sets it there. */
-  config?: { readonly override: Override | undefined }
+  config?: { readonly override: Override | undefined; /** What it changes; absent without an audit sink, and when it clears nothing. */ readonly paths?: ReadonlyArray<string> | undefined }
+}
+/** One call that changes something: what its records say beyond its outcome. */
+export interface Call {
+  readonly origin: Origin
+  /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
+  readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
+  /** Its configuration as it was decoded before the request was recorded. */
+  readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
+  paths?: ReadonlyArray<string> | undefined
+  noop?: true
+  /** Of the call whose outcome it shares. */
+  joined?: Origin
+  /** The records of the request that took over, and of the parked one that it carries on. */
+  overtakenBy?: string | undefined
+  resumes?: string | undefined
 }
 /** An operation in flight on a plugin. */
 export interface Flight extends Drive, Change {
   readonly operation: Operation
+  readonly call: Call
 }
 
 /** One reason why a cleanup failed. */
