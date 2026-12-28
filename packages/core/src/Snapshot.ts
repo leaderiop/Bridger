@@ -44,6 +44,9 @@ const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderI
 /** The operations that stop a plugin which runs. */
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
+/** Everything a caller can ask the host to change. */
+export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "shutdown"])
+export type Mutation = typeof Mutation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "shutdown"])
 export type StopReason = typeof StopReason.Type
@@ -114,7 +117,7 @@ export const PluginInspection = Schema.Struct({
   /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Number, running: Schema.Boolean })),
   /** The operation in flight on it, also while parked. */
-  pending: Schema.optionalKey(Schema.Struct({ operation: Operation })),
+  pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
   /** How long its latest finished build took, successful or not. */
   lastBuildMs: Schema.optionalKey(Schema.Number)
 })

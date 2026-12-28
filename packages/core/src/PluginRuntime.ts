@@ -1,5 +1,6 @@
 // What a running plugin does beside answering calls: its background work and its health check (references/core behaviour 10).
 import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, HashSet, Option, Schedule } from "effect"
+import { CurrentCorrelation } from "./Attribution.js"
 import { closedContext } from "./internal/closedContext.js"
 import { HeldPlugins, holding } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
@@ -37,7 +38,7 @@ export const makeRuntime = ({ def }: Registration, running: Activation, fail: Fa
         if (Exit.isFailure(yield* Effect.exit(next(Cause.squash(cause))))) return yield* fail(`background ${name}, after ${work.restarts} restarts: ${messageOf(cause)}`, cause)
         work.restarts++
       }
-    }).pipe(Effect.ensuring(Effect.sync(() => { work.over = true })), Effect.provideService(CurrentTransition, Option.none()))
+    }).pipe(Effect.ensuring(Effect.sync(() => { work.over = true })), Effect.provideService(CurrentTransition, Option.none()), CurrentCorrelation.with(""))
     return Effect.gen(function* () {
       // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
       running.background = [...running.background.filter((x) => !x.over || x.name !== name), work]
@@ -67,5 +68,5 @@ export const watchHealth = (r: Registration, running: Activation, services: Cont
     // Counted before it has ended: a check that cannot be interrupted would otherwise never fail.
     yield* count(Option.getOrElse(end, () => Exit.fail(`no answer in ${Duration.toMillis(timeout)} ms`)))
   }))
-  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(identified(r.def.id))
+  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(identified(r.def.id), CurrentCorrelation.with(""))
 }

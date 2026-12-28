@@ -1,9 +1,16 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 import { Schema } from "effect"
-import { Causes, FailureFields, HostSnapshot, Operation, PluginId } from "./Snapshot.js"
+import { Causes, FailureFields, HostSnapshot, Mutation, Operation, PluginId } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
+
+/** Nobody is named for the change, where the host requires it, or the actor has a blank or a reserved id. Nothing changed. */
+export class Unattributed extends Schema.TaggedError<Unattributed>()("Unattributed", { operation: Mutation }) {}
+/** The host requires a `reason` for this operation. Nothing changed. */
+export class ReasonRequired extends Schema.TaggedError<ReasonRequired>()("ReasonRequired", { operation: Mutation }) {}
+/** Of every call that changes something. */
+export type Refusal = Unattributed | ReasonRequired
 
 /** The definition breaks a rule of BEH-BR-003; `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}
@@ -65,7 +72,7 @@ export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout"
 export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {}
 /** The caller holds a lease on, or runs a build or finalizer of, a plugin that the call would wait for. Names the plugin the call was refused for. */
 export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDeadlock", Plugin) {}
-export type RemoveError = UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */

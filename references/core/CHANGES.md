@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.34 (2026-11-11): CCR-BR-039 registered (round-7 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-039)
 - 0.33 (2026-11-11): CCR-BR-038 registered (round-6 audit findings, core side, and the companion records of the round); CCR-BR-037 C9 text corrected (C6); companion specifications table CCR ranges brought up to date (CCR-BR-038)
 - 0.32 (2026-11-11): CCR-BR-037 registered (round-5 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-037)
 - 0.31 (2026-11-10): CCR-BR-036 registered (round-4 audit findings, core side); CCR-BR-035 impact entry names the reconcile parent record lost at shutdown (C4); CCR-BR-036 completed with the findings of files 01, 03–07, 15–20 and 25–34 and the integration edits (the canonical key `JSON.stringify([realm, id])`); companion specifications table CCR ranges brought up to date (round-4 companion CCRs) (CCR-BR-036)
@@ -82,6 +83,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.21 (2026-11-11): INV-BR-016 Source: the `unmount` check reads `HeldPlugins` and `CurrentTransition`; Verification adds the `CurrentTransition` and forked-after-scoped-lease cases; `background` and `whenAvailable` fibers inherit a scoped lease the forking fiber held (CL1, C8); INV-BR-017 the take-over waits only for the stop step (drain, export), never a build or slot, bound `drainTimeout` + `handoffTimeout` + the removal's steps, a parent's cascade waits for it, "begun" also from a failed activation (H1, C1, C2, C6, C10); INV-BR-030 no child removal waits for a slot (H1); INV-BR-009 "begun" restated (C6); second pass (cleanest design): INV-BR-007 a `failed(cleanup)` plugin also leaves through the system acknowledgement of BEH-BR-047 (C4, C11) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.20 (2026-11-11): INV-BR-009 a sub-scope close or `unmount` resumes a child stop parked outside its parent's stop only before the parent's stop has begun (C1); INV-BR-016 `unmount` also refuses on `CurrentTransition` (CL5), and the Source states how a scoped `lease(keys)` puts the provider in the acquiring fiber's `HeldPlugins` for the lease's scope, inherited by fibers forked afterwards (C5); INV-BR-017 "begun" counts from the parent becoming `stopping` or shutdown beginning, whose limits a sub-scope close or `unmount` never shortens, and the take-over of any outside stop waits for the owning operation's stop step and build, bounded by `drainTimeout` + `buildTimeout` (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.19 (2026-11-11): INV-BR-016 `unmount` fails with `WouldDeadlock` at the call, before any wait and writing no record, whenever the caller carries in `HeldPlugins` (own or inherited; "or a fiber it awaits" removed) a plugin of the child's removal set (the child and its dependents, transitively), and the unmount and finalizer checks are taken out of the "follow the `requested` record" sentence; INV-BR-017 the same set for the finalizer, the parent's stop has begun from the revision in which it becomes `stopping`, an `unmount` without such a lease waits under the limits of the removal it joins or begins, and the no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked; Related of INV-BR-016 and INV-BR-017 cite BEH-BR-121 and BEH-BR-126, INV-BR-023 cites BEH-BR-205 (H1, C1, C2, C3, C4, C5, CL7, CL11); INV-BR-023 `shutdown`'s own `requested` record lost at close sets the latch (CL1); INV-BR-029 the close-flush trigger and its verification (CL10); INV-BR-045 `cold` part of the operation: joins need equal `cold`, a `cold: true` superseding call yields the skip record, a plan binds `cold` (C7, C8, CL5) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.18 (2026-11-11): INV-BR-023 a terminal, `rejected` or system record unwritten at close, numbered or not, sets the latch carried as `CloseTail.auditDegraded`; the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06); INV-BR-045 a handoff skipped by `cold: true` yields one `handoff` record marked `cold: true`, and the call's gate request and records carry `cold` (C7) (SPEC-AUDIT-06); INV-BR-016 `unmount` raises `WouldDeadlock` at the call, before any wait, and a sub-scope finalizer never fails or waits on a lease of its closing fiber (C3, H1, H2, C1); INV-BR-017 the same for the wait on a parent's stop, and the no-caller paths name the cascades that stop a child's own dependents (H1, CL3); INV-BR-009 a sub-scope close or `unmount` never resumes a child stop the parent's stop parked (H1) (SPEC-AUDIT-06) (CCR-BR-038)
@@ -121,6 +123,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.25 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-037 (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.24 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-036 (CCR-BR-036)
 - 0.23 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-031 to CCR-BR-035 (Low) (CCR-BR-035)
 - 0.22 (2026-11-10): Core seams: the prototype passes of files 26–34 are noted in place of "no seam is prototyped" (audit round 2, Low) (CCR-BR-034)
@@ -420,6 +423,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.16 (2026-11-22): `causeSeq` of a dependency-loss stop names the causing provider's own `stopping` event (report 01, R7)
 - 0.15 (2026-11-21): `stop-aborted` event (improvement report 01, R5)
 - 0.14 (2026-11-21): `HostEventCommon.revision`, `activation`, `causeSeq`; `state-changed.trigger` (improvement report 01, R7)
 - 0.13 (2026-11-11): BEH-BR-118 `PluginInspection.pending.cold`, the `cold` of the operation in flight (CL1); `stop-resumed` `by` "sub-scope" or "unmount" only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
@@ -544,6 +548,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.15 (2026-11-11): BEH-BR-186 `ReplaceOptions` copy names `cold` (H9); BEH-BR-187 and BEH-BR-192 the lost reconcile parent record's log is the fourth `correlationId` exception (C4); BEH-BR-188 step 4b's "able to start" decided by the cell of BEH-BR-071 or BEH-BR-072 (C9), `select` receives `form` (G3) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.14 (2026-11-10): BEH-BR-190 a refused `whenAvailable` re-run is a refused background restart among the cascade roots (C11) (CCR-BR-036)
 - 0.13 (2026-11-10): BEH-BR-186 `shutdown`'s union includes `WouldDeadlock` (H2); BEH-BR-188 `shutdown` makes its `WouldDeadlock` check before step 6, writing no record and joining nothing, Settled note (H1); BEH-BR-190 a refused background restart as a cascade root (C3), and causation of a child's resumed stop and `intent-ended` record on a sub-scope close or unmount (C12); BEH-BR-187 and BEH-BR-192 the `HookDecisionRecord.correlationId` is the third exception (C5) (CCR-BR-035)
 - 0.12 (2026-11-10): BEH-BR-187 and BEH-BR-192: a call's `correlationId` alone may appear in `inspect().pending` and in a `PartialApply`'s error log and `reconcile-partial` event, and nowhere else (H1); BEH-BR-192 unwired equivalence covers files 02–21 and 26–34 (audit round 2, Low); the GxP companion is cited as a Draft, not as specified later (C20); BEH-BR-192's "to nothing else" names the two correlation exceptions (review of CCR-BR-034) (CCR-BR-034)

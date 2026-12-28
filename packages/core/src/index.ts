@@ -1,3 +1,4 @@
+export { Actor, CurrentActor, CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 export * as Bridger from "./Bridger.js"
 export type { BridgerOptions } from "./Bridger.js"
 export { HostControlsData, type CloseTail, type HostControls } from "./Controls.js"

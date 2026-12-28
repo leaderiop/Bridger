@@ -1,0 +1,70 @@
+// Who asks for a change, why, and as part of what (references/core behaviour 22).
+import { Context, Effect, Option } from "effect"
+import { ReasonRequired, Unattributed } from "./Errors.js"
+import type { Mutation } from "./Snapshot.js"
+
+/**
+ * Whoever answers for a change. The host takes it as given: it does not authenticate, and never guesses. Binding it to a
+ * proven identity, and limiting who may call the host at all, is the application's part.
+ */
+export interface Actor {
+  /** Ids that begin with "bridger:" are the host's own. */
+  readonly id: string
+  /** Tells a person from a program in a record; it grants nothing. */
+  readonly kind: "user" | "service" | "system"
+  readonly display?: string
+}
+export const Actor: { readonly system: Actor; readonly unattributed: Actor } = {
+  /** The host itself: no caller may pass for it. */
+  system: { id: "bridger:system", kind: "system", display: "Bridger host" },
+  /** Nobody was named. */
+  unattributed: { id: "bridger:unattributed", kind: "system", display: "Unattributed" }
+}
+
+export interface OperationContext {
+  readonly actor: Actor
+  readonly reason?: string
+  /** Joins this change to everything else that one request caused. Default: `CurrentCorrelation`, else a new id. */
+  readonly correlationId?: string
+}
+export interface OperationOptions {
+  /** Counts instead of `CurrentActor`, as a whole. */
+  readonly context?: OperationContext
+}
+
+/** The actor of every change that the fiber asks for without a `context`. Code of a plugin never sees that of the call which started it. */
+export const CurrentActor = Context.Reference<Actor>("@bridger/core/CurrentActor", { defaultValue: () => Actor.unattributed })
+
+// An effect, since Effect hands a finalizer the context of the build that registered it: there it must tell the stop's.
+const Correlation = Context.Reference<Effect.Effect<Option.Option<string>>>("@bridger/core/CurrentCorrelation", { defaultValue: () => Effect.succeedNone })
+/** Half of a surrogate pair cannot be stored as UTF-8. */
+const wellFormed = (text: string) => text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD")
+
+/** The id that joins what one request causes: a caller's claim, like the actor. A build or finalizer sees that of the change it is part of. */
+export const CurrentCorrelation = {
+  get: Effect.flatten(Correlation),
+  /** The empty string unsets it. */
+  with: (correlationId: string) => Effect.provideService(Correlation, Effect.succeed(correlationId === "" ? Option.none() : Option.some(wellFormed(correlationId))))
+}
+/** For code of a plugin: what the host says it is part of now, if of anything. */
+export const correlatedBy = (now: () => Option.Option<string>) => Effect.provideService(Correlation, Effect.sync(now))
+/** Runs what a request causes. The id is there for all of it, whoever finishes the work. */
+export const correlated = (given: string | undefined, next: Effect.Effect<string>) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.flatMap(CurrentCorrelation.get, (current) =>
+    Effect.flatMap(given ? Effect.succeed(given) : Option.match(current, { onNone: () => next, onSome: Effect.succeed }), (id) => CurrentCorrelation.with(id)(effect)))
+
+export interface AttributionPolicy {
+  /** Refuses a change that nobody is named for. Default false. */
+  readonly require?: boolean
+  /** The operations that need a `reason`. Only that there is one is checked. Default none. */
+  readonly requireReason?: ReadonlyArray<Mutation>
+}
+
+const isBlank = (text: string | undefined) => text === undefined || text.trim() === ""
+/** Fails before anything is looked at or changed (BEH-BR-189). */
+export const checkAttribution = (operation: Mutation, given: OperationContext | undefined, { require = false, requireReason = [] }: AttributionPolicy) => Effect.gen(function* () {
+  const { actor, reason }: OperationContext = given ?? { actor: yield* CurrentActor }
+  // The default stands for "nobody" and is honest about it; any other reserved id would pass for the host.
+  if (isBlank(actor.id) || (actor.id.startsWith("bridger:") && (require || actor.id !== Actor.unattributed.id))) return yield* new Unattributed({ operation })
+  if (requireReason.includes(operation) && isBlank(reason)) return yield* new ReasonRequired({ operation })
+})
