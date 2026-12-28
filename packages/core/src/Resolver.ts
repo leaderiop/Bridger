@@ -16,6 +16,8 @@ export interface Lease {
   readonly interrupt: Effect.Effect<void>
   /** Set once the host has taken the lease back: the service whose provider had to go. */
   revoked?: string
+  /** Ends its measurement. */
+  over?: () => void
 }
 
 /** One operation, or the shutdown: under its limits its own stop and those of all dependents run (BEH-BR-079). */

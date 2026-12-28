@@ -39,6 +39,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.18 (2026-11-22): §6 re-pinned core 22 for the shutdown gate and required ports (improvement report 06 S69); no behaviour the companion uses changed
 - 0.17 (2026-11-22): §6 re-pinned core 22 for the reserved-actor rule (improvement report 06 S68); no behaviour the companion uses changed
 - 0.16 (2026-11-22): §6 re-pinned audit-chain 02 for the ChainGate allow-list rule (improvement report 06 S64); no behaviour the companion uses changed
 - 0.15 (2026-11-22): §6 re-pinned: RSK-BR-008 residual on plugin error text (improvement report 06, follow-up review); no behaviour the companion uses changed

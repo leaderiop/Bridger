@@ -8,6 +8,7 @@ import { build, type BuildFailure, changedFields, close, closeAgain, CurrentTran
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { checkAgain, checkInstall, incoming, missing, nameOf, REALM, resolve, type Activation, type Change, type Drive, type Flight, type Leak, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
+import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CloseReport, Failure, HostSnapshot, Operation, PluginId, PluginInspection, PluginRef, PluginSnapshot, PluginState, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
 export interface InstallOptions {
@@ -164,7 +165,7 @@ type Start = "enable" | "retry"
 const isMoving = (x: { readonly state: PluginState; readonly parked?: boolean }) => x.state === "starting" || (x.state === "stopping" && x.parked !== true)
 
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
-  const plugins = new Map<string, Registration>()
+  const plugins = new Map<string, Registration>(), telemetry = makeTelemetry(yield* Effect.context<never>())
   let revision = 0, activations = 0, building = 0, seq = 0, closing = false, silent = false
   let lastRevision: number | undefined
   /** What the report of the close needs and the last snapshot does not show. */
@@ -218,6 +219,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const events = drafts.map((draft): HostEvent => ({ ...draft, ...common }))
     drafts = []
     yield* PubSub.publishAll(pubsub, events)
+    yield* Effect.forEach(events, telemetry.record, { discard: true })
   })
   const about = (r: Registration, activation = activationOf(r.status)) => ({ seq: ++seq, plugin: nameOf(r), ...(activation !== undefined && { activation }) })
   /** The only place where a registered plugin changes state. */
@@ -269,6 +271,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         lastRevision = revision
         drafts.push({ type: "closed", seq: ++seq })
       }
+      // A closed host counts none, or what leaked in it would be counted for as long as the process lives.
+      telemetry.show(lastRevision === undefined ? Array.from(plugins.values(), ({ status }) => status.state) : [])
       yield* SubscriptionRef.set(feed, hostSnapshot())
       yield* publish
       for (const run of launch.splice(0)) yield* Effect.forkDetach(run)
@@ -311,8 +315,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         else move(r, { state: "stopping", running, services: result.value, parked: false, closing: true, system: !r.pending }, closing ? { trigger: "shutdown" } : r.pending ? { trigger: "operator" } : lostTo(lost!.registration))
         return Effect.succeed(!stale)
     })))
-    if (published !== undefined) return published ? undefined : yield* closeStopped(r, running)
-    const { failure, leaks: early }: BuildFailure = Option.getOrElse(Exit.findErrorOption(result), () => ({ failure: { phase: "activation", code: "RuntimeFailed", message: running.signal!.message }, leaks: [] }))
+    if (published !== undefined) return published ? undefined : yield* Effect.flatMap(traced("stop", r.def.id, running.number)(closeStopped(r, running)), stopEnded(r, running))
+    const { failure, leaks: early }: BuildFailure = Option.getOrElse(Exit.findErrorOption(result), () => ({ message: running.signal!.message, failure: { phase: "activation", code: "RuntimeFailed", message: running.signal!.message }, leaks: [] }))
     let lost: ReturnType<typeof leavingProvider>
     yield* report(() => {
       lost = leavingProvider(running)
@@ -327,7 +331,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** The activation holds nothing any more, or has leaked: a leak stays visible until an operator acts, even as the host closes. */
   const ended = (r: Registration, running: Activation, failure: Failure | undefined, leaks: ReadonlyArray<Leak>, why: Pick<StateChange, "trigger" | "causeSeq"> = { trigger: "system" }, also: () => void = () => {}) => Effect.gen(function* () {
     const leak = failure?.phase === "cleanup" ? failure : undefined
-    if (leak) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${leak.causes!.map(({ message }) => message).join("; ")}`)
+    if (leak) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${leak.causes!.map(({ message }) => message).join("; ")}`).pipe(identified(r.def.id))
     yield* transact(() => {
       also()
       const { pending, status } = r, system = status.state === "stopping" && status.system
@@ -437,17 +441,20 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return noLeases(running)
     })
     const ready = Effect.all(dependentsOf(r).map((x) => awaitDependent(x.d, x.running, drive)), { concurrency: "unbounded", discard: true }).pipe(
-      Effect.andThen(within(drained, r, running, drive)))
+      Effect.andThen(Effect.suspend(() => Effect.ensuring(within(drained, r, running, drive), Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Effect.exit(Deferred.await(drive.over)))
     const { status } = r
-    if (drive.settled || status.state !== "stopping" || status.drive !== drive) return
+    if (drive.settled || status.state !== "stopping" || status.drive !== drive) return undefined
     r.status = { ...status, closing: true }
-    yield* closeStopped(r, running)
-  })
-  const closeStopped = (r: Registration, running: Activation) => Effect.flatMap(close(r, running, options.closeTimeout), (leaks) => {
+    return yield* closeStopped(r, running)
+  }).pipe(traced("stop", r.def.id, running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
+  const closeStopped = (r: Registration, running: Activation) => Effect.tap(close(r, running, options.closeTimeout), (leaks) =>
+    leaks.length > 0 ? Effect.annotateCurrentSpan("leaks", leaks.length) : Effect.void)
+  /** Outside the stop's span: what the host starts next is not part of the stop. */
+  const stopEnded = (r: Registration, running: Activation) => (leaks: ReadonlyArray<Leak>) => {
     const failure = r.status.state === "stopping" ? r.status.failure : undefined
     return ended(r, running, leaks.length > 0 ? leaked(leaks, failure?.message) : failure, leaks)
-  })
+  }
 
   // ---- a plugin that breaks while it runs (behaviour 10)
   const runs = (r: Registration, running: Activation) => r.status.state === "active" && r.status.running === running
@@ -462,7 +469,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   /** The first signal of an activation counts (BEH-BR-091). One that comes during the build fails it; one that comes during a stop changes nothing, unless that is aborted. */
   const signal = (r: Registration, running: Activation) => (message: string, cause: Cause.Cause<unknown>) => Effect.andThen(
-    Effect.logError(`Bridger: plugin ${r.def.id} failed: ${message}`, cause),
+    identified(r.def.id)(Effect.logError(`Bridger: plugin ${r.def.id} failed: ${message}`, cause)),
     locked(Effect.suspend(() => {
       const { status } = r
       if (running.signal || !isInstalled(r) || !("running" in status) || status.running !== running) return Effect.void
@@ -476,7 +483,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Unregisters a plugin that holds nothing. One whose cleanup had failed leaves a leak behind, which the log keeps (BEH-BR-047). */
   const forget = (r: Registration) => {
     if (r.status.state === "failed" && r.status.failure.phase === "cleanup")
-      launch.push(Effect.logWarning(`Bridger: plugin ${r.def.id} was removed although its cleanup had failed; what it leaked is acknowledged, not released: ${r.status.failure.causes!.map(({ message }) => message).join("; ")}`))
+      launch.push(Effect.logWarning(`Bridger: plugin ${r.def.id} was removed although its cleanup had failed; what it leaked is acknowledged, not released: ${r.status.failure.causes!.map(({ message }) => message).join("; ")}`).pipe(identified(r.def.id)))
     unregister(r)
   }
 
@@ -722,7 +729,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.as(Effect.forkDetach(Effect.gen(function* () {
       const result = yield* stopAll(timeout)
       yield* Deferred.succeed(report, result)
-      if (unheard) for (const { cause, id, message } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`)
+      if (unheard) for (const { cause, id, message } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`).pipe(identified(id))
       yield* Effect.catchCause(Effect.suspend(() => options.onClose(result)), (cause) => Effect.logError("Bridger: onClose failed", cause))
       yield* Deferred.succeed(over, undefined)
     })), end)
@@ -815,7 +822,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
 
   const registry: Registry = { base: options.base(host), plugins }
-  const leases = makeLeases(registry, () => closing, (serviceId, plugin) => report(() => { drafts.push({ type: "lease-timeout", seq: ++seq, ...(plugin && { plugin }), serviceId }) }))
+  const leases = makeLeases(registry, () => closing, () => telemetry.time("hold"), (serviceId, plugin) => report(() => { drafts.push({ type: "lease-timeout", seq: ++seq, ...(plugin && { plugin }), serviceId }) }))
   const feed = yield* SubscriptionRef.make(hostSnapshot())
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")

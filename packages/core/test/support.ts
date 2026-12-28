@@ -59,7 +59,8 @@ export const brief = (e: HostEvent) => {
   if (type === "build-flapping") return `${type}${name} ${e.discardedFailures}`
   return `${type}${name}`
 }
+/** Without the lines that tell the ordinary course of things. */
 export const logged = () => {
   const lines: Array<string> = []
-  return { lines, layer: Logger.layer([Logger.make(({ logLevel, message }) => { lines.push(`${logLevel} ${String(message)}`) })]) }
+  return { lines, layer: Logger.layer([Logger.make(({ logLevel, message }) => { if (logLevel !== "Info") lines.push(`${logLevel} ${String(message)}`) })]) }
 }
