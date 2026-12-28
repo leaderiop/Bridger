@@ -77,6 +77,9 @@ export const CallerContext: {
 export interface Origin { readonly correlationId: string; readonly recordId?: string | undefined }
 /** The `recordId` of the origin. Code of a plugin never sees it. */
 export const CurrentOrigin = Context.Reference<string | undefined>("@bridger/core/CurrentOrigin", { defaultValue: () => undefined })
+/** Of a change: the host runs each under an id. */
+export const correlation = Effect.map(CurrentCorrelation.get, Option.getOrThrow)
+export const origin: Effect.Effect<Origin> = Effect.zipWith(correlation, CurrentOrigin, (correlationId, recordId) => ({ correlationId, recordId }))
 export const following = ({ correlationId, recordId }: Origin) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   CurrentCorrelation.with(correlationId)(Effect.provideService(effect, CurrentOrigin, recordId))
 

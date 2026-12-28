@@ -1,6 +1,6 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
 import { Context, Deferred, Effect, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
-import type { OperationContext, Origin } from "./Attribution.js"
+import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { CleanupError, type OperationError } from "./Errors.js"
 import type { Interception, Interceptions } from "./Interception.js"
@@ -52,41 +52,23 @@ export interface Change {
   /** Without `override` the source counts again. A `reconfigure` that joins an operation in flight sets it there. */
   config?: { readonly override: Override | undefined; /** What it changes; absent when nobody records or approves it, and when it clears nothing. */ readonly change?: ConfigChange | undefined }
 }
-/** The attribution of a call; an undefined `correlationId` was not given. */
-export type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor">
-/** One call that changes something: what its records say beyond its outcome. */
-export interface Call {
-  readonly origin: Origin
-  /** With an audit sink or a gate. */
-  readonly who?: Who
-  /** Absent when no gate was asked, or when the call brings its own definition. `def` is the one the gate was told of, if one was installed: the approval holds for no other. */
-  readonly approved?: { readonly def: Plugin.Any | undefined } | undefined
-  /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
-  readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
-  /** Its configuration as it was decoded before the request was recorded. */
-  readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
-  /** Its configuration with what a record says of it; that of the operation counts when nobody records or approves it. */
-  readonly config?: Change["config"]
-  configChange?: ConfigChange | undefined
-  /** Beyond success or failure. "joined": it shares the outcome of the call `by`. "overtaken": the request on record as `by` took over. */
-  /** Of a `reconcile`: how many of its changes have a record of their own. */
-  children?: number
-  /** The trail of the host has ended without its outcome, which must not follow. */
-  lost?: true
-  special?: { readonly as: "noop" } | { readonly as: "joined"; readonly by: Origin } | { readonly as: "overtaken"; readonly by: string | undefined }
+/** How a change ended: what the caller gets, and what only the record of it tells. */
+export interface Outcome<A, E> {
+  readonly exit: Exit.Exit<A, E>
+  /** Beyond success or failure. "joined": it shares the outcome of the call `by`. "overtaken": the request `by` took over. */
+  readonly how?: { readonly as: "noop" } | { readonly as: "joined" | "overtaken"; readonly by: Origin }
+  /** That of the parked request it carries on, when it brings none itself. */
+  readonly configChange?: ConfigChange | undefined
   /** The record of the parked request that it carries on. */
-  resumes?: string | undefined
+  readonly resumes?: string | undefined
 }
-/** What a call belongs to: it takes back a change of the host's own, or is one of the changes of a `reconcile`. */
-export type Within = { readonly as: "undo"; readonly of: Origin } | { readonly as: "entry"; readonly of: Call }
 /** An operation in flight on a plugin. */
 export interface Flight extends Drive, Change {
   /** The plugin the call named. */
   readonly target: Registration
   readonly operation: Operation
-  readonly call: Call
-  /** What its callers get. */
-  readonly outcome: Deferred.Deferred<void, OperationError>
+  /** For its callers; the one who began it adds what it carried on. */
+  readonly outcome: Deferred.Deferred<Outcome<void, OperationError>>
 }
 
 /** One reason why a cleanup failed. */

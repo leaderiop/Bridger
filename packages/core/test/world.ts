@@ -1,5 +1,5 @@
 // Registrations as plain data, for the questions that are asked without a host.
-import { Context, Deferred, Effect, identity, Scope } from "effect"
+import { Context, Deferred, Effect, Scope } from "effect"
 import type { Plugin } from "../src/index.js"
 import { keeping } from "../src/Lifecycle.js"
 import { DEFAULT, keyOf, realmOf, type Realm } from "../src/Realm.js"
@@ -9,7 +9,7 @@ import { service } from "./support.js"
 
 export const origin = { correlationId: "x", recordId: undefined }, everywhere = realmOf(DEFAULT, { isolate: [] })
 export const drive = (): Drive => ({ expiry: Effect.never, force: false, over: Deferred.makeUnsafe(), origin, settled: false })
-export const flight = (target: Registration, operation: Flight["operation"], of: Drive): Flight => ({ ...of, target, operation, call: { origin, waits: identity }, outcome: Deferred.makeUnsafe() })
+export const flight = (target: Registration, operation: Flight["operation"], of: Drive): Flight => ({ ...of, target, operation, outcome: Deferred.makeUnsafe() })
 
 export const world = () => {
   const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: Context.empty(), realms: new Map([[DEFAULT, everywhere]]), plugins, life: { state: "open" } }
