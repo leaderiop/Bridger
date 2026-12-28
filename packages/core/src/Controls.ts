@@ -6,9 +6,10 @@ import { Mutation } from "./Snapshot.js"
 export const HostControlsData = Schema.Struct({
   hostId: Schema.String,
   /** The ports that were there when the host was made. */
-  wired: Schema.Struct({ audit: Schema.Boolean }),
+  wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean }),
   attribution: Schema.Struct({ require: Schema.Boolean, requireReason: Schema.Array(Mutation) }),
   auditTimeout: Schema.DurationFromMillis,
+  gateTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
   /** The effective limit of one build, defaults applied. */
   buildTimeout: Schema.DurationFromMillis,
   staleFailureLimit: Schema.Number,
@@ -29,7 +30,7 @@ export interface CloseTail {
   readonly lastWritten: number
 }
 
-/** The wiring of the gate and policy ports and their limits arrive with those ports. */
+/** The wiring of the policy ports arrives with them. */
 export type HostControls = typeof HostControlsData.Type & {
   /**
    * Resolves once the host has closed, its base layer is released and the audit sink has taken what was left, or not in time. A fiber that the close waits for, such as a build

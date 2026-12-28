@@ -1,6 +1,6 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
 import type { Context, Deferred, Effect, Exit, Scope, SubscriptionRef } from "effect"
-import type { Origin } from "./Attribution.js"
+import type { OperationContext, Origin } from "./Attribution.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
@@ -45,9 +45,15 @@ export interface Change {
   /** Without `override` the source counts again. A `reconfigure` that joins an operation in flight sets it there. */
   config?: { readonly override: Override | undefined; /** What it changes; absent without an audit sink, and when it clears nothing. */ readonly paths?: ReadonlyArray<string> | undefined }
 }
+/** The attribution of a call; an undefined `correlationId` was not given. */
+export type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor">
 /** One call that changes something: what its records say beyond its outcome. */
 export interface Call {
   readonly origin: Origin
+  /** With an audit sink or a gate. */
+  readonly who?: Who
+  /** The definition of the plugin that the gate was told of: an approval holds for no other. */
+  readonly approved?: Plugin.Any | undefined
   /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
   readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** Its configuration as it was decoded before the request was recorded. */

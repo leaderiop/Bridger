@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)<br>0.25 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)<br>0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)<br>0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)<br>0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)<br>0.25 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)<br>0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -45,8 +45,8 @@ Source: `packages/core/src/Audit.ts` (the port, the record and its errors) and
 `packages/core/src/AuditWriter.ts` (the one writer, the latch and the counts),
 with `packages/core/src/Host.ts` for what is recorded and when. They implement
 this file for the operations and transitions that exist. Without a meaning
-yet, and so absent from the type: the phase "rejected" and `fingerprints`
-(they need a gate and a fingerprinter), `children`, `undoes`, `cold`,
+yet, and so absent from the type: `fingerprints` (they need a
+fingerprinter), `children`, `cold`,
 `trigger`, `onBehalfOf`, `annotations`, `annotationsOmitted`, `requestedBy`,
 `error.causes`, the state "dormant" and the transitions "lazy-triggered",
 "lazy-idle", "handoff", "start-refused", "unmount-requested" and
@@ -206,7 +206,7 @@ interface AuditRecord {
   readonly error?: { readonly _tag: string; readonly message: string }
   readonly droppedSinceAck?: number                // acknowledgeAuditDegraded records only (BEH-BR-202)
   readonly endsIntentOf?: string                   // intent-ended records only: recordId of the parked call's requested record (BEH-BR-199)
-  readonly undoes?: string                         // undo actions of an atomic reconcile only: recordId of the undone action's requested record (32, BEH-BR-325)
+  readonly undoes?: string                         // undo actions of an atomic reconcile, and the fallback of a replace (07, BEH-BR-049), only: recordId of the undone action's requested record (32, BEH-BR-325)
   readonly resumes?: string                        // terminal record of a call that resumed a parked operation only: recordId of the parked call's requested record (BEH-BR-200)
   readonly cold?: true                             // records of a call passing cold: true (and of the actions a cold reconcile
                                                    // issues), and the handoff record of a skip it caused (34, BEH-BR-350, BEH-BR-353)
@@ -903,8 +903,12 @@ not take effect because someone else's did.
 
 ```
 REQUIREMENT: A `completed` or `failed` record of a call MUST carry no
-             `causationId`. It belongs to the `requested` record with the
-             same `correlationId`, `operation` and `target` (CCR-BR-057).
+             `causationId`, except where its `requested` record has one — an
+             entry or undo action of a `reconcile`, and the fallback of a
+             `replace` (BEH-BR-201) — whose value it repeats. It belongs to
+             the `requested` record with the same `correlationId`,
+             `operation`, `target` and `causationId` (CCR-BR-057,
+             CCR-BR-058).
 ```
 
 The `joined` record is the one place where `causationId` holds a correlation
@@ -977,6 +981,15 @@ REQUIREMENT: The undo actions of an atomic `reconcile` MUST write their
              undoes. The parent terminal record's `children` MUST count
              forward and undo actions that wrote a record of their own, as
              for entry actions (32 — Generic Gate and Plan, BEH-BR-325).
+```
+
+```
+REQUIREMENT: The fallback of a failed `replace` (07 — Replacement and
+             Reactivation, BEH-BR-049) MUST write records of its own, with
+             the call's actor, reason and `correlationId`; `causationId` and
+             `undoes` MUST both be the `recordId` of the call's `requested`
+             record. They stand between the two records of the call
+             (CCR-BR-058).
 ```
 
 The shared `correlationId` groups the batch; the `causationId` on each entry

@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.35 (2026-11-11): CCR-BR-040 registered (round-8 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date; CCR-BR-039 row cites BEH-BR-318, not 320, for `ReconcilePlan.cold` (CL4) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.34 (2026-11-11): CCR-BR-039 registered (round-7 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-039)
 - 0.33 (2026-11-11): CCR-BR-038 registered (round-6 audit findings, core side, and the companion records of the round); CCR-BR-037 C9 text corrected (C6); companion specifications table CCR ranges brought up to date (CCR-BR-038)
 - 0.32 (2026-11-11): CCR-BR-037 registered (round-5 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-037)
@@ -123,6 +124,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.26 (2026-11-11): CCR-BR-037 row names INV-BR-001 (CL10) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.25 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-037 (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.24 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-036 (CCR-BR-036)
 - 0.23 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-031 to CCR-BR-035 (Low) (CCR-BR-035)
@@ -550,6 +552,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.16 (2026-11-11): BEH-BR-190 a sub-scope close gives the child's mount record as cause to the `system-stop` records of the child's dependents too (SPEC-AUDIT-07 residual of round 6); BEH-BR-185 a companion may attribute to `Actor.system` an end the host caused by stopping its plugin or closing a layer it built (PL1); BEH-BR-190 `unmount-requested` is written only when the unmount begins or takes over the child's removal, never for a refused or joining unmount (C5); step-4b row names the order BEH-BR-072, BEH-BR-073, BEH-BR-071 of 28 (CL4); system-record list: `handoff` also for a handoff skipped by `cold: true` (CL5) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.15 (2026-11-11): BEH-BR-186 `ReplaceOptions` copy names `cold` (H9); BEH-BR-187 and BEH-BR-192 the lost reconcile parent record's log is the fourth `correlationId` exception (C4); BEH-BR-188 step 4b's "able to start" decided by the cell of BEH-BR-071 or BEH-BR-072 (C9), `select` receives `form` (G3) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.14 (2026-11-10): BEH-BR-190 a refused `whenAvailable` re-run is a refused background restart among the cascade roots (C11) (CCR-BR-036)
 - 0.13 (2026-11-10): BEH-BR-186 `shutdown`'s union includes `WouldDeadlock` (H2); BEH-BR-188 `shutdown` makes its `WouldDeadlock` check before step 6, writing no record and joining nothing, Settled note (H1); BEH-BR-190 a refused background restart as a cascade root (C3), and causation of a child's resumed stop and `intent-ended` record on a sub-scope close or unmount (C12); BEH-BR-187 and BEH-BR-192 the `HookDecisionRecord.correlationId` is the third exception (C5) (CCR-BR-035)
@@ -570,6 +573,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.18 (2026-11-11): BEH-BR-199 `unmount-requested` each time an unmount begins or takes over a child's removal, never for a refused or joining unmount (C5); the `lease-revoked` no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked (C4); BEH-BR-199 `handoff` also once per handoff skipped or abandoned by a `cold: true` call (CL5); BEH-BR-208 `shutdown`'s own `requested` record lost in the close flush sets `CloseTail.auditDegraded`, the error log alone covering any other never-numbered `requested` record (CL1) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.17 (2026-11-11): BEH-BR-205 a terminal, `rejected` or system record still unwritten when the close flush ends sets the latch whether numbered or not; BEH-BR-208 the close-flush loss of such a record shown by `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06); BEH-BR-195 `AuditRecord.cold`, on the records of a call that passes `cold: true` and on the `handoff` record of the skip it causes (core 34, BEH-BR-350, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.16 (2026-11-11): BEH-BR-199 the `lease-revoked` paths name the refused background restart and a child's sub-scope close or unmount, which end an intent only for a stop parked outside the parent's stop (H1, CL3) (SPEC-AUDIT-05); BEH-BR-205 during shutdown, after the final snapshot, the latch is set without a snapshot or event and reported by `Host.controls().closed` (C3); BEH-BR-208 a close-flush loss signalled by `CloseTail`, never-numbered records by the log only (C5) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -606,6 +610,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/25-operation-gate.md`
 
+- 0.4 (2026-10-03): BEH-BR-219 `configChange: ConfigChange` with optional `fingerprints` from the consumer's `ConfigFingerprinter`, equal to the records'; a fingerprint is not a configuration value; Settled (3) (CCR-BR-014)
 - 0.3 (2026-10-02): An approval is never consumed without a `requested` record; interruption outcomes aligned with BEH-BR-188; that rule placed after the refusal rules; `intent-ended` is not gated (CCR-BR-008)
 - 0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)
@@ -713,6 +718,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.27 (2026-11-11): REQ-BR-005, 048, 085, 088, 089 rows follow checks 5, 48, 85, 88 and 89; RSK-BR-009, 011, 023, 034, 044, 053 rows cite the controls gxp/03 now names (R1, CL3, CL4); second pass (cleanest design): REQ-BR-085 and REQ-BR-089 name the system acknowledgement and its `leak-acknowledged` record, RSK-BR-009 row adds BEH-BR-155 and BEH-BR-199 (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.26 (2026-11-11): RSK-BR-053 row title restated: offline boot drops plugins the resolver cannot supply or a stale revocation set refuses (SPEC-AUDIT-08 H2, F2) (federation CCR-FD-011)
 - 0.25 (2026-11-11): REQ-BR-088 a superseding `restart` or `reconfigure` keeps the value unless it passes `cold: true`; REQ-BR-103 the `cold` mismatch `Conflict` carries `reason` "cold-mismatch" and `inspect().pending.cold` (C6, CL1); REQ-BR-089 shutdown counts as the parent's stop having begun, the take-over of any outside stop waits for the owning operation's build, `unmount` refuses on `CurrentTransition`, cleanup failure and `HostClosed` (H1, C2, C3, CL5, CL11); §7 RSK-BR-011 row adds BEH-BR-121, BEH-BR-126 and REQ-BR-089, RSK-BR-035 row adds BEH-BR-318, BEH-BR-319 and REQ-BR-083 (CL6) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.24 (2026-11-11): REQ-BR-089 the lease check covers the child's removal set, `unmount` from such a lease holder always fails `WouldDeadlock` and writes no record, otherwise waits under the limits of the removal it joins or begins, `unmount-requested` only when it begins or takes over a removal, "begun" from the revision the parent becomes `stopping`, an outside stop taken over draining or parked (H1, C1, C2, C3, C4, C5); INV-BR-017 row cites BEH-BR-121 and BEH-BR-126, INV-BR-023 row BEH-BR-205 (CL11); REQ-BR-057 the close-flush latch and BEH-BR-205 (CL10); REQ-BR-083 `cold` compared (C8); REQ-BR-103 the `cold` join and supersede outcomes, BEH-BR-351 (C7); RSK-BR-044 row cites the `Host.remove` path (BEH-BR-041, BEH-BR-188) and INV-BR-050 in place of the reconcile diff (CL12) (SPEC-AUDIT-07) (CCR-BR-039)

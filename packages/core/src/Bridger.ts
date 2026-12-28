@@ -7,6 +7,7 @@ import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite } from "./internal/duration.js"
+import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Lifecycle.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
 
@@ -42,6 +43,8 @@ export interface BridgerOptions<EBase = never> {
   readonly attribution?: AttributionPolicy
   /** How long a change waits for the audit sink to take the record of its request before it is refused. Default 10 seconds. */
   readonly auditTimeout?: Duration.Input
+  /** How long the operation gate may take to decide; after that it has refused. Default 60 seconds. */
+  readonly gateTimeout?: Duration.Input | "forever"
   /** Rewrites every text that a plugin's own failure puts into an audit record, which may quote a secret. Default: as it is. */
   readonly auditMessage?: (message: string) => string
   /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
@@ -60,6 +63,7 @@ const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" 
   drainTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   shutdownTimeout: [isPositiveFinite, "a positive finite duration"],
   auditTimeout: [isPositiveFinite, "a positive finite duration"],
+  gateTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   staleFailureLimit: [isCount, "a positive integer"],
   eventBuffer: [isCount, "a positive integer"],
   stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
@@ -80,9 +84,9 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
-  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink)
+  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
-  const auditTimeout = Duration.fromInputUnsafe(options.auditTimeout ?? "10 seconds")
+  const auditTimeout = Duration.fromInputUnsafe(options.auditTimeout ?? "10 seconds"), gateTimeout = options.gateTimeout === "forever" ? "forever" : Duration.fromInputUnsafe(options.gateTimeout ?? "60 seconds")
   // Added before all else, so they run last: once the plugins have stopped and the base is released, the sink gets what is left.
   const closed = yield* Deferred.make<CloseTail>()
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, { auditDegraded: audit?.degraded !== undefined, lastNumbered: audit?.lastNumbered ?? 0, lastWritten: audit?.lastWritten ?? 0 }))
@@ -92,7 +96,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
@@ -103,6 +107,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     nextId: next,
     attribution: options.attribution ?? {},
     audit,
+    gate: Option.getOrUndefined(gate),
     auditMessage: options.auditMessage ?? ((message) => message),
     onClose: options.onClose ?? (() => Effect.void),
     staleFailureLimit,

@@ -14,8 +14,13 @@ export class ReasonRequired extends Schema.TaggedError<ReasonRequired>()("Reason
  * acknowledged that yet (`HostSnapshot.auditDegraded`). Nothing changed. Only with an audit sink.
  */
 export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("AuditUnavailable", { operation: Mutation, message: Schema.String }) {}
-/** Of every call that changes something, except that a missing record does not keep a host from closing. */
-export type Refusal = Unattributed | ReasonRequired | AuditUnavailable
+/**
+ * The operation gate refused, for `reason`. The host's own reasons: "gate-timeout"; "gate-defect" (the gate failed, see the
+ * log); "definition-changed" (what was approved for one definition of the plugin met another). Nothing changed.
+ */
+export class OperationRejected extends Schema.TaggedError<OperationRejected>()("OperationRejected", { operation: Mutation, target: Schema.optionalKey(PluginId), reason: Schema.String }) {}
+/** Of every call that changes something, except that neither a missing record nor a gate keeps a host from closing. */
+export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 
 /** The definition breaks a rule of BEH-BR-003; `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}
