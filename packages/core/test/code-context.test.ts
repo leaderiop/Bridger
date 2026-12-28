@@ -80,8 +80,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     {
       "background, from a build": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
       "background, from a build: finalizer": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a call": "outside seen, owner p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a call: finalizer": "outside seen, owner p, step -, held -, actor unattributed, labels -, part of -",
+      "background, from a call": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
+      "background, from a call: finalizer": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
       "build": "outside -, owner p, step p, held -, actor unattributed, labels -, part of install",
       "config, for a build": "outside -, owner p, step p, held -, actor unattributed, labels -, part of install",
       "config, for reconfigure": "outside -, owner -, step p, held -, actor unattributed, labels -, part of -",
@@ -95,7 +95,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       "waterfall": "outside -, owner p, step -, held holder+p, actor unattributed, labels shared, part of request",
       "waterfall: final": "outside seen, owner -, step -, held holder+p, actor u-1, labels private+shared, part of request",
       "whenAvailable, from a build": "outside -, owner p, step -, held b, actor unattributed, labels -, part of -",
-      "whenAvailable, from a call": "outside seen, owner p, step -, held b, actor unattributed, labels -, part of -",
+      "whenAvailable, from a call": "outside -, owner p, step -, held b, actor unattributed, labels -, part of -",
     }
   `)
 }))

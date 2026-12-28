@@ -19,7 +19,7 @@ const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 
 export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, leases: Leases, changes: Stream.Stream<unknown>, children: Pick<Plugin.RuntimeShape, "install" | "unmount">, { def } = registration): Plugin.RuntimeShape => {
   /** Runs `work` until it ends, or this scope or the activation does. */
-  const beside = <E, R>(work: Effect.Effect<void, E, R>) => Effect.gen(function* () {
+  const beside = <E>(work: Effect.Effect<void, E>) => Effect.gen(function* () {
     const fiber = yield* Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
     // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
     yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Fiber.interrupt(fiber)), { startImmediately: true })
