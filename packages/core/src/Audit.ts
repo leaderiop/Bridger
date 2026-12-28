@@ -11,6 +11,13 @@ const Described = Schema.Struct({ state: PluginState, ...Version, revision: Sche
 export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended"])
 export type SystemTransition = typeof SystemTransition.Type
 
+/** Which fields of the configuration a change concerns, as "db.pool.max", and what a `ConfigFingerprinter` gave for some of them. Never a value. */
+export const ConfigChange = Schema.Struct({
+  paths: Schema.Array(Schema.String),
+  /** In the order of `paths`. */
+  fingerprints: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String })))
+})
+export type ConfigChange = typeof ConfigChange.Type
 /**
  * One fact about one change. A call writes "requested" before it changes anything and exactly one of "completed", "failed",
  * "superseded" and "joined" after; one that the gate refused writes "rejected" and nothing else. What follows is "system". A field that does not apply is absent.
@@ -42,8 +49,7 @@ export const AuditRecord = Schema.Struct({
   /** Absent when the plugin was not installed. */
   before: Schema.optionalKey(Described),
   after: Schema.optionalKey(Described),
-  /** Which fields of the configuration the change concerns, as "db.pool.max". Never a value. */
-  configChange: Schema.optionalKey(Schema.Struct({ paths: Schema.Array(Schema.String) })),
+  configChange: Schema.optionalKey(ConfigChange),
   /** On "requested" and "rejected" for a plugin: what the call would install, or acts on. Empty when that declares neither. */
   definition: Schema.optionalKey(Schema.Struct(Version)),
   error: Schema.optionalKey(Schema.Struct({ _tag: Schema.String, message: Schema.String })),

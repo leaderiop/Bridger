@@ -6,9 +6,10 @@ import { Mutation } from "./Snapshot.js"
 export const HostControlsData = Schema.Struct({
   hostId: Schema.String,
   /** The ports that were there when the host was made. */
-  wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean }),
+  wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean, fingerprinter: Schema.Boolean }),
   attribution: Schema.Struct({ require: Schema.Boolean, requireReason: Schema.Array(Mutation) }),
   auditTimeout: Schema.DurationFromMillis,
+  fingerprintTimeout: Schema.DurationFromMillis,
   gateTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
   /** The effective limit of one build, defaults applied. */
   buildTimeout: Schema.DurationFromMillis,

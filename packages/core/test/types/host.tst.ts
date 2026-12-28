@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, type Refusal, type ActivationFailed, type AuditUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -55,7 +55,7 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(handle.restart()).e).type.toBe<Stop>()
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
   expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError | ReplaceRolledBack>()
-  expect(effectOf(host.reconfigure("a", { port: 1 })).e).type.toBe<Stop | ConfigInvalid>()
+  expect(effectOf(host.reconfigure("a", { port: 1 })).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
   expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | WouldDeadlock | HostClosed>()
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
   expect(effectOf(host.abort("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | HostClosed>()

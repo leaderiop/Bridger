@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.23                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -43,10 +43,11 @@ BEH-BR-185–192 and uses all eight.
 > makes a deployment compliant with any regulation; core provides hooks that
 > *support* the consumer's controls.
 
-Source: `packages/core/src/Attribution.ts` and `packages/core/src/Host.ts`,
+Source: `packages/core/src/Attribution.ts`, `packages/core/src/ConfigFingerprinter.ts`
+(step 4a) and `packages/core/src/Host.ts`,
 which implement BEH-BR-185 (without `annotations` and `Actor.narrow`), 186,
-187, 189, 190 and 191 for the operations that exist, and steps 1 to 4 and
-5 to 8 of BEH-BR-188. Without a sink the actor and the reason
+187, 189, 190 and 191 for the operations that exist, and BEH-BR-188
+without step 4b. Without a sink the actor and the reason
 are checked and go nowhere. The record
 written for each step is in [23 — Audit Sink and Record](./23-audit-sink-and-record.md),
 time and identifiers in [24 — Time, Identifiers and Sequence](./24-time-ids-and-sequence.md),
@@ -614,7 +615,7 @@ class ConfigFingerprinter extends Context.Service<ConfigFingerprinter, {
   readonly select: (q: FingerprintQuery & {
       readonly paths: ReadonlyArray<string>
       readonly form: "raw" | "decoded"                       // the form fingerprint will receive (CCR-BR-037)
-    }) => Effect.Effect<ReadonlyArray<string>>
+    }) => Effect.Effect<ReadonlyArray<string>, ConfigFingerprintFailed>
   readonly fingerprint: (q: FingerprintQuery & {
       readonly form: "raw" | "decoded"
       readonly entries: ReadonlyArray<{ readonly path: string; readonly value: unknown }>
@@ -712,11 +713,41 @@ REQUIREMENT: When `select` or `fingerprint` fails or dies, when
 REQUIREMENT: Core MUST write the message of `ConfigFingerprintUnavailable`
              itself, as "configuration fingerprints unavailable: <why>",
              where <why> is "selection outside the changed paths",
-             "malformed answer", "timeout", the `_tag` of the port's error,
-             or "defect". It MUST NOT include the port's own text, which
+             "ambiguous paths", "malformed answer", "timeout",
+             "definition changed", "ConfigFingerprintFailed" when the port
+             failed with that error, or "defect" for any other failure,
+             whose `_tag` is as much the port's own text as its message
+             (CCR-BR-059). It MUST NOT include the port's own text, which
              could quote a value. Core MUST log the failure at error level
              naming the operation and the target (`<operation> <id>@<realm>`)
              and MUST NOT log a value.
+```
+
+```
+REQUIREMENT: A field whose name contains a dot can have the path of a nested
+             one ("a.b"). When `select` chooses a path that stands for more
+             than one changed field, step 4a MUST fail with "ambiguous
+             paths", as a fingerprint could stand for either
+             (CCR-BR-059).
+```
+
+```
+REQUIREMENT: When a `reconfigure` with fingerprints finds, at step 7,
+             another definition installed than the one its value was
+             decoded for, it MUST change nothing and fail with
+             `ConfigFingerprintUnavailable`, "definition changed" — or with
+             `OperationRejected`, "definition-changed", when a gate approved
+             it (25 — Operation Gate, BEH-BR-218): decoded anew, the value
+             may be another than the fingerprints stand for (CCR-BR-059).
+```
+
+```
+REQUIREMENT: Core MUST store a copy of the override value a call supplies,
+             made at the call, and hand the port a copy of each selected
+             value, so that neither the caller nor the port can change what
+             was approved and recorded. Plain objects and arrays are copied
+             in depth; an instance of a class is shared, and changing one
+             after the call is outside this rule (CCR-BR-059).
 ```
 
 ```

@@ -72,12 +72,12 @@ export const changedFields = (before: unknown, after: unknown): ReadonlyArray<st
   return fields.length > 0 ? fields : undefined
 }
 
-/** Every field that differs, as "db.pool.max": what a record says of a change instead of the values. */
-export const changedPaths = (before: unknown, after: unknown, at = ""): ReadonlyArray<string> => {
+/** Every field that differs, as "db.pool.max", and what it becomes. */
+export const changesBetween = (before: unknown, after: unknown, at = ""): ReadonlyArray<{ readonly path: string; readonly value: unknown }> => {
   if (Equal.equals(before, after)) return []
   const hasFields = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && (at === "" || Array.isArray(x) || Object.getPrototypeOf(x) === Object.prototype)
-  const paths = hasFields(before) && hasFields(after) ? [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((name) => changedPaths(before[name], after[name], at === "" ? name : `${at}.${name}`)) : []
-  return paths.length > 0 || at === "" ? paths : [at]
+  const changes = hasFields(before) && hasFields(after) ? [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((name) => changesBetween(before[name], after[name], at === "" ? name : `${at}.${name}`)) : []
+  return changes.length > 0 || at === "" ? changes : [{ path: at, value: after }]
 }
 
 /** The failure of a cleanup, after what made the host close the activation, if anything had failed before. */

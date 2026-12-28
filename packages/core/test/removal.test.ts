@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { AuditWriteFailed, Bridger, DrainTimeout, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told } from "./support.js"
+import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told } from "./support.js"
 
 // ---- removal (behaviour 06)
 it.effect("BEH-BR-041, 043, 044: dependents close first and may use their providers meanwhile; they stay installed and start again with a new provider", () => Effect.gen(function* () {
@@ -662,7 +662,10 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     // Every third has a gate that takes its time, refuses, fails or never answers.
     const { asked, guarded } = gate(({ operation }) => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => [
       () => Effect.fail(new OperationRejected({ operation, reason: "no" })), () => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.void)))
-    const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000, auditTimeout: "1 minute", gateTimeout: 500, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), kept = seed % 2 === 0 ? wired(made) : made, { close, host } = yield* seed % 3 === 0 ? guarded(kept) : kept
+    const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000, auditTimeout: "1 minute", gateTimeout: 500, fingerprintTimeout: 500, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), kept = seed % 2 === 0 ? wired(made) : made, asking = seed % 3 === 0 ? guarded(kept) : kept
+    // Every fifth has a fingerprinter that takes its time, fails or never answers.
+    const { stamped } = fingerprints(({ entries }) => Effect.andThen(pause, Effect.suspend(() => [() => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.succeed(entries.map(({ path, value }) => ({ path, fingerprint: stamp(value) }))))))
+    const { close, host } = yield* seed % 5 === 0 ? stamped(asking) : asking
     const use = (n: number) => host.use(keys[n]!, () => Effect.acquireUseRelease(
       Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} leased while closed`); users[n]!++ }), () => Effect.andThen(pause, Effect.sleep(pick(300))), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- }))
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
@@ -709,6 +712,9 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         // What follows from something names it, and it comes first.
         if (x.phase === "system" && (x.causationId === undefined ? x.operation !== "runtime-failure" && x.operation !== "health-degraded" : known.get(x.causationId) !== x.correlationId)) wrong.push(`${x.auditSeq}: ${told(x)} without its cause`)
         known.set(x.recordId, x.correlationId)
+        // Fingerprints only with a fingerprinter, and only of the fields named beside them.
+        const change = x.configChange
+        if (change?.fingerprints ? seed % 5 !== 0 || change.fingerprints.some(({ path }) => !change.paths.includes(path)) : false) wrong.push(`${x.auditSeq}: ${told(x)} has fingerprints of something else`)
         // The records alone tell what runs. A stop may lack its start: of a build that nobody wanted any more when it was done.
         if (x.operation === "system-start" || x.operation === "system-stop") {
           if (x.operation === "system-start" && open[x.target!.id] === "active") wrong.push(`${x.auditSeq}: ${told(x)} out of turn`)

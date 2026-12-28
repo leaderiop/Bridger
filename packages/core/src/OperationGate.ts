@@ -1,7 +1,9 @@
 // The port that may refuse a change before it happens (references/core behaviour 25).
-import { Context, Duration, Effect, Exit, Fiber, Option } from "effect"
+import { Context, Effect, Exit, Option, type Duration } from "effect"
 import type { Actor } from "./Attribution.js"
+import type { ConfigChange } from "./Audit.js"
 import { OperationRejected } from "./Errors.js"
+import { detached } from "./internal/detached.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
 /** What a gate is asked about, in the words of the audit record that follows. It holds no configuration value. */
@@ -14,8 +16,8 @@ export interface OperationRequest {
   readonly correlationId: string
   /** With a `target`: what `install` and `replace` bring, for any other operation what is installed. Empty when that declares neither. */
   readonly definition?: { readonly version?: string; readonly digest?: string }
-  /** The fields of the configuration that would change, as "db.pool.max". */
-  readonly configChange?: { readonly paths: ReadonlyArray<string> }
+  /** The fields of the configuration that would change, with the fingerprints that a `ConfigFingerprinter` gave. */
+  readonly configChange?: ConfigChange
   /** The host asks for this one, to take back a change that it asked about before: the fallback of a `replace` that failed. */
   readonly undo?: true
 }
@@ -34,17 +36,15 @@ export class OperationGate extends Context.Service<OperationGate, { readonly aut
 
 /**
  * Asks once; yields why not, or nothing for an approval. `waits` surrounds the wait, in which the caller can be interrupted;
- * `closing` ends it. Neither waits for a gate that does not let itself be interrupted.
+ * `closing` ends it.
  */
 export const ask = (gate: OperationGate["Service"], request: OperationRequest, { closing, timeout, waits }: {
   readonly closing: Effect.Effect<void>
   readonly timeout: Duration.Duration | "forever"
   readonly waits: <A>(wait: Effect.Effect<A>) => Effect.Effect<A>
 }): Effect.Effect<string | undefined> => Effect.gen(function* () {
-  const deciding = yield* Effect.forkDetach(Effect.suspend(() => gate.authorize(request)))
-  const decided = Effect.raceFirst(Fiber.await(deciding), Effect.as(closing, "host-closed"))
+  const decided = Effect.raceFirst(detached(() => gate.authorize(request)), Effect.as(closing, "host-closed"))
   const answer = yield* Effect.exit(waits(timeout === "forever" ? decided : Effect.timeoutOrElse(decided, { duration: timeout, orElse: () => Effect.succeed("gate-timeout") })))
-  deciding.interruptUnsafe()
   if (Exit.isFailure(answer)) return "caller-interrupted"
   if (typeof answer.value === "string") return answer.value
   if (Exit.isSuccess(answer.value)) return undefined
