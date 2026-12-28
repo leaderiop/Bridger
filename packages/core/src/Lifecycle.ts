@@ -1,9 +1,9 @@
 // The two steps that run plugin code: building an activation and closing it (references/core behaviours 05 and 06).
-import { Cause, Config, Context, Duration, Effect, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
+import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
 import { closedContext } from "./internal/closedContext.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { REALM, type Activation, type Leak, type Registration } from "./Resolver.js"
+import { REALM, type Activation, type Leak, type Override, type Registration } from "./Resolver.js"
 import type { Failure, PluginId } from "./Snapshot.js"
 
 /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
@@ -41,7 +41,7 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
 })
 
 /** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
-const readConfig = ({ def, override }: Registration, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
+const readConfig = ({ def, override }: Pick<Registration, "def" | "override">, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
   const { config, id } = def
   if (config === undefined) return Effect.void
   const read: Effect.Effect<unknown, unknown> = Effect.suspend(() => override === undefined && typeof source !== "function"
@@ -55,6 +55,18 @@ const readConfig = ({ def, override }: Registration, source: ConfigSource, limit
         : "the source failed")
     }),
     Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.fail(`the source did not answer in ${Duration.toMillis(limit)} ms`) }))
+}
+
+/** What `reconfigure` checks before it touches anything: the configuration that the next activation would get. */
+export const tryConfig = (def: Plugin.Any, override: Override | undefined, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration }): Effect.Effect<Exit.Exit<unknown, string>> =>
+  readConfig({ def, ...(override && { override }) }, options.config, options.buildTimeout).pipe(asStepOf(def.id), Effect.exit)
+/** The top-level fields that differ; `undefined` when they do not account for the difference (BEH-BR-102). */
+export const changedFields = (before: unknown, after: unknown): ReadonlyArray<string> | undefined => {
+  if (Equal.equals(before, after)) return []
+  if (typeof before !== "object" || typeof after !== "object" || !before || !after) return undefined
+  const a = before as Record<string, unknown>, b = after as Record<string, unknown>
+  const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((name) => !Equal.equals(a[name], b[name]))
+  return fields.length > 0 ? fields : undefined
 }
 
 /** The failure of a cleanup, after what made the host close the activation, if anything had failed before. */
@@ -84,7 +96,7 @@ export const build = (
     captured.set(key.key, provider.service)
   }
   const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
-  const current = yield* SubscriptionRef.make(config)
+  const current = running.config = yield* SubscriptionRef.make(config)
   captured.set(Plugin.Runtime.key, {})
   captured.set(Plugin.Config().key, { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) } satisfies Plugin.ConfigShape<unknown>)
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).

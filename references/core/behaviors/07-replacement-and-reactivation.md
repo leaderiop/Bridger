@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-07                                               |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)<br>0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)<br>0.12 (2026-11-22): BEH-BR-055 `CleanupError.causes` (improvement report 03, R2)<br>0.11 (2026-11-21): BEH-BR-049 `ReplaceOptions.onFailure` and `ReplaceRolledBack` (improvement report 01, L4, R4)<br>0.10 (2026-11-11): BEH-BR-050 a child's sub-scope close or unmount ends a parked `replace`'s intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.9 (2026-11-11): BEH-BR-050 a parked `replace`'s intent is also ended by a child's sub-scope close or unmount of a stop parked outside its parent's stop (CL2); BEH-BR-055 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05); BEH-BR-049 `ReplaceOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-049 `replace` completes on entering `dormant` or `disabled` ("refused-digest") as BEH-BR-068 states; BEH-BR-054, BEH-BR-056, BEH-BR-058 and BEH-BR-062 by-state lists gain `dormant`, phase "load" and the "refused-digest" landings and cases (C1); BEH-BR-060 `disable` split by reason: on "refused-digest" it proceeds without a stop and clears the reason, recorded as a change (C2) (CCR-BR-035)<br>0.7 (2026-11-10): BEH-BR-052, BEH-BR-057 and BEH-BR-062 name the two other landings of a reactivating operation: `dormant` for a lazy registration not yet loaded (BEH-BR-247), and `disabled` ("refused-digest") for a start refused after step 4b (C3) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
+> | Change History | 0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)<br>0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)<br>0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)<br>0.12 (2026-11-22): BEH-BR-055 `CleanupError.causes` (improvement report 03, R2)<br>0.11 (2026-11-21): BEH-BR-049 `ReplaceOptions.onFailure` and `ReplaceRolledBack` (improvement report 01, L4, R4)<br>0.10 (2026-11-11): BEH-BR-050 a child's sub-scope close or unmount ends a parked `replace`'s intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.9 (2026-11-11): BEH-BR-050 a parked `replace`'s intent is also ended by a child's sub-scope close or unmount of a stop parked outside its parent's stop (CL2); BEH-BR-055 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05); BEH-BR-049 `ReplaceOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-049 `replace` completes on entering `dormant` or `disabled` ("refused-digest") as BEH-BR-068 states; BEH-BR-054, BEH-BR-056, BEH-BR-058 and BEH-BR-062 by-state lists gain `dormant`, phase "load" and the "refused-digest" landings and cases (C1); BEH-BR-060 `disable` split by reason: on "refused-digest" it proceeds without a stop and clears the reason, recorded as a change (C2) (CCR-BR-035)<br>0.7 (2026-11-10): BEH-BR-052, BEH-BR-057 and BEH-BR-062 name the two other landings of a reactivating operation: `dormant` for a lazy registration not yet loaded (BEH-BR-247), and `disabled` ("refused-digest") for a start refused after step 4b (C3) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
 
 ---
 
@@ -31,7 +31,8 @@ which this file follows. This file owns BEH-BR-049–064; it uses 049–062, and
 Source: `packages/core/src/Host.ts` implements `replace`, `restart`,
 `disable`, `enable` and `retry`, and `restart` on a handle; `packages/core/src/Resolver.ts`
 holds the checks and the reservations of BEH-BR-050. Not implemented:
-`reconfigure`, the options `onFailure`, `cold` and `realm`, lazy definitions,
+the options `cold` (it arrives with the handoffs of 34, without which it
+would do nothing) and `realm`, lazy definitions,
 the `RefusalList`, and what concerns attribution, the gate and the audit trail.
 
 Every operation in this file is a mutating operation. Each is attributed,
@@ -50,12 +51,12 @@ rules are not repeated here.
 // illustrative — not type-checked
 replace<R extends Keys, P extends Keys, E, C>(plugin: Plugin<R, P, E, C>, options?: ReplaceOptions):
   Effect.Effect<void,
-    | ReplaceError | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+    | ReplaceError | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 // and, as in 02 — Host Construction (BEH-BR-013), the non-generic overload:
 replace(plugin: Plugin.Any | LazyPluginDefinition, options?: ReplaceOptions):
   Effect.Effect<void,
-    | ReplaceError | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+    | ReplaceError | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 
 interface ReplaceOptions extends RemoveOptions {
@@ -100,11 +101,34 @@ REQUIREMENT: With `onFailure: { rollback }`, `replace` MUST, once the swap
              correlation, with its `requested` record's `undoes` naming the
              forward `replace`'s `requested` record (32, BEH-BR-325), and
              MUST wait for that activation's first outcome. It MUST then fail
-             with `ReplaceRolledBack { id, phase, message, rollback,
+             with `ReplaceRolledBack { id, realm, phase, message, rollback,
              rollbackMessage? }`, `rollback` "restored" when the previous
              definition is not `failed`, otherwise "failed", leaving the plugin
              `failed`. It MUST NOT roll back a second time. Dependents restart
              by the normal rule (report 01, L4, R4).
+```
+
+```
+REQUIREMENT: Once the forward `replace` has recorded its intent, the wait and
+             the rollback MUST run in the host's own fibers: interrupting
+             the caller ends only its wait (BEH-BR-067). A rollback MUST be
+             made only while the plugin is still `failed` with the
+             definition the call put in place. When another call has given
+             the plugin another definition or removed it before the
+             outcome, the call MUST complete successfully; when another
+             call has moved it since the failure, the rollback MUST leave it
+             alone and the call MUST fail with `ReplaceRolledBack`,
+             `rollback` "failed". A new activation that ends `failed` with
+             phase "cleanup" MUST NOT be rolled back over what it leaked
+             (BEH-BR-071): `rollback` is "failed" as well. A call overtaken
+             by shutdown MUST fail with `HostClosed` (CCR-BR-052).
+```
+
+```
+REQUIREMENT: A `replace` with `onFailure: { rollback }` called from a fiber
+             that runs a plugin's build or finalizer MUST fail with
+             `WouldDeadlock` naming that plugin: the new build may need the
+             build slot that the caller holds (CCR-BR-052).
 ```
 
 ```
@@ -174,6 +198,16 @@ REQUIREMENT: From the moment a replace is accepted until it completes or
              `enable` or `replace` that would conflict with either fails its
              own checks. A parked `replace` (BEH-BR-074) MUST keep its
              reservations while it is parked.
+```
+
+```
+REQUIREMENT: The definition of `onFailure: { rollback }` MUST be checked like
+             the new one, before anything is stopped, and MUST have the
+             plugin's ID: otherwise the call fails with `ReplaceError`,
+             `cause` `InvalidDefinition` for the ID. Its provider slots and
+             dependency edges MUST be reserved until the call completes, so
+             that no `install` during the new build can make the rollback
+             impossible (CCR-BR-052).
 ```
 
 ```
@@ -279,7 +313,10 @@ version and digest, so an operator sees which definition failed.
 ```
 REQUIREMENT: `replace` MUST drop the plugin's configuration override; the
              new definition's first activation MUST read the configuration
-             source (11 — Configuration).
+             source (11 — Configuration). A rollback (BEH-BR-049) MUST bring
+             the dropped override back when its definition is the very one
+             the forward `replace` took out, and MUST read the source
+             otherwise (CCR-BR-052).
 ```
 
 ```
@@ -312,7 +349,9 @@ REQUIREMENT: `replace` MUST, by state:
 
 The override is dropped because the new definition may declare a different
 schema: an old override decoded against it would fail, or decode into
-something nobody intended. A disabled plugin stays disabled because disabling
+something nobody intended. That reason does not hold for a rollback to the
+definition the override belonged to, which without it would come back as
+something else than what ran before. A disabled plugin stays disabled because disabling
 was a decision about the plugin, not about one version of its code.
 
 ## BEH-BR-055: A stop that fails its cleanup ends in failed(cleanup) and reports CleanupError

@@ -1,12 +1,12 @@
 // The host: the only place that changes a plugin's state (references/core behaviours 03 to 06 and 08, 13 for events and `inspect`, and 12 for the close of its scope).
-import { Clock, Deferred, Duration, Effect, Exit, HashSet, Option, PubSub, Scope, Semaphore, Stream, SubscriptionRef, type Context } from "effect"
-import { ActivationFailed, CleanupError, Conflict, DrainTimeout, HostClosed, IdleTimeout, PluginRemoved, ReplaceError, Superseded, UnknownPlugin, WaitTimeout, WouldDeadlock, type InstallError, type LeaseRevoked, type LeaseTimeout, type OperationError, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
+import { Clock, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, Option, PubSub, Scope, Semaphore, Stream, SubscriptionRef, type Context } from "effect"
+import { ActivationFailed, CleanupError, ConfigInvalid, Conflict, DrainTimeout, HostClosed, IdleTimeout, InvalidDefinition, PluginRemoved, ReplaceError, ReplaceRolledBack, Superseded, UnknownPlugin, WaitTimeout, WouldDeadlock, type InstallError, type LeaseRevoked, type LeaseTimeout, type OperationError, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import type { HostControls } from "./Controls.js"
 import type { HostEvent } from "./Events.js"
 import { HeldPlugins, makeLeases, noLeases, revoke, type Leases, type UseOptions } from "./Lease.js"
-import { build, close, closeAgain, CurrentTransition, keeping, leaked, type ConfigSource } from "./Lifecycle.js"
+import { build, changedFields, close, closeAgain, CurrentTransition, keeping, leaked, tryConfig, type ConfigSource } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
-import { checkAgain, checkInstall, incoming, missing, nameOf, REALM, resolve, type Activation, type Drive, type Flight, type Leak, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
+import { checkAgain, checkInstall, incoming, missing, nameOf, REALM, resolve, type Activation, type Change, type Drive, type Flight, type Leak, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
 import type { Failure, HostSnapshot, Operation, PluginId, PluginInspection, PluginRef, PluginSnapshot, PluginState, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
 export interface InstallOptions {
@@ -21,6 +21,15 @@ export interface RemoveOptions {
   readonly drain?: Duration.Input | "forever"
   /** After `drain`, interrupt whoever still holds a lease instead of failing. What they did outside the program is not undone. */
   readonly force?: boolean
+}
+
+export interface ReplaceOptions extends RemoveOptions {
+  /**
+   * What happens when the new definition fails to start. "stay-failed", the default: the plugin stays `failed`. `rollback`:
+   * the call waits for the new build, and if that fails puts this definition in its place, once. That is a second
+   * replacement, not an undo: its build runs its effects again.
+   */
+  readonly onFailure?: "stay-failed" | { readonly rollback: Plugin.Any }
 }
 
 /** Bound to one installation: it never speaks for a later plugin with the same id. */
@@ -53,9 +62,19 @@ export interface Host {
   /**
    * Stops the plugin with this id as `remove` does, puts the new definition in its place and lets it start; it does not wait
    * for the new build. The definition is checked before anything stops. Should it fail to build, the plugin is `failed`: the
-   * old one does not come back by itself. Drops the plugin's `config`. A disabled plugin stays disabled.
+   * old one does not come back by itself, unless `onFailure` names it: then the call waits for the build, and fails with
+   * `ReplaceRolledBack` after a failed one. Drops the plugin's `config`, which only a rollback to the very definition that
+   * had it brings back. A disabled plugin stays disabled.
    */
-  readonly replace: (plugin: Plugin.Any, options?: RemoveOptions) => Effect.Effect<void, StopError | ReplaceError>
+  readonly replace: (plugin: Plugin.Any, options?: ReplaceOptions) => Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack>
+  /**
+   * Gives the plugin a `config` of its own, in the encoded form, or without one returns it to the host's source. It is
+   * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
+   * any other restarts it, under the host's `drainTimeout`. After a `DrainTimeout` the change waits with the plugin: a
+   * `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is disabled
+   * or waits gets the value when it next starts.
+   */
+  readonly reconfigure: (ref: PluginRef, config?: unknown) => Effect.Effect<void, StopError | ConfigInvalid>
   /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
   readonly restart: (ref: PluginRef, options?: RemoveOptions) => Effect.Effect<void, StopError>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
@@ -124,7 +143,9 @@ const declared = ({ requires, optional = [], provides }: Plugin.Any) =>
   ({ requires: requires.map((k) => k.key), optional: optional.map((k) => k.key), provides: provides.map((k) => k.key) })
 const activationOf = (status: Status) => "running" in status && status.running ? status.running.number : status.state === "starting" ? status.activation : undefined
 /** What each operation overtakes when it finds it in flight; one of its own kind it joins, and any other refuses it (BEH-BR-072). */
-const OVERTAKES: Record<Operation, ReadonlyArray<Operation>> = { remove: ["replace", "restart", "disable"], replace: ["replace", "restart"], disable: ["restart"], restart: [] }
+const OVERTAKES: Record<Operation, ReadonlyArray<Operation>> = { remove: ["replace", "restart", "reconfigure", "disable"], replace: ["replace", "restart", "reconfigure"], disable: ["restart", "reconfigure"], restart: [], reconfigure: [] }
+/** Either joins the other: both end in one fresh start. */
+const isRestart = (operation: string) => operation === "restart" || operation === "reconfigure"
 /** They start a plugin that holds nothing, and stop none. */
 type Start = "enable" | "retry"
 const isMoving = (x: { readonly state: PluginState; readonly parked?: boolean }) => x.state === "starting" || (x.state === "stopping" && x.parked !== true)
@@ -291,7 +312,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       else {
         // The stop was not the operation's own: only now does the operation meet the state it left, and reserved nothing before (BEH-BR-074).
         if (system && !leak) move(r, { state: "waiting" }, why)
-        const step = system && unfit(r, pending.def) || decide(r, pending.operation, pending.def, "system")
+        const step = system && unfit(r, pending) || decide(r, pending.operation, pending, "system")
         if (typeof step === "function") step()
         settle(pending, step === undefined || typeof step === "function" ? Exit.void : Exit.fail(step))
       }
@@ -397,10 +418,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   // ---- operations (behaviours 07 and 08)
   const conflict = (r: Registration, pending: Conflict["pending"]) => new Conflict({ ...nameOf(r), pending })
-  const unfit = (r: Registration, def: Plugin.Any | undefined) => {
-    const cause = def && checkAgain(registry, def, r.status.state === "disabled")
+  const unfit = (r: Registration, { def, fallback }: Change) => {
+    const check = (def: Plugin.Any | undefined) => def && checkAgain(registry, def, r.status.state === "disabled")
+    const cause = check(def) ?? (fallback && fallback.id !== r.def.id ? new InvalidDefinition({ id: fallback.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback))
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
+  const configure = (r: Registration, config: Change["config"]) => {
+    if (config?.override) r.override = config.override
+    else delete r.override
+  }
+  const isUnbuilt = (status: Status) => status.state === "waiting" || (status.state === "starting" && !status.running)
   /** To `starting` when all it requires is there, else to `waiting` (BEH-BR-057). */
   const land = (r: Registration, trigger: StateChange["trigger"]) => {
     // A build that failed and was discarded ends its start; what follows is another one.
@@ -409,22 +436,25 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     else if (r.status.state !== "starting") move(r, { state: "starting", activation: ++activations }, { trigger })
   }
   /** What an operation comes to once nothing of the plugin runs (BEH-BR-071): a refusal, a change to make, or nothing to do. */
-  const decide = (r: Registration, operation: Operation | Start, def: Plugin.Any | undefined, trigger: StateChange["trigger"]): Conflict | InstallError | (() => void) | undefined => {
+  const decide = (r: Registration, operation: Operation | Start, { config, def, fallback }: Change, trigger: StateChange["trigger"]): Conflict | InstallError | (() => void) | undefined => {
     const { status } = r, disabled = status.state === "disabled"
     if (operation === "remove") return () => forget(r)
     if (status.state === "failed" && status.failure.phase === "cleanup") return conflict(r, "cleanup-failure")
     if (operation === "disable") return disabled ? undefined : () => move(r, { state: "disabled" }, { trigger })
     if (operation === "enable") return disabled ? checkAgain(registry, r.def, false) ?? (() => land(r, trigger)) : undefined
-    if (operation === "restart" || operation === "retry") {
-      if (disabled) return conflict(r, "disabled")
+    if (operation !== "replace") {
+      if (disabled) return operation === "reconfigure" ? () => configure(r, config) : conflict(r, "disabled")
       if (operation === "retry" && status.state !== "failed") return undefined
       // Nothing was built yet: the start to come is already a fresh one.
-      return status.state === "waiting" || (status.state === "starting" && !status.running) ? undefined : () => land(r, trigger)
+      const start = isUnbuilt(status) ? undefined : () => land(r, trigger)
+      return config ? () => { configure(r, config); start?.() } : start
     }
     return () => {
+      if (fallback) r.fallback = { def: fallback, override: fallback === r.def ? r.override : undefined }
+      else delete r.fallback
       r.def = def!
       r.discardedFailures = 0
-      delete r.override
+      configure(r, config)
       if (!disabled) land(r, trigger)
     }
   }
@@ -447,19 +477,61 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
    * `find` is asked again after every wait: by then the plugin may be gone, or be another installation. `E` is what the
    * tables of behaviour 08 leave possible for the operation, which the compiler cannot read from them.
    */
-  const operate = <E extends OperationError>(operation: Operation | Start | "retryCleanup", find: () => Registration | undefined, asked: PluginId, { drain = options.drainTimeout, force = false }: RemoveOptions = {}, def?: Plugin.Any) => Effect.gen(function* () {
+  const operate = <E extends OperationError>(operation: Operation | Start | "retryCleanup", find: () => Registration | undefined, asked: PluginId, { drain = options.drainTimeout, force = false }: RemoveOptions = {}, change: Change = {}, by: "operator" | "system" = "operator") => Effect.gen(function* () {
+    const { config, def, fallback } = change
     const step = yield* CurrentTransition
     const held = Option.match(step, { onNone: () => HashSet.empty<PluginId>(), onSome: HashSet.make }).pipe(HashSet.union(yield* HeldPlugins))
     const waitsForCaller = (r: Registration): boolean => HashSet.has(held, nameOf(r)) || dependentsOf(r).some(({ d }) => waitsForCaller(d))
     const over = yield* Deferred.make<void, OperationError>()
+    let read: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined, turn: { readonly r: Registration; readonly done: Deferred.Deferred<void> } | undefined
+    /** Only under `lock`, or once this call has nothing left to decide: whoever waits for the turn comes after it. */
+    const endTurn = () => {
+      if (!turn) return
+      delete turn.r.configuring
+      Deferred.doneUnsafe(turn.done, Exit.void)
+      turn = undefined
+    }
     // Yields what is left to wait for once the operation is recorded: from there on it no longer depends on the caller.
     const attempt: Effect.Effect<void, OperationError> = Effect.flatten(locked(Effect.suspend((): Effect.Effect<Effect.Effect<void, OperationError>, OperationError> => {
+      endTurn()
       if (closing) return Effect.fail(new HostClosed())
       const r = find()
       if (r === undefined) return Effect.fail(new UnknownPlugin(asked))
-      const { pending, status } = r
-      const refused = unfit(r, def)
+      const { pending, status } = r, itself = Option.exists(step, (x) => Equal.equals(x, nameOf(r)))
+      if (r.configuring) return itself ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(Deferred.await(r.configuring), attempt))
+      const refused = unfit(r, change)
       if (refused) return Effect.fail(refused)
+      // It waits for a build, which may need the place that the build around this call takes.
+      if (fallback && Option.isSome(step)) return Effect.fail(new WouldDeadlock(step.value))
+      if (operation === "reconfigure" && config) {
+        if (read?.def !== r.def) {
+          const { def } = r
+          turn = { r, done: Deferred.makeUnsafe<void>() }
+          r.configuring = turn.done
+          return Effect.succeed(Effect.flatMap(tryConfig(def, config.override, options), (result) => { read = { def, result }; return attempt }))
+        }
+        const { result } = read
+        if (Exit.isFailure(result)) {
+          const message = Option.getOrThrow(Exit.findErrorOption(result))
+          drafts.push({ type: "config-rejected", ...about(r), message })
+          return Effect.andThen(publish, Effect.fail(new ConfigInvalid({ ...nameOf(r), message })))
+        }
+        // Nothing that a snapshot shows changes.
+        const quietly = decide(r, "reconfigure", change, by)
+        if (typeof quietly === "function" && (isUnbuilt(status) || status.state === "disabled")) return Effect.sync(() => { quietly(); return Effect.void })
+        if (status.state === "active") {
+          const current = status.running.config!, paths = changedFields(SubscriptionRef.getUnsafe(current), result.value)
+          if (paths?.every((name) => r.def.volatile?.includes(name))) return Effect.gen(function* () {
+            configure(r, config)
+            if (paths.length > 0) {
+              yield* SubscriptionRef.set(current, result.value)
+              drafts.push({ type: "config-updated", ...about(r), paths })
+              yield* publish
+            }
+            return Effect.void
+          })
+        }
+      }
       const stops = operation !== "enable" && operation !== "retry" && operation !== "retryCleanup"
       if (!stops) {
         if (pending) return Effect.fail(conflict(r, pending.operation))
@@ -475,24 +547,47 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         r.retrying = over
         return Effect.as(Effect.forkDetach(cleanAgain(r, status.leaks, over)), Deferred.await(over))
       }
-      const change = (write: () => void, then: Effect.Effect<void, OperationError>) => Effect.as(apply(() => Effect.sync(write)), then)
+      // Whatever follows the operation is the host's to finish, like the operation itself.
+      const accepted = (then: Effect.Effect<void, OperationError>) => fallback ? Effect.map(Effect.forkDetach(Effect.andThen(then, guard(r, def!, { drain, force }))), Fiber.join) : Effect.succeed(then)
+      const make = (write: () => void, then: Effect.Effect<void, OperationError>) => Effect.andThen(apply(() => Effect.sync(write)), accepted(then))
       if (stops) {
-        const overtakes = pending !== undefined && OVERTAKES[operation].includes(pending.operation)
-        if (pending && !overtakes && pending.operation !== operation) return Effect.fail(conflict(r, pending.operation))
-        const flight: Flight = { operation, target: r, ...(def && { def }), expiry: drain === "forever" ? Effect.never : Effect.sleep(drain), force, over, settled: false }
+        const overtakes = pending !== undefined && (OVERTAKES[operation].includes(pending.operation) || (operation === "reconfigure" && pending.operation === "reconfigure" && !Equal.equals(config?.override, pending.config?.override)))
+        if (pending && !overtakes && pending.operation !== operation && !(isRestart(operation) && isRestart(pending.operation))) return Effect.fail(conflict(r, pending.operation))
+        const joined = overtakes ? undefined : pending, brought = config ?? joined?.config
+        const flight: Flight = { operation: joined?.operation ?? operation, target: r, ...change, ...(brought && { config: brought }), expiry: drain === "forever" ? Effect.never : Effect.sleep(drain), force, over, settled: false }
         const outcome = Deferred.await(over)
-        if (status.state === "stopping" && status.parked) return change(() => resume(r, status, flight, "operator", flight), outcome)
-        if (pending && !overtakes) return Effect.succeed(Deferred.await(pending.over))
-        if (pending) return change(() => { r.pending = flight; takeOver(pending, flight) }, outcome)
-        if (status.state === "starting" && status.running) return Effect.sync(() => { r.pending = flight; return outcome })
-        if (status.state === "active") return change(() => { r.pending = flight; beginStop(r, status, flight, false, { trigger: "operator" }) }, outcome)
+        if (status.state === "stopping" && status.parked) return make(() => resume(r, status, flight, "operator", flight), outcome)
+        if (pending && !overtakes) return Effect.sync(() => { if (config) pending.config = config; return Deferred.await(pending.over) })
+        if (pending) return make(() => { r.pending = flight; takeOver(pending, flight) }, outcome)
+        if (status.state === "starting" && status.running) return Effect.suspend(() => { r.pending = flight; return accepted(outcome) })
+        if (status.state === "active") return make(() => { r.pending = flight; beginStop(r, status, flight, false, { trigger: "operator" }) }, outcome)
       }
-      const step = decide(r, operation, def, "operator")
-      return step === undefined ? Effect.succeed(Effect.void) : typeof step === "function" ? change(step, Effect.void) : Effect.fail(step)
+      const next = decide(r, operation, change, by)
+      return next === undefined ? Effect.succeed(Effect.void) : typeof next === "function" ? make(next, Effect.void) : Effect.fail(next)
     })))
-    yield* attempt
+    yield* Effect.ensuring(attempt, Effect.sync(endTurn))
   }) as Effect.Effect<void, E>
-  const onRef = <E extends OperationError>(operation: Operation | Start | "retryCleanup", ref: PluginRef, options?: RemoveOptions) => operate<E>(operation, () => find(parse(ref)), parse(ref), options)
+  const onRef = <E extends OperationError>(operation: Operation | Start | "retryCleanup", ref: PluginRef, options?: RemoveOptions, change?: Change) => operate<E>(operation, () => find(parse(ref)), parse(ref), options, change)
+  /** Where the plugin comes to rest with this definition: its failure, if it is one. Also ends when the plugin gets another one, or goes. */
+  const restOf = (r: Registration, def: Plugin.Any): Effect.Effect<Failure | undefined> => changes.pipe(
+    Stream.filter(() => !isInstalled(r) || r.def !== def || !(r.status.state === "starting" || r.status.state === "stopping")), Stream.runHead,
+    Effect.map(() => isInstalled(r) && r.def === def && r.status.state === "failed" ? r.status.failure : undefined))
+  /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
+  const guard = (r: Registration, def: Plugin.Any, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
+    const fallback = r.def === def ? r.fallback : undefined, failure = yield* restOf(r, def)
+    const free = () => { if (r.fallback === fallback) delete r.fallback }
+    if (closing) return yield* new HostClosed()
+    if (!failure || !fallback) return free()
+    // Only while it is still this failure: what others have done to the plugin meanwhile stands.
+    const back = yield* Effect.exit(Effect.andThen(
+      operate("replace", () => isInstalled(r) && r.def === def && r.status.state === "failed" ? r : undefined, nameOf(r), limits, { def: fallback.def, config: { override: fallback.override } }, "system"),
+      restOf(r, fallback.def)))
+    free()
+    if (closing) return yield* new HostClosed()
+    const refused = Option.getOrUndefined(Exit.findErrorOption(back))?._tag
+    const rollbackMessage = refused === "UnknownPlugin" ? "another call changed the plugin first" : refused ?? Option.getOrUndefined(Exit.getSuccess(back))?.message
+    return yield* new ReplaceRolledBack({ ...nameOf(r), phase: failure.phase, message: failure.message, rollback: rollbackMessage === undefined ? "restored" : "failed", ...(rollbackMessage !== undefined && { rollbackMessage }) })
+  })
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   const abort = (ref: PluginRef) => transact((): Effect.Effect<void, UnknownPlugin | Conflict | HostClosed> => {
     if (closing) return Effect.fail(new HostClosed())
@@ -584,7 +679,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return Effect.succeed(handleOf(r))
     }),
     remove: (ref, options) => onRef("remove", ref, options),
-    replace: (def, options) => operate("replace", () => plugins.get(def.id), { id: def.id, realm: REALM }, options, def),
+    replace: (def, { onFailure = "stay-failed", ...options } = {}) =>
+      operate("replace", () => plugins.get(def.id), { id: def.id, realm: REALM }, options, { def, ...(onFailure !== "stay-failed" && { fallback: onFailure.rollback }) }),
+    reconfigure: (ref, config) => onRef("reconfigure", ref, {}, { config: { override: config === undefined ? undefined : { raw: config } } }),
     restart: (ref, options) => onRef("restart", ref, options),
     disable: (ref, options) => onRef("disable", ref, options),
     enable: (ref) => onRef("enable", ref),

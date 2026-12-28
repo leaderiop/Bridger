@@ -22,6 +22,14 @@ export type InstallError = InvalidDefinition | DuplicatePlugin | DuplicateProvid
 export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
   ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle])
 }) {}
+/** The new definition failed with `phase` and `message`, and the one to fall back to was put in its place. "failed": that did not work either. */
+export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("ReplaceRolledBack", {
+  ...Plugin, phase: FailureFields.phase, message: Schema.String, rollback: Schema.Literals(["restored", "failed"]),
+  /** Exactly when `rollback` is "failed". */
+  rollbackMessage: Schema.optionalKey(Schema.String)
+}) {}
+/** The configuration does not fit the plugin's schema, or could not be read. `message` names paths and what they expect, never a value. */
+export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, message: Schema.String }) {}
 /**
  * Not possible now, and nothing changed. `pending` is what stands in the way: the operation in flight, "disabled",
  * "cleanup-failure" (only `retryCleanup` and `remove` are left) or "dependency-loss" (a stop that belongs to a provider's
@@ -61,4 +69,4 @@ export type RemoveError = UnknownPlugin | CleanupError | DrainTimeout | WouldDea
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
-export type OperationError = StopError | ReplaceError | InstallError
+export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | InstallError
