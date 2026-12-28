@@ -20,7 +20,7 @@ import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, c
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
-import { ActivePlugin, availableIn, buildOf, checkAgain, checkInstall, driveOf, holdsPlace, incoming, isAtRest, isCleaning, isOver, isParked, isQueued, isRequiredBy, isUnderway, isUp, missing, nameOf, resolve, runOf, untilAtRest, type Activation, type Active, type Owner, type Call, type Override, type Who, type Change, type Drive, type Flight, type Leak, type Leaked, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
+import { ActivePlugin, availableIn, buildOf, checkAgain, checkInstall, driveOf, holdsPlace, incoming, interceptionsOf, isAtRest, isCleaning, isOver, isParked, isQueued, isRequiredBy, isUnderway, isUp, missing, nameOf, resolve, runOf, untilAtRest, type Activation, type Active, type Owner, type Call, type Override, type Who, type Change, type Drive, type Flight, type Leak, type Leaked, type Provider, type Registration, type Registry, type Status, type Stopping } from "./Resolver.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CleanupFailure, CloseReport, Failure, Health, HostSnapshot, Mutation, Operation, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
@@ -548,7 +548,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     for (const { r, status: { activation: number, madeReadyIn = here } } of waiting.sort((a, b) => a.status.activation - b.status.activation)) {
       if (!hasFreePlace()) break
       const providers = new Map(r.def.requires.map(({ key }) => [key, resolve(registry, r.realm, key)!]))
-      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
+      const running: Activation = { number, providers, captured: Context.empty(), ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
       r.status = { state: "starting", phase: "building", activation: number, running, place: { state: "held" } }
       drafts.push({ type: "build-started", ...about(r) })
       launch.push(Effect.updateContext(activate(r, running), () => madeReadyIn))
@@ -979,8 +979,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const queued = (): Status => ({ state: "starting", phase: "queued", activation: ++activations })
   const firstStatus = (realm: Realm, def: Plugin.Any, disabled: boolean): Status => disabled ? { state: "disabled" } : missing(registry, realm, def).length > 0 ? { state: "waiting" } : queued()
 
-  const mount = (owner: Owner, cause: Origin): Plugin.RuntimeShape["install"] => (def, { config, disabled = false, realm: into = owner.registration.realm.id } = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  const mount = (owner: Owner, cause: Origin): Plugin.RuntimeShape["install"] => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id } = {}) => Effect.uninterruptible(Effect.gen(function* () {
     const { registration: parent, running } = owner, raw = copied(config)
+    const wraps: Registration["intercept"] = intercept ? { source: "install", list: [...intercept] } : { source: "inherited", list: parent.intercept.list }
     const mounted: Origin = { correlationId: cause.correlationId, recordId: audit && (yield* options.nextId) }
     // Before it is there: it has to go also when the news of its mount is lost.
     let child: Registration | undefined
@@ -991,7 +992,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return inRealm(into, (realm) => {
         const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, { realm, parent: owner }, named, disabled)
         if (error) return Effect.fail(error)
-        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, discardedFailures: 0, ...(config !== undefined && { override: { raw } }), status: firstStatus(realm, named, disabled) }
+        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, discardedFailures: 0, ...(config !== undefined && { override: { raw } }), status: firstStatus(realm, named, disabled) }
         note("system-start", r, cause, {}, mounted.recordId)
         child = r
         return Effect.succeed(register(r))
@@ -1490,15 +1491,15 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const mayClose = Effect.flatMap(CurrentTransition, (step) => Option.isSome(step) ? Effect.fail(new WouldDeadlock(step.value)) : Effect.void)
 
   const host: Host = {
-    install: (def, { config, disabled = false, realm: into = DEFAULT, ...asked } = {}) => {
+    install: (def, { config, disabled = false, intercept = [], realm: into = DEFAULT, ...asked } = {}) => {
       // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
-      const raw = copied(config), target: PluginId = { id: def.id, realm: into }
+      const raw = copied(config), list = [...intercept], target: PluginId = { id: def.id, realm: into }
       return attributed("install", asked, (call) => transact((): Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed> => {
         if (isClosing()) return Effect.fail(new HostClosed())
         return inRealm(into, (realm) => {
           const error = checkInstall(registry, { realm }, def, disabled), override: Override | undefined = call.config?.override ?? (config === undefined ? undefined : { raw })
           if (error) return Effect.fail(error)
-          return Effect.succeed(register({ def, realm, discardedFailures: 0, ...(override && { override }), status: firstStatus(realm, def, disabled) }))
+          return Effect.succeed(register({ def, realm, intercept: { source: "install", list }, discardedFailures: 0, ...(override && { override }), status: firstStatus(realm, def, disabled) }))
         })
       }), { target, find: () => find(target), def, check: inRealm(into, (realm): Effect.Effect<Found, InstallError | ConfigFingerprintUnavailable> => {
         const error = checkInstall(registry, { realm }, def, disabled)
@@ -1549,9 +1550,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (isClosing()) return Effect.fail(new HostClosed())
       const plugin = parse(ref), r = find(plugin)
       if (r === undefined) return Effect.fail(new UnknownPlugin(plugin))
-      const { status } = r, running = runOf(r)
+      const { status } = r, running = runOf(r), used = new Set([...r.def.requires, ...r.def.optional ?? []].map(({ key }) => key))
       return Effect.succeed({ ...plugin, revision, state: status.state, ...declared(r.def), leases: running?.leases.size ?? 0,
         parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
+        interceptions: interceptionsOf(r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
         children: childrenOf(r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
         listeners: Array.from(running?.listeners ?? [], ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })), ...(r.pending && { pending: { operation: r.pending.operation, correlationId: r.pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) })
     })),

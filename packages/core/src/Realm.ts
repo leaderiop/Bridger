@@ -1,4 +1,5 @@
 // Which provider a service means, by where it is asked for (references/core behaviour 17).
+import type { Interceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -18,15 +19,18 @@ export interface RealmOptions {
    * the "default" realm. "refuse": it cannot be installed, so that a service forgotten in `isolate` does not reach every realm.
    */
   readonly provideNonIsolated?: "allow" | "refuse"
+  /** For every plugin of this realm, in this order, before those that came with its installation. */
+  readonly interceptors?: Interceptions
 }
 /** Fixed when it is defined. */
 export interface Realm {
   readonly id: string
   readonly isolated: ReadonlySet<string>
   readonly provideNonIsolated: "allow" | "refuse"
+  readonly interceptors: Interceptions
 }
 /** Read at once, so that it stays what it was whatever becomes of the caller's object. */
-export const realmOf = (id: string, { isolate, provideNonIsolated = "allow" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated })
+export const realmOf = (id: string, { interceptors = [], isolate, provideNonIsolated = "allow" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptors: [...interceptors] })
 
 /** The realm whose provider the service means for a plugin of `realm`, and for which such a plugin provides it. */
 export const scopeOf = ({ id, isolated }: Realm, serviceId: string): string => isolated.has(serviceId) ? id : DEFAULT
