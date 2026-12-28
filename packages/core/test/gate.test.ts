@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Schema, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditWriteFailed, OperationGate, OperationRejected, Plugin, type Actor, type Bridger, type OperationOptions } from "../src/index.js"
+import { Annotations, AuditWriteFailed, OperationGate, OperationRejected, Plugin, type Actor, type Bridger, type OperationOptions } from "../src/index.js"
 import { A, B, audit, chain, closable, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told } from "./support.js"
 
 const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
@@ -32,8 +32,9 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
   yield* host.replace(versioned("2"), by("1", "upgrade"))
   expect(shown).toEqual([{ a: "active", b: "active" }, 0])
   const [request] = yield* next(asked), requested = records[0]!
-  expect(request).toEqual({ operation: "replace", target: id("a"), actor: ann, reason: "upgrade", correlationId: "1", definition: { version: "2", digest: "sha-2" } })
-  expect(requested).toMatchObject({ ...request, phase: "requested" })
+  expect(request).toEqual({ operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "1", definition: { version: "2", digest: "sha-2" } })
+  const { annotations: _, ...rest } = request!
+  expect(requested).toMatchObject({ ...rest, phase: "requested" })
   expect(Object.isFrozen(request) && Object.isFrozen(request!.actor)).toBe(true)
   look = Effect.void
   yield* host.awaitIdle()
@@ -55,7 +56,7 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
 it.effect("BEH-BR-219: a request names the fields that would change, never their values", () => Effect.gen(function* () {
   const { asked, host } = yield* guardedHost([tunable()], () => Effect.void, { options: { config: () => Effect.succeed({ n: 1 }) } })
   yield* host.reconfigure("a", { n: 2, secret: "hunter2" }, by("1"))
-  expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] } }])
+  expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, annotations: Annotations.empty, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] } }])
 }))
 
 it.effect.each([true, false])("BEH-BR-218, 220, INV-BR-027: a refused change changes nothing, and is on record (sink: %o)", (sink) => Effect.gen(function* () {
@@ -205,8 +206,8 @@ it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace
   const swap = () => host.replace(versioned("2", Effect.fail("no luck")), { ...by("up", "upgrade"), onFailure: { rollback: versioned("1") } })
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: "restored" })
   expect(yield* next(asked)).toEqual([
-    { operation: "replace", target: id("a"), actor: ann, reason: "upgrade", correlationId: "up", definition: { version: "2", digest: "sha-2" } },
-    { operation: "replace", target: id("a"), actor: ann, reason: "upgrade", correlationId: "up", definition: { version: "1", digest: "sha-1" }, undo: true }])
+    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "2", digest: "sha-2" } },
+    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "1", digest: "sha-1" }, undo: true }])
   allow = false
   yield* next(records)
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: "failed", rollbackMessage: "OperationRejected" })

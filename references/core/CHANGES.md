@@ -124,6 +124,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.27 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-038 (CL6) and CCR-BR-039; B4 row: the kill switch removes revoked plugins with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.26 (2026-11-11): CCR-BR-037 row names INV-BR-001 (CL10) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.25 (2026-11-11): "Round 2 core fixes" table carried through CCR-BR-037 (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.24 (2026-11-10): "Round 2 core fixes" table carried through CCR-BR-036 (CCR-BR-036)

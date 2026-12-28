@@ -4,13 +4,14 @@ import { ActivationFailed, AuditUnavailable, CleanupError, ConfigFingerprintUnav
 import type { HostControls } from "./Controls.js"
 import type { HostEvent } from "./Events.js"
 import { HeldPlugins, makeLeases, noLeases, revoke, type Leases, type UseOptions } from "./Lease.js"
+import { Annotations, recorded } from "./Annotations.js"
 import { Actor, checkAttribution, correlated, CurrentCorrelation, CurrentOrigin, following, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
 import { describeChange, type ConfigFingerprinter, type FingerprintQuery } from "./ConfigFingerprinter.js"
 import { copied } from "./internal/copied.js"
 import type { AuditRecord, ConfigChange, SystemTransition } from "./Audit.js"
 import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import { frozen } from "./internal/wellFormed.js"
-import { ask, type OperationGate } from "./OperationGate.js"
+import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import { build, type BuildFailure, changedFields, changesBetween, close, closeAgain, CurrentTransition, keeping, leaked, partOfChange, tryConfig, type ConfigSource } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
@@ -344,12 +345,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (audit?.degraded !== undefined && !closes && !acknowledges && !undoing) return yield* new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${audit.degraded}` })
     const mine = yield* correlation, correlationId = who.correlationId || mine
     const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId }
-    const common = { ...request, ...only("causationId", undoing?.recordId), ...only("undoes", undoing?.recordId) }
+    const labels = who.annotations ?? Annotations.empty
+    const common = { ...request, ...(audit && recorded(labels)), ...only("causationId", undoing?.recordId), ...only("undoes", undoing?.recordId) }
     const answered = (found: Pick<Call, "configChange" | "read">, over: Deferred.Deferred<void>, waits: Call["waits"]) => Effect.gen(function* () {
       const now = find()?.def, presented = { ...concerns(found.configChange), ...only("definition", target && versionOf(def ?? now)) }
       const asked = () => ({ ...common, ...presented, ...described("before", find()), ...only("droppedSinceAck", acknowledges ? audit!.sinceAck : undefined) })
       if (gate && operation !== "shutdown") {
-        const why = yield* ask(gate, frozen({ ...request, operation, ...presented, ...only("undo", undoing && true) }), { closing: Deferred.await(closeBegun), timeout: options.controls.gateTimeout, waits })
+        const why = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...request, operation, ...presented, ...only("undo", undoing && true) }), annotations: Annotations.filter(labels, "gate") }), { closing: Deferred.await(closeBegun), timeout: options.controls.gateTimeout, waits })
         if (why !== undefined) {
           if (audit) yield* audit.add(() => ({ ...asked(), phase: "rejected", error: { _tag: "OperationRejected", message: why } }))
           return yield* closing && why === "host-closed" ? new HostClosed() : new OperationRejected({ operation, ...only("target", target), reason: why })
@@ -1065,7 +1067,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
   yield* Effect.addFinalizer(() => Effect.suspend(() => {
     const close = (call: Call) => Effect.flatMap(shutdown(call, options.shutdownTimeout, true), ({ report }) => Deferred.await(report))
-    const begun = end && Deferred.isDoneUnsafe(end.report) ? Effect.void : correlated(undefined, options.nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, correlationId: undefined, reason: undefined }, {}, close)) : Effect.flatMap(origin, (origin) => close({ origin, waits: identity })))
+    const begun = end && Deferred.isDoneUnsafe(end.report) ? Effect.void : correlated(undefined, options.nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, reason: undefined }, {}, close)) : Effect.flatMap(origin, (origin) => close({ origin, waits: identity })))
     // The outcome of a shutdown that somebody else asked for may still be on its way: after this the writer takes no more.
     return Effect.andThen(begun, Effect.andThen(Effect.suspend(() => Deferred.await(end!.over)), Effect.suspend(() => settledUp())))
   }))

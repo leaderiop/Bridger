@@ -1,6 +1,7 @@
 // What a running plugin does beside answering calls: its background work and its health check (references/core behaviour 10).
 import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, HashSet, Option, Schedule } from "effect"
-import { CurrentCorrelation } from "./Attribution.js"
+import { Annotations, CurrentAnnotations } from "./Annotations.js"
+import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import { closedContext } from "./internal/closedContext.js"
 import { HeldPlugins, holding } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
@@ -38,7 +39,9 @@ export const makeRuntime = ({ def }: Registration, running: Activation, fail: Fa
         if (Exit.isFailure(yield* Effect.exit(next(Cause.squash(cause))))) return yield* fail(`background ${name}, after ${work.restarts} restarts: ${messageOf(cause)}`, cause)
         work.restarts++
       }
-    }).pipe(Effect.ensuring(Effect.sync(() => { work.over = true })), Effect.provideService(CurrentTransition, Option.none()), CurrentCorrelation.with(""))
+    }).pipe(Effect.ensuring(Effect.sync(() => { work.over = true })), Effect.provideService(CurrentTransition, Option.none()),
+      // A service may start it as it answers a call, which it then outlives.
+      Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
     return Effect.gen(function* () {
       // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
       running.background = [...running.background.filter((x) => !x.over || x.name !== name), work]

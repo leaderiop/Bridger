@@ -1,5 +1,6 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22).
 import { Context, Effect, Option } from "effect"
+import { Annotation, annotationsOf, combining, type Annotations } from "./Annotations.js"
 import { ReasonRequired, Unattributed } from "./Errors.js"
 import { wellFormed } from "./internal/wellFormed.js"
 import type { Mutation } from "./Snapshot.js"
@@ -27,6 +28,8 @@ export interface OperationContext {
   readonly reason?: string
   /** Joins this change to everything else that one request caused. Default: `CurrentCorrelation`, else a new id. */
   readonly correlationId?: string
+  /** Labels, on top of those the fiber carries: a value replaces the fiber's, or is combined with it when its key is `monotonic`. */
+  readonly annotations?: Annotations
 }
 export interface OperationOptions {
   /** Counts instead of `CurrentActor`, as a whole. */
@@ -52,6 +55,26 @@ export const correlated = (given: string | undefined, next: Effect.Effect<string
   Effect.flatMap(CurrentCorrelation.get, (current) =>
     Effect.flatMap(given ? Effect.succeed(given) : Option.match(current, { onNone: () => next, onSome: Effect.succeed }), (id) => CurrentCorrelation.with(id)(effect)))
 
+/** Who calls, for work that is done on their behalf somewhere else. */
+export interface CallerContext {
+  readonly actor: Actor
+  readonly annotations: Annotations
+  readonly correlationId?: string
+}
+export const CallerContext: {
+  /** Of the calling fiber. */
+  readonly current: Effect.Effect<CallerContext>
+  /** Runs code that one party registered and another calls, such as a handler, as part of the call it serves. The labels are combined into those the fiber carries. */
+  readonly serve: (caller: CallerContext) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+} = {
+  current: Effect.gen(function* () {
+    const correlationId = Option.getOrUndefined(yield* CurrentCorrelation.get)
+    return { actor: yield* CurrentActor, annotations: yield* Annotation.current, ...(correlationId !== undefined && { correlationId }) }
+  }),
+  serve: ({ actor, annotations, correlationId }) => (effect) =>
+    combining(annotations)(Effect.provideService(correlationId === undefined ? effect : CurrentCorrelation.with(correlationId)(effect), CurrentActor, actor))
+}
+
 /** What a change follows from: the request or the root it belongs to, and the record of that, when a sink is wired. */
 export interface Origin { readonly correlationId: string; readonly recordId?: string | undefined }
 /** The `recordId` of the origin. Code of a plugin never sees it. */
@@ -67,11 +90,11 @@ export interface AttributionPolicy {
 }
 
 const isBlank = (text: string | undefined) => text === undefined || text.trim() === ""
-/** Who asks, and why. Fails before anything is looked at or changed (BEH-BR-189). */
+/** Who asks, why, and with which labels. Fails before anything is looked at or changed (BEH-BR-189). */
 export const checkAttribution = (operation: Mutation, given: OperationContext | undefined, { require = false, requireReason = [] }: AttributionPolicy) => Effect.gen(function* () {
   const { actor, reason }: OperationContext = given ?? { actor: yield* CurrentActor }
   // The default stands for "nobody" and is honest about it; any other reserved id would pass for the host.
   if (isBlank(actor.id) || (actor.id.startsWith("bridger:") && (require || actor.id !== Actor.unattributed.id))) return yield* new Unattributed({ operation })
   if (requireReason.includes(operation) && isBlank(reason)) return yield* new ReasonRequired({ operation })
-  return { actor, reason }
+  return { actor, reason, annotations: yield* annotationsOf(given?.annotations) }
 })
