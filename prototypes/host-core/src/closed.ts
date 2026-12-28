@@ -1,4 +1,4 @@
-import { Context } from "effect"
+import { Context, Effect, Scope } from "effect"
 
 /**
  * The closed context of plugin code (BEH-BR-036): of the fiber context a plugin's code would inherit
@@ -17,6 +17,10 @@ export const closedContext = (caller: Context.Context<never>): Context.Context<a
   caller.mapUnsafe.forEach((v, id) => { if (referenceIds.has(id) || effectReferencePrefixes.some((p) => id.startsWith(p))) kept.set(id, v) })
   return Context.makeUnsafe(kept)
 }
+
+/** Runs work that outlives whoever starts it: of their context it keeps the References and the scope it is given. */
+export const closedWork = <A, E>(work: Effect.Effect<A, E, Scope.Scope>): Effect.Effect<A, E, Scope.Scope> =>
+  Effect.updateContext(work, (starter: Context.Context<Scope.Scope>) => Context.add(closedContext(starter), Scope.Scope, Context.get(starter, Scope.Scope)))
 
 /** A lookup of a service the plugin did not declare dies with Effect's "Service not found: <id>"; core reports it as UndeclaredAccess (BEH-BR-036). */
 export const undeclaredAccessOf = (cause: unknown): string | undefined => {

@@ -31,7 +31,7 @@ import {
 } from "./gxp.js"
 import type { AnyPlugin, InstallOptions, Interception, Keys, PluginAny, PluginHandle, ServicesOf } from "./plugin.js"
 import { CurrentDispatchChain, Events, makeBus } from "./bus.js"
-import { closedContext, keepReferences, leaseBound, undeclaredAccessOf } from "./closed.js"
+import { closedContext, closedWork, keepReferences, leaseBound, undeclaredAccessOf } from "./closed.js"
 import { ActivePlugin } from "./active.js"
 import { trackedMemo, type Retained as TrackedRetained, type TrackedMemo } from "./tracked-memo.js"
 import {
@@ -1390,7 +1390,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
       yield* Effect.exit(stopDependent(c, e.id, { mode: "no-caller", resumedBy: "unmount", hooks: { cleanupFailed: (_id, message) => { leak = message } } }, e.id)).pipe(Effect.provideService(CurrentCause, rid))
       if (leak !== undefined) return yield* Effect.fail(new CleanupError({ id: c.pluginId, realm: c.realm, message: leak }))
     }),
-    background: (name, effect, o = {}) => Effect.gen(function* () {
+    background: (name, work, o = {}) => Effect.gen(function* () {
+      const effect = closedWork(work)
       const scope = yield* Effect.scope                      // the activation scope, inside the build layer
       const policy = o.onFailure ?? "fail-plugin"
       const info = { name, policy, restarts: 0, running: true }
@@ -1550,7 +1551,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
           services.push(got.value)
         }
         // A run carries only the leases it holds (BEH-BR-136).
-        return yield* run(services as unknown as ServicesOf<typeof keys>).pipe(Effect.provideService(HeldPlugins, new Set(granted.ids)))
+        return yield* closedWork(run(services as unknown as ServicesOf<typeof keys>)).pipe(Effect.provideService(HeldPlugins, new Set(granted.ids)))
       }))
       const loop = Effect.gen(function* () {
         let failures = 0
