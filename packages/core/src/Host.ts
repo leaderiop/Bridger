@@ -21,11 +21,12 @@ import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, c
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
 import { inspectionOf, outcomeOf, reasonOf, snapshotOf } from "./Observation.js"
+import { makePlaces } from "./Places.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type EntryError, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
-import { ActivePlugin, buildOf, cleanupError, driveOf, holdsPlace, isAtRest, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Change, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Owner, type Registration, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, buildOf, cleanupError, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Change, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Owner, type Registration, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Fate, type Life, type Registry } from "./Resolver.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CloseReport, Failure, Health, HostSnapshot, Operation, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot, StopReason } from "./Snapshot.js"
@@ -333,37 +334,12 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const transact = <A, E>(change: () => Effect.Effect<A, E>) => locked(apply(change))
 
   // ---- places among the builds that may run at once
-  /** Builds that want their place back, first come, first served. */
-  const returning: Array<{ readonly owner: Owner; readonly place: Deferred.Deferred<void> }> = []
-  const hasFreePlace = () => Array.from(plugins.values()).filter(({ status }) => holdsPlace(status)).length < options.concurrency
-  // Nothing that a snapshot shows changes, unless another build can begin.
-  const refill = locked(Effect.suspend(() => hasFreePlace() && (returning.length > 0 || Array.from(plugins.values()).some(({ status }) => isQueued(status))) ? apply(() => Effect.void) : Effect.void))
-  /** Waits for a child without the place that a build of the child, or of one below it, may need. The build counts again as soon as a place is free: `place` tells when. */
-  const lendPlace = (owner: Owner, place = Deferred.makeUnsafe<void>()) => <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const build = buildOf(owner)
-      if (build) build.place = { state: "lent", waits: build.place.state === "lent" ? build.place.waits + 1 : 1 }
-    }),
-    () => Effect.andThen(refill, wait),
-    () => Effect.sync(() => {
-      const build = buildOf(owner)
-      if (build?.place.state === "lent") {
-        const waits = build.place.waits - 1
-        if (waits === 0) {
-          // `startReady` completes `place`.
-          build.place = { state: "returning" }
-          returning.push({ owner, place })
-          return
-        }
-        build.place = { state: "lent", waits }
-      }
-      // Its children still need the place, or it is no build and needs none: it goes on at once.
-      Deferred.doneUnsafe(place, Exit.void)
-    }))
-  /** The same for a build that goes on only when it has a place again (BEH-BR-124). */
-  const withoutPlace = (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.suspend(() => {
-    const place = Deferred.makeUnsafe<void>()
-    return Effect.flatMap(Effect.exit(lendPlace(owner, place)(wait)), (exit) => Effect.andThen(refill, Effect.andThen(Deferred.await(place), exit)))
+  const places = makePlaces({
+    limit: options.concurrency,
+    builds: () => Array.from(plugins.values(), ({ status }) => status).filter(isBuilding),
+    isAnyQueued: () => Array.from(plugins.values()).some(({ status }) => isQueued(status)),
+    // Nothing that a snapshot shows changes, unless another build can begin.
+    change: (isNeeded) => locked(Effect.suspend(() => isNeeded() ? apply(() => Effect.void) : Effect.void))
   })
 
   /** Only inside `apply`. In order of becoming ready, then of registration (BEH-BR-034). A closing host has nothing left that waits or is queued. */
@@ -375,27 +351,18 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     })
     for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.realm, r.def).length === 0)
       move(r, queued(), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
-    // Before any new build: these hold resources already.
-    for (const x of returning.splice(0)) {
-      const build = buildOf(x.owner)
-      if (build?.place.state === "returning") {
-        if (!hasFreePlace()) { returning.push(x); continue }
-        build.place = { state: "held" }
-      }
-      Deferred.doneUnsafe(x.place, Exit.void)
-    }
     const here = yield* Effect.context<never>()
-    const waiting = Array.from(plugins.values()).flatMap((r) => r.status.state === "starting" && r.status.phase === "queued" ? [{ r, status: r.status }] : [])
+    const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, status: r.status }] : [])
     // Also for those that find no place yet: each belongs to the change that made it ready.
-    for (const { status } of waiting) status.madeReadyIn ??= here
-    for (const { r, status: { activation: number, madeReadyIn = here } } of waiting.sort((a, b) => a.status.activation - b.status.activation)) {
-      if (!hasFreePlace()) break
+    for (const { status } of queue) status.madeReadyIn ??= here
+    queue.sort((a, b) => a.status.activation - b.status.activation)
+    yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, resolve(registry, r.realm, key)!]))
       const running: Activation = { number, providers, captured: Context.empty(), ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
       r.status = { state: "starting", phase: "building", activation: number, running, place: { state: "held" } }
       drafts.push({ type: "build-started", ...about(r) })
       launch.push(Effect.updateContext(activate(r, running), () => madeReadyIn))
-    }
+    }))
   })
 
   /** A parent that was never active has no stop to name. */
@@ -447,7 +414,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       buildFinished(r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, discard !== undefined)
     })
     // It has left its place.
-    yield* refill
+    yield* places.refill
     const leaks = yield* following(drive.origin)(Effect.gen(function* () {
       const early = yield* partOfChange(r)(end(clear(r, drive)))
       return [...early, ...yield* partOfChange(r)(close(r, running, options.closeTimeout))]
@@ -801,7 +768,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         return Effect.succeed(register(r))
       })
     }))
-    return { ...handle, awaitActive: (options) => withoutPlace(owner)(handle.awaitActive(options)) }
+    return { ...handle, awaitActive: (options) => places.leave(() => buildOf(owner))(handle.awaitActive(options)) }
   }))
   /** The scope that a child was mounted in has closed. */
   const unmounted = (r: Registration) => Effect.gen(function* () {
@@ -852,7 +819,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       }
     })) : Effect.void)))
     // A removal waits for no place, so neither does what follows it.
-    yield* lendPlace(parent)(Stream.runDrain(Stream.takeUntil(changes, isDecided)))
+    yield* places.lend(() => buildOf(parent))(Stream.runDrain(Stream.takeUntil(changes, isDecided)))
     if (stays()) yield* dismiss(r, by, asked)
   })
 
@@ -1102,7 +1069,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   /** A build that waits for an operation gives its place back meanwhile: that may have to wait for another build (BEH-BR-124). */
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
-    onNone: () => wait, onSome: (owner) => lendPlace(owner)(wait)
+    onNone: () => wait, onSome: (owner) => places.lend(() => buildOf(owner))(wait)
   }))
   const asked = <E extends OperationError>(ask: Ask, operation: Asked, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions, change: Change = {}) =>
     lendingHere(ask(operation, { target, installed: installedAs(find), ...(change.def && { def: change.def }), check: checked(find, target, change) as Effect.Effect<Found, E> }, (call) => operate<E>(call, operation, find, target, options, change))) as Effect.Effect<void, E>
