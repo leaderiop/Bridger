@@ -1,0 +1,116 @@
+// Keeping a provider open while something calls it (references/core behaviour 09).
+import { Cause, Context, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, Option, Scope } from "effect"
+import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
+import type * as Plugin from "./Plugin.js"
+import { nameOf, resolve, type Activation, type Lease, type Registry } from "./Resolver.js"
+import type { PluginId } from "./Snapshot.js"
+
+/**
+ * The plugins that the fiber, or one it was forked from, holds a lease on: a wait for one of them to stop would never end.
+ * Whoever continues a holder's work on another fiber copies the holder's set, never a smaller one.
+ */
+export const HeldPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridger/core/HeldPlugins", { defaultValue: HashSet.empty })
+
+export type ServicesOf<K extends Plugin.Keys> = { readonly [I in keyof K]: K[I] extends Context.Key<infer _, infer S> ? S : never }
+
+export interface UseOptions {
+  /** From the moment the lease is granted. On expiry the callback is interrupted, and its finalizers run, before the call fails. */
+  readonly timeout?: Duration.Input
+}
+
+export interface Leases {
+  readonly useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, options?: UseOptions) =>
+    Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
+  readonly lease: <const K extends Plugin.Keys>(keys: K) => Effect.Effect<ServicesOf<K>, ServiceUnavailable, Scope.Scope>
+}
+
+const release = (lease: Lease) => {
+  for (const activation of lease.on.keys())
+    if (activation.leases.delete(lease) && activation.leases.size === 0 && activation.drained) Deferred.doneUnsafe(activation.drained, Effect.void)
+}
+
+/** Only for an activation that is stopping: it admits no new lease, so once there is none there will be none. */
+export const noLeases = (activation: Activation): Effect.Effect<void> => Effect.suspend(() =>
+  activation.leases.size === 0 ? Effect.void : Deferred.await(activation.drained ??= Deferred.makeUnsafe()))
+
+/** Marks the leases that nobody has revoked yet; `interrupt` ends them, finalizers included. */
+export const revoke = (activation: Activation): { readonly count: number; readonly interrupt: Effect.Effect<void> } => {
+  const leases = [...activation.leases].filter((lease) => lease.revoked === undefined)
+  for (const lease of leases) lease.revoked = lease.on.get(activation)!.serviceId
+  return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }) }
+}
+
+export const makeLeases = (
+  registry: Registry, isClosing: () => boolean, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
+): Leases => {
+  /** All or none, in one step, so two calls cannot each hold what the other waits for. Ascending ids fix which missing one is named. */
+  const admit = <K extends Plugin.Keys>(keys: K, interrupt: Effect.Effect<void>) => {
+    const ids = [...new Set(keys.map((key) => key.key))].sort()
+    const services = new Map<string, unknown>()
+    const lease: Lease = { on: new Map(), interrupt }
+    for (const serviceId of ids) {
+      const provider = isClosing() ? undefined : resolve(registry, serviceId)
+      if (provider === undefined) return new ServiceUnavailable({ serviceId })
+      services.set(serviceId, provider.service)
+      if (provider.owner === "base") continue
+      const { registration } = provider.owner, { status } = registration
+      if (status.state === "active" && !lease.on.has(status.running)) lease.on.set(status.running, { serviceId, plugin: nameOf(registration) })
+    }
+    for (const activation of lease.on.keys()) activation.leases.add(lease)
+    return { lease, first: ids[0], services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(lease.on.values(), ({ plugin }) => plugin) }
+  }
+
+  /** What a fiber held before its first scoped lease, and its scoped leases since: they may overlap, and end in any order. */
+  const holders = new WeakMap<Fiber.Fiber<unknown, unknown>, { readonly before: HashSet.HashSet<PluginId>; readonly own: Set<Lease> }>()
+
+  return {
+    // The callback runs in a child, so that the host can end it without interrupting its caller.
+    useAll: <const K extends Plugin.Keys, A, E, R>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R>, { timeout }: UseOptions = {}) =>
+      Effect.uninterruptibleMask((restore) => Effect.withFiber((caller): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R> => {
+      let child: Fiber.Fiber<unknown, unknown> | undefined
+      const granted = admit(keys, Effect.suspend(() => child ? Fiber.interrupt(child) : Effect.void))
+      if (granted instanceof ServiceUnavailable) return Effect.fail(granted)
+      const { lease, first, services, plugins } = granted
+      const held = plugins.reduce((set, plugin) => HashSet.add(set, plugin), caller.getRef(HeldPlugins))
+      return Effect.gen(function* () {
+        const running = yield* Effect.forkChild(Effect.suspend(() => run(services)).pipe(Effect.provideService(HeldPlugins, held)))
+        child = running
+        // Without this the lease would end first and the callback's finalizers would find a closed provider (BEH-BR-084).
+        const end = yield* restore(timeout === undefined ? Effect.asSome(Fiber.await(running)) : Effect.timeoutOption(Fiber.await(running), timeout)).pipe(
+          Effect.onInterrupt(() => Fiber.interrupt(running)))
+        if (Option.isNone(end)) {
+          yield* Fiber.interrupt(running)
+          release(lease)
+          yield* timedOut(first!, Array.from(lease.on.values()).find(({ serviceId }) => serviceId === first)?.plugin)
+          return yield* new LeaseTimeout({ serviceId: first!, timeout: Duration.toMillis(timeout!) })
+        }
+        if (lease.revoked !== undefined && Exit.isFailure(end.value) && Cause.hasInterrupts(end.value.cause)) {
+          // The interruption is the host's; what the callback or its finalizers failed with is the caller's to see.
+          const own = end.value.cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
+          return yield* own.length > 0 ? Effect.failCause(Cause.fromReasons(own)) : Effect.fail(new LeaseRevoked({ serviceId: lease.revoked }))
+        }
+        return yield* end.value
+      }).pipe(Effect.ensuring(Effect.sync(() => release(lease))))
+    })),
+    // The holder has no child to end, so revoking interrupts the fiber that took the lease.
+    lease: (keys) => Effect.uninterruptible(Effect.flatMap(Effect.scope, (scope) => Effect.withFiber((fiber) => {
+      // The scope may outlive the fiber, so the lease ends with whichever ends first.
+      const interrupt: Effect.Effect<void> = Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))
+      const granted = admit(keys, Effect.suspend(() => interrupt))
+      if (granted instanceof ServiceUnavailable) return Effect.fail(granted)
+      const { lease, services, plugins } = granted
+      const holder = holders.get(fiber) ?? { before: fiber.getRef(HeldPlugins), own: new Set() }
+      holders.set(fiber, holder)
+      holder.own.add(lease)
+      const stillHeld = (plugin: PluginId) => HashSet.has(holder.before, plugin) || [...holder.own].some(({ on }) => Array.from(on.values()).some((x) => Equal.equals(x.plugin, plugin)))
+      const carry = (change: (held: HashSet.HashSet<PluginId>) => HashSet.HashSet<PluginId>) => fiber.setContext(Context.add(fiber.context, HeldPlugins, change(fiber.getRef(HeldPlugins))))
+      carry((held) => plugins.reduce((set, plugin) => HashSet.add(set, plugin), held))
+      return Effect.as(Scope.addFinalizer(scope, Effect.sync(() => {
+        release(lease)
+        holder.own.delete(lease)
+        if (holder.own.size === 0) holders.delete(fiber)
+        carry((held) => plugins.reduce((set, plugin) => stillHeld(plugin) ? set : HashSet.remove(set, plugin), held))
+      })), services)
+    })))
+  }
+}

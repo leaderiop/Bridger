@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-086 the sub-scope finalizer's lease check and `unmount`'s `WouldDeadlock` cover the child's removal set (the child and its dependents, transitively) and a held lease is one in `HeldPlugins`, own or inherited ("or a fiber it awaits" removed); `unmount` fails whenever it holds such a lease; the parent's stop has begun from the revision in which the parent becomes `stopping`; the no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked; BEH-BR-088 lists `unmount` (H1, C1, C3, C4, CL7) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): BEH-BR-086 the sub-scope finalizer's lease check and `unmount`'s `WouldDeadlock` cover the child's removal set (the child and its dependents, transitively) and a held lease is one in `HeldPlugins`, own or inherited ("or a fiber it awaits" removed); `unmount` fails whenever it holds such a lease; the parent's stop has begun from the revision in which the parent becomes `stopping`; the no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked; BEH-BR-088 lists `unmount` (H1, C1, C3, C4, CL7) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -24,6 +24,11 @@ paragraphs of "Host interface". It covers the one lease primitive, the
 supervised child that makes a callback interruptible, the bounded drain, the
 explicit force, the per-call timeout, and re-entrancy detection with its
 limit. This file owns BEH-BR-081–088 and uses all eight.
+
+Source: `packages/core/src/Lease.ts` for admission, the callback's child, the
+revocation and `HeldPlugins`, and `packages/core/src/Host.ts` for the drain.
+Not implemented: the `realm` option, `Annotation.Deadline`, and what concerns
+children, sub-scopes, `background`, `whenAvailable` and the audit trail.
 
 Removal ordering itself (dependents first, hide from new consumers) is in
 [06 — Removal](./06-removal.md); the state × operation table is in
@@ -251,7 +256,11 @@ REQUIREMENT: The child MUST inherit the caller's fiber references — at least
 ```
 REQUIREMENT: The callback's own failures and defects MUST propagate to the
              caller unchanged. `LeaseRevoked` and `LeaseTimeout` MUST be
-             produced only when the host interrupted the child.
+             produced only when the host interrupted the child. A child
+             that a revocation interrupts and that also ends with a failure
+             or defect of its own MUST fail the caller with that one, not
+             with `LeaseRevoked`; the `lease-revoked` event reports the
+             revocation (CCR-BR-049).
 ```
 
 ```

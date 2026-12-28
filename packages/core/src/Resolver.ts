@@ -1,11 +1,34 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
-import type { Context, Deferred, Scope } from "effect"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError } from "./Errors.js"
+import type { Context, Deferred, Effect, Scope } from "effect"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type RemoveError } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
-import type { Failure } from "./Snapshot.js"
+import type { Failure, PluginId, StopNext, StopReason } from "./Snapshot.js"
 
 export const REALM = "default"
+
+/** Granted for one call or one scope, on every plugin that provides one of its services. */
+export interface Lease {
+  /** With the first service, by id, that the plugin provides to it. */
+  readonly on: Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>
+  /** Ends the holder's work, finalizers included. */
+  readonly interrupt: Effect.Effect<void>
+  /** Set once the host has taken the lease back: the service whose provider had to go. */
+  revoked?: string
+}
+
+/** One `remove`, or the shutdown: under its limits its own stop and those of all dependents run (BEH-BR-079). */
+export interface Drive {
+  /** The plugin the call named; absent for the shutdown. */
+  readonly target?: Registration
+  /** Ends when a wait of this drive has lasted too long. */
+  readonly expiry: Effect.Effect<void>
+  /** Then: take the leases back, or give up and park what has not stopped. */
+  readonly force: boolean
+  readonly over: Deferred.Deferred<void, RemoveError>
+  /** Its outcome is decided; `over` follows once a snapshot shows it. */
+  settled: boolean
+}
 
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation {
@@ -15,6 +38,22 @@ export interface Activation {
   readonly scope: Scope.Closeable
   /** Done once the scope has closed. */
   readonly ended: Deferred.Deferred<void>
+  readonly leases: Set<Lease>
+  /** Done when the last lease ends, if a stop waits for that. */
+  drained?: Deferred.Deferred<void>
+}
+
+export interface Stopping {
+  readonly state: "stopping"
+  readonly running: Activation
+  readonly reason: StopReason
+  readonly next: StopNext
+  /** Waits for a call, a provider's stop or the shutdown to take it up again (BEH-BR-074). */
+  readonly parked: boolean
+  /** The scope has begun to close: nothing changes the course of the stop any more. */
+  readonly closing: boolean
+  /** Absent for a build that was discarded: nobody ever held it, so it closes at once. */
+  readonly drive?: Drive
 }
 
 export type Status =
@@ -22,7 +61,7 @@ export type Status =
   /** `running` is absent while the build is queued. */
   | { readonly state: "starting"; readonly activation: number; readonly running?: Activation }
   | { readonly state: "active"; readonly running: Activation; readonly services: Context.Context<never> }
-  | { readonly state: "stopping"; readonly running: Activation }
+  | Stopping
   | { readonly state: "failed"; readonly failure: Failure }
   | { readonly state: "disabled" }
 
@@ -31,7 +70,15 @@ export interface Registration {
   readonly override?: { readonly raw: unknown }
   status: Status
   lastBuildMs?: number
+  /** The operation in flight on this plugin, also while it is parked. */
+  pending?: Drive
+  /** The `seq` of the event that told its latest stop. */
+  stopSeq?: number
+  /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
+  discardedFailures: number
 }
+
+export const nameOf = ({ def }: Registration): PluginId => ({ id: def.id, realm: REALM })
 
 export interface Provider {
   readonly owner: "base" | { readonly registration: Registration; readonly activation: number }

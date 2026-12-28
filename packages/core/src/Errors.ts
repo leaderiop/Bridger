@@ -1,8 +1,9 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 import { Schema } from "effect"
-import { FailureFields, HostSnapshot, PluginId } from "./Snapshot.js"
+import { Causes, FailureFields, HostSnapshot, PluginId } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
+const Service = { serviceId: Schema.String }
 
 /** The definition breaks a rule of BEH-BR-003; `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}
@@ -18,11 +19,27 @@ export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("Depe
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {}
 export type InstallError = InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle
 
+/** Closing the plugin failed: it stays installed as `failed`, and something may have leaked. `message` is the first cause. */
+export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupError", { ...Plugin, message: Schema.String, causes: Causes }) {}
+/**
+ * The plugin named by `id` still had `leases` when the limit passed, or was still building (0 leases). Nothing closed under
+ * them: what had not stopped stays "stopping", out of reach of new callers, until the call is repeated. `target` is the
+ * plugin the call named, when it is another one.
+ */
+export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Number, target: Schema.optionalKey(PluginId) }) {}
+/** No active plugin provides the service now. */
+export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {}
+/** The host interrupted the callback because the provider had to stop. What the callback did outside the program is not undone. */
+export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Service) {}
+/** The callback was interrupted after `timeout` milliseconds. */
+export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { ...Service, timeout: Schema.Number }) {}
+
 export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {}
 export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, ...FailureFields }) {}
 export class PluginRemoved extends Schema.TaggedError<PluginRemoved>()("PluginRemoved", Plugin) {}
 /** `timeout` in milliseconds. */
 export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Number }) {}
 export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {}
-/** The caller runs inside the build or a finalizer of the named plugin, which the wait would wait for. */
+/** The caller holds a lease on, or runs a build or finalizer of, a plugin that the call would wait for. Names the plugin the call was refused for. */
 export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDeadlock", Plugin) {}
+export type RemoveError = UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed

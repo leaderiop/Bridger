@@ -159,7 +159,7 @@ it.effect("BEH-BR-037: a build that omits a provided service, or whose cleanup a
   yield* host.install(Plugin.define({ id: "leaks", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Effect.fail("broken"))) }))
   const s = yield* host.awaitIdle()
   expect(failureOf(s, "omits")).toEqual({ phase: "activation", code: "NotProvided", message: "the build did not provide test/A" })
-  expect(failureOf(s, "leaks")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "broken; then its cleanup failed: stuck" })
+  expect(failureOf(s, "leaks")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "broken; then its cleanup failed: stuck", causes: [{ message: "stuck" }] })
 }))
 
 it.effect("BEH-BR-038: one identifier with two key objects fails the activation before the build", () => Effect.gen(function* () {
@@ -190,8 +190,8 @@ it.effect("BEH-BR-037, 040: a build that hangs in its own cleanup is given up af
   yield* host.install(a)
   for (let i = 0; i < 6; i++) { yield* settle; yield* TestClock.adjust("5 seconds") }
   const s = yield* host.awaitIdle()
-  expect(failureOf(s, "hangs")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "the build took longer than 5000 ms; then its cleanup failed: a finalizer is still running after 2000 ms" })
-  expect(failureOf(s, "dies")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "the build took longer than 5000 ms; then its cleanup failed: disk full" })
+  expect(failureOf(s, "hangs")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "the build took longer than 5000 ms; then its cleanup failed: a finalizer is still running after 2000 ms", causes: [{ message: "a finalizer is still running after 2000 ms" }] })
+  expect(failureOf(s, "dies")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "the build took longer than 5000 ms; then its cleanup failed: disk full", causes: [{ message: "disk full" }] })
   expect(states(s)["a"]).toBe("active")
 }))
 
@@ -405,13 +405,13 @@ it.effect("BEH-BR-046, 105: a plugin whose cleanup fails or hangs stays visible 
   yield* host.awaitIdle()
   const closing = yield* Effect.forkChild(close)
   yield* settle
-  expect((yield* host.snapshot).plugins).toContainEqual({ id: "patient", realm: "default", ...ids([], []), state: "stopping", reason: "shutdown", next: "gone" })
+  expect((yield* host.snapshot).plugins).toContainEqual({ id: "patient", realm: "default", ...ids([], []), state: "stopping", reason: "shutdown", next: "gone", parked: false })
   yield* TestClock.adjust("5 seconds")
   yield* Fiber.join(closing)
   const s = yield* host.snapshot
   expect(states(s)).toEqual({ dies: "failed", hangs: "failed", leaked: "failed" })
-  expect(failureOf(s, "dies")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "disk full" })
-  expect(failureOf(s, "hangs")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "a finalizer is still running after 2000 ms" })
+  expect(failureOf(s, "dies")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "disk full", causes: [{ message: "disk full" }] })
+  expect(failureOf(s, "hangs")).toEqual({ phase: "cleanup", code: "CleanupFailed", message: "a finalizer is still running after 2000 ms", causes: [{ message: "a finalizer is still running after 2000 ms" }] })
 }))
 
 // ---- events and inspect (behaviour 13)
@@ -538,7 +538,7 @@ it.effect("BEH-BR-118: inspect describes one plugin at one revision, by id or by
   const handle = yield* host.install(a)
   const { revision } = yield* host.awaitIdle()
   const seen = yield* host.inspect("b")
-  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", ...ids(["test/A"], ["test/B"], ["test/C"]), lastBuildMs: 0 })
+  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, lastBuildMs: 0 })
   expect(yield* Schema.decodeUnknownEffect(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   expect(handle.plugin).toEqual({ id: "a", realm: "default" })
   expect(yield* host.inspect(handle.plugin)).toMatchObject({ id: "a", state: "active" })

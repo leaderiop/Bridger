@@ -6,6 +6,7 @@ export const HostControlsData = Schema.Struct({
   hostId: Schema.String,
   /** The effective limit of one build, defaults applied. */
   buildTimeout: Schema.DurationFromMillis,
+  staleFailureLimit: Schema.Number,
   /** Whether the application supplied an `IdGenerator`. */
   idGenerator: Schema.Literals(["default", "provided"])
 })

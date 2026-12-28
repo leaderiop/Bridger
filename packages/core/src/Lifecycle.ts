@@ -57,8 +57,8 @@ const readConfig = ({ def, override }: Registration, source: ConfigSource, limit
 }
 
 /** The failure of a cleanup, after what made the host close the activation, if anything had failed before. */
-export const leaked = (leak: string, after?: string): Failure =>
-  ({ phase: "cleanup", code: "CleanupFailed", message: after === undefined ? leak : `${after}; then its cleanup failed: ${leak}` })
+export const leaked = (leaks: ReadonlyArray<string>, after?: string): Failure =>
+  ({ phase: "cleanup", code: "CleanupFailed", message: after === undefined ? leaks[0]! : `${after}; then its cleanup failed: ${leaks[0]}`, causes: leaks.map((message) => ({ message })) })
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
@@ -82,19 +82,19 @@ export const build = (
     Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, Context.makeUnsafe<never>(captured))),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)
-  const failed = (code: Failure["code"], message: string, leak?: string) => Effect.fail<Failure>(leak === undefined ? { phase: "build", code, message } : leaked(leak, message))
+  const failed = (code: Failure["code"], message: string, leaks: ReadonlyArray<string>) => Effect.fail<Failure>(leaks.length === 0 ? { phase: "build", code, message } : leaked(leaks, message))
   if (Option.isNone(inTime)) {
     const message = `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms`
     yield* Effect.forkDetach(Fiber.interrupt(fiber))
     const limit = def.closeTimeout ?? options.closeTimeout
     const end = yield* awaitWithin(fiber, limit)
-    return yield* failed("BuildTimeout", message, Option.isNone(end) ? stillRunning(limit) : messagesOf(end.value)[0])
+    return yield* failed("BuildTimeout", message, Option.isNone(end) ? [stillRunning(limit)] : messagesOf(end.value))
   }
   if (Exit.isFailure(inTime.value)) {
     // Effect closes the scope of a layer that fails inside the build: what its finalizers threw follows the failure itself.
-    const [message = "the build was interrupted", leak] = messagesOf(inTime.value)
+    const [message = "the build was interrupted", ...leaks] = messagesOf(inTime.value)
     const undeclared = /^Service not found: (.+)$/.exec(message)
-    return undeclared ? yield* failed("UndeclaredAccess", `plugin ${def.id} uses ${undeclared[1]}, which its definition does not require`, leak) : yield* failed("BuildFailed", message, leak)
+    return undeclared ? yield* failed("UndeclaredAccess", `plugin ${def.id} uses ${undeclared[1]}, which its definition does not require`, leaks) : yield* failed("BuildFailed", message, leaks)
   }
   const services = inTime.value.value
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
@@ -104,9 +104,9 @@ export const build = (
   return services
 }).pipe(asStepOf(registration.def.id), Effect.exit)
 
-/** Closes the activation's scope; returns the message of what went wrong, if anything did. */
-export const close = ({ def }: Registration, { scope }: Activation, hostTimeout: Duration.Input | "forever"): Effect.Effect<string | undefined> => Effect.gen(function* () {
+/** Closes the activation's scope; returns the message of each finalizer that failed, in the order they ran. */
+export const close = ({ def }: Registration, { scope }: Activation, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<string>> => Effect.gen(function* () {
   const limit = def.closeTimeout ?? hostTimeout
   const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(def.id)(Scope.close(scope, Exit.void))), limit)
-  return Option.isNone(end) ? stillRunning(limit) : messagesOf(end.value)[0]
+  return Option.isNone(end) ? [stillRunning(limit)] : messagesOf(end.value)
 })

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-06                                               |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)<br>0.8 (2026-11-11): BEH-BR-043 a child whose cleanup fails in a removal not under shutdown is unregistered at once, the leak acknowledged by the system, and a child whose removal or take-over its sub-scope close or `unmount` began is waited for by the cascade, not removed again (R1, C1, C4); BEH-BR-047 a system removal unregisters a `failed(cleanup)` child, logging the leak as acknowledged by the system; under shutdown it stays (R1, C4, C5); second pass (cleanest design): BEH-BR-047 defines once the system acknowledgement — its triggers (a child's removal by the system, a prune `remove` with `pruneAcknowledgeLeaks` as families and ephemeral realms issue it), its effect (unregister in the removal's turn, no cleanup re-run), its warning log and its `leak-acknowledged` record by `Actor.system`; BEH-BR-043 cites it (SPEC-AUDIT-09) (CCR-BR-041)<br>0.7 (2026-11-11): BEH-BR-043 a child of the leaving provider whose cleanup fails stays registered `failed` (cleanup) (C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
+> | Change History | 0.10 (2026-12-28): `remove` exists (CCR-BR-049)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)<br>0.8 (2026-11-11): BEH-BR-043 a child whose cleanup fails in a removal not under shutdown is unregistered at once, the leak acknowledged by the system, and a child whose removal or take-over its sub-scope close or `unmount` began is waited for by the cascade, not removed again (R1, C1, C4); BEH-BR-047 a system removal unregisters a `failed(cleanup)` child, logging the leak as acknowledged by the system; under shutdown it stays (R1, C4, C5); second pass (cleanest design): BEH-BR-047 defines once the system acknowledgement — its triggers (a child's removal by the system, a prune `remove` with `pruneAcknowledgeLeaks` as families and ephemeral realms issue it), its effect (unregister in the removal's turn, no cleanup re-run), its warning log and its `leak-acknowledged` record by `Actor.system`; BEH-BR-043 cites it (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
 
 ---
 
@@ -30,8 +30,10 @@ re-entrancy are converted in [09 — Leases](./09-leases.md); shutdown in
 BEH-BR-041–048 and uses all eight.
 
 Source: `packages/core/src/Lifecycle.ts` and `packages/core/src/Host.ts`
-implement the ordered close of BEH-BR-043 and the `closeTimeout` of
-BEH-BR-046, for the close of the host only. `remove` is not implemented.
+implement `remove`, on the host and on a handle (BEH-BR-041 to 047). Not
+implemented: `abort`, `retryCleanup`, children, the `label` of a cause, a
+plugin's own `closeTimeout`, and what concerns attribution, the gate and the
+audit trail.
 
 `remove` is a mutating operation. Like every such operation it is attributed,
 gated and audited as specified in

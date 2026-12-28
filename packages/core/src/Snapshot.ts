@@ -18,12 +18,16 @@ export type PluginState = typeof PluginState.Type
 export const ProviderId = Schema.Union([Schema.Struct({ ...Id, activation: Schema.Number }), Schema.Literal("base")])
 export type ProviderId = typeof ProviderId.Type
 
+/** One per finalizer that failed, in the order they ran. */
+export const Causes = Schema.Array(Schema.Struct({ message: Schema.String }))
 export const FailureFields = {
   /** "build": the plugin's own code. "activation": the host could not set it up. "cleanup": closing it failed, and something may have leaked. */
   phase: Schema.Literals(["build", "activation", "cleanup"]),
   /** What went wrong, for programs; `message` is for people and its text may change. */
   code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "NotProvided", "CleanupFailed"]),
-  message: Schema.String
+  message: Schema.String,
+  /** Exactly when `phase` is "cleanup". */
+  causes: Schema.optionalKey(Causes)
 }
 export const Failure = Schema.Struct(FailureFields)
 export type Failure = typeof Failure.Type
@@ -37,15 +41,25 @@ const Common = {
 }
 const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderId) }
 
-/** Why an activation is being stopped. */
-export const StopReason = Schema.Literals(["shutdown"])
+/** Why an activation is being stopped: an operation, a provider that leaves, or the end of the host. */
+export const StopReason = Schema.Literals(["remove", "dependency-loss", "shutdown"])
+export type StopReason = typeof StopReason.Type
+/** Where the plugin goes once it has stopped. */
+export const StopNext = Schema.Literals(["waiting", "gone"])
+export type StopNext = typeof StopNext.Type
 
 /** Each state carries only the fields that mean something in it. */
 export const PluginSnapshot = Schema.Union([
-  Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings }),
+  Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings,
+    /** Its builds keep failing while its providers come and go; see `staleFailureLimit`. */
+    flapping: Schema.optionalKey(Schema.Struct({ discardedFailures: Schema.Number }))
+  }),
   Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running }),
   Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running }),
-  Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: Schema.Literal("gone") }),
+  Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: StopNext,
+    /** A `remove` ran out of time: the plugin stays like this until the call is repeated, a provider of it is removed or the host closes. */
+    parked: Schema.Boolean
+  }),
   Schema.Struct({ ...Common, state: Schema.Literal("failed"), failure: Failure, missingServiceIds: Strings }),
   Schema.Struct({ ...Common, state: Schema.Literal("disabled") })
 ])
@@ -69,6 +83,11 @@ export const PluginInspection = Schema.Struct({
   revision: Schema.Number,
   state: PluginState,
   ...Declared,
+  /** Calls and scopes that hold one of its services now. */
+  leases: Schema.Number,
+  parked: Schema.Boolean,
+  /** The operation in flight on it, also while parked. */
+  pending: Schema.optionalKey(Schema.Struct({ operation: Schema.Literal("remove") })),
   /** How long its latest finished build took, successful or not. */
   lastBuildMs: Schema.optionalKey(Schema.Number)
 })

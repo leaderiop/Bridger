@@ -119,6 +119,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.22 (2026-11-10): Core seams: the prototype passes of files 26–34 are noted in place of "no seam is prototyped" (audit round 2, Low) (CCR-BR-034)
 - 0.21 (2026-11-09): P6: the companion Draft is linked, re-baselined (CCR-GX-002) and adopts `@bridger/audit-chain` for sealing; its exit criterion no longer waits for a restore (gap G35 closed) (CCR-BR-031)
 - 0.20 (2026-11-08): Round 2 core fixes: prototype third pass recorded (340 tests in 32 files, 14 of 14 mutations caught); CCR-BR-030 row (CCR-BR-030)
 - 0.19 (2026-11-08): Round 2 core fixes: prototype second pass recorded (every check 59–111 with a passing test, 25 only partly); CCR-BR-029 row (CCR-BR-029)
@@ -301,6 +302,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/06-removal.md`
 
+- 0.7 (2026-11-11): BEH-BR-043 a child of the leaving provider whose cleanup fails stays registered `failed` (cleanup) (C3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.6 (2026-11-11): BEH-BR-045 `DrainTimeout` carries `realm` beside `id` (absent for a `Generation`) and `target` as `{ id, realm }`; BEH-BR-046 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.5 (2026-11-10): BEH-BR-045 `WouldDeadlock` carries `id` and `realm` (C1) (CCR-BR-036)
 - 0.4 (2026-11-09): BEH-BR-041 and BEH-BR-043 a dependent ends `waiting` (or `starting`) except where its own stop ends otherwise (BEH-BR-039, BEH-BR-046, BEH-BR-033), `dormant` and `stopping` dependents named (C-17); a dependency-loss stop under shutdown ends "gone" (U-01) (CCR-BR-032)
