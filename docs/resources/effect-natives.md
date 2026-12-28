@@ -9,7 +9,7 @@ Look at this page again with a new minor version of Effect.
 | Feature | For | Evidence |
 | --- | --- | --- |
 | `Clock.monotonicTimeNanos`, `Effect.timed` | Durations and limits | With the wall clock set back an hour, a shutdown limited to 1 s was still open after 4 s, and a build took -3 599 977 ms |
-| `Effect.tapCauseIf` on steps that nobody joins | A defect there is logged | An `IdGenerator` that died left a plugin stopping for ever, with an empty log |
+| `Effect.tapCauseIf` on steps that nobody joins | A defect there is logged; a step that others wait for is also rescued (BEH-BR-107) | An `IdGenerator` that died left a plugin stopping for ever, with an empty log |
 | `Supervisor`, `Scheduler/*` in `closedContext` | Settings of the runtime reach a plugin's code (BEH-BR-036) | `references.test.ts` fails when Effect exports a Reference that is not decided on |
 | `FiberDiagnostics`, in tests only | `test/watched.ts`: a host that closes leaves no fiber and no unseen defect | Found none in the core. Tests that plant one say so with `plants` |
 | `it.effect.prop`, `Arbitrary` | Random histories against `formal/model.ts` | Finds a planted fault in `missing` after 31 runs, shrunk. Give a history a least length: 64 % of what `Schema.Array` made installed nothing |

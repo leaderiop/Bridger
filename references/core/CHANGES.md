@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.39 (2026-12-27): CCR-BR-044 registered (package scaffold) (CCR-BR-044)
 - 0.38 (2026-12-27): CCR-BR-043 registered (absent vetoes) (CCR-BR-043)
 - 0.37 (2026-12-27): CCR-BR-042 registered (proposal contracts) (CCR-BR-042)
 - 0.36 (2026-11-11): CCR-BR-041 registered (round-9 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (SPEC-AUDIT-09) (CCR-BR-041)
@@ -421,6 +422,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.14 (2026-11-11): BEH-BR-108 a terminal, `rejected` or system record unwritten at the close flush's end sets the latch (`CloseTail.auditDegraded`) whether numbered or not; the error log alone covers a never-numbered `requested` record only (C2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.12 (2026-11-10): BEH-BR-108 the wait for a running `reconcile`'s parent record applies only when an `AuditSink` is wired (C3); BEH-BR-108 and BEH-BR-110 a record lost in the close flush, and the shutdown's terminal record, are signalled by the error log and `Host.controls().auditPosition`, not by `CloseReport.auditDegraded`, which is produced before them (C5); BEH-BR-105 `WouldDeadlock` carries `realm` (C1) (CCR-BR-036)
 - 0.11 (2026-11-10): BEH-BR-105 `shutdown`'s `WouldDeadlock` read from `CurrentTransition` only, after attribution and before the `requested` record (H1); BEH-BR-108 shutdown waits, bounded, for the parent terminal record of an in-flight `reconcile` before its report and terminal record, Settled note (C14); BEH-BR-109 a refused `shutdown` joins nothing (H1); BEH-BR-110 the union includes `WouldDeadlock` (H2) (CCR-BR-035)
@@ -439,6 +441,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.21 (2026-11-22): `listener-failed` carries `listenerId` and the owning `pluginId`; a registered listener has an `id` that `inspect` lists under `listeners` (16, BEH-BR-141) (improvement report 04, R6)
 - 0.20 (2026-11-22): `listener-overflow` host event (16, BEH-BR-141) (improvement report 04, R4)
 - 0.19 (2026-11-22): BEH-BR-119 `report` kind `resource`, `Plugin.Runtime.acquire`, `PluginInspection.resources`, `error.resources` of the leak record (improvement report 03, R3, R4)
 - 0.18 (2026-11-22): BEH-BR-118 `PluginInspection.interceptions`, the interceptions a capture passes through in composition order, ids only (report 02 R4, D-09)

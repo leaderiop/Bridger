@@ -462,22 +462,20 @@ it.effect("BEH-BR-210: an IdGenerator that dies is reported, and the default tak
   }).pipe(Effect.provideService(IdGenerator, ids), Effect.provide(layer))
 }))
 
-it.effect("BEH-BR-116: what kills a step of the host that nobody joins is logged with its cause", () => Effect.gen(function* () {
-  yield* plants("defects")
+it.effect("BEH-BR-116: what kills a step of the host that nobody joins is logged with its cause, and the operation goes on", () => Effect.gen(function* () {
   const { layer, lines } = logged(), clock = yield* Clock.Clock, until = yield* Deferred.make<void>()
   let breaks = false
   const once: Clock.Clock = Object.assign(Object.create(clock), { currentTimeMillis: Effect.suspend(() => { if (!breaks) return clock.currentTimeMillis; breaks = false; return Effect.die(new Error("no time")) }) })
   yield* Effect.gen(function* () {
-    // Not closed: the step that dies was to stop the plugin, and nobody else does.
-    const host = yield* Scope.provide(Bridger.make(), yield* Scope.make())
-    yield* (yield* host.install(service("a", A, []))).awaitActive()
+    const { close, host } = yield* installed([service("a", A, [])])
     yield* holding(host, A, until)
     yield* settle
     const removing = yield* fork(host.remove("a"))
     breaks = true
     yield* Deferred.succeed(until, undefined)
-    yield* settle
-    expect(lines).toEqual(["Error Bridger: a step of the host died; what it was doing is not finished"])
-    yield* Fiber.interrupt(removing)
+    expect(yield* Fiber.join(removing)).toEqual(Exit.void)
+    expect(lines).toEqual(["Error Bridger: a step of the host died"])
+    expect((yield* host.snapshot).plugins).toEqual([])
+    yield* close
   }).pipe(Effect.provideService(Clock.Clock, once), Effect.provide(layer))
 }))
