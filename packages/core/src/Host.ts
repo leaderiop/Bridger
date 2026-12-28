@@ -499,7 +499,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (isInstalled(registry, r) && isAtRest(r.status) && isGoing(fate)) drop(w, r, fate.drive.origin)
     })))
     // Whatever is broken still is: nothing more can be published, but whoever waits is told.
-    return Effect.ensuring(onItsOwn(orderly), Effect.sync(() => {
+    return Effect.ensuring(onItsOwn(orderly), revisions.locked(() => Effect.sync(() => {
       const { pending } = r
       if (unfinished()) {
         become(r, remains())
@@ -507,7 +507,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         if (pending) Deferred.doneUnsafe(pending.outcome, Exit.succeed({ exit: Exit.fail(leakOf(r)!) }))
       }
       Deferred.doneUnsafe(running.ended, Exit.void)
-    }))
+    })))
   }
 
   // ---- stopping (behaviours 06 and 08)
@@ -636,22 +636,24 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const ready = alongside(r, drive).pipe(
       Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(within(drained, r, running, drive), Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
-    const { status } = r
-    if (drive.settled || status.state !== "stopping" || status.drive !== drive) return undefined
-    closes()
-    become(r, { ...status, phase: "closing" })
-    return yield* closeStopped(r, running)
+    const isOwn = yield* revisions.locked(() => Effect.sync(() => {
+      const { status } = r
+      if (drive.settled || status.state !== "stopping" || status.drive !== drive) return false
+      closes()
+      become(r, { ...status, phase: "closing" })
+      return true
+    }))
+    return isOwn ? yield* closeStopped(r, running) : undefined
   }).pipe(traced("stop", nameOf(r), running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
   const stop = (r: Registration, running: Activation, drive: Drive): Effect.Effect<void> => {
     /** Set by the stop that closes the scope: from there on the run is its own to end. */
     let closing = false
     const closes = () => { closing = true }, once = stopOnce(r, running, drive, closes)
     /** Its provider closes next, so it has to be closed itself, whatever cannot be told or waited for any more. */
-    const atOnce = Effect.suspend(() => {
+    const atOnce = revisions.locked(() => Effect.sync(() => {
       closes()
       if (r.status.state === "stopping") become(r, { ...r.status, phase: "closing" })
-      return Effect.flatMap(Effect.andThen(revoke(running).interrupt, closeStopped(r, running)), stopEnded(r, running))
-    })
+    })).pipe(Effect.andThen(Effect.suspend(() => revoke(running).interrupt)), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
     const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
       if (closing) return giveUpOn(r, running)
       const { status } = r
@@ -836,12 +838,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
 
   /** Runs what failed in a cleanup again, in a fiber of the host. */
-  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.suspend(() => {
+  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit(() => Effect.sync(() => {
     // Which of them have run again is not known, so none is kept to be tried once more.
     if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) become(r, remainsOf(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]) as Leaked)
+  }))), Effect.suspend(() => {
     const leak = leakOf(r)
-    return Effect.ensuring(onItsOwn(revisions.commit(nothing)), Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: leak ? Exit.fail(leak) : isClosing(registry) ? Exit.fail(new HostClosed()) : Exit.void })))
-  }))
+    return Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: leak ? Exit.fail(leak) : isClosing(registry) ? Exit.fail(new HostClosed()) : Exit.void }))
+  })))
   const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
     const left = yield* partOfChange(r)(closeAgain(r, leaks, options.closeTimeout))
     const remains = remainsOf(undefined, left)

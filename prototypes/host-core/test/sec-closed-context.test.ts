@@ -1,5 +1,5 @@
 // Report 06 R1 (S1, S2): plugin code runs in a closed context (BEH-BR-036).
-import { Context, Effect, Layer, Option } from "effect"
+import { Context, Effect, Layer, Option, Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Event, Events, type EventBus } from "../src/bus.js"
 import { PluginRuntime } from "../src/runtime.js"
@@ -37,6 +37,27 @@ describe("closed plugin context (BEH-BR-036, BEH-BR-130, check 115)", () => {
       yield* drive(host, host.remove("prober", as()))
     }))
     expect(seen).toEqual({ build: false, finalizer: false, background: false })
+  })
+
+  it("work that a service starts as it is called does not see the caller's services", async () => {
+    const seen: Record<string, boolean> = {}
+    const probe = (where: string) => Effect.map(Effect.serviceOption(Ambient), (o) => { seen[where] = Option.isSome(o) })
+    class Starter extends Context.Service<Starter, { readonly start: Effect.Effect<void> }>()("sec/Starter") {}
+    const optional = define({ id: "optional", requires: [] as const, provides: [Svc] as const, build: Layer.succeed(Svc, { ping: () => 1 }) }) as unknown as AnyPlugin
+    const starter = {
+      id: "starter", requires: [], optional: [Svc], provides: [Starter],
+      build: Layer.effect(Starter, Effect.gen(function* () {
+        const rt = yield* PluginRuntime, scope = yield* Effect.scope
+        return { start: Effect.andThen(rt.background("later", probe("background")), rt.whenAvailable([Svc], () => probe("whenAvailable"))).pipe(Effect.provideService(Scope.Scope, scope)) }
+      }))
+    } as unknown as AnyPlugin
+    await run((host) => Effect.gen(function* () {
+      for (const plugin of [optional, starter]) yield* drive(host, host.install(plugin, as()))
+      yield* idle(host)
+      yield* drive(host, host.use(Starter, ({ start }) => start).pipe(Effect.provideService(Ambient, { secret: "s" })))
+      yield* drive(host, Effect.sleep(5))
+    }))
+    expect(seen).toEqual({ background: false, whenAvailable: false })
   })
 
   it("a listener does not see a service the emitter's environment provides", async () => {

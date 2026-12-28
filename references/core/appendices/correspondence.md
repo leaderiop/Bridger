@@ -151,8 +151,8 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-014 | Specified | — | — |
 | BEH-BR-015 | Prototyped | src/host.ts:458 | — |
 | BEH-BR-016 | Prototyped | src/host.ts:55 | — |
-| BEH-BR-017 | Tested | src/host.ts:1940 | test/lifecycle.test.ts:9 “check 19 / BEH-BR-017, 021, 033: install order does not matter; a missing requirement is state, not an error” |
-| BEH-BR-018 | Tested | src/host.ts:2421 | test/lifecycle.test.ts:24 “check 9 / BEH-BR-018–020: duplicate ids, duplicate providers and cycles register nothing” |
+| BEH-BR-017 | Tested | src/host.ts:1941 | test/lifecycle.test.ts:9 “check 19 / BEH-BR-017, 021, 033: install order does not matter; a missing requirement is state, not an error” |
+| BEH-BR-018 | Tested | src/host.ts:2422 | test/lifecycle.test.ts:24 “check 9 / BEH-BR-018–020: duplicate ids, duplicate providers and cycles register nothing” |
 | BEH-BR-019 | Specified | — | — |
 | BEH-BR-020 | Tested | src/errors.ts:6 | test/lifecycle.test.ts:39 “check 9 / BEH-BR-018–020: duplicate ids, duplicate providers and cycles register nothing” |
 | BEH-BR-021 | Specified | — | — |
@@ -175,16 +175,16 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-038 | Tested | src/host.ts:1178 | test/lifecycle.test.ts:46 “check 11 / BEH-BR-038: two key objects with one ServiceId fail the activation with KeyMismatch” |
 | BEH-BR-039 | Tested | src/host.ts:105 | test/confluence-faults.test.ts:1 |
 | BEH-BR-040 | Prototyped | src/errors.catalog.ts:94 | — |
-| BEH-BR-041 | Prototyped | src/host.ts:1644 | — |
-| BEH-BR-042 | Tested | src/host.ts:1858 | test/ordering.test.ts:32 “check 43 / BEH-BR-078, 088: a lease holder's calls never wait on the drain its lease blocks” |
+| BEH-BR-041 | Prototyped | src/host.ts:1645 | — |
+| BEH-BR-042 | Tested | src/host.ts:1859 | test/ordering.test.ts:32 “check 43 / BEH-BR-078, 088: a lease holder's calls never wait on the drain its lease blocks” |
 | BEH-BR-043 | Tested | src/host.ts:668 | test/lifecycle.test.ts:104 “check 1 / BEH-BR-043, 044: dependents stop first and can use their provider in their finalizers” |
 | BEH-BR-044 | Specified | — | — |
 | BEH-BR-045 | Specified | — | — |
 | BEH-BR-046 | Tested | src/errors.ts:19 | test/children.test.ts:291 “report 03 R2 (BEH-BR-046, 047): every failing finalizer is reported, last acquired first, on the error, the snapshot and the leak record” |
 | BEH-BR-047 | Tested | src/errors.catalog.ts:39 | test/r3-retry-cleanup.test.ts:1 |
-| BEH-BR-048 | Prototyped | src/host.ts:2477 | — |
+| BEH-BR-048 | Prototyped | src/host.ts:2478 | — |
 | BEH-BR-049 | Prototyped | src/errors.catalog.ts:88 | — |
-| BEH-BR-050 | Tested | src/host.ts:2460 | test/children.test.ts:97 “BEH-BR-121: a mount edge closes a cycle only through the parent's own definition — a replace that requires its child's service” |
+| BEH-BR-050 | Tested | src/host.ts:2461 | test/children.test.ts:97 “BEH-BR-121: a mount edge closes a cycle only through the parent's own definition — a replace that requires its child's service” |
 | BEH-BR-051 | Specified | — | — |
 | BEH-BR-052 | Specified | — | — |
 | BEH-BR-053 | Specified | — | — |
@@ -196,44 +196,44 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-059 | Specified | — | — |
 | BEH-BR-060 | Tested | — | test/lifecycle.test.ts:176 “check 27 / BEH-BR-060–062: disable frees the provider slot; enable re-validates” |
 | BEH-BR-061 | Specified | — | — |
-| BEH-BR-062 | Prototyped | src/host.ts:2509 | — |
+| BEH-BR-062 | Prototyped | src/host.ts:2510 | — |
 | BEH-BR-065 | Specified | — | — |
-| BEH-BR-066 | Prototyped | src/host.ts:1976 | — |
-| BEH-BR-067 | Tested | src/host.ts:2102 | test/inflight.test.ts:1 |
+| BEH-BR-066 | Prototyped | src/host.ts:1977 | — |
+| BEH-BR-067 | Tested | src/host.ts:2103 | test/inflight.test.ts:1 |
 | BEH-BR-068 | Specified | — | — |
-| BEH-BR-069 | Tested | src/host.ts:2044 | test/inflight.test.ts:1 |
+| BEH-BR-069 | Tested | src/host.ts:2045 | test/inflight.test.ts:1 |
 | BEH-BR-070 | Specified | — | — |
 | BEH-BR-071 | Tested | src/errors.catalog.ts:39 | test/leases.test.ts:87 “check 18 / BEH-BR-082, 083: useAll is all-or-nothing and goes through the same drain path” |
 | BEH-BR-072 | Tested | src/host.ts:6 | test/inflight.test.ts:17 |
-| BEH-BR-073 | Tested | src/host.ts:2064 | test/children.test.ts:464 “BEH-BR-121: a sub-scope close takes over a draining stop of the child begun outside the parent: one stop, no rebuild” |
+| BEH-BR-073 | Tested | src/host.ts:2065 | test/children.test.ts:464 “BEH-BR-121: a sub-scope close takes over a draining stop of the child begun outside the parent: one stop, no rebuild” |
 | BEH-BR-074 | Tested | src/errors.catalog.ts:43 | test/inflight.test.ts:108 “BEH-BR-074: a call that supersedes a parked operation resumes it under its own options” |
-| BEH-BR-075 | Prototyped | src/host.ts:1884 | — |
+| BEH-BR-075 | Prototyped | src/host.ts:1885 | — |
 | BEH-BR-076 | Prototyped | src/host.ts:658 | — |
 | BEH-BR-077 | Prototyped | src/legality.ts:3 | — |
 | BEH-BR-078 | Tested | src/host.ts:332 | test/ordering.test.ts:1 |
-| BEH-BR-079 | Tested | src/host.ts:1695 | test/ordering.test.ts:47 “check 44 / BEH-BR-079: a removal that meets a dependent's restart waits for its step, not its operation” |
+| BEH-BR-079 | Tested | src/host.ts:1696 | test/ordering.test.ts:47 “check 44 / BEH-BR-079: a removal that meets a dependent's restart waits for its step, not its operation” |
 | BEH-BR-080 | Tested | src/gxp.ts:59 | test/ordering.test.ts:72 “check 45 / BEH-BR-080: a removal resumes a dependent's parked stop and ends the parked intent” |
-| BEH-BR-081 | Prototyped | src/host.ts:2737 | — |
-| BEH-BR-082 | Tested | src/host.ts:2738 | test/leases.test.ts:71 “check 18 / BEH-BR-082, 083: useAll is all-or-nothing and goes through the same drain path” |
+| BEH-BR-081 | Prototyped | src/host.ts:2738 | — |
+| BEH-BR-082 | Tested | src/host.ts:2739 | test/leases.test.ts:71 “check 18 / BEH-BR-082, 083: useAll is all-or-nothing and goes through the same drain path” |
 | BEH-BR-083 | Specified | — | — |
-| BEH-BR-084 | Tested | src/host.ts:2781 | test/leases.test.ts:43 “check 12 / BEH-BR-084: interrupting the caller interrupts the child and runs its finalizers before the lease is released” |
+| BEH-BR-084 | Tested | src/host.ts:2782 | test/leases.test.ts:43 “check 12 / BEH-BR-084: interrupting the caller interrupts the child and runs its finalizers before the lease is released” |
 | BEH-BR-085 | Tested | src/errors.ts:24 | test/leases.test.ts:10 “check 2 / BEH-BR-085, 086: removal waits for a lease, fails with DrainTimeout, succeeds with force” |
-| BEH-BR-086 | Prototyped | src/host.ts:1668 | — |
+| BEH-BR-086 | Prototyped | src/host.ts:1669 | — |
 | BEH-BR-087 | Tested | — | test/leases.test.ts:62 “BEH-BR-087: a per-call timeout interrupts the callback and fails with LeaseTimeout” |
 | BEH-BR-088 | Tested | src/errors.catalog.ts:112 | test/leases.test.ts:29 “check 3 / BEH-BR-088: a callback that removes its own provider fails at once with WouldDeadlock” |
 | BEH-BR-089 | Prototyped | src/host.ts:965 | — |
-| BEH-BR-090 | Tested | src/host.ts:1398 | test/p2.test.ts:71 “check 5 / BEH-BR-090, 094, 096: a failing background fiber stops dependents first and ends failed(runtime), sticky until retry” |
+| BEH-BR-090 | Tested | src/host.ts:1399 | test/p2.test.ts:71 “check 5 / BEH-BR-090, 094, 096: a failing background fiber stops dependents first and ends failed(runtime), sticky until retry” |
 | BEH-BR-091 | Tested | src/host.ts:315 | test/p2.test.ts:131 “BEH-BR-091: a failure reported during the build fails the activation and publishes nothing” |
-| BEH-BR-092 | Tested | src/host.ts:1614 | test/p2.test.ts:148 “check 14 / BEH-BR-092, 093: health degrades, then fails at the threshold; an in-flight check is not counted when the plugin leaves active” |
+| BEH-BR-092 | Tested | src/host.ts:1615 | test/p2.test.ts:148 “check 14 / BEH-BR-092, 093: health degrades, then fails at the threshold; an in-flight check is not counted when the plugin leaves active” |
 | BEH-BR-093 | Specified | — | — |
 | BEH-BR-094 | Prototyped | src/host.ts:337 | — |
-| BEH-BR-095 | Tested | src/host.ts:1649 | test/p2.test.ts:95 “BEH-BR-095: with no caller, a lease on a dependent is revoked at the drain limit; nothing parks” |
+| BEH-BR-095 | Tested | src/host.ts:1650 | test/p2.test.ts:95 “BEH-BR-095: with no caller, a lease on a dependent is revoked at the drain limit; nothing parks” |
 | BEH-BR-096 | Tested | — | test/p2.test.ts:88 “check 5 / BEH-BR-090, 094, 096: a failing background fiber stops dependents first and ends failed(runtime), sticky until retry” |
 | BEH-BR-097 | Tested | src/host.ts:1203 | test/dx-config-types.test.ts:1 |
 | BEH-BR-098 | Prototyped | src/host.ts:204 | — |
 | BEH-BR-099 | Tested | src/host.ts:339 | test/evidence.test.ts:16 “lists each test under every requirement it claims, counts the four outcomes, and raises one open deviation per gap” |
 | BEH-BR-100 | Prototyped | src/config.ts:5 | — |
-| BEH-BR-101 | Tested | src/host.ts:1680 | test/p2.test.ts:293 “BEH-BR-101, 080 (T1, T13): a parked reconfigure ended by a cascade reverts the override; intent-ended carries the paths” |
+| BEH-BR-101 | Tested | src/host.ts:1681 | test/p2.test.ts:293 “BEH-BR-101, 080 (T1, T13): a parked reconfigure ended by a cascade reverts the override; intent-ended carries the paths” |
 | BEH-BR-102 | Tested | src/config.ts:13 | test/p2.test.ts:229 “check 28 / BEH-BR-102: a volatile-only change updates in place; a non-volatile change restarts with configChange paths” |
 | BEH-BR-103 | Tested | src/errors.ts:35 | test/p2.test.ts:251 “check 37 / BEH-BR-103: no configuration value appears in any record, event, snapshot or error” |
 | BEH-BR-104 | Specified | — | — |
@@ -241,34 +241,34 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-106 | Prototyped | src/host.ts:92 | — |
 | BEH-BR-107 | Prototyped | src/host.ts:418 | — |
 | BEH-BR-108 | Tested | src/gxp.ts:169 | test/p2.test.ts:364 “BEH-BR-108, 110: closing the scope shuts down as Actor.system despite required attribution and a set latch; onClose gets the report once” |
-| BEH-BR-109 | Tested | src/host.ts:2251 | test/p2.test.ts:343 “BEH-BR-109: concurrent shutdowns join; after completion the original report returns and nothing is recorded; HostClosed, changes and events end” |
-| BEH-BR-110 | Prototyped | src/host.ts:2301 | — |
-| BEH-BR-111 | Tested | src/host.ts:3404 | test/p2.test.ts:401 “check 20 / BEH-BR-111: ManagedRuntime hosting forces the build, and dispose after shutdown keeps the report” |
+| BEH-BR-109 | Tested | src/host.ts:2252 | test/p2.test.ts:343 “BEH-BR-109: concurrent shutdowns join; after completion the original report returns and nothing is recorded; HostClosed, changes and events end” |
+| BEH-BR-110 | Prototyped | src/host.ts:2302 | — |
+| BEH-BR-111 | Tested | src/host.ts:3405 | test/p2.test.ts:401 “check 20 / BEH-BR-111: ManagedRuntime hosting forces the build, and dispose after shutdown keeps the report” |
 | BEH-BR-112 | Specified | — | — |
 | BEH-BR-113 | Specified | — | — |
 | BEH-BR-114 | Tested | — | test/p2.test.ts:418 “check 15 / BEH-BR-114, 115: seq starts at 1 and steps by one; a slow subscriber sees loss only as a gap” |
 | BEH-BR-115 | Prototyped | src/events.ts:35 | — |
 | BEH-BR-116 | Specified | — | — |
 | BEH-BR-117 | Specified | — | — |
-| BEH-BR-118 | Tested | src/host.ts:3263 | test/p2.test.ts:441 “BEH-BR-118: inspect shows parked and pending during a parked removal” |
+| BEH-BR-118 | Tested | src/host.ts:3264 | test/p2.test.ts:441 “BEH-BR-118: inspect shows parked and pending during a parked removal” |
 | BEH-BR-119 | Tested | src/active.ts:1 | test/children.test.ts:308 “report 03 R3, R4 (BEH-BR-119): Runtime.acquire lists a resource while held, names a failed release in causes, and carries irreversible into the leak record” |
 | BEH-BR-120 | Specified | — | — |
 | BEH-BR-121 | Tested | src/errors.catalog.ts:39 | test/children.test.ts:1 |
-| BEH-BR-122 | Prototyped | src/host.ts:1439 | — |
+| BEH-BR-122 | Prototyped | src/host.ts:1440 | — |
 | BEH-BR-123 | Tested | — | test/children.test.ts:101 “BEH-BR-123: a failing child does not fail its parent; its failure shows under its own id” |
 | BEH-BR-124 | Tested | src/host.ts:1166 | test/children.test.ts:112 “BEH-BR-124: a child requiring its parent's service waits for publication and stops first, using it in its finalizer” |
 | BEH-BR-125 | Tested | src/host.ts:293 | test/children.test.ts:125 “BEH-BR-125: a new activation mounts again; a child removed directly stays removed until then” |
 | BEH-BR-126 | Tested | src/errors.catalog.ts:56 | test/children.test.ts:330 “BEH-BR-126: unmount fails UnknownPlugin for a non-child and for a repeat, CleanupError with a leak-acknowledged record, and HostClosed once the host has closed” |
-| BEH-BR-127 | Tested | src/host.ts:2386 | test/children.test.ts:235 “finding G21 (report 01 R9): a parent that awaits its child inside its build gives its slot back, so the child can build” |
+| BEH-BR-127 | Tested | src/host.ts:2387 | test/children.test.ts:235 “finding G21 (report 01 R9): a parent that awaits its child inside its build gives its slot back, so the child can build” |
 | BEH-BR-128 | Tested | — | test/children.test.ts:254 “BEH-BR-128: a member that fails its install checks fails the group's activation and leaves no member mounted” |
 | BEH-BR-129 | Tested | src/host.ts:1042 | test/optional.test.ts:1 |
-| BEH-BR-130 | Tested | src/host.ts:1509 | test/optional.test.ts:73 “BEH-BR-129, 130: optional is a point-in-time, unleased read; the provider leaving changes nothing; an undeclared key is None” |
-| BEH-BR-131 | Tested | src/host.ts:1523 | test/optional.test.ts:80 “BEH-BR-131: useOptional is None when absent and otherwise runs under a lease that delays the provider's removal” |
-| BEH-BR-132 | Tested | src/host.ts:1528 | test/optional.test.ts:104 “BEH-BR-131: useOptional is None when absent and otherwise runs under a lease that delays the provider's removal” |
+| BEH-BR-130 | Tested | src/host.ts:1510 | test/optional.test.ts:73 “BEH-BR-129, 130: optional is a point-in-time, unleased read; the provider leaving changes nothing; an undeclared key is None” |
+| BEH-BR-131 | Tested | src/host.ts:1524 | test/optional.test.ts:80 “BEH-BR-131: useOptional is None when absent and otherwise runs under a lease that delays the provider's removal” |
+| BEH-BR-132 | Tested | src/host.ts:1529 | test/optional.test.ts:104 “BEH-BR-131: useOptional is None when absent and otherwise runs under a lease that delays the provider's removal” |
 | BEH-BR-133 | Tested | src/host.ts:295 | test/optional.test.ts:131 “BEH-BR-133: a run's finalizers drain under the provider's limit, with DrainTimeout and force; the run's plugin is never stopped” |
-| BEH-BR-134 | Tested | src/host.ts:1562 | test/optional.test.ts:151 “BEH-BR-134: a failed run follows the background policy — fail-plugin fails the plugin; ignore leaves it active” |
-| BEH-BR-135 | Tested | src/host.ts:3280 | test/optional.test.ts:172 “BEH-BR-135: inspect lists optional keys and each registration by name, keys and whether it runs” |
-| BEH-BR-136 | Tested | src/host.ts:1552 | test/optional.test.ts:188 “BEH-BR-136: a run carries only the leases it holds — removing its own provider from inside it fails with WouldDeadlock” |
+| BEH-BR-134 | Tested | src/host.ts:1563 | test/optional.test.ts:151 “BEH-BR-134: a failed run follows the background policy — fail-plugin fails the plugin; ignore leaves it active” |
+| BEH-BR-135 | Tested | src/host.ts:3281 | test/optional.test.ts:172 “BEH-BR-135: inspect lists optional keys and each registration by name, keys and whether it runs” |
+| BEH-BR-136 | Tested | src/host.ts:1553 | test/optional.test.ts:188 “BEH-BR-136: a run carries only the leases it holds — removing its own provider from inside it fails with WouldDeadlock” |
 | BEH-BR-137 | Tested | src/bus.ts:69 | test/bus.test.ts:1 |
 | BEH-BR-138 | Tested | src/bus.ts:13 | test/bus.test.ts:159 “BEH-BR-138, 139: the mode belongs to the key; a listener or dispatch of another mode is a compile error, and for an untyped caller a defect naming the event” |
 | BEH-BR-139 | Tested | src/bus.ts:31 | test/bus.test.ts:42 “BEH-BR-139, 140: listeners run by priority, then registration, `prepend` first among equals; a stopped plugin's listeners are gone” |
@@ -328,17 +328,17 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-193 | Specified | — | — |
 | BEH-BR-194 | Tested | — | test/gxp.test.ts:214 “check 42: gate requests and records carry the definition version and digest; a gate can refuse by digest” |
 | BEH-BR-195 | Prototyped | src/gxp.ts:68 | — |
-| BEH-BR-196 | Prototyped | src/host.ts:2225 | — |
+| BEH-BR-196 | Prototyped | src/host.ts:2226 | — |
 | BEH-BR-197 | Tested | src/gxp.ts:57 | test/sec-audit-message.test.ts:1 |
 | BEH-BR-198 | Specified | — | — |
 | BEH-BR-199 | Prototyped | src/host.ts:865 | — |
 | BEH-BR-200 | Tested | src/gxp.ts:60 | test/inflight.test.ts:2 |
 | BEH-BR-201 | Tested | src/gxp.ts:61 | test/reconcile.test.ts:1 |
 | BEH-BR-202 | Tested | src/gxp.ts:131 | test/sec-audit-permanent.test.ts:1 |
-| BEH-BR-203 | Prototyped | src/host.ts:2301 | — |
+| BEH-BR-203 | Prototyped | src/host.ts:2302 | — |
 | BEH-BR-204 | Specified | — | — |
 | BEH-BR-205 | Specified | — | — |
-| BEH-BR-206 | Prototyped | src/host.ts:2725 | — |
+| BEH-BR-206 | Prototyped | src/host.ts:2726 | — |
 | BEH-BR-207 | Specified | — | — |
 | BEH-BR-208 | Specified | — | — |
 | BEH-BR-209 | Specified | — | — |
@@ -353,9 +353,9 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-218 | Specified | — | — |
 | BEH-BR-219 | Prototyped | src/gxp.ts:90 | — |
 | BEH-BR-220 | Specified | — | — |
-| BEH-BR-221 | Prototyped | src/host.ts:2300 | — |
+| BEH-BR-221 | Prototyped | src/host.ts:2301 | — |
 | BEH-BR-222 | Specified | — | — |
-| BEH-BR-223 | Prototyped | src/host.ts:2300 | — |
+| BEH-BR-223 | Prototyped | src/host.ts:2301 | — |
 | BEH-BR-224 | Specified | — | — |
 | BEH-BR-225 | Tested | src/contract.ts:1 | test/conformance.test.ts:79 “Conformance.http passes a served guest and fails one that returns the wrong shape; a typed failure crosses as 422” |
 | BEH-BR-226 | Tested | src/contract.ts:69 | test/p7-contracts.test.ts:16 “check 59: grammar, satisfies and maxSatisfying follow BEH-BR-226; out-of-grammar input is false/None” |
@@ -407,7 +407,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-282 | Tested | src/annotations.ts:84 | test/p7-capability.test.ts:89 “check 72: a grant naming members — ungranted members die CapabilityDenied; Grant.all adds no layer; leases unaffected” |
 | BEH-BR-289 | Prototyped | src/annotations.ts:1 | — |
 | BEH-BR-290 | Specified | — | — |
-| BEH-BR-291 | Prototyped | src/host.ts:2811 | — |
+| BEH-BR-291 | Prototyped | src/host.ts:2812 | — |
 | BEH-BR-292 | Prototyped | src/annotations.ts:61 | — |
 | BEH-BR-293 | Prototyped | src/annotations.ts:52 | — |
 | BEH-BR-294 | Specified | — | — |
@@ -439,10 +439,10 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-320 | Specified | — | — |
 | BEH-BR-321 | Prototyped | src/gate.ts:38 | — |
 | BEH-BR-322 | Tested | src/host.ts:140 | test/r4-rollback.test.ts:70 “without `settle` the same apply succeeds and leaves `bad` failed (BEH-BR-322)” |
-| BEH-BR-323 | Prototyped | src/host.ts:2981 | — |
+| BEH-BR-323 | Prototyped | src/host.ts:2982 | — |
 | BEH-BR-324 | Prototyped | src/errors.catalog.ts:30 | — |
 | BEH-BR-325 | Tested | src/gxp.ts:67 | test/sec-undo-binding.test.ts:2 |
-| BEH-BR-326 | Prototyped | src/host.ts:3137 | — |
+| BEH-BR-326 | Prototyped | src/host.ts:3138 | — |
 | BEH-BR-327 | Tested | src/audit-chain.ts:438 | test/sec-reversibility.test.ts:1 |
 | BEH-BR-328 | Specified | — | — |
 | BEH-BR-329 | Prototyped | src/realms.ts:1 | — |
@@ -451,7 +451,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-332 | Specified | — | — |
 | BEH-BR-333 | Prototyped | src/errors.catalog.ts:39 | — |
 | BEH-BR-334 | Prototyped | src/realms.ts:63 | — |
-| BEH-BR-335 | Prototyped | src/host.ts:2624 | — |
+| BEH-BR-335 | Prototyped | src/host.ts:2625 | — |
 | BEH-BR-336 | Prototyped | src/realms.ts:125 | — |
 | BEH-BR-337 | Prototyped | src/actor.ts:1 | — |
 | BEH-BR-338 | Specified | — | — |
@@ -1161,7 +1161,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | INV-BR-027 | Specified | — | — |
 | INV-BR-028 | Specified | — | — |
 | INV-BR-029 | Specified | — | — |
-| INV-BR-030 | Tested | src/host.ts:1697 | test/model.test.ts:46 “an isolated service resolves inside its realm” |
+| INV-BR-030 | Tested | src/host.ts:1698 | test/model.test.ts:46 “an isolated service resolves inside its realm” |
 | INV-BR-031 | Specified | — | — |
 | INV-BR-032 | Specified | — | — |
 | INV-BR-033 | Specified | — | — |

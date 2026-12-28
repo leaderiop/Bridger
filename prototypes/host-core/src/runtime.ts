@@ -6,12 +6,12 @@ import type { AnyPlugin, InstallOptions, Keys, PluginHandle, ServicesOf } from "
 export type FailurePolicy = "fail-plugin" | "restart" | "ignore"
 
 export class PluginRuntime extends Context.Service<PluginRuntime, {
-  /** Runs `effect` as a fiber forked into the activation scope, under a failure policy (BEH-BR-090). */
-  readonly background: <A, E, R>(
+  /** Runs `effect` as a fiber forked into the activation scope, under a failure policy (BEH-BR-090). It sees no service of whoever starts it (BEH-BR-036). */
+  readonly background: <A, E>(
     name: string,
-    effect: Effect.Effect<A, E, R>,
+    effect: Effect.Effect<A, E, Scope.Scope>,
     options?: { readonly onFailure?: FailurePolicy; readonly restart?: Schedule.Schedule<unknown, unknown> }
-  ) => Effect.Effect<void, never, R | Scope.Scope>
+  ) => Effect.Effect<void, never, Scope.Scope>
   /**
    * `Effect.acquireRelease` that names the resource (report 03 R3, BEH-BR-119): listed in `inspect` while held or when its release failed,
    * the failure names the label, and `irreversible` marks an effect the application cannot take back (R4). Optional: a plugin that

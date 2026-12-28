@@ -507,20 +507,20 @@ An `active` plugin can fail after activation. The core defines three signals; al
 ```ts
 interface PluginRuntime {
   // Runs `effect` as a fiber scoped to the plugin's activation. What happens when it fails:
-  readonly background: <A, E, R>(
+  readonly background: <A, E>(
     name: string,
-    effect: Effect.Effect<A, E, R>,
+    effect: Effect.Effect<A, E, Scope.Scope>,
     options?: { readonly onFailure?: "fail-plugin" | "restart" | "ignore"; readonly restart?: Schedule.Schedule<unknown, unknown> }
-  ) => Effect.Effect<void, never, R | Scope.Scope>
+  ) => Effect.Effect<void, never, Scope.Scope>
   // Report an unrecoverable condition detected by the plugin itself.
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   // Optional and reactive dependencies, children (see the sections below).
   readonly optional: <S>(key: Context.Key<any, S>) => Effect.Effect<Option.Option<S>>
   readonly useOptional: <S, A, E, R>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E, R>) =>
     Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
-  readonly whenAvailable: <const Keys extends readonly Context.Key<any, any>[], A, E, R>(
+  readonly whenAvailable: <const Keys extends readonly Context.Key<any, any>[], A, E>(
     keys: Keys,
-    run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R | Scope.Scope>,
+    run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, Scope.Scope>,
     options?: { readonly name?: string; readonly onFailure?: "fail-plugin" | "restart" | "ignore" }
   ) => Effect.Effect<void, never, Scope.Scope>
   readonly install: <R extends Keys, P extends Keys, E, C>(child: PluginDefinition<R, P, E, C>, options?: InstallOptions) =>
