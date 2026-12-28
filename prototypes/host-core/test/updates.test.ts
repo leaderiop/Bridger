@@ -81,13 +81,15 @@ describe("a release is prepared beside the running one (BEH-LD-073, 074)", () =>
     expect(c.trials).toHaveLength(1); expect(await c.session((u) => u.state)).toMatchObject({ failed: [] }); expect(readdirSync(join(c.root, "releases"))).toHaveLength(1)
   })
   it("a trial in a real process, on a copy: a crash or a hang condemns the release, and the real data is not touched", async () => {
-    const c = computer(); await c.installed(); const trial = startApart({ timeout: 1500 }), real = { trial }
+    const c = computer(); await c.installed()
+    // Only the hang has to run out of time: the others get enough for a process that starts slowly.
+    const real = { trial: startApart({ timeout: 5000 }) }, impatient = { trial: startApart({ timeout: 1500 }) }
     const crash = pack("1.1.0", "db.exec('delete from orders'); throw new Error('no such column')"), hang = pack("1.2.0", "for (;;) ;")
-    expect(reasonOf(await c.session((u) => Effect.exit(c.prepare(u, crash)), real))).toBe("UpdateRefused:trial"); expect(reasonOf(await c.session((u) => Effect.exit(c.prepare(u, hang)), real))).toBe("UpdateRefused:trial")
+    expect(reasonOf(await c.session((u) => Effect.exit(c.prepare(u, crash)), real))).toBe("UpdateRefused:trial"); expect(reasonOf(await c.session((u) => Effect.exit(c.prepare(u, hang)), impatient))).toBe("UpdateRefused:trial")
     const { failed, candidate } = await c.session((u) => u.state); expect(candidate).toBeUndefined(); expect(failed.map((f) => [f.version, f.problem])).toEqual([["1.1.0", expect.stringContaining("no such column")], ["1.2.0", expect.stringContaining("1500 ms")]])
     expect(reasonOf(await c.session((u) => Effect.exit(c.prepare(u, crash)), real))).toBe("UpdateRefused:failed-before"); expect(c.orders()).toEqual({ n: 1, applied: "1.0.0" })
     expect((await c.session((u) => c.prepare(u, pack("1.3.0")), real)).version).toBe("1.3.0"); expect(c.orders().applied).toBe("1.0.0"); expect(existsSync(join(c.root, "trial"))).toBe(false)
-  })
+  }, 30_000)
   it("a copy of the data that fails says nothing against the release", async () => {
     const c = computer(); await c.installed(); expect(await c.session((u) => Effect.exit(u.prepare({ ...signed(pack("1.1.0")), snapshot: () => Effect.fail(new Error("disk full")) }).pipe(Effect.catchDefect((e) => Effect.fail(e))))).then((x) => String(errorOf(x)))).toContain("no copy of the data: disk full")
     expect(await c.session((u) => u.state)).toMatchObject({ failed: [] }); expect((await c.session((u) => c.prepare(u, pack("1.1.0")))).version).toBe("1.1.0")
