@@ -1001,7 +1001,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-LD-071 | Specified | — | — |
 | BEH-LD-073 | Tested | src/updates.ts:1 | test/updates-hard.test.ts:1 |
 | BEH-LD-074 | Prototyped | src/errors.catalog.ts:110 | — |
-| BEH-LD-075 | Tested | src/errors.catalog.ts:98 | test/updates.test.ts:97 “a copy of the data that fails says nothing against the release” |
+| BEH-LD-075 | Tested | src/errors.catalog.ts:98 | test/updates.test.ts:99 “a copy of the data that fails says nothing against the release” |
 | BEH-LD-076 | Specified | — | — |
 | BEH-LD-077 | Specified | — | — |
 | BEH-LD-078 | Specified | — | — |
