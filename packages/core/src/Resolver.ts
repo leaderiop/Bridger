@@ -2,6 +2,7 @@
 import type { Context, Deferred, Effect, Scope } from "effect"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
+import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type * as Plugin from "./Plugin.js"
 import type { Failure, Operation, PluginId } from "./Snapshot.js"
 
@@ -36,12 +37,22 @@ export interface Flight extends Drive {
   readonly def?: Plugin.Any
 }
 
+/** One reason why a cleanup failed. */
+export interface Leak {
+  readonly message: string
+  /** Runs the finalizer again; absent when it was not kept, or still runs. */
+  readonly again?: Effect.Effect<void>
+}
+
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation {
   readonly number: number
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
   readonly scope: Scope.Closeable
+  readonly finalizers: KeptFinalizers
+  /** The finalizers that have failed and are not reported yet. */
+  readonly failed: Array<Leak>
   /** Done once the scope has closed. */
   readonly ended: Deferred.Deferred<void>
   readonly leases: Set<Lease>
@@ -52,6 +63,8 @@ export interface Activation {
 export interface Stopping {
   readonly state: "stopping"
   readonly running: Activation
+  /** What it provides again if the stop is aborted. */
+  readonly services: Context.Context<never>
   /** Waits for a call, a provider's stop or the shutdown to take it up again (BEH-BR-074). */
   readonly parked: boolean
   /** The scope has begun to close: the stop can no longer park. */
@@ -68,7 +81,7 @@ export type Status =
   | { readonly state: "starting"; readonly activation: number; readonly running?: Activation }
   | { readonly state: "active"; readonly running: Activation; readonly services: Context.Context<never> }
   | Stopping
-  | { readonly state: "failed"; readonly failure: Failure }
+  | { readonly state: "failed"; readonly failure: Failure; readonly leaks: ReadonlyArray<Leak> }
   | { readonly state: "disabled" }
 
 export interface Registration {
@@ -78,6 +91,8 @@ export interface Registration {
   lastBuildMs?: number
   /** The operation in flight on this plugin, also while it is parked. */
   pending?: Flight
+  /** Set while the finalizers of a failed cleanup run again; done when that is over. Every other operation waits for it. */
+  retrying?: Deferred.Deferred<void, OperationError>
   /** The `seq` of the event that told its latest stop. */
   stopSeq?: number
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */

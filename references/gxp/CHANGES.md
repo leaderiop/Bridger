@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.10 (2026-11-11): CCR-GX-010 registered (round 7 findings of the specification audit of 2026-11-11, GxP side: G1, G2, PL17–PL19, PL21, PL23); coupling answer to core CCR-BR-039 (`HostControlsData` encoding, `cold` part of the operation) and audit-chain CCR-AC-009 (CCR-GX-010)
 - 0.9 (2026-11-11): CCR-GX-009 registered (round 6 findings of the specification audit of 2026-11-11, GxP side); coupling answer to core CCR-BR-038 (`HostControlsData`) and audit-chain CCR-AC-008 (CCR-GX-009)
 - 0.8 (2026-11-11): CCR-GX-008 registered (round 5 findings of the specification audit of 2026-11-11, GxP side); coupling answer to core CCR-BR-037, core interface map re-pinned (CCR-GX-008)
 - 0.7 (2026-11-10): CCR-GX-007 registered (round 4 findings of the specification audit of 2026-11-10, GxP side); coupling answer to core CCR-BR-036 and audit-chain CCR-AC-007, core interface map re-pinned (CCR-GX-007)
@@ -37,6 +38,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.16 (2026-11-22): §6 re-pinned audit-chain 02 for the ChainGate allow-list rule (improvement report 06 S64); no behaviour the companion uses changed
 - 0.15 (2026-11-22): §6 re-pinned: RSK-BR-008 residual on plugin error text (improvement report 06, follow-up review); no behaviour the companion uses changed
 - 0.14 (2026-11-22): §6 re-pinned after assessing the core and audit-chain changes of improvement report 06 (closed plugin context, declared emits and mounts, reversibility, anchor-before-irreversible, `bridger:via`): additive to the companion's reliance, no behaviour it uses changed meaning
 - 0.13 (2026-11-22): row for BEH-BR-327, `reversibility` bound when present (improvement report 06, R4)

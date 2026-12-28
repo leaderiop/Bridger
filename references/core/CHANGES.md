@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.32 (2026-11-11): CCR-BR-037 registered (round-5 audit findings, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-037)
 - 0.31 (2026-11-10): CCR-BR-036 registered (round-4 audit findings, core side); CCR-BR-035 impact entry names the reconcile parent record lost at shutdown (C4); CCR-BR-036 completed with the findings of files 01, 03–07, 15–20 and 25–34 and the integration edits (the canonical key `JSON.stringify([realm, id])`); companion specifications table CCR ranges brought up to date (round-4 companion CCRs) (CCR-BR-036)
 - 0.30 (2026-11-10): CCR-BR-035 registered (phase 4 of the specification audit: the round-3 findings of 2026-11-10, core side, and the companion records of the round); companion specifications table CCR ranges brought up to date (CCR-BR-035)
 - 0.29 (2026-11-10): CCR-BR-034 registered (phase 3 of the specification audit: the round-2 findings of 2026-11-09, core side, and the companion records of the round); CCR register rows CCR-BR-017 to CCR-BR-019 put in ascending order; CCR-BR-034 follow-ups for C22 and C23 recorded (CCR-BR-034)

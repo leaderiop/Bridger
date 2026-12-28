@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.23                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>0.23 (2026-11-22): BEH-BR-074 `abort`: no WouldDeadlock, leases, replayed swallowed signal (improvement report 01 audit)<br>0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.21 (2026-11-21): BEH-BR-071 and BEH-BR-072 gain the `abort` column; BEH-BR-074 abort of a parked stop (improvement report 01, L5, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>0.23 (2026-11-22): BEH-BR-074 `abort`: no WouldDeadlock, leases, replayed swallowed signal (improvement report 01 audit)<br>0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.21 (2026-11-21): BEH-BR-071 and BEH-BR-072 gain the `abort` column; BEH-BR-074 abort of a parked stop (improvement report 01, L5, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -59,9 +59,11 @@ stop* a dependency-loss stop (BEH-BR-074). Only stops driven by an operator
 call — its own stop, or a cascade whose root is an operator call — park.
 
 Source: `packages/core/src/Host.ts` implements this file for `install`,
-`remove`, `replace`, `restart`, `disable`, `enable` and shutdown: their rows
-and columns of both tables, and BEH-BR-073, 074, 079 and 080 without `abort`,
-children and audit records. `packages/core/test/operations.test.ts` checks
+`remove`, `replace`, `restart`, `disable`, `enable`, `retry`, `abort`,
+`retryCleanup` and shutdown: their rows and columns of both tables, and
+BEH-BR-073, 074, 079 and 080 without children and audit records.
+`packages/core/src/internal/keepFinalizers.ts` keeps the finalizers that
+`retryCleanup` runs again. `packages/core/test/operations.test.ts` checks
 each of those cells against [`transitions.yaml`](../transitions.yaml).
 
 ## BEH-BR-065: Operations on one plugin are linearized in call order
@@ -703,7 +705,7 @@ REQUIREMENT: When an operator call reaches its linearization point while the
                `remove` resumes it, and every other operation fails with
                `Conflict { id, pending: "remove" }` (14 — Children and
                Groups, BEH-BR-125);
-             - `retry` and `enable` MUST fail with
+             - `retry`, `enable` and `retryCleanup` MUST fail with
                `Conflict { id, pending: "dependency-loss" }` and change
                nothing;
              - `install` MUST fail with `DuplicatePlugin`.
@@ -995,8 +997,10 @@ REQUIREMENT: `abort` (report 01, L5, R5) MUST be legal only on a plugin whose ow
 REQUIREMENT: `abort` on any other plugin MUST fail with
              `Conflict { pending }`: "not-parked" for a plugin that is not
              `stopping`, the operation in flight while its drain is still
-             running, "dependency-loss" for a parked system stop (abort the
-             operation that began the cascade instead), and the operation
+             running, "dependency-loss" for a system stop, running or parked (abort
+             the operation that began the cascade instead; a running one is
+             not waited for as BEH-BR-073 says, since `abort` waits for
+             nothing and could not succeed after it, CCR-BR-051), and the operation
              for a child removal, which stays bound to its parent
              (BEH-BR-125), "child-removed" for a plugin whose stop already
              removed a child, because a child's lifetime is its parent's
@@ -1038,11 +1042,32 @@ REQUIREMENT: `retryCleanup` MUST run again, in the order they failed, the
              at the limit. A finalizer that succeeds MUST leave the plugin's
              `causes` (06, BEH-BR-046), and its entry in `resources` when it
              had one. A finalizer that fails again, or is still running at the
-             limit, MUST stay listed with its new message. A failure with no
+             limit, MUST stay listed with its new message; one still running
+             MUST NOT be kept any longer, so that it never runs beside
+             itself (CCR-BR-051). A failure with no
              kept finalizer — a close that timed out, or a finalizer that
              code registered on a scope of its own outside the layers — MUST
              be neither run nor dropped: only the acknowledgement of
              BEH-BR-047 resolves it.
+```
+
+```
+REQUIREMENT: The finalizers that failed when a failed build closed its layers
+             MUST be kept as those of the close are; those of a layer that
+             failed and that the plugin's own code recovered from MUST NOT.
+             Two finalizers that fail with equal messages MUST each be kept
+             (CCR-BR-051).
+```
+
+```
+REQUIREMENT: While `retryCleanup` runs finalizers, every other operation on the
+             plugin MUST wait before its intent is recorded and MUST then be
+             decided by BEH-BR-071 against the state the plugin landed in; a
+             call from one of those finalizers MUST fail with
+             `WouldDeadlock`. Interrupting the caller ends only its wait. A
+             shutdown that begins meanwhile MUST wait for the run: the caller
+             completes with `HostClosed`, and the plugin is unregistered when
+             no cause remains and stays `failed` otherwise (CCR-BR-051).
 ```
 
 ```
@@ -1057,9 +1082,9 @@ REQUIREMENT: When no cause remains, the plugin MUST leave `failed(cleanup)` for
              others (22, 25), and it never starts a build.
 ```
 
-A finalizer kept for retry MUST be safe to run a second time after it failed: core runs it again on the operator's request and makes no claim that it is idempotent, unlike runtimes that fire a recovery at most once. Core finds the layers' finalizers through its own `Layer.MemoMap`, a public interface, which records the scope of every layer built through it, a layer built in a child map included; it reads nothing private.
+A finalizer kept for retry MUST be safe to run a second time after it failed: core runs it again on the operator's request and makes no claim that it is idempotent, unlike runtimes that fire a recovery at most once. Core finds the layers' finalizers through its own `Layer.MemoMap`, a public interface, which records the scope of every layer built through it, and through the public `Scope.state`; it reads nothing private. A layer that plugin code builds itself (`Layer.build`, `Effect.provide`) goes through a child map and is not recorded: its failure stays a cause with no kept finalizer. The prototype built such layers in the plugin's own map to record them, which made two builds of one layer share an instance that Effect keeps apart; a diagnostic aid must not change what a plugin's code does (CCR-BR-051).
 
-A nested scope made with `Scope.fork` on the layer scope is recorded with the layer, so its failed finalizers are kept and retried like any other. One case defeats the retry and the host cannot see it: a finalizer that closes a scope made with `Scope.make`, which has no parent the host can reach, and that fails because a finalizer inside that scope failed. The host records the closing finalizer, but running it again closes an already closed scope, which does nothing, so the retry returns success and the inner finalizer is not run again. A plugin that needs a nested scope MUST make it with `Scope.fork` on the layer scope, or register its finalizers on the layer scope or through `Plugin.Runtime.acquire`; `retryCleanup` reports only that the kept finalizers returned, and the operator confirms the external resource. Tests pin both behaviours (improvement report 03, R8).
+A nested scope made with `Scope.fork` on the layer scope is recorded with the layer, so its failed finalizers are kept and retried like any other. One case defeats the retry and the host cannot see it: a finalizer that closes a scope made with `Scope.make`, or the one that `Layer.fresh` makes, which has no parent the host can reach, and that fails because a finalizer inside that scope failed. The host records the closing finalizer, but running it again closes an already closed scope, which does nothing, so the retry returns success and the inner finalizer is not run again. A plugin that needs a nested scope MUST make it with `Scope.fork` on the layer scope, or register its finalizers on the layer scope or through `Plugin.Runtime.acquire`; `retryCleanup` reports only that the kept finalizers returned, and the operator confirms the external resource. Tests pin both behaviours (improvement report 03, R8).
 
 The retry exists because an operator who has fixed the underlying fault should
 not have to discard the leak ledger to continue. It does not weaken BEH-BR-046:
