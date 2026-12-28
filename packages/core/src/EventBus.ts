@@ -1,11 +1,11 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Equal, Exit, Option, Scope, type Duration, type Types } from "effect"
+import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, type Types } from "effect"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import type { HostEvent } from "./Events.js"
 import { isCount } from "./internal/isCount.js"
-import { holdingAs, noLeases, revoke, underLease } from "./Lease.js"
+import { holdingAs, leasing, noLeases, revoke } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Resolver.js"
 import { identified } from "./Telemetry.js"
@@ -198,9 +198,12 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   const invoke = (dispatch: Dispatch, listener: Listener, call: (run: Run) => Effect.Effect<unknown, unknown>): Effect.Effect<unknown, unknown> => Effect.flatMap(CurrentDispatchChain, (outer) => {
     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId, mode } = dispatch
     const of = { serviceId: "", ...(owner && { plugin: nameOf(owner.registration) }) }
-    return Effect.flatMap(underLease(new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]), () => admits(listener),
-      Effect.suspend(() => call(listener.run)).pipe(
-        Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", owner, awaited: mode !== "emit", annotations, correlationId }))), Option.match({ onNone: () => gone, onSome: (exit) => exit }))
+    const work = Effect.suspend(() => call(listener.run)).pipe(
+      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", owner, awaited: mode !== "emit", annotations, correlationId }))
+    return leasing(() => !admits(listener) ? gone : {
+      on: new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]),
+      use: (runLeased) => Effect.flatMap(runLeased(work, Fiber.await), ({ end }) => end.state === "ended" ? end.exit : gone)
+    })
   })
 
   /** One call under `emit`, in a fiber of the host. */

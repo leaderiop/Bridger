@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schema, Scope, Tracer } from "effect"
 import { TestClock } from "effect/testing"
-import { Plugin } from "../src/index.js"
+import { CurrentAnnotations, Plugin } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass } from "./support.js"
 import { it } from "./watched.js"
 
@@ -209,3 +209,13 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
     expect(JSON.stringify([all, lines, yield* host.snapshot])).not.toContain("s3cret")
   }).pipe(Effect.provide(layer))
 })
+
+it.effect("BEH-BR-081, 291: a missing service is told before the caller's labels are read, for a limit; they are read within the span of the lease", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, [])]), { layer, lines } = journal()
+  const use = (key: typeof A | typeof B) => Effect.exit(host.use(key as typeof A, Effect.succeed, { timeout: "1 second" })).pipe(
+    Effect.provideService(CurrentAnnotations, { get: () => Option.none(), keys: [] } as never), Effect.provide(layer))
+  expect(failureOf(yield* use(B))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "test/B" })
+  expect(lines).toEqual([])
+  expect(yield* use(A)).toEqual(Exit.succeed("a"))
+  expect(lines).toMatchObject([{ level: "Error", text: expect.stringContaining("CurrentAnnotations holds something"), span: "bridger.lease" }])
+}))

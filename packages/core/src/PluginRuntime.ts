@@ -3,7 +3,7 @@ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedu
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { ServiceUnavailable } from "./Errors.js"
-import { holding, type Leases } from "./Lease.js"
+import { leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
 import { isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Resolver.js"
@@ -130,10 +130,13 @@ export const watchHealth = (r: Registration, running: Activation, services: Cont
     if (failures >= failureThreshold) return host.fail(`health check failed (${failures} in a row): ${message}`, exit.cause)
     return Effect.andThen(Effect.logWarning(`Bridger: plugin ${r.def.id}: health check failed: ${message}`, exit.cause), host.show("degraded"))
   })
-  const once = holding(running, nameOf(r), () => !Deferred.isDoneUnsafe(leaving), probe, (fiber) => Effect.gen(function* () {
-    const end = yield* Effect.timeoutOption(Fiber.await(fiber), timeout)
-    // Counted before it has ended: a check that cannot be interrupted would otherwise never fail.
-    yield* count(Option.getOrElse(end, () => Exit.fail(`no answer in ${Duration.toMillis(timeout)} ms`)))
-  }))
+  const once = leasing(() => Deferred.isDoneUnsafe(leaving) ? Effect.void : {
+    on: new Map([[running, { plugin: nameOf(r), serviceId: "" }]]),
+    use: (runLeased) => Effect.asVoid(runLeased(probe, (fiber) => Effect.gen(function* () {
+      const end = yield* Effect.timeoutOption(Fiber.await(fiber), timeout)
+      // Counted before it has ended: a check that cannot be interrupted would otherwise never fail.
+      yield* count(Option.getOrElse(end, () => Exit.fail(`no answer in ${Duration.toMillis(timeout)} ms`)))
+    })))
+  })
   return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(identified(nameOf(r)), CurrentCorrelation.with(""))
 }
