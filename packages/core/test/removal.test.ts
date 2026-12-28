@@ -608,7 +608,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const pick = random(seed), wrong: Array<string> = [], open = [0, 0, 0, 0], users = [0, 0, 0, 0]
     const pause = Effect.suspend(() => pick(3) === 0 ? Effect.sleep(pick(400)) : Effect.yieldNow)
     const plugin = (n: number): Plugin.Any => Plugin.define({
-      id: `p${n}`, requires: needs[n]!.map((k) => keys[k]!), provides: [keys[n]!] as const,
+      id: `p${n}`, requires: needs[n]!.map((k) => keys[k]!), provides: [keys[n]!] as const, config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
       build: Layer.effect(keys[n]!, Effect.gen(function* () {
         yield* Effect.addFinalizer(() => Effect.andThen(pause, Effect.sync(() => {
           if (users[n]! > 0) wrong.push(`p${n} closed under a lease or a dependent`)
@@ -624,7 +624,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         return `p${n}`
       }))
     } as never)
-    const { close, host } = yield* closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000 })
+    const { close, host } = yield* closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) })
     const use = (n: number) => host.use(keys[n]!, () => Effect.acquireUseRelease(
       Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} leased while closed`); users[n]!++ }), () => Effect.andThen(pause, Effect.sleep(pick(300))), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- }))
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
@@ -634,9 +634,10 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
       const n = pick(4)
       return [() => host.install(plugin(n)), () => use(n), () => use(n), () => use(n), () => host.install(plugin(n)), () => host.remove(`p${n}`), () => host.remove(`p${n}`, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(`p${n}`), pick(100)),
         () => host.replace(plugin(n), limits()), () => host.restart(`p${n}`, limits()), () => host.disable(`p${n}`, limits()), () => host.enable(`p${n}`), () => host.retry(`p${n}`),
+        () => host.reconfigure(`p${n}`, pick(3) === 0 ? undefined : { a: pick(2), b: pick(2) }), () => host.replace(plugin(n), { ...limits(), onFailure: { rollback: plugin(n) } }),
         // Each with what it recovers from: by chance alone they would hardly ever meet it.
         () => Effect.andThen(Effect.exit(host.restart(`p${n}`, { drain: pick(20) })), Effect.andThen(pause, host.abort(`p${n}`))),
-        () => Effect.andThen(Effect.exit(host.disable(`p${n}`)), Effect.andThen(host.retryCleanup(`p${n}`), host.enable(`p${n}`)))][pick(15)]!()
+        () => Effect.andThen(Effect.exit(host.disable(`p${n}`)), Effect.andThen(host.retryCleanup(`p${n}`), host.enable(`p${n}`)))][pick(17)]!()
     }))
     const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0

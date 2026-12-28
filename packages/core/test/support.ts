@@ -49,6 +49,7 @@ export const recorder = (host: Bridger.Host) => Effect.gen(function* () {
 export const brief = (e: HostEvent) => {
   const { type } = e, name = "plugin" in e && e.plugin ? ` ${e.plugin.id}` : ""
   if (type === "state-changed") return `${e.from}>${e.to}${name} ${e.trigger}`
+  if (type === "config-updated") return `${type}${name} ${e.paths.join()}`
   if (type === "stop-aborted") return `${type}${name}${e.endsIntent ? ` ends ${e.endsIntent}` : ""}`
   if (type === "stop-resumed") return `${type}${name} ${e.by}${e.endsIntent ? ` ends ${e.endsIntent}` : ""}`
   if (type === "drain-timeout" || type === "stop-parked") return `${type}${name} ${e.leases}${e.target ? ` for ${e.target.id}` : ""}`

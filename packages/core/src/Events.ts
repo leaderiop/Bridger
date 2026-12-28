@@ -18,6 +18,8 @@ export const HostEvent = Schema.Union([
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-installed"), state: PluginState }),
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-removed") }),
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("config-rejected"), message: Schema.String }),
+  /** A `reconfigure` changed only volatile fields, and the plugin runs on. `paths` names those fields. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("config-updated"), paths: Schema.Array(Schema.String) }),
   /** The host took up the build step: it reads the configuration, then runs the plugin's build. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-started") }),
   /** "interrupted": the build exceeded its limit. */

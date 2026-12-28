@@ -1,5 +1,5 @@
 // Who provides what (references/core behaviours 03 and 05). Reads the registrations; changes nothing.
-import type { Context, Deferred, Effect, Scope } from "effect"
+import type { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError, type OperationError } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
@@ -30,11 +30,20 @@ export interface Drive {
   /** Its outcome is decided; `over` follows once a snapshot shows it. */
   settled: boolean
 }
-/** An operation in flight on a plugin. */
-export interface Flight extends Drive {
-  readonly operation: Operation
+/** The plugin's own raw configuration, which takes the place of the source. */
+export interface Override { readonly raw: unknown }
+/** What an operation brings along. It takes effect only when the operation does, so one that is ended leaves nothing to undo. */
+export interface Change {
   /** What a `replace` puts in place. */
   readonly def?: Plugin.Any
+  /** What takes its place again should it fail. */
+  readonly fallback?: Plugin.Any
+  /** Without `override` the source counts again. A `reconfigure` that joins an operation in flight sets it there. */
+  config?: { readonly override: Override | undefined }
+}
+/** An operation in flight on a plugin. */
+export interface Flight extends Drive, Change {
+  readonly operation: Operation
 }
 
 /** One reason why a cleanup failed. */
@@ -56,6 +65,8 @@ export interface Activation {
   /** Done once the scope has closed. */
   readonly ended: Deferred.Deferred<void>
   readonly leases: Set<Lease>
+  /** The latest decoded configuration; set once the build begins. */
+  config?: SubscriptionRef.SubscriptionRef<unknown>
   /** Done when the last lease ends, if a stop waits for that. */
   drained?: Deferred.Deferred<void>
 }
@@ -86,13 +97,17 @@ export type Status =
 
 export interface Registration {
   def: Plugin.Any
-  override?: { readonly raw: unknown }
+  override?: Override
+  /** Held for a `replace` that still waits to see whether `def` starts. */
+  fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }
   status: Status
   lastBuildMs?: number
   /** The operation in flight on this plugin, also while it is parked. */
   pending?: Flight
   /** Set while the finalizers of a failed cleanup run again; done when that is over. Every other operation waits for it. */
   retrying?: Deferred.Deferred<void, OperationError>
+  /** Set while a `reconfigure` reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
+  configuring?: Deferred.Deferred<void>
   /** The `seq` of the event that told its latest stop. */
   stopSeq?: number
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
@@ -134,9 +149,9 @@ export const incoming = ({ pending, status }: Registration): Plugin.Any | undefi
 
 /**
  * What a plugin holds the services and dependencies of. Any state but `disabled` counts, so that timing never decides who
- * provides a service (BEH-BR-019), and a `replace` in flight holds those of both definitions (BEH-BR-050).
+ * provides a service (BEH-BR-019), and a `replace` holds those of every definition it may still put in place (BEH-BR-050).
  */
-const held = (r: Registration): ReadonlyArray<Plugin.Any> => r.status.state === "disabled" ? [] : [r.def, incoming(r)].filter((def) => def !== undefined)
+const held = (r: Registration): ReadonlyArray<Plugin.Any> => r.status.state === "disabled" ? [] : [r.def, incoming(r), incoming(r) && r.pending?.fallback, r.fallback?.def].filter((def) => def !== undefined)
 const holderOf = ({ plugins }: Registry, serviceId: string, except: string): Registration | undefined => {
   for (const r of plugins.values()) if (r.def.id !== except && held(r).some(({ provides }) => provides.some((k) => k.key === serviceId))) return r
   return undefined

@@ -42,7 +42,7 @@ const Common = {
 const Running = { activation: Schema.Number, providerIds: Schema.Array(ProviderId) }
 
 /** The operations that stop a plugin which runs. */
-export const Operation = Schema.Literals(["remove", "replace", "restart", "disable"])
+export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "shutdown"])
