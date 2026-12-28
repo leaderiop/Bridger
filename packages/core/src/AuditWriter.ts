@@ -13,7 +13,7 @@ interface Pending {
   readonly written: Deferred.Deferred<void>
 }
 export interface AuditWriter {
-  /** `make` runs when the record takes its place in the order. Undefined when there was no room: the record is lost. */
+  /** `make` runs when the record asks for its place in the order. Undefined when there was no room: the record is lost. */
   readonly add: (make: () => RecordDraft, recordId?: string) => Effect.Effect<{ readonly recordId: string; /** False once `auditTimeout` has passed. */ readonly written: Effect.Effect<boolean> } | undefined>
   /** The latch, with what set it: records may be missing. */
   degraded: string | undefined

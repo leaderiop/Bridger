@@ -3,11 +3,8 @@ import { expect, it } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Option, Redacted, Schema, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Annotation, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, OperationRejected, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
-import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp } from "./support.js"
+import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next } from "./support.js"
 
-const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
-const pass = (time: Duration.Input) => Effect.andThen(settle, Effect.andThen(TestClock.adjust(time), settle))
-const next = <X>(list: Array<X>) => Effect.andThen(settle, Effect.sync(() => list.splice(0)))
 const text = (id: string, flows: ReadonlyArray<Flow> = ["audit"], monotonic = false) => Annotation.key<string>(id, { schema: Schema.String, combine: (a, b) => `${a}+${b}`, monotonic, flows })
 const Ticket = text("acme/ticket", ["gate", "audit", "wire"]), Site = text("acme/site", ["gate"], true), Quiet = text("acme/quiet", [])
 const one = <X>(key: AnnotationKey<X>, value: X) => Annotations.add(Annotations.empty, key, value)
@@ -114,7 +111,9 @@ it.effect("BEH-BR-293: every record of a call has the same labels, those for the
   expect((yield* next(sink.records)).map((r) => [r.phase, r.annotations])).toEqual([["rejected", annotations]])
   allow = true
   yield* host.restart("a").pipe(Annotation.add(Site, "s1"))
-  for (const r of yield* next(sink.records)) expect("annotations" in r || "annotationsOmitted" in r).toBe(false)
+  const unlabelled = yield* next(sink.records)
+  expect(unlabelled.length).toBeGreaterThan(1)
+  for (const r of unlabelled) expect("annotations" in r || "annotationsOmitted" in r).toBe(false)
   yield* around(host.shutdown())
   expect((yield* next(sink.records)).filter((r) => r.operation === "shutdown").map((r) => r.annotations)).toEqual([annotations, annotations])
 }))

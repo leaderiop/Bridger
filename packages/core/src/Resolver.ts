@@ -6,7 +6,7 @@ import { DependencyCycle, DuplicatePlugin, DuplicateProvider, type InstallError,
 import { checkDefinition } from "./internal/definition.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type * as Plugin from "./Plugin.js"
-import type { Failure, Health, Operation, PluginId } from "./Snapshot.js"
+import type { CleanupFailure, Health, Operation, PluginFailure, PluginId } from "./Snapshot.js"
 
 export const REALM = "default"
 
@@ -36,7 +36,8 @@ export interface Drive {
   readonly expiry: Effect.Effect<void>
   /** Then: take the leases back, or give up and park what has not stopped. */
   readonly force: boolean
-  readonly over: Deferred.Deferred<void, OperationError>
+  /** For whoever waits for the end alone. How it ended is for the callers of a `Flight` to see. */
+  readonly over: Deferred.Deferred<void>
   readonly origin: Origin
   /** Its outcome is decided; `over` follows once a snapshot shows it. */
   settled: boolean
@@ -59,24 +60,28 @@ export interface Call {
   readonly origin: Origin
   /** With an audit sink or a gate. */
   readonly who?: Who
-  /** The definition of the plugin that the gate was told of: an approval holds for no other. */
-  readonly approved?: Plugin.Any | undefined
+  /** Absent when no gate was asked, or when the call brings its own definition. `def` is the one the gate was told of, if one was installed: the approval holds for no other. */
+  readonly approved?: { readonly def: Plugin.Any | undefined } | undefined
   /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
   readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** Its configuration as it was decoded before the request was recorded. */
   readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
+  /** Its configuration with what a record says of it; that of the operation counts when nobody records or approves it. */
+  readonly config?: Change["config"]
   configChange?: ConfigChange | undefined
-  noop?: true
-  /** Of the call whose outcome it shares. */
-  joined?: Origin
-  /** The records of the request that took over, and of the parked one that it carries on. */
-  overtakenBy?: string | undefined
+  /** Beyond success or failure. "joined": it shares the outcome of the call `by`. "overtaken": the request on record as `by` took over. */
+  special?: { readonly as: "noop" } | { readonly as: "joined"; readonly by: Origin } | { readonly as: "overtaken"; readonly by: string | undefined }
+  /** The record of the parked request that it carries on. */
   resumes?: string | undefined
 }
 /** An operation in flight on a plugin. */
 export interface Flight extends Drive, Change {
+  /** The plugin the call named. */
+  readonly target: Registration
   readonly operation: Operation
   readonly call: Call
+  /** What its callers get. */
+  readonly outcome: Deferred.Deferred<void, OperationError>
 }
 
 /** One reason why a cleanup failed. */
@@ -91,9 +96,8 @@ export interface Background {
   readonly name: string
   readonly policy: "fail-plugin" | "restart" | "ignore"
   restarts: number
-  running: boolean
-  /** It will not run again. */
-  over: boolean
+  /** Once over it does not run again. */
+  state: "running" | "between restarts" | "over"
 }
 
 /** One run of a plugin, from the start of its build to the close of its scope. */
@@ -117,8 +121,6 @@ export interface Activation extends Held {
   failedChecks: number
   /** What it does while other services are there. `running`: from the start of a run until what that acquired is released. */
   reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
-  /** Done when the plugin stops being active; another one when that is aborted. Absent until it is active. */
-  leaving?: Deferred.Deferred<void>
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
 }
@@ -128,14 +130,17 @@ export interface Stopping {
   readonly running: Activation
   /** What it provides again if the stop is aborted. */
   readonly services: Context.Context<never>
-  /** Waits for a call, a provider's stop or the shutdown to take it up again (BEH-BR-074). */
-  readonly parked: boolean
-  /** The scope has begun to close: the stop can no longer park. */
-  readonly closing: boolean
+  /**
+   * "draining": waits for its dependents and leases. "parked": waits for a call, a provider's stop or the shutdown to take it up
+   * again (BEH-BR-074). "closing": the scope has begun to close, so the stop can neither park nor be taken over.
+   */
+  readonly phase: "draining" | "parked" | "closing"
+  /** The `seq` of the event that told of it. */
+  readonly seq: number
   /** Begun because a provider left. An operation that took it up is decided only when it is over (BEH-BR-073). */
   readonly system: boolean
   /** The plugin broke while it ran: where it goes. Such a stop takes the leases back at its limit, so it never parks (BEH-BR-095). */
-  readonly failure?: Failure
+  readonly failure?: PluginFailure
   /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
   readonly drive: Drive
   /** It has removed a child, so it can no longer be taken back. */
@@ -157,19 +162,33 @@ export interface Building {
   place: Place
 }
 
+export interface Active {
+  readonly state: "active"
+  readonly running: Activation
+  readonly services: Context.Context<never>
+  /** Done when the plugin stops being active; another one when that is aborted. */
+  readonly leaving: Deferred.Deferred<void>
+}
+
+/** It did not start, or broke while it ran. It holds nothing. */
+export interface Broken { readonly state: "failed"; readonly phase: "broken"; readonly failure: PluginFailure }
+/** Its cleanup failed: `leaks` is what it may still hold, never empty. */
+export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
+
 /** `state` is what a snapshot shows, `phase` what the host has to tell apart within it. */
 export type Status =
   | { readonly state: "waiting" }
-  /** `origin` is the context of the change that made it start, not of the one that frees its place. */
-  | { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; origin?: Context.Context<never> }
+  /** `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
+  | { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; madeReadyIn?: Context.Context<never> }
   | Building
   /** The build has failed. Its children stop under `drive`, then its scope closes. */
   | { readonly state: "starting"; readonly phase: "clearing"; readonly activation: number; readonly running: Activation; readonly drive: Drive }
-  | { readonly state: "active"; readonly running: Activation; readonly services: Context.Context<never> }
+  | Active
   | Stopping
-  | { readonly state: "failed"; readonly phase: "settled"; readonly failure: Failure; readonly leaks: ReadonlyArray<Leak> }
+  | Broken
+  | Leaked
   /** What failed in its cleanup runs again. `over` tells only that this has ended; every other operation waits for it. */
-  | { readonly state: "failed"; readonly phase: "cleaning"; readonly failure: Failure; readonly over: Deferred.Deferred<void> }
+  | { readonly state: "failed"; readonly phase: "cleaning"; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
   | { readonly state: "disabled" }
 
 /** Whether a child lives as long as the run that mounted it, or the host removes it before. */
@@ -192,8 +211,6 @@ export interface Registration {
   pending?: Flight
   /** Set while a `reconfigure` reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
   configuring?: Deferred.Deferred<void>
-  /** The `seq` of the event that told its latest stop. */
-  stopSeq?: number
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
   discardedFailures: number
 }
@@ -211,6 +228,8 @@ export const isOver = ({ registration: { status }, running }: Owner): boolean =>
     case "waiting": case "stopping": case "failed": case "disabled": return true
   }
 }
+/** Active in this very run: what fails now is no part of a build or of a stop. */
+export const isUp = ({ registration: { status }, running }: Owner) => status.state === "active" && status.running === running
 /** The build of this very run, while it lasts. */
 export const buildOf = ({ registration: { status }, running }: Owner): Building | undefined => {
   switch (status.state) {
@@ -222,6 +241,8 @@ export const isQueued = (status: Status) => status.state === "starting" && statu
 /** A build of it has begun and not ended, one that has failed and is being cleared included. */
 export const isUnderway = (status: Status) => status.state === "starting" && status.phase !== "queued"
 export const holdsPlace = (status: Status) => status.state === "starting" && status.phase === "building" && status.place.state === "held"
+/** Its stop waits for somebody to take it up again. */
+export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
 export const isCleaning = (status: Status) => status.state === "failed" && status.phase === "cleaning"
 /** What `r` goes under, and with it all that goes with it. Nothing for one that is up, builds or is at rest. */
 export const driveOf = ({ status }: Registration): Drive | undefined => {
@@ -255,7 +276,8 @@ export const runOf = ({ status }: Registration): Activation | undefined => "runn
 export const nameOf = ({ def }: Registration): PluginId => ({ id: def.id, realm: REALM })
 
 export interface Provider {
-  readonly owner: "base" | { readonly registration: Registration; readonly activation: number }
+  /** `running` and `leaving` are those of the time it was found. */
+  readonly owner: "base" | Owner & { readonly leaving: Deferred.Deferred<void> }
   /** Absent for a base service: a `Context` keeps the identifiers of its services, not their key objects. */
   readonly key?: Context.Key<unknown, unknown>
   readonly service: unknown
@@ -274,7 +296,7 @@ export const resolve = ({ base, plugins }: Registry, serviceId: string): Provide
     const { status } = registration
     if (status.state !== "active") continue
     const key = registration.def.provides.find((k) => k.key === serviceId)
-    if (key) return { owner: { registration, activation: status.running.number }, key, service: status.services.mapUnsafe.get(serviceId) }
+    if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, service: status.services.mapUnsafe.get(serviceId) }
   }
   return undefined
 }

@@ -1,12 +1,10 @@
 // The record of every change (references/core behaviours 22 to 24: BEH-BR-188, 190, 193 to 208 and 212 to 215).
 import { expect, it } from "@effect/vitest"
-import { Cause, Clock, Deferred, Effect, Fiber, Layer, Redacted, Schema, type Duration } from "effect"
+import { Cause, Clock, Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditRecord, AuditWriteFailed, Bridger, IdGenerator, Plugin, verifyAuditSequence, type Actor, type OperationOptions } from "../src/index.js"
-import { A, B, C, audit, brief, chain, failureOf, holding, id, installed, logged, recorder, service, settle, states, told } from "./support.js"
+import { AuditRecord, AuditWriteFailed, Bridger, IdGenerator, Plugin, verifyAuditSequence } from "../src/index.js"
+import { A, B, C, audit, brief, chain, failureOf, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, next, pass, digested } from "./support.js"
 
-const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
-const by = (correlationId: string, reason?: string): OperationOptions & { readonly context: object } => ({ context: { actor: ann, correlationId, ...(reason !== undefined && { reason }) } })
 const counted = Effect.suspend(() => { let n = 0; return Effect.succeed({ next: Effect.sync(() => `id-${++n}`) }) })
 /** A host whose records are kept; the first ones, of what is installed, are dropped. */
 const audited = (plugins: ReadonlyArray<Plugin.Any>, options?: Bridger.BridgerOptions, store = audit()) => Effect.gen(function* () {
@@ -15,10 +13,7 @@ const audited = (plugins: ReadonlyArray<Plugin.Any>, options?: Bridger.BridgerOp
   store.records.length = 0
   return { ...host, ...store }
 })
-const next = (records: Array<AuditRecord>) => Effect.andThen(settle, Effect.sync(() => records.splice(0)))
-const pass = (time: Duration.Input) => Effect.andThen(settle, Effect.andThen(TestClock.adjust(time), settle))
 const down = () => new AuditWriteFailed({ message: "store is down" })
-const versioned = (version: string, build: Effect.Effect<string, string> = Effect.succeed(version)): Plugin.Any => Plugin.define({ id: "a", requires: [], provides: [A], meta: { version, digest: `sha-${version}` }, build: Layer.effect(A, build) })
 
 it.effect("INV-BR-026, BEH-BR-194: without a sink nothing is recorded, nothing claims to be, and there is nothing to acknowledge", () => Effect.gen(function* () {
   const { host } = yield* installed(chain())
@@ -34,7 +29,7 @@ it.effect("INV-BR-026, BEH-BR-194: without a sink nothing is recorded, nothing c
 
 it.effect("BEH-BR-195, 196, 198, 199: a removal is its request, a record for each stop it causes, and its outcome", () => Effect.gen(function* () {
   yield* TestClock.setTime(Date.UTC(2026, 11, 28, 9, 15, 0, 123))
-  const { host, records } = yield* audited([versioned("1.0"), service("b", B, [A])])
+  const { host, records } = yield* audited([digested("1.0"), service("b", B, [A])])
   const { hostId, revision } = yield* host.snapshot
   yield* host.remove("a", by("req-1", "retired"))
   const [requested, stopB, stopA, completed, ...rest] = yield* next(records)
@@ -53,8 +48,8 @@ it.effect("BEH-BR-195, 196, 198, 199: a removal is its request, a record for eac
 }))
 
 it.effect("URS-BR-028: the trail alone tells which version ran: what was presented, what failed and what came back", () => Effect.gen(function* () {
-  const { host, records } = yield* audited([versioned("1.0")])
-  yield* host.replace(versioned("2.0", Effect.fail("no luck")), { ...by("up"), onFailure: { rollback: versioned("1.0") } }).pipe(Effect.flip)
+  const { host, records } = yield* audited([digested("1.0")])
+  yield* host.replace(digested("2.0", Effect.fail("no luck")), { ...by("up"), onFailure: { rollback: digested("1.0") } }).pipe(Effect.flip)
   const seen = yield* next(records)
   expect(seen.map(told)).toEqual(["replace a requested", "system-stop a >starting", "system-start a >failed ActivationFailed", "replace a requested", "replace a completed", "system-start a >active", "replace a failed ReplaceRolledBack"])
   expect(seen[0]).toMatchObject({ definition: { version: "2.0", digest: "sha-2.0" }, before: { version: "1.0" } })
@@ -217,14 +212,14 @@ it.effect("BEH-BR-197, 103: a record names fields, never values, and the applica
     ["install a requested {password,n}", undefined], ["install a completed {password,n}", undefined], ["system-start a >failed CleanupError", "*** is wrong; then its cleanup failed: cannot forget ***"],
     ["disable a requested", undefined], ["disable a failed Conflict", "pending: cleanup-failure"]
   ])
-  yield* host.replace(versioned("1"), { onFailure: { rollback: versioned("1") } }).pipe(Effect.exit)
+  yield* host.replace(digested("1"), { onFailure: { rollback: digested("1") } }).pipe(Effect.exit)
   yield* host.remove("a").pipe(Effect.exit)
   yield* next(records)
-  yield* host.install(versioned("1"))
-  yield* Effect.exit(host.replace(versioned("2", Effect.fail(secret)), { onFailure: { rollback: versioned("1") } }))
+  yield* host.install(digested("1"))
+  yield* Effect.exit(host.replace(digested("2", Effect.fail(secret)), { onFailure: { rollback: digested("1") } }))
   expect((yield* next(records)).filter((r) => r.error).map((r) => r.error)).toEqual([{ _tag: "ActivationFailed", message: "***" }, { _tag: "ReplaceRolledBack", message: "***" }])
   const careless = yield* audited([], { auditMessage: () => { throw new Error(secret) } })
-  yield* careless.host.install(versioned("1", Effect.fail(secret)))
+  yield* careless.host.install(digested("1", Effect.fail(secret)))
   expect((yield* next(careless.records)).at(-1)!.error).toEqual({ _tag: "ActivationFailed", message: "withheld: auditMessage failed" })
   // What has no fields has none to name.
   yield* careless.host.install(service("b", B, []), { config: [secret] })
@@ -237,7 +232,7 @@ it.effect("BEH-BR-196: what UTF-8 cannot hold is replaced in every record of the
   const seen = yield* next(records)
   expect(seen.map((r) => [told(r), r.correlationId, r.reason, r.sanitized])).toEqual([
     ["restart a requested", "r-\uFFFD", "half \uFFFD and whole \u{1F600}", true], ["system-stop a >starting", "r-\uFFFD", undefined, undefined],
-    ...seen.slice(2).map((r) => r.phase === "system" ? ["system-start a >active", "r-\uFFFD", undefined, undefined] : ["restart a completed", "r-\uFFFD", "half \uFFFD and whole \u{1F600}", true])
+    ["restart a completed", "r-\uFFFD", "half \uFFFD and whole \u{1F600}", true], ["system-start a >active", "r-\uFFFD", undefined, undefined]
   ])
   yield* host.retry("a", by("\uDC00"))
   expect((yield* next(records)).map((r) => [r.correlationId, r.sanitized])).toEqual([["\uFFFD", true], ["\uFFFD", true]])
@@ -602,7 +597,7 @@ it.effect("BEH-BR-190, 199: a stop names what drives it, not what waits for it, 
   // Builds that a call overtakes.
   for (const [outcome, stop] of [[Effect.succeed("a"), ["system-stop a >disabled"]], [Effect.fail("late"), []]] as const) {
     const built = yield* Deferred.make<void>(), other = yield* audited([])
-    yield* other.host.install(versioned("1", Effect.andThen(Deferred.await(built), outcome)))
+    yield* other.host.install(digested("1", Effect.andThen(Deferred.await(built), outcome)))
     const off = yield* Effect.forkChild(other.host.disable("a"))
     yield* settle
     yield* Deferred.succeed(built, undefined)

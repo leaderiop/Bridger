@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { type AuditRecord, type Bridger, CurrentTransition, HeldPlugins, HostSnapshot, Plugin, PluginInspection, type PluginHandle } from "../src/index.js"
-import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told } from "./support.js"
+import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, broken } from "./support.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 /** Provides D; closes last of all it has, and says so. */
@@ -26,11 +26,8 @@ const mounted = (runtime: Plugin.RuntimeShape, child: Plugin.Any, options?: Plug
   const scope = yield* Scope.make()
   return { handle: yield* Scope.provide(runtime.install(child, options), scope), end: Scope.close(scope, Exit.void) }
 })
-const slow = (name: string, until: Deferred.Deferred<void> | Deferred.Deferred<void, string>, requires: Plugin.Keys = []): Plugin.Any => Plugin.define({ id: name, requires: [], provides: [], ...({ requires } as object), build: Layer.effectDiscard(Deferred.await(until as Deferred.Deferred<void, string>)) })
-const broken = (name: string, message = "broken"): Plugin.Any => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(message)) })
-const pass = (time: Parameters<typeof TestClock.adjust>[0]) => Effect.andThen(TestClock.adjust(time), settle)
+const slow = <E = never>(name: string, until: Deferred.Deferred<void, E>, requires: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(until)) }), requires })
 const context = { actor: { id: "ada", kind: "user" as const, display: "Ada" }, reason: "not needed", correlationId: "req-9" }
-const fork = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.tap(Effect.forkChild(Effect.exit(effect), { startImmediately: true }), () => settle)
 
 it.effect("BEH-BR-121, 122, 125: a child is a plugin of its own, named after its parent, and goes before anything of the parent closes", () => Effect.gen(function* () {
   const log: Array<string> = []
@@ -67,7 +64,7 @@ it.effect("BEH-BR-122: a child is configured under its full name, or by its pare
 
 it.effect("BEH-BR-123: the failure of a child is its own", () => Effect.gen(function* () {
   let fail!: Effect.Effect<void>
-  const breaks = Plugin.define({ id: "breaks", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { fail = x.reportFailure({ reasons: [] } as never) })) })
+  const breaks = Plugin.define({ id: "breaks", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { fail = x.reportFailure(Cause.empty) })) })
   const { host } = yield* installed([parent(mounting(broken("bad"), breaks))])
   const before = yield* entry(host, "app")
   yield* fail
@@ -160,7 +157,7 @@ it.effect("BEH-BR-121: a parent that stops, has failed or has ended mounts nothi
   const again = yield* running()
   yield* holding(again.host, D, yield* Deferred.make<void>())
   yield* settle
-  yield* again.runtime.reportFailure({ reasons: [] } as never)
+  yield* again.runtime.reportFailure(Cause.empty)
   expect(yield* Effect.flip(again.runtime.install(service("late", A, [])))).toMatchObject({ pending: "runtime-failure" })
 }))
 
@@ -425,7 +422,7 @@ it.effect("BEH-BR-126: unmount removes a child of this run, once, and says for w
   expect(yield* Effect.flip(runtime.unmount("app/kid", { context }))).toMatchObject({ _tag: "HostClosed" })
 }))
 
-it.effect("BEH-BR-126: a second removal joins the first; without a sink nothing is missing", () => Effect.gen(function* () {
+it.effect("BEH-BR-126: a second removal joins the first, and is on record once", () => Effect.gen(function* () {
   const { records, wired } = audit()
   const { host, runtime } = yield* running().pipe(wired)
   const { end, handle } = yield* mounted(runtime, service("kid", A, []))

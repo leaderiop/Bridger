@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.15 (2026-12-27): CCR-GX-015 registered (coupling answer to core CCR-BR-044) (CCR-GX-015)
 - 0.14 (2026-12-27): CCR-GX-014 registered (coupling answer to core CCR-BR-043) (CCR-GX-014)
 - 0.13 (2026-12-27): CCR-GX-013 registered (coupling answer to core CCR-BR-042)
 - 0.12 (2026-11-11): CCR-GX-012 registered (round 9 findings of the specification audit of 2026-11-11, GxP side: G1, PL10–PL15); coupling answer to core CCR-BR-041; second pass (cleanest design): the CCR-GX-012 row restates G1 as the `packageSelf` evidence with `resolve` withdrawn and `package-unverified` for `effect`, and the coupling answer assesses core's system acknowledgement (`leak-acknowledged`, `pruneAcknowledgeLeaks`) and `PackageSelf` (CCR-GX-012)

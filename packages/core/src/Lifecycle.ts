@@ -2,10 +2,11 @@
 import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
 import { correlatedBy, CurrentCorrelation } from "./Attribution.js"
 import { closedContext } from "./internal/closedContext.js"
+import { detached } from "./internal/detached.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { ActivePlugin, REALM, type Activation, type Leak, type Override, type Registration } from "./Resolver.js"
-import type { Failure, PluginId } from "./Snapshot.js"
+import { ActivePlugin, REALM, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration } from "./Resolver.js"
+import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
 
 /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
@@ -47,10 +48,14 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
 const readConfig = ({ def, override }: Pick<Registration, "def" | "override">, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
   const { config, id } = def
   if (config === undefined) return Effect.void
-  const read: Effect.Effect<unknown, unknown> = Effect.suspend(() => override === undefined && typeof source !== "function"
-    ? Effect.mapError(Config.schema(config, id).parse(source), (error) => error.cause)
-    : Effect.flatMap(override ? Effect.succeed(override.raw) : (source as (id: string) => Effect.Effect<unknown, unknown>)(id), Schema.decodeUnknownEffect(config, { errors: "all" })))
-  return read.pipe(
+  const read = (): Effect.Effect<unknown, unknown> => {
+    const decode = Schema.decodeUnknownEffect(config, { errors: "all" })
+    if (override) return decode(override.raw)
+    if (typeof source === "function") return Effect.flatMap(source(id), decode)
+    return Effect.mapError(Config.schema(config, id).parse(source), (error) => error.cause)
+  }
+  // The limit bounds the wait, whatever the source does with an interruption.
+  return Effect.flatten(detached(read)).pipe(
     Effect.catchCause((cause) => {
       const error = Cause.squash(cause)
       return Effect.fail(Schema.isSchemaError(error)
@@ -72,20 +77,35 @@ export const changedFields = (before: unknown, after: unknown): ReadonlyArray<st
   return fields.length > 0 ? fields : undefined
 }
 
-/** Every field that differs, as "db.pool.max", and what it becomes. */
+/** Every field that differs, as "db.pool.max", and what it becomes; under "" the whole value, when no field of it accounts for the difference. */
 export const changesBetween = (before: unknown, after: unknown, at = ""): ReadonlyArray<{ readonly path: string; readonly value: unknown }> => {
   if (Equal.equals(before, after)) return []
   const hasFields = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && (at === "" || Array.isArray(x) || Object.getPrototypeOf(x) === Object.prototype)
   const changes = hasFields(before) && hasFields(after) ? [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((name) => changesBetween(before[name], after[name], at === "" ? name : `${at}.${name}`)) : []
-  return changes.length > 0 || at === "" ? changes : [{ path: at, value: after }]
+  return changes.length > 0 ? changes : [{ path: at, value: after }]
 }
 
-/** The failure of a cleanup, after what made the host close the activation, if anything had failed before. */
-export const leaked = (leaks: ReadonlyArray<Leak>, after?: string): Failure =>
-  ({ phase: "cleanup", code: "CleanupFailed", message: after === undefined ? leaks[0]!.message : `${after}; then its cleanup failed: ${leaks[0]!.message}`, causes: leaks.map(({ message }) => ({ message })) })
+/** What an activation leaves behind: a plugin that may run again, one that has failed, or one that may still hold something. */
+export type Remains = { readonly state: "waiting" } | Broken | Leaked
+export const remainsOf = (failure: PluginFailure | undefined, leaks: ReadonlyArray<Leak>): Remains => {
+  const [first] = leaks
+  if (first) return { state: "failed", phase: "leaked", leaks, failure: {
+    phase: "cleanup", code: "CleanupFailed", causes: leaks.map(({ message }) => ({ message })), message: failure ? `${failure.message}; then its cleanup failed: ${first.message}` : first.message
+  } }
+  return failure ? { state: "failed", phase: "broken", failure } : { state: "waiting" }
+}
 
 /** Why a build gave nothing. Effect closes the scope of a layer that fails, so that something may have leaked already. */
-export interface BuildFailure { /** What a trace shows. */ readonly message: string; readonly failure: Failure; readonly leaks: ReadonlyArray<Leak> }
+export interface BuildFailure {
+  /** What a trace shows. */
+  readonly message: string
+  readonly failure: PluginFailure
+  /**
+   * Ends what is left of the build, and tells what that leaked. `clear` removes the children that the build has mounted: they
+   * go in their own time, which does not count as that of the build's finalizers.
+   */
+  readonly end: (clear: Effect.Effect<void>) => Effect.Effect<ReadonlyArray<Leak>>
+}
 
 /** Each failure with the kept finalizer it came from, if there is one; then those that Effect left out, as it joins equal failures into one. */
 const leaksOf = (messages: ReadonlyArray<string>, { failed }: Activation): ReadonlyArray<Leak> => [...messages.map((message) => {
@@ -99,9 +119,9 @@ export const build = (
 ): Effect.Effect<Exit.Exit<Context.Context<never>, BuildFailure>> => Effect.gen(function* () {
   const { def } = registration, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
-  const fail = (failure: Failure, leaks: ReadonlyArray<Leak>, cause: Cause.Cause<unknown> = Cause.empty) =>
-    Effect.andThen(Effect.logError(`Bridger: plugin ${def.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, leaks }))
-  const activation = (code: Failure["code"], message: string) => fail({ phase: "activation", code, message }, [])
+  const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
+    Effect.andThen(Effect.logError(`Bridger: plugin ${def.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
+  const activation = (code: PluginFailure["code"], message: string) => fail({ phase: "activation", code, message }, (clear) => Effect.as(clear, []))
   const captured = new Map<string, unknown>()
   for (const key of def.requires) {
     const provider = providers.get(key.key)!
@@ -118,23 +138,32 @@ export const build = (
     Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, Context.makeUnsafe<never>(captured))),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)
-  const failed = (code: Failure["code"], message: string, leaks: ReadonlyArray<string>, cause?: Cause.Cause<unknown>) => fail({ phase: "build", code, message }, leaksOf(leaks, running), cause)
   if (Option.isNone(inTime)) {
-    const message = `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms`
-    yield* Effect.forkDetach(Fiber.interrupt(fiber))
     const limit = def.closeTimeout ?? options.closeTimeout
-    const end = yield* awaitWithin(fiber, limit)
-    return yield* failed("BuildTimeout", message, Option.isNone(end) ? [stillRunning(limit)] : messagesOf(end.value), Option.isSome(end) && Exit.isFailure(end.value) ? end.value.cause : undefined)
+    return yield* fail({ phase: "build", code: "BuildTimeout", message: `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms` }, (clear) => Effect.gen(function* () {
+      yield* Effect.forkDetach(Fiber.interrupt(fiber))
+      yield* clear
+      const end = yield* awaitWithin(fiber, limit)
+      if (Option.isNone(end)) return leaksOf([stillRunning(limit)], running)
+      const messages = messagesOf(end.value)
+      if (Exit.isFailure(end.value) && messages.length > 0) yield* identified(def.id)(Effect.logError(`Bridger: plugin ${def.id}: a finalizer failed`, end.value.cause))
+      return leaksOf(messages, running)
+    }))
   }
   if (Exit.isFailure(inTime.value)) {
-    // Effect closes the scope of a layer that fails inside the build: what its finalizers threw follows the failure itself.
-    const [message = "the build was interrupted", ...leaks] = messagesOf(inTime.value)
-    const undeclared = /^Service not found: (.+)$/.exec(message)
-    return undeclared ? yield* failed("UndeclaredAccess", `plugin ${def.id} uses ${undeclared[1]}, which its definition does not require`, leaks, inTime.value.cause) : yield* failed("BuildFailed", message, leaks, inTime.value.cause)
+    const { cause } = inTime.value, [first, ...others] = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
+    // Effect closes the scope of a layer that fails inside the build: what its finalizers threw follows the failure itself, as
+    // defects. Another typed failure is that of a step which ran beside the first.
+    const leaks = leaksOf(others.flatMap((reason) => Cause.isDieReason(reason) ? [messageOf(reason.defect)] : []), running)
+    const failed = (code: PluginFailure["code"], message: string) => fail({ phase: "build", code, message }, (clear) => Effect.as(clear, leaks), cause)
+    if (first === undefined) return yield* failed("BuildFailed", "the build was interrupted")
+    if (Cause.isFailReason(first)) return yield* failed("BuildFailed", messageOf(first.error))
+    const message = messageOf(first.defect), undeclared = /^Service not found: (.+)$/.exec(message)
+    return yield* undeclared ? failed("UndeclaredAccess", `plugin ${def.id} uses ${undeclared[1]}, which its definition does not require`) : failed("BuildFailed", message)
   }
-  const services = inTime.value.value
-  // Of a layer that failed and that the plugin itself recovered from.
-  running.failed.length = 0
+  const services = inTime.value.value, recovered = running.failed.splice(0)
+  // The plugin itself went on without the layer that failed, so this is no failure of the plugin.
+  if (recovered.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} recovered from a part of its build that did not clean up: ${recovered.map(({ message }) => message).join("; ")}`)
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
   if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
@@ -159,7 +188,7 @@ const finalize = (id: string, finalizers: Effect.Effect<void>, limit: Duration.I
 export const close = ({ def }: Registration, running: Activation, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<Leak>> => Effect.suspend(() => {
   const limit = def.closeTimeout ?? hostTimeout
   running.finalizers.watch()
-  return Effect.map(finalize(def.id, Scope.close(running.scope, Exit.void), limit), (messages) => messages ? leaksOf(messages, running) : [{ message: stillRunning(limit) }])
+  return Effect.map(finalize(def.id, Scope.close(running.scope, Exit.void), limit), (messages) => leaksOf(messages ?? [stillRunning(limit)], running))
 })
 /** Runs the kept finalizers again, each under its own limit; returns what is left. */
 export const closeAgain = ({ def }: Registration, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<Leak>> => Effect.gen(function* () {

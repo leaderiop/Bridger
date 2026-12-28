@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-06                                               |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.11 (2026-12-28): Source (CCR-BR-051)<br>0.10 (2026-12-28): `remove` exists (CCR-BR-049)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)<br>0.8 (2026-11-11): BEH-BR-043 a child whose cleanup fails in a removal not under shutdown is unregistered at once, the leak acknowledged by the system, and a child whose removal or take-over its sub-scope close or `unmount` began is waited for by the cascade, not removed again (R1, C1, C4); BEH-BR-047 a system removal unregisters a `failed(cleanup)` child, logging the leak as acknowledged by the system; under shutdown it stays (R1, C4, C5); second pass (cleanest design): BEH-BR-047 defines once the system acknowledgement — its triggers (a child's removal by the system, a prune `remove` with `pruneAcknowledgeLeaks` as families and ephemeral realms issue it), its effect (unregister in the removal's turn, no cleanup re-run), its warning log and its `leak-acknowledged` record by `Actor.system`; BEH-BR-043 cites it (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
+> | Change History | 0.13 (2026-12-28): BEH-BR-046 what counts as a cleanup failure of a failed build; a close that timed out keeps the causes known by then (CCR-BR-064)<br>0.12 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.11 (2026-12-28): Source (CCR-BR-051)<br>0.10 (2026-12-28): `remove` exists (CCR-BR-049)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
 
 ---
 
@@ -362,7 +362,18 @@ REQUIREMENT: The host MUST report every failure of the close, not the first
              equals the first of them. `label` names the resource when it was
              acquired through `Plugin.Runtime.acquire` (13 — Observability and
              Diagnostics, BEH-BR-119) and is otherwise absent. A close that
-             timed out is one cause naming the limit.
+             timed out adds one cause naming the limit, first, to the
+             failures known by then (CCR-BR-064).
+```
+
+```
+REQUIREMENT: When a build fails, only what its finalizers threw is a cleanup
+             failure. A second typed failure, of a step that ran beside the
+             first, MUST NOT be reported as a leak. The time the children of
+             a build that timed out take to go MUST NOT count as
+             `closeTimeout` of that build's own finalizers. What a layer
+             leaked that the plugin recovered from, so that its build
+             succeeded, MUST be logged as a warning (CCR-BR-064).
 ```
 
 ```

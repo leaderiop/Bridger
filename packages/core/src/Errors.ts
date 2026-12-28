@@ -76,8 +76,8 @@ export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeo
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {}
 /** The host interrupted the callback because the provider had to stop. What the callback did outside the program is not undone. */
 export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Service) {}
-/** The callback was interrupted after `timeout` milliseconds. */
-export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { ...Service, timeout: Schema.Number }) {}
+/** The callback was interrupted after `timeout` milliseconds. `serviceId` is absent when the call had asked for no service. */
+export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { serviceId: Schema.optionalKey(Schema.String), timeout: Schema.Number }) {}
 
 export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {}
 export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, ...FailureFields }) {}

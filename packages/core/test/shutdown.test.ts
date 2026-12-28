@@ -1,11 +1,9 @@
 // Closing a host and what it reports (references/core behaviour 12). The order of the stops themselves is in removal.test.ts.
 import { expect, it } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
-import { TestClock } from "effect/testing"
 import { Bridger, CloseReport, Plugin } from "../src/index.js"
-import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states } from "./support.js"
+import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass } from "./support.js"
 
-const pass = (time: Parameters<typeof TestClock.adjust>[0]) => Effect.andThen(TestClock.adjust(time), settle)
 const leaky = (name: string, key: typeof A, message = "busy") => service(name, key, [], [], Effect.die(message))
 
 it.effect("BEH-BR-105, 106, 109: shutdown stops everything and reports it; a later call gets the same report, every other one HostClosed", () => Effect.gen(function* () {
@@ -97,7 +95,7 @@ it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke
   expect(yield* Fiber.join(closing)).toMatchObject({ stopped: [id("a")], forced: [id("a")], failed: [{ id: "a", cause: "drain" }] })
 }))
 
-it.effect("BEH-BR-105, 106: a build that runs is left to end; only one that had opened something counts as stopped", () => Effect.gen(function* () {
+it.effect("BEH-BR-105, 106: a build that runs is left to end; only one that succeeded counts as stopped", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void>(), { host } = yield* closable()
   const slow = (name: string, end: Effect.Effect<void, string>) => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Deferred.await(gate), end)) })
   yield* host.install(slow("good", Effect.void))

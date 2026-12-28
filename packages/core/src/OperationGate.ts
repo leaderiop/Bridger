@@ -37,25 +37,28 @@ export interface OperationRequest {
  */
 export class OperationGate extends Context.Service<OperationGate, { readonly authorize: (request: OperationRequest) => Effect.Effect<void, OperationRejected> }>()("@bridger/core/OperationGate") {}
 
+/** Who refused, and why: a gate's own text can read like one of the host's. */
+export interface Refused { readonly by: "gate" | "host"; readonly reason: string }
+const host = (reason: "gate-timeout" | "host-closed" | "caller-interrupted" | "gate-defect"): Refused => ({ by: "host", reason })
 /**
- * Asks once; yields why not, or nothing for an approval. `waits` surrounds the wait, in which the caller can be interrupted;
+ * Asks once; yields who refused, or nothing for an approval. `waits` surrounds the wait, in which the caller can be interrupted;
  * `closing` ends it.
  */
 export const ask = (gate: OperationGate["Service"], request: OperationRequest, { closing, timeout, waits }: {
   readonly closing: Effect.Effect<void>
   readonly timeout: Duration.Duration | "forever"
   readonly waits: <A>(wait: Effect.Effect<A>) => Effect.Effect<A>
-}): Effect.Effect<string | undefined> => Effect.gen(function* () {
+}): Effect.Effect<Refused | undefined> => Effect.gen(function* () {
   // Nobody's deadline keeps the host from taking back what it began.
   const limit = yield* withinDeadline(request.undo ? Annotations.empty : request.annotations, timeout)
-  if (limit === "past") return "gate-timeout"
-  const decided = Effect.raceFirst(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations), Effect.as(closing, "host-closed"))
-  const answer = yield* Effect.exit(waits(limit === Infinity ? decided : Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed("gate-timeout") })))
-  if (Exit.isFailure(answer)) return "caller-interrupted"
-  if (typeof answer.value === "string") return answer.value
+  if (limit === "past") return host("gate-timeout")
+  const decided = Effect.raceFirst(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations), Effect.as(closing, host("host-closed")))
+  const answer = yield* Effect.exit(waits(limit === Infinity ? decided : Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed(host("gate-timeout")) })))
+  if (Exit.isFailure(answer)) return host("caller-interrupted")
+  if (!Exit.isExit(answer.value)) return answer.value
   if (Exit.isSuccess(answer.value)) return undefined
   const refusal = Option.getOrUndefined(Exit.findErrorOption(answer.value))
-  if (refusal instanceof OperationRejected) return refusal.reason
+  if (refusal instanceof OperationRejected) return { by: "gate", reason: refusal.reason }
   yield* Effect.logError(`Bridger: the operation gate failed, so ${request.operation}${request.target ? ` ${request.target.id}` : ""} is refused`, answer.value.cause)
-  return "gate-defect"
+  return host("gate-defect")
 })

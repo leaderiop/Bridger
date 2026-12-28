@@ -1,12 +1,9 @@
 // Behaviours 03 to 05: installing plugins and activating them, seen only through the host's own members.
 import { expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Scope, Stream } from "effect"
+import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, Plugin, PluginInspection } from "../src/index.js"
-
-class A extends Context.Service<A, string>()("test/A") {}
-class B extends Context.Service<B, string>()("test/B") {}
-class C extends Context.Service<C, string>()("test/C") {}
+import { A, B, C, closable, settle, states } from "./support.js"
 
 const noop = Layer.effectDiscard(Effect.void)
 const a = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") })
@@ -20,15 +17,7 @@ const slow = (id: string, gate: Deferred.Deferred<void, string>, log: Array<stri
   }))
 })
 const ids = (requires: ReadonlyArray<string>, provides: ReadonlyArray<string>, optional: ReadonlyArray<string> = []) => ({ requires, optional, provides })
-const states = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [p.id, p.state]))
 const failureOf = (s: HostSnapshot, id: string) => { const p = s.plugins.find((x) => x.id === id); return p?.state === "failed" ? p.failure : undefined }
-/** Lets every fiber run until it waits for something a test controls. */
-const settle = Effect.gen(function* () { for (let i = 0; i < 20; i++) yield* Effect.yieldNow })
-/** A host with its own scope, for tests that close it. */
-const closable = (options?: Bridger.BridgerOptions) => Effect.gen(function* () {
-  const scope = yield* Scope.make()
-  return { host: yield* Scope.provide(Bridger.make(options), scope), close: Scope.close(scope, Exit.void) }
-})
 
 it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts once all it requires is active", () => Effect.gen(function* () {
   const host = yield* Bridger.make()

@@ -4,11 +4,12 @@ import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
 import { ConfigFingerprinter } from "./ConfigFingerprinter.js"
-import { makeAuditWriter } from "./AuditWriter.js"
+import { makeAuditWriter, type AuditWriter } from "./AuditWriter.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite } from "./internal/duration.js"
+import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Lifecycle.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
@@ -66,7 +67,6 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-const isCount = (value: unknown) => Number.isInteger(value) && (value as number) > 0
 const DOMAINS: { readonly [K in Exclude<keyof BridgerOptions, "base" | "config" | "onClose" | "attribution" | "auditMessage">]-?: readonly [accepts: (value: unknown) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
@@ -103,8 +103,9 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   const auditTimeout = Duration.fromInputUnsafe(options.auditTimeout ?? "10 seconds"), gateTimeout = options.gateTimeout === "forever" ? "forever" : Duration.fromInputUnsafe(options.gateTimeout ?? "60 seconds")
   // Added before all else, so they run last: once the plugins have stopped and the base is released, the sink gets what is left.
   const closed = yield* Deferred.make<CloseTail>()
+  let audit: AuditWriter | undefined
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, { auditDegraded: audit?.degraded !== undefined, lastNumbered: audit?.lastNumbered ?? 0, lastWritten: audit?.lastWritten ?? 0 }))
-  const audit = Option.isSome(sink) ? yield* makeAuditWriter({ sink: sink.value, hostId, nextId: next, timeout: Duration.toMillis(auditTimeout) }) : undefined
+  if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: sink.value, hostId, nextId: next, timeout: Duration.toMillis(auditTimeout) })
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
   const staleFailureLimit = options.staleFailureLimit ?? 3

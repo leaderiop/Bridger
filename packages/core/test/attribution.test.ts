@@ -1,11 +1,10 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22, BEH-BR-185 to 192).
 import { expect, it } from "@effect/vitest"
-import { Cause, Deferred, Effect, Fiber, Layer, Option, Stream, Tracer } from "effect"
+import { Cause, Deferred, Effect, Fiber, Layer, Option, Stream, Tracer, type Context } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
-import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle } from "./support.js"
+import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann } from "./support.js"
 
-const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
 const by = (actor: Actor, reason?: string): OperationOptions => ({ context: { actor, ...(reason !== undefined && { reason }) } })
 const correlate = (correlationId: string): { readonly context: OperationContext } => ({ context: { actor: ann, correlationId } })
 /** Every call that changes something. None but `install`, `disable` and `shutdown` of an active "a" would; the rest are refused before that shows. */
@@ -99,7 +98,7 @@ const probe = (seen: Array<string>, where: string) => Effect.gen(function* () {
 
 it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup see what they are part of, and what goes on afterwards is part of nothing", () => Effect.gen(function* () {
   const seen: Array<string> = [], late = yield* Deferred.make<void>()
-  const watched = (name: string, key: typeof A, requires: Plugin.Keys): Plugin.Any => Plugin.define({ id: name, requires, provides: [key], build: Layer.effect(key, Effect.gen(function* () {
+  const watched = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.define({ id: name, requires, provides: [key], build: Layer.effect(key, Effect.gen(function* () {
     yield* probe(seen, `${name} builds`)
     yield* Effect.addFinalizer(() => probe(seen, `${name} closes`))
     return name
@@ -113,7 +112,7 @@ it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup 
   })) })
   const { host } = yield* closable()
   const next = () => Effect.andThen(settle, Effect.sync(() => seen.splice(0)))
-  yield* Effect.provideService(CurrentCorrelation.with("request-0")(host.install(watched("b", B as never, [A]))), CurrentActor, ann)
+  yield* Effect.provideService(CurrentCorrelation.with("request-0")(host.install(watched("b", B, [A]))), CurrentActor, ann)
   expect(yield* next()).toEqual([])
   yield* host.install(a, correlate("request-1"))
   expect(yield* next()).toEqual(["a builds: nobody, request-1", "a works: nobody, nothing", "b builds: nobody, request-1"])

@@ -1,7 +1,7 @@
 // The Effect APIs references/core relies on (ADR-BR-001). A new Effect version is adopted only when this file still
 // compiles and passes against it. Ported from prototypes/effect-v4-api; the E numbers are that prototype's.
 import { expect, it } from "@effect/vitest"
-import { Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Option, PubSub, Schema, Scope, Stream, SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Option, PubSub, Schema, Scope, Stream, SubscriptionRef } from "effect"
 
 class Alpha extends Context.Service<Alpha, { readonly a: number }>()("smoke/Alpha") {}
 class Beta extends Context.Service<Beta, { readonly b: string }>()("smoke/Beta") {}
@@ -64,8 +64,9 @@ it.effect("E4: a shared MemoMap reuses a build, a fresh one rebuilds, and a host
 
 it.live("E5: SubscriptionRef.changes emits the current value, then every change", () => Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make(1)
-  const fiber = yield* Effect.forkChild(Stream.runCollect(Stream.take(SubscriptionRef.changes(ref), 3)))
-  yield* Effect.sleep("10 millis")
+  const first = yield* Deferred.make<void>()
+  const fiber = yield* Effect.forkChild(SubscriptionRef.changes(ref).pipe(Stream.tap(() => Deferred.succeed(first, undefined)), Stream.take(3), Stream.runCollect))
+  yield* Deferred.await(first)
   yield* SubscriptionRef.set(ref, 2)
   yield* SubscriptionRef.set(ref, 3)
   expect(Array.from(yield* Fiber.join(fiber))).toEqual([1, 2, 3])
@@ -84,13 +85,13 @@ it.effect("E6: a Context.Reference has a default and is inherited by forked fibe
 }))
 
 it.live("E7: interrupting and awaiting a child runs its finalizers before the caller's release", () => Effect.gen(function* () {
-  const log: Array<string> = []
-  const run = Effect.acquireRelease(Effect.void, () => Effect.sync(() => { log.push("child-finalizer") })).pipe(Effect.andThen(Effect.never), Effect.scoped)
+  const log: Array<string> = [], began = yield* Deferred.make<void>()
+  const run = Effect.acquireRelease(Effect.void, () => Effect.sync(() => { log.push("child-finalizer") })).pipe(Effect.andThen(Deferred.succeed(began, undefined)), Effect.andThen(Effect.never), Effect.scoped)
   const caller = yield* Effect.forkChild(Effect.acquireUseRelease(
     Effect.void,
     () => Effect.flatMap(Effect.forkChild(run), (child) => Fiber.join(child).pipe(Effect.onInterrupt(() => Fiber.interrupt(child)))),
     () => Effect.sync(() => { log.push("lease-released") })))
-  yield* Effect.sleep("10 millis")
+  yield* Deferred.await(began)
   yield* Fiber.interrupt(caller)
   expect(log).toEqual(["child-finalizer", "lease-released"])
   expect(yield* Effect.never.pipe(Effect.timeoutOrElse({ duration: "5 millis", orElse: () => Effect.succeed("late") }))).toBe("late")

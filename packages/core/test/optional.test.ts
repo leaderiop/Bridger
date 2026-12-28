@@ -1,9 +1,8 @@
 // Using a service when it is there, without requiring it (references/core behaviour 15).
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
-import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentTransition, Event, HeldPlugins, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
-import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states } from "./support.js"
+import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass } from "./support.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, never, Scope.Scope>
 /** Provides D; `run` gets the runtime inside the build. */
@@ -21,7 +20,6 @@ const lit = (log: Array<string>, dimming: Effect.Effect<void> = Effect.void) => 
   log.push(`lit ${a}`)
   yield* Effect.addFinalizer(() => Effect.andThen(dimming, Effect.sync(() => { log.push(`dim ${a}`) })))
 })
-const pass = (time: Parameters<typeof TestClock.adjust>[0]) => Effect.andThen(TestClock.adjust(time), settle)
 
 it.effect("BEH-BR-129: an optional service holds nothing back, is never missing, makes no cycle, and may leave", () => Effect.gen(function* () {
   const one = Plugin.define({ id: "one", requires: [], provides: [A], optional: [B], build: Layer.succeed(A, "one") })
@@ -292,13 +290,16 @@ it.effect("BEH-BR-132, 136: one that a caller's request registers is not the cal
 
 it.effect("BEH-BR-132: a registration that waits does nothing meanwhile, and a service of the host is always there", () => Effect.gen(function* () {
   let asked = 0
-  const keys = [A], log: Array<string> = []
-  keys.every = ((test: (key: typeof A) => boolean) => { asked++; return [...keys].every(test) }) as never
+  // Counts every look at what it waits for, however the host takes it.
+  const keys = new Proxy([A], { get: (target, name) => { asked++; return Reflect.get(target, name) as unknown } }), log: Array<string> = []
   let runtime!: Plugin.RuntimeShape
   const { close, host } = yield* installed([feature((x) => Effect.andThen((runtime = x).whenAvailable(keys, () => Effect.void),
     runtime.whenAvailable([C], ([c]) => lit(log)([c]))), [A, C])], { base: Layer.succeed(C, "base") })
+  yield* settle
+  const before = asked
   for (let i = 0; i < 10; i++) yield* settle
-  expect(asked).toBeLessThan(10)
+  expect(before).toBeGreaterThan(0)
+  expect(asked).toBe(before)
   expect((yield* host.inspect("ui")).whenAvailable).toMatchObject([{ running: false }, { running: true }])
   const gate = yield* Deferred.make<void>()
   yield* holding(host, D, gate)

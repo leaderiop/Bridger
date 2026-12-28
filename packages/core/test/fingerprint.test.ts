@@ -1,13 +1,9 @@
 // What stands for a configuration value in a request and a record (references/core behaviours 22, step 4a of BEH-BR-188, and 23, BEH-BR-197).
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema, type Duration } from "effect"
-import { TestClock } from "effect/testing"
-import { ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Actor, type Bridger, type OperationOptions } from "../src/index.js"
-import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states } from "./support.js"
+import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
+import { ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Bridger } from "../src/index.js"
+import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next } from "./support.js"
 
-const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
-const by = (correlationId: string): OperationOptions & { readonly context: object } => ({ context: { actor: ann, correlationId } })
-const pass = (time: Duration.Input) => Effect.andThen(settle, Effect.andThen(TestClock.adjust(time), settle))
 const Config = Schema.Struct({ n: Schema.Number, db: Schema.optionalKey(Schema.Struct({ host: Schema.String, pool: Schema.Number })), secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })
 const seen: Array<typeof Config.Type> = []
 const tunable = (version = "1"): Plugin.Any => Plugin.define({ id: "a", requires: [], provides: [A], meta: { version }, config: Config, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Config.Type>(), ({ value }) => { seen.push(value); return `n=${value.n}` })) } as never)
@@ -20,7 +16,6 @@ const stampedHost = (answer?: Parameters<typeof fingerprints>[0], options?: Brid
   for (const list of [sink.records, approval.asked]) list.length = 0
   return { ...host, asked: port.asked, selected: port.selected, records: sink.records, requests: approval.asked }
 })
-const next = <X>(list: Array<X>) => Effect.andThen(settle, Effect.sync(() => list.splice(0)))
 const f = (path: string, value: unknown) => ({ path, fingerprint: stamp(value) })
 
 it.effect("BEH-BR-188, 197, 219: a reconfigure is approved and recorded with the fingerprints of what it brings, and no value", () => Effect.gen(function* () {

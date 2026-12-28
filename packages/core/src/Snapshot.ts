@@ -29,7 +29,17 @@ export const FailureFields = {
   /** Exactly when `phase` is "cleanup". */
   causes: Schema.optionalKey(Causes)
 }
-export const Failure = Schema.Struct(FailureFields)
+/** The plugin does not run, and holds nothing. */
+const PluginFailure = Schema.Struct({
+  phase: Schema.Literals(["build", "activation", "runtime"]),
+  code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "NotProvided", "RuntimeFailed"]),
+  message: Schema.String
+})
+export type PluginFailure = typeof PluginFailure.Type
+/** It could not be closed, and may still hold something. */
+const CleanupFailure = Schema.Struct({ phase: Schema.Literal("cleanup"), code: Schema.Literal("CleanupFailed"), message: Schema.String, causes: Causes })
+export type CleanupFailure = typeof CleanupFailure.Type
+export const Failure = Schema.Union([PluginFailure, CleanupFailure])
 export type Failure = typeof Failure.Type
 
 const Declared = { requires: Strings, optional: Strings, provides: Strings }
