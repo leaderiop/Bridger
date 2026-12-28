@@ -3,7 +3,8 @@ import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, 
 import { Annotation, withinDeadline } from "./Annotations.js"
 import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
-import { nameOf, resolve, type Activation, type Held, type Lease, type Registry } from "./Resolver.js"
+import { nameOf, type Activation, type Held, type Lease } from "./Registration.js"
+import { isClosing, resolve, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -118,7 +119,7 @@ export const holding = <A, E>(running: Activation, plugin: PluginId, mayStart: (
   }))
 
 export const makeLeases = (
-  registry: Registry, isClosing: () => boolean, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
+  registry: Registry, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): ((realm: Realm) => Leases) => (realm) => {
   /** All or none, in one step, so two calls cannot each hold what the other waits for. Ascending ids fix which missing one is named. */
   const admit = <K extends Plugin.Keys>(keys: K, interrupt: Effect.Effect<void>) => {
@@ -126,7 +127,7 @@ export const makeLeases = (
     const services = new Map<string, unknown>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>(), lease: Lease = { on, interrupt }
     for (const serviceId of ids) {
-      const provider = isClosing() ? undefined : resolve(registry, realm, serviceId)
+      const provider = isClosing(registry) ? undefined : resolve(registry, realm, serviceId)
       if (provider === undefined) return new ServiceUnavailable({ serviceId })
       services.set(serviceId, provider.service)
       if (provider.owner === "base") continue
@@ -138,7 +139,7 @@ export const makeLeases = (
     return { lease, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, services: keys.map((key) => services.get(key.key)) as unknown as ServicesOf<K>, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
   }
 
-  const available = (keys: Plugin.Keys) => !isClosing() && keys.every(({ key }) => resolve(registry, realm, key) !== undefined)
+  const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.every(({ key }) => resolve(registry, realm, key) !== undefined)
   return {
     available,
     leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap(({ key }) => {

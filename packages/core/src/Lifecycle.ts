@@ -6,7 +6,7 @@ import { detached } from "./internal/detached.js"
 import { limitOf } from "./internal/duration.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { ActivePlugin, nameOf, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration, wrappedFor } from "./Resolver.js"
+import { ActivePlugin, nameOf, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration, wrappedFor } from "./Registration.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
 

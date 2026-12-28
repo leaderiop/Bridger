@@ -7,7 +7,7 @@ import { closedContext } from "./internal/closedContext.js"
 import { HeldPlugins, holding, type Leases } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
-import { ActivePlugin, isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Resolver.js"
+import { ActivePlugin, isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 

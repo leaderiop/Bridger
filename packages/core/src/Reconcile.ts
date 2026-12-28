@@ -5,7 +5,8 @@ import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, type AuditU
 import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, type Realm } from "./Realm.js"
-import { checkAgain, checkInstall, nameOf, type Registration, type Registry } from "./Resolver.js"
+import { nameOf, type Registration } from "./Registration.js"
+import { checkAgain, checkInstall, childrenOf, type Registry } from "./Resolver.js"
 import type { PluginId } from "./Snapshot.js"
 
 export interface ReconcileOptions {
@@ -99,9 +100,9 @@ const rehearsal = (registry: Registry) => {
   const plugins = new Map(registry.plugins), then: Registry = { ...registry, plugins }
   /** Children go with the run that mounted them. */
   const withoutChildren = (parent: Registration) => {
-    for (const [name, r] of plugins) if (r.parent?.registration === parent) {
-      plugins.delete(name)
-      withoutChildren(r)
+    for (const child of childrenOf(then, parent)) {
+      plugins.delete(keyOf(nameOf(child)))
+      withoutChildren(child)
     }
   }
   return ({ actions, leaves, realm, target }: Step): InstallError | undefined => {

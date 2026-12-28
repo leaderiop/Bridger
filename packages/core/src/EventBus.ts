@@ -7,7 +7,7 @@ import { closedContext } from "./internal/closedContext.js"
 import { isCount } from "./internal/isCount.js"
 import { HeldPlugins, noLeases, revoke, underLease } from "./Lease.js"
 import { CurrentTransition, messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Resolver.js"
+import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Registration.js"
 import { identified } from "./Telemetry.js"
 
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */

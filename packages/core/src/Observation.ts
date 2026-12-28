@@ -1,0 +1,71 @@
+// What snapshots, `inspect` and handles tell of the plugins (references/core behaviours 04, 13 and 14). Reads the registry; changes nothing.
+import { ActivationFailed, PluginRemoved } from "./Errors.js"
+import type * as Plugin from "./Plugin.js"
+import { incoming, interceptionsOf, isOver, isParked, nameOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { childrenOf, fateOf, isInstalled, missing, resolve, type Registry } from "./Resolver.js"
+import type { PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+
+const declared = ({ requires, optional = [], provides }: Plugin.Any) =>
+  ({ requires: requires.map((k) => k.key), optional: optional.map((k) => k.key), provides: provides.map((k) => k.key) })
+const providerIds = (registry: Registry, { def, realm }: Registration, captured?: ReadonlyMap<string, Provider>): ReadonlyArray<ProviderId> => {
+  const owners = new Map<Provider["owner"] | Registration, ProviderId>()
+  for (const { key } of def.requires) {
+    // All are there: a build that waits for its place goes back to `waiting` when one leaves.
+    const { owner } = (captured ? captured.get(key) : resolve(registry, realm, key))!
+    if (owner === "base") owners.set(owner, owner)
+    else owners.set(owner.registration, { ...nameOf(owner.registration), activation: owner.running.number })
+  }
+  return [...owners.values()]
+}
+/** Derived, so that a stop always says what it is for now, whoever has taken it over meanwhile (BEH-BR-027). */
+export const reasonOf = (registry: Registry, r: Registration, { drive, failure }: Stopping): StopReason => {
+  const fate = fateOf(registry, r)
+  if (fate.kind === "host-closes") return "shutdown"
+  if (fate.kind === "removed" && fate.drive === drive) return "remove"
+  if (failure) return "runtime-failure"
+  return r.pending ? r.pending.operation : "dependency-loss"
+}
+const nextOf = (registry: Registry, r: Registration, { drive, failure, system }: Stopping): StopNext => {
+  const fate = fateOf(registry, r)
+  switch (fate.kind) {
+    case "host-closes": case "parent-ends": return "gone"
+    // The removal may still wait for a stop that somebody else began, which goes on for that one.
+    case "removed": if (fate.drive === drive || (r.parent !== undefined && isOver(r.parent))) return "gone"; break
+    case "stays": break
+  }
+  if (failure) return "failed"
+  if (!system && r.pending?.operation === "remove") return "gone"
+  if (!system && r.pending?.operation === "disable") return "disabled"
+  return missing(registry, r.realm, incoming(r) ?? r.def).length > 0 ? "waiting" : "starting"
+}
+export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimit: number): PluginSnapshot => {
+  const { def, status, discardedFailures } = r
+  const { version, digest, description } = def.meta ?? {}
+  const common = { ...nameOf(r), ...(r.parent && { parentId: nameOf(r.parent.registration) }), ...(r.scope !== undefined && { scope: r.scope }), ...declared(def), ...(def.meta && { meta: { ...(version !== undefined && { version }), ...(digest !== undefined && { digest }), ...(description !== undefined && { description }) } }) }
+  switch (status.state) {
+    case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(registry, r.realm, def), ...(discardedFailures >= staleFailureLimit && { flapping: { discardedFailures } }) }
+    case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(registry, r, runOf(r)?.providers) }
+    case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(registry, r, status.running.providers), health: status.running.health }
+    case "stopping": return { ...common, state: "stopping", reason: reasonOf(registry, r, status), next: nextOf(registry, r, status), parked: status.phase === "parked" }
+    case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, r.realm, def) }
+    case "disabled": return { ...common, state: "disabled" }
+  }
+}
+/** One plugin's own view, as `Host.inspect` gives it. */
+export const inspectionOf = (registry: Registry, r: Registration, revision: number): PluginInspection => {
+  const { status } = r, running = runOf(r), used = new Set([...r.def.requires, ...r.def.optional ?? []].map(({ key }) => key))
+  return { ...nameOf(r), revision, state: status.state, ...declared(r.def), leases: running?.leases.size ?? 0,
+    parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
+    interceptions: interceptionsOf(r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
+    children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
+    listeners: Array.from(running?.listeners ?? [], ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })), ...(r.pending && { pending: { operation: r.pending.operation, correlationId: r.pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
+}
+/** What there is to tell whoever waits for it. A group is up when all its members are, and fails with the first that does. */
+export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up" | ActivationFailed | PluginRemoved => {
+  if (!isInstalled(registry, r)) return new PluginRemoved(nameOf(r))
+  if (r.status.state === "failed") return new ActivationFailed({ ...nameOf(r), ...r.status.failure })
+  if (r.status.state !== "active") return "pending"
+  if (!r.def.group) return "up"
+  const members = childrenOf(registry, r).map((member) => outcomeOf(registry, member))
+  return members.find((x) => typeof x !== "string") ?? (members.includes("pending") ? "pending" : "up")
+}
