@@ -1,8 +1,9 @@
 // The two steps that run plugin code: building an activation and closing it (references/core behaviours 05 and 06).
 import { Cause, Config, Context, Duration, Effect, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
 import { closedContext } from "./internal/closedContext.js"
+import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { REALM, type Activation, type Registration } from "./Resolver.js"
+import { REALM, type Activation, type Leak, type Registration } from "./Resolver.js"
 import type { Failure, PluginId } from "./Snapshot.js"
 
 /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
@@ -57,15 +58,24 @@ const readConfig = ({ def, override }: Registration, source: ConfigSource, limit
 }
 
 /** The failure of a cleanup, after what made the host close the activation, if anything had failed before. */
-export const leaked = (leaks: ReadonlyArray<string>, after?: string): Failure =>
-  ({ phase: "cleanup", code: "CleanupFailed", message: after === undefined ? leaks[0]! : `${after}; then its cleanup failed: ${leaks[0]}`, causes: leaks.map((message) => ({ message })) })
+export const leaked = (leaks: ReadonlyArray<Leak>, after?: string): Failure =>
+  ({ phase: "cleanup", code: "CleanupFailed", message: after === undefined ? leaks[0]!.message : `${after}; then its cleanup failed: ${leaks[0]!.message}`, causes: leaks.map(({ message }) => ({ message })) })
+
+/** Why a build gave nothing. Effect closes the scope of a layer that fails, so that something may have leaked already. */
+export interface BuildFailure { readonly failure: Failure; readonly leaks: ReadonlyArray<Leak> }
+
+/** Each failure with the kept finalizer it came from, if there is one; then those that Effect left out, as it joins equal failures into one. */
+const leaksOf = (messages: ReadonlyArray<string>, { failed }: Activation): ReadonlyArray<Leak> => [...messages.map((message) => {
+  const at = failed.findIndex((leak) => leak.message === message)
+  return at < 0 ? { message } : failed.splice(at, 1)[0]!
+}), ...failed.splice(0)]
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, { providers, scope }: Activation, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Input | "forever" }
-): Effect.Effect<Exit.Exit<Context.Context<never>, Failure>> => Effect.gen(function* () {
-  const { def } = registration
-  const activation = (code: Failure["code"], message: string) => Effect.fail<Failure>({ phase: "activation", code, message })
+  registration: Registration, running: Activation, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Input | "forever" }
+): Effect.Effect<Exit.Exit<Context.Context<never>, BuildFailure>> => Effect.gen(function* () {
+  const { def } = registration, { finalizers, providers, scope } = running
+  const activation = (code: Failure["code"], message: string) => Effect.fail<BuildFailure>({ failure: { phase: "activation", code, message }, leaks: [] })
   const captured = new Map<string, unknown>()
   for (const key of def.requires) {
     const provider = providers.get(key.key)!
@@ -78,11 +88,11 @@ export const build = (
   captured.set(Plugin.Runtime.key, {})
   captured.set(Plugin.Config().key, { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) } satisfies Plugin.ConfigShape<unknown>)
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
-  const fiber = yield* Layer.buildWithMemoMap(def.build as Layer.Layer<never, unknown>, yield* Layer.makeMemoMap, scope).pipe(
+  const fiber = yield* Layer.buildWithMemoMap(def.build as Layer.Layer<never, unknown>, finalizers.memoMap, scope).pipe(
     Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, Context.makeUnsafe<never>(captured))),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)
-  const failed = (code: Failure["code"], message: string, leaks: ReadonlyArray<string>) => Effect.fail<Failure>(leaks.length === 0 ? { phase: "build", code, message } : leaked(leaks, message))
+  const failed = (code: Failure["code"], message: string, leaks: ReadonlyArray<string>) => Effect.fail<BuildFailure>({ failure: { phase: "build", code, message }, leaks: leaksOf(leaks, running) })
   if (Option.isNone(inTime)) {
     const message = `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms`
     yield* Effect.forkDetach(Fiber.interrupt(fiber))
@@ -97,6 +107,8 @@ export const build = (
     return undeclared ? yield* failed("UndeclaredAccess", `plugin ${def.id} uses ${undeclared[1]}, which its definition does not require`, leaks) : yield* failed("BuildFailed", message, leaks)
   }
   const services = inTime.value.value
+  // Of a layer that failed and that the plugin itself recovered from.
+  running.failed.length = 0
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
   if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
@@ -104,9 +116,33 @@ export const build = (
   return services
 }).pipe(asStepOf(registration.def.id), Effect.exit)
 
-/** Closes the activation's scope; returns the message of each finalizer that failed, in the order they ran. */
-export const close = ({ def }: Registration, { scope }: Activation, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<string>> => Effect.gen(function* () {
-  const limit = def.closeTimeout ?? hostTimeout
-  const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(def.id)(Scope.close(scope, Exit.void))), limit)
-  return Option.isNone(end) ? [stillRunning(limit)] : messagesOf(end.value)
+/** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */
+const finalize = (id: string, finalizers: Effect.Effect<void>, limit: Duration.Input | "forever") => Effect.gen(function* () {
+  const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(id)(finalizers)), limit)
+  return Option.isNone(end) ? undefined : messagesOf(end.value)
 })
+/** Closes the activation's scope; returns one leak for each finalizer that failed, in the order they ran. */
+export const close = ({ def }: Registration, running: Activation, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<Leak>> => Effect.suspend(() => {
+  const limit = def.closeTimeout ?? hostTimeout
+  running.finalizers.watch()
+  return Effect.map(finalize(def.id, Scope.close(running.scope, Exit.void), limit), (messages) => messages ? leaksOf(messages, running) : [{ message: stillRunning(limit) }])
+})
+/** Runs the kept finalizers again, each under its own limit; returns what is left. */
+export const closeAgain = ({ def }: Registration, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Input | "forever"): Effect.Effect<ReadonlyArray<Leak>> => Effect.gen(function* () {
+  const limit = def.closeTimeout ?? hostTimeout, left: Array<Leak> = [], tried = new Set<Effect.Effect<void>>()
+  for (const leak of leaks) {
+    const { again } = leak
+    if (again === undefined) { left.push(leak); continue }
+    // One finalizer can fail for several reasons.
+    if (tried.has(again)) continue
+    tried.add(again)
+    const messages = yield* finalize(def.id, again, limit)
+    left.push(...messages ? messages.map((message) => ({ message, again })) : [{ message: stillRunning(limit) }])
+  }
+  return left
+})
+/** What an activation needs so that its failed finalizers can be kept. */
+export const keeping = (scope: Scope.Closeable): Pick<Activation, "scope" | "finalizers" | "failed"> => {
+  const failed: Array<Leak> = []
+  return { scope, failed, finalizers: keepFinalizers(scope, (cause, again) => { failed.push(...messagesOf(Exit.failCause(cause)).map((message) => ({ message, again }))) }) }
+}

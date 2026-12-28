@@ -56,5 +56,8 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
   expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError>()
   expect(effectOf(host.enable("a")).e).type.toBe<UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | WouldDeadlock | HostClosed>()
+  expect(effectOf(host.retry("a")).e).type.toBe<UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
+  expect(effectOf(host.abort("a")).e).type.toBe<UnknownPlugin | Conflict | HostClosed>()
+  expect(effectOf(host.retryCleanup("a")).e).type.toBe<UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>()
   expect(host.replace).type.not.toBeCallableWith("a")
 })

@@ -615,6 +615,8 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
           for (const k of needs[n]!) { if (open[k] !== 1) wrong.push(`p${n} outlived p${k}`); users[k]!-- }
           open[n]!--
         })))
+        let leaks = pick(5) === 0 ? 1 + pick(2) : 0
+        yield* Effect.addFinalizer(() => Effect.andThen(pause, Effect.suspend(() => leaks-- > 0 ? Effect.die("busy") : Effect.void)))
         for (const k of needs[n]!) users[k]!++
         if (++open[n]! > 1) wrong.push(`p${n} runs twice`)
         yield* pause
@@ -624,13 +626,17 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     } as never)
     const { close, host } = yield* closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000 })
     const use = (n: number) => host.use(keys[n]!, () => Effect.acquireUseRelease(
-      Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} leased while closed`); users[n]!++ }), () => Effect.andThen(pause, pause), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- }))
+      Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} leased while closed`); users[n]!++ }), () => Effect.andThen(pause, Effect.sleep(pick(300))), () => Effect.andThen(pause, Effect.sync(() => { users[n]!-- }))
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
     const limits = (): RemoveOptions => ({ drain: pick(300), force: pick(2) === 0 })
+    for (const n of [0, 1, 2, 3]) yield* host.install(plugin(n))
     const steps = Array.from({ length: 40 }, () => Effect.suspend((): Effect.Effect<unknown, unknown> => {
       const n = pick(4)
-      return [() => host.install(plugin(n)), () => use(n), () => host.remove(`p${n}`), () => host.remove(`p${n}`, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(`p${n}`), pick(100)),
-        () => host.replace(plugin(n), limits()), () => host.restart(`p${n}`, limits()), () => host.disable(`p${n}`, limits()), () => host.enable(`p${n}`)][pick(9)]!()
+      return [() => host.install(plugin(n)), () => use(n), () => use(n), () => use(n), () => host.install(plugin(n)), () => host.remove(`p${n}`), () => host.remove(`p${n}`, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(`p${n}`), pick(100)),
+        () => host.replace(plugin(n), limits()), () => host.restart(`p${n}`, limits()), () => host.disable(`p${n}`, limits()), () => host.enable(`p${n}`), () => host.retry(`p${n}`),
+        // Each with what it recovers from: by chance alone they would hardly ever meet it.
+        () => Effect.andThen(Effect.exit(host.restart(`p${n}`, { drain: pick(20) })), Effect.andThen(pause, host.abort(`p${n}`))),
+        () => Effect.andThen(Effect.exit(host.disable(`p${n}`)), Effect.andThen(host.retryCleanup(`p${n}`), host.enable(`p${n}`)))][pick(15)]!()
     }))
     const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0
@@ -646,6 +652,9 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
       else if (e.type === "plugin-removed") delete folded[e.plugin.id]
       else if (e.type === "state-changed") { if (folded[e.plugin.id] !== e.from) wrong.push(`${e.plugin.id} left ${e.from} while ${folded[e.plugin.id]}`); folded[e.plugin.id] = e.to }
     }
-    expect({ seed, wrong, open, users, folded, left: (yield* host.snapshot).plugins }).toEqual({ seed, wrong: [], open: [0, 0, 0, 0], users: [0, 0, 0, 0], folded: {}, left: [] })
+    // Only a leak outlives the host.
+    const left = (yield* host.snapshot).plugins
+    for (const p of left) if (p.state !== "failed" || p.failure.phase !== "cleanup") wrong.push(`${p.id} is left ${p.state}`)
+    expect({ seed, wrong, open, users, folded }).toEqual({ seed, wrong: [], open: [0, 0, 0, 0], users: [0, 0, 0, 0], folded: states({ ...yield* host.snapshot, plugins: left }) })
   }
 }), 30_000 + RUNS * 50)

@@ -1,7 +1,7 @@
-// Behaviours 07 and 08: replace, restart, disable and enable, seen only through the host's own members.
+// Behaviours 07 and 08: replace, restart, disable, enable, retry, abort and retryCleanup, seen only through the host's own members.
 import { readFileSync } from "node:fs"
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Plugin, type RemoveOptions } from "../src/index.js"
 import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states } from "./support.js"
@@ -10,11 +10,13 @@ import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, inst
 const versioned = (version: string, ...args: Parameters<typeof service>): Plugin.Any => ({ ...service(...args), meta: { version } })
 const broken = (name: string, provides: Plugin.Keys = []) => Plugin.define({ id: name, requires: [], provides, build: Layer.effectDiscard(Effect.fail("broken")) } as never) as Plugin.Any
 const leaky = (name: string) => Plugin.define({ id: name, requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.die("stuck")), "x")) })
-const OPERATIONS = ["remove", "replace", "restart", "disable", "enable"] as const
+/** Provides `A`; its finalizer fails `times` times. */
+const leakyFor = (name: string, times: number, log: Array<string> = []) => Plugin.define({ id: name, requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => { log.push(name); return times-- > 0 ? Effect.die("busy") : Effect.void }), "x")) })
+const OPERATIONS = ["remove", "replace", "restart", "disable", "enable", "retry", "abort", "retryCleanup"] as const
 type Name = typeof OPERATIONS[number]
 /** Calls an operation on `a`; `replace` brings version 2. */
 const call = (host: Bridger.Host, name: Name, options?: RemoveOptions): Effect.Effect<void, unknown> =>
-  name === "replace" ? host.replace(versioned("2", "a", A, []), options) : name === "enable" ? host.enable("a") : host[name]("a", options)
+  name === "replace" ? host.replace(versioned("2", "a", A, []), options) : name === "remove" || name === "restart" || name === "disable" ? host[name]("a", options) : host[name]("a")
 
 // ---- the two tables of behaviour 08, read from their single source
 const ledger = readFileSync(new URL("../../../references/core/transitions.yaml", import.meta.url), "utf8")
@@ -31,7 +33,7 @@ const inState = (row: string) => Effect.gen(function* () {
   if (row === "active") yield* host.install(service("a", A, []))
   if (row === "starting") yield* host.install(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Deferred.await(gate), "x")) }))
   if (row === "failed-cleanup") {
-    yield* host.install(leaky("a"))
+    yield* host.install(leakyFor("a", 1))
     yield* host.awaitIdle()
     yield* Effect.exit(host.disable("a"))
   }
@@ -51,12 +53,12 @@ for (const row of ["unknown", "waiting", "starting", "active", "failed", "failed
     if (expected === "unknown-plugin") expect(failureOf(exit)).toMatchObject({ _tag: "UnknownPlugin", ...id("a") })
     else if (expected.startsWith("conflict:")) {
       expect(failureOf(exit)).toMatchObject({ _tag: "Conflict", ...id("a"), pending: expected.slice("conflict:".length) })
-      expect(yield* host.snapshot).toEqual(before)
+      if (row !== "starting") expect(yield* host.snapshot).toEqual(before)
     } else {
       expect(exit).toEqual(Exit.void)
       if (expected === "noop") { if (row !== "starting") expect(yield* host.snapshot).toEqual(before) }
       else if (operation === "remove") expect(after).toBeUndefined()
-      else if (operation === "disable") expect(after?.state).toBe("disabled")
+      else if (operation === "disable" || operation === "retryCleanup") expect(after?.state).toBe("disabled")
       else if (operation === "replace") expect(after).toMatchObject({ state: row === "disabled" ? "disabled" : "active", meta: { version: "2" } })
       else expect(after?.state).toBe(row === "failed" ? "failed" : "active")
     }
@@ -64,7 +66,8 @@ for (const row of ["unknown", "waiting", "starting", "active", "failed", "failed
 
 for (const first of ["remove", "replace", "restart", "disable"] as const) for (const second of OPERATIONS) for (const parked of [false, true])
   it.effect(`BEH-BR-072, 074: ${second} while ${first} is ${parked ? "parked" : "in flight"}`, () => Effect.gen(function* () {
-    const { host } = yield* installed([versioned("1", "a", A, [])]), gate = yield* Deferred.make<void>(), expected = cell("in-flight", first, second)
+    const { host } = yield* installed([versioned("1", "a", A, [])]), gate = yield* Deferred.make<void>()
+    const legal = cell("in-flight", first, second), expected = legal !== "abort-if-parked" ? legal : parked ? "abort" : `conflict:${first}`
     yield* holding(host, A, gate)
     yield* settle
     const earlier = yield* Effect.forkChild(Effect.exit(call(host, first, { drain: "10 seconds" })))
@@ -76,8 +79,9 @@ for (const first of ["remove", "replace", "restart", "disable"] as const) for (c
     if (expected.startsWith("conflict:")) {
       expect(failureOf(yield* Fiber.join(later))).toMatchObject({ _tag: "Conflict", ...id("a"), pending: first })
       expect([pending, shown]).toMatchObject([first, { state: "stopping", reason: first, parked }])
-    } else {
-      const next = { remove: "gone", replace: "starting", restart: "starting", disable: "disabled", enable: "" }[second]
+    } else if (expected === "abort") expect([pending, shown]).toMatchObject([undefined, { state: "active", activation: 1 }])
+    else {
+      const next = { remove: "gone", replace: "starting", restart: "starting", disable: "disabled" }[second as "remove"]
       expect([pending, shown]).toMatchObject([second, { state: "stopping", reason: second, next, parked: false }])
     }
     // The stop of a call that overtook another runs under its own limit, not under what was left of the other's.
@@ -90,6 +94,7 @@ for (const first of ["remove", "replace", "restart", "disable"] as const) for (c
     if (!expected.startsWith("conflict:")) expect(yield* Fiber.join(later)).toEqual(Exit.void)
     else if (parked) return
     yield* host.awaitIdle()
+    if (expected === "abort") return expect(yield* entry(host, "a")).toMatchObject({ state: "active", activation: 1, meta: { version: "1" } })
     const winner = expected.startsWith("conflict:") ? first : second, after = yield* entry(host, "a")
     if (winner === "remove") expect(after).toBeUndefined()
     else expect(after).toMatchObject({ state: winner === "disable" ? "disabled" : "active", meta: { version: winner === "replace" ? "2" : "1" } })
@@ -261,7 +266,7 @@ it.effect("BEH-BR-073, 074: an operation that meets a parked stop of the host fi
     yield* settle
     yield* TestClock.adjust("1 second")
     yield* Fiber.join(removing)
-    expect(yield* Effect.flip(host.enable("a"))).toMatchObject({ _tag: "Conflict", pending: "dependency-loss" })
+    for (const starts of ["enable", "retry", "retryCleanup", "abort"] as const) expect(yield* Effect.flip(host[starts]("a") as Effect.Effect<void, unknown>)).toMatchObject({ _tag: "Conflict", pending: "dependency-loss" })
     const calling = yield* Effect.forkChild(Effect.exit(operation === "replace" ? host.replace(service("a", B, [])) : call(host, operation)))
     yield* settle
     // It says what it is for now, and where the stop itself leads; nothing of the replacement is reserved yet.
@@ -324,6 +329,256 @@ it.effect("BEH-BR-074, 080: a stop that a cascade took from its operation is the
   yield* Deferred.succeed(gate, undefined)
   yield* Fiber.join(disabling)
   expect(yield* entry(host, "a")).toMatchObject({ state: "disabled", provides: ["test/A"] })
+}))
+
+// ---- retry
+it.effect("BEH-BR-056, 057, 099: retry builds a failed plugin again, or lets it wait, with the configuration of now and its own config kept", () => Effect.gen(function* () {
+  let broken = true
+  const built: Array<unknown> = []
+  const { host } = yield* closable()
+  yield* host.install(service("b", B, []))
+  yield* host.install(Plugin.define({ id: "a", requires: [B], provides: [A], config: Schema.String, build: Layer.effect(A, Effect.gen(function* () {
+    built.push((yield* Plugin.Config<string>()).value)
+    return broken ? yield* Effect.fail("down") : "x"
+  })) }), { config: "own" })
+  yield* host.awaitIdle()
+  const seen = yield* recorder(host)
+  yield* host.retry("a")
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "failed", b: "active" })
+  yield* host.remove("b")
+  yield* host.retry("a")
+  expect(yield* entry(host, "a")).toMatchObject({ state: "waiting", missingServiceIds: ["test/B"] })
+  broken = false
+  yield* host.install(service("b", B, []))
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
+  expect(built).toEqual(["own", "own", "own"])
+  expect(seen.map(brief).filter((e) => e.startsWith("failed>"))).toEqual(["failed>starting a operator", "failed>waiting a operator"])
+}))
+
+it.effect("BEH-BR-056, 073: retry waits for a stop the host runs, except from inside the plugin", () => Effect.gen(function* () {
+  const { host } = yield* installed(chain()), gate = yield* Deferred.make<void>()
+  const inside = yield* Effect.forkChild(host.use(B, () => Effect.andThen(Deferred.await(gate), Effect.all([Effect.flip(host.retry("b")), Effect.flip(host.abort("b"))]))))
+  yield* settle
+  const removing = yield* Effect.forkChild(host.remove("a"))
+  yield* settle
+  const retrying = yield* Effect.forkChild(host.retry("b"))
+  yield* settle
+  expect(retrying.pollUnsafe()).toBeUndefined()
+  yield* Deferred.succeed(gate, undefined)
+  // `abort` never waits, and only the operation that began the cascade can be taken back.
+  expect(yield* Fiber.join(inside)).toMatchObject([{ _tag: "WouldDeadlock", ...id("b") }, { _tag: "Conflict", pending: "dependency-loss" }])
+  yield* Fiber.join(retrying)
+  yield* Fiber.join(removing)
+  expect(states(yield* host.snapshot)).toEqual({ b: "waiting" })
+}))
+
+// ---- abort
+/** Runs `step` until its drain of one second has expired. */
+const parks = <A, E>(step: Effect.Effect<A, E>) => Effect.gen(function* () {
+  const calling = yield* Effect.forkChild(Effect.exit(step))
+  yield* settle
+  yield* TestClock.adjust("1 second")
+  expect(failureOf(yield* Fiber.join(calling))).toMatchObject({ _tag: "DrainTimeout" })
+})
+
+it.effect("BEH-BR-074: abort returns the plugin and its parked dependents to work in one revision, untouched; those that had stopped start again", () => Effect.gen(function* () {
+  const log: Array<string> = [], held: Array<string> = [], gate = yield* Deferred.make<void>()
+  // d holds b back; c, which also uses a, has stopped.
+  const { host } = yield* installed([service("a", A, [], log), service("b", B, [A], log), service("d", D, [B], log), service("c", C, [A], log)])
+  yield* holding(host, D, gate, held)
+  yield* settle
+  yield* parks(host.remove("a", { drain: "1 second" }))
+  expect([log, states(yield* host.snapshot)]).toEqual([["c closed before a"], { a: "stopping", b: "stopping", d: "stopping", c: "waiting" }])
+  const seen = yield* recorder(host)
+  // A caller that holds the plugin may abort: nothing waits for it.
+  yield* host.abort("a")
+  yield* host.awaitIdle()
+  yield* settle
+  expect(seen.slice(0, 7).map(brief)).toEqual(["stop-aborted a ends remove", "stopping>active a operator", "stop-aborted b", "stopping>active b operator", "stop-aborted d", "stopping>active d operator", "waiting>starting c provider-return"])
+  expect(new Set(seen.slice(0, 7).map((e) => e.revision)).size).toBe(1)
+  expect((yield* host.snapshot).plugins).toMatchObject([{ state: "active", activation: 1 }, { state: "active", activation: 2 }, { state: "active" }, { state: "active", activation: 5 }])
+  expect((yield* host.inspect("a")).pending).toBeUndefined()
+  expect([held, yield* host.use(D, Effect.succeed)]).toEqual([[], "d"])
+  expect(yield* Effect.flip(host.abort("a"))).toMatchObject({ _tag: "Conflict", ...id("a"), pending: "not-parked" })
+  // The next stop waits for the leases that are left as if nothing had happened.
+  const removing = yield* Effect.forkChild(host.remove("a", { drain: "1 minute" }))
+  yield* settle
+  expect(removing.pollUnsafe()).toBeUndefined()
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(removing)
+  expect([held, log.at(-1), states(yield* host.snapshot)]).toEqual([["callback done"], "a closed", { b: "waiting", d: "waiting", c: "waiting" }])
+}))
+
+it.effect("BEH-BR-074: a dependent comes back only with the last of its providers, and an operation of its own is not taken back with them", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, []), service("b", B, []), service("d", D, [A, B])]), gate = yield* Deferred.make<void>()
+  yield* holding(host, D, gate)
+  yield* settle
+  yield* parks(host.restart("a", { drain: "1 second" }))
+  yield* parks(host.restart("b", { drain: "1 second" }))
+  yield* host.abort("a")
+  expect(yield* host.snapshot).toMatchObject({ plugins: [{ id: "a", state: "active" }, { id: "b", state: "stopping" }, { id: "d", state: "stopping", parked: true }] })
+  yield* parks(host.disable("d", { drain: "1 second" }))
+  // d would run without b.
+  expect(yield* Effect.flip(host.abort("d"))).toMatchObject({ _tag: "Conflict", ...id("d"), pending: "provider-stopping" })
+  yield* host.abort("b")
+  expect(yield* host.snapshot).toMatchObject({ plugins: [{ state: "active" }, { id: "b", state: "active" }, { id: "d", state: "stopping", reason: "disable", parked: true }] })
+  yield* host.abort("d")
+  expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active", d: "active" })
+  yield* Deferred.succeed(gate, undefined)
+}))
+
+it.effect("BEH-BR-074: a dependent that had begun to close when its provider's stop is aborted closes, and starts again", () => Effect.gen(function* () {
+  const log: Array<string> = [], gate = yield* Deferred.make<void>()
+  const { host } = yield* installed([service("a", A, [], log), service("b", B, [A], log, Deferred.await(gate)), service("c", C, [A], log)])
+  yield* holding(host, C, gate)
+  yield* settle
+  yield* parks(host.restart("a", { drain: "1 second" }))
+  expect((yield* host.snapshot).plugins).toMatchObject([{ parked: true }, { state: "stopping", parked: false }, { parked: true }])
+  yield* host.abort("a")
+  expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "stopping", c: "active" })
+  yield* Deferred.succeed(gate, undefined)
+  expect([(yield* host.awaitIdle()).plugins, log]).toMatchObject([[{ state: "active", activation: 1 }, { state: "active", activation: 4 }, { state: "active", activation: 3 }], ["b closed before a"]])
+}))
+
+it.effect("BEH-BR-050, 074: aborting a replace frees what the new definition had reserved", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, [])]), gate = yield* Deferred.make<void>()
+  yield* holding(host, A, gate)
+  yield* settle
+  yield* parks(host.replace(service("a", B, []), { drain: "1 second" }))
+  yield* host.abort("a")
+  yield* host.install(service("b", B, []))
+  expect(yield* host.awaitIdle()).toMatchObject({ plugins: [{ id: "a", state: "active", provides: ["test/A"] }, { id: "b", state: "active" }] })
+  yield* Deferred.succeed(gate, undefined)
+}))
+
+// ---- retryCleanup
+it.effect("BEH-BR-074: retryCleanup runs only the finalizers that failed, in their order, until none is left; then the plugin is disabled", () => Effect.gen(function* () {
+  const log: Array<string> = []
+  const finalizer = (name: string, failures: number) => Effect.addFinalizer(() => { log.push(name); return failures-- > 0 ? Effect.die(`${name} busy`) : Effect.void })
+  const nested = Layer.effect(B, Effect.as(finalizer("nested", 1), "b"))
+  const { host } = yield* installed([Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    yield* finalizer("first", 2)
+    yield* finalizer("fine", 0)
+    const forked = yield* Scope.fork(yield* Effect.scope)
+    yield* Scope.provide(finalizer("forked", 1), forked)
+    return yield* B
+  })).pipe(Layer.provide(nested)) })])
+  expect(yield* Effect.flip(host.restart("a"))).toMatchObject({ _tag: "CleanupError", causes: [{ message: "forked busy" }, { message: "first busy" }, { message: "nested busy" }] })
+  expect(log.splice(0)).toEqual(["forked", "fine", "first", "nested"])
+  const seen = yield* recorder(host)
+  expect(yield* Effect.flip(host.retryCleanup("a"))).toMatchObject({ _tag: "CleanupError", ...id("a"), message: "first busy", causes: [{ message: "first busy" }] })
+  expect(log.splice(0)).toEqual(["forked", "first", "nested"])
+  expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "cleanup", causes: [{ message: "first busy" }] } })
+  yield* host.retryCleanup("a")
+  yield* settle
+  expect([log, seen.map(brief)]).toEqual([["first"], ["failed>disabled a operator"]])
+  yield* host.enable("a")
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active" })
+}))
+
+it.effect("BEH-BR-074: what a failed build leaked can be cleaned up as well; what a recovered layer leaked is not the plugin's failure", () => Effect.gen(function* () {
+  const log: Array<string> = []
+  // One message for all: each is still told apart.
+  const finalizer = (name: string, failures: number) => Effect.addFinalizer(() => { log.push(name); return failures-- > 0 ? Effect.die("busy") : Effect.void })
+  const shared = Layer.effect(B, Effect.as(finalizer("shared", 1), "b"))
+  const { host } = yield* installed([Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.mergeAll(
+    Layer.effect(A, Effect.andThen(finalizer("own", 1), Effect.fail("no"))).pipe(Layer.provide(shared)), Layer.effectDiscard(Effect.as(B, "")).pipe(Layer.provide(shared))) as never })])
+  expect(yield* entry(host, "a")).toMatchObject({ failure: { phase: "cleanup", message: "no; then its cleanup failed: busy", causes: [{ message: "busy" }, { message: "busy" }] } })
+  yield* host.retryCleanup("a")
+  expect([log, states(yield* host.snapshot)]).toEqual([["own", "shared", "own", "shared"], { a: "disabled" }])
+  yield* host.replace(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(finalizer("lost", 1), Effect.fail("no"))).pipe(
+    Layer.catchCause(() => Layer.effect(A, Effect.as(Layer.build(Layer.effectDiscard(Effect.addFinalizer(() => Effect.die("busy")))), "x")))) }))
+  yield* host.enable("a")
+  yield* host.awaitIdle()
+  log.length = 0
+  expect(yield* Effect.flip(host.remove("a"))).toMatchObject({ causes: [{ message: "busy" }] })
+  expect(yield* Effect.flip(host.retryCleanup("a"))).toMatchObject({ causes: [{ message: "busy" }] })
+  expect(log).toEqual([])
+}))
+
+it.effect("BEH-BR-074: a finalizer that fails for several reasons runs once, and one that still runs is never run beside itself", () => Effect.gen(function* () {
+  const log: Array<string> = []
+  let runs = 0
+  const { host } = yield* installed([Plugin.define({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => {
+    log.push("run")
+    return ++runs < 3 ? Effect.failCause(Cause.fromReasons([Cause.makeDieReason("one"), Cause.makeDieReason("two")])) as Effect.Effect<never> : Effect.never
+  })) })], { closeTimeout: "1 second" })
+  expect(yield* Effect.flip(host.disable("a"))).toMatchObject({ causes: [{ message: "one" }, { message: "two" }] })
+  expect(yield* Effect.flip(host.retryCleanup("a"))).toMatchObject({ causes: [{ message: "one" }, { message: "two" }] })
+  expect(log).toEqual(["run", "run"])
+  for (let i = 0; i < 2; i++) {
+    const calling = yield* Effect.forkChild(Effect.flip(host.retryCleanup("a")))
+    yield* settle
+    yield* TestClock.adjust("1 second")
+    expect(yield* Fiber.join(calling)).toMatchObject({ causes: [{ message: "a finalizer is still running after 1000 ms" }] })
+  }
+  expect(log).toHaveLength(3)
+  yield* host.remove("a")
+}))
+
+it.effect("BEH-BR-074: a finalizer registered out of the host's sight is neither run again nor taken for clean", () => Effect.gen(function* () {
+  let runs = 0
+  const hidden = Layer.effect(B, Effect.as(Effect.addFinalizer(() => { runs++; return Effect.die("hidden") }), "b"))
+  const { host } = yield* installed([Plugin.define({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Layer.build(hidden)) })])
+  for (const step of [host.disable("a"), host.retryCleanup("a"), host.retryCleanup("a")]) expect(yield* Effect.flip(step)).toMatchObject({ _tag: "CleanupError", causes: [{ message: "hidden" }] })
+  expect(runs).toBe(1)
+}))
+
+it.effect("BEH-BR-074: the documented limit: what a finalizer closes in a scope of its own is not run again, and the host cannot tell", () => Effect.gen(function* () {
+  for (const own of ["Scope.make", "Layer.fresh"]) {
+    let runs = 0
+    const failing = Effect.addFinalizer(() => { runs++; return Effect.die("inner") })
+    const build = own === "Layer.fresh" ? Layer.fresh(Layer.effectDiscard(failing)) : Layer.effectDiscard(Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      yield* Scope.provide(failing, scope)
+      yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+    }))
+    const { host } = yield* installed([Plugin.define({ id: "a", requires: [], provides: [], build })])
+    expect(yield* Effect.flip(host.disable("a"))).toMatchObject({ causes: [{ message: "inner" }] })
+    yield* host.retryCleanup("a")
+    expect([own, runs, states(yield* host.snapshot)]).toEqual([own, 1, { a: "disabled" }])
+  }
+}))
+
+/** A plugin whose cleanup failed, and whose finalizer waits for `gate` the second time. */
+const cleaning = (again: (host: Bridger.Host) => Effect.Effect<void, unknown> = () => Effect.void) => Effect.gen(function* () {
+  let runs = 0
+  const gate = yield* Deferred.make<void>()
+  const x: { host: Bridger.Host; close: Effect.Effect<void> } = yield* installed([])
+  yield* x.host.install(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.flatMap(Effect.scope, (scope) => Scope.addFinalizer(scope, Effect.suspend(() => ++runs === 1 ? Effect.die("busy") : Effect.andThen(Deferred.await(gate), Effect.orDie(again(x.host)))))), "x")) }))
+  yield* x.host.awaitIdle()
+  yield* Effect.exit(x.host.disable("a"))
+  return { ...x, gate }
+})
+
+it.effect("BEH-BR-065, 067, 088: while finalizers run again other operations wait, unless a finalizer calls them; losing the caller changes nothing", () => Effect.gen(function* () {
+  const refused: Array<unknown> = []
+  const { gate, host } = yield* cleaning((host) => Effect.asVoid(Effect.forEach(["enable", "retry", "retryCleanup", "remove"] as const, (name) => Effect.map(Effect.flip(host[name]("a") as Effect.Effect<void, unknown>), (e) => { refused.push(e) }))))
+  const cleaning1 = yield* Effect.forkChild(host.retryCleanup("a"))
+  yield* settle
+  const enabling = yield* Effect.forkChild(host.enable("a")), again = yield* Effect.forkChild(Effect.flip(host.retryCleanup("a")))
+  yield* settle
+  yield* Fiber.interrupt(cleaning1)
+  expect([enabling.pollUnsafe(), again.pollUnsafe(), states(yield* host.snapshot)]).toEqual([undefined, undefined, { a: "failed" }])
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(enabling)
+  expect(yield* Fiber.join(again)).toMatchObject({ _tag: "Conflict", pending: "not-cleanup-failed" })
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active" })
+  expect(refused).toMatchObject([1, 2, 3, 4].map(() => ({ _tag: "WouldDeadlock", ...id("a") })))
+}))
+
+it.effect("BEH-BR-075, 105: a closing host waits for finalizers that run again; a plugin they leave clean is gone", () => Effect.gen(function* () {
+  const { close, gate, host } = yield* cleaning()
+  const calling = yield* Effect.forkChild(Effect.flip(host.retryCleanup("a")))
+  yield* settle
+  const seen = yield* recorder(host), closing = yield* Effect.forkChild(close)
+  yield* settle
+  expect([closing.pollUnsafe(), seen.map(brief)]).toEqual([undefined, []])
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(closing)
+  yield* settle
+  expect(yield* Fiber.join(calling)).toMatchObject({ _tag: "HostClosed" })
+  expect(seen.map(brief)).toEqual(["plugin-removed a", "closed"])
 }))
 
 // ---- limits, callers and the end of the host
