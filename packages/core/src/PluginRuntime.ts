@@ -1,13 +1,12 @@
 // What a running plugin does beside answering calls: its background work, what it does while other services are there, and its health check (references/core behaviours 10 and 15).
-import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, HashSet, Option, Schedule, Stream } from "effect"
-import { Annotations, CurrentAnnotations } from "./Annotations.js"
-import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
+import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedule, Stream } from "effect"
+import { CurrentCorrelation } from "./Attribution.js"
+import { runAs } from "./CodeContext.js"
 import { ServiceUnavailable } from "./Errors.js"
-import { closedContext } from "./internal/closedContext.js"
-import { HeldPlugins, holding, ScopedPlugins, type Leases } from "./Lease.js"
-import { CurrentTransition, messagesOf } from "./Lifecycle.js"
+import { holding, type Leases } from "./Lease.js"
+import { messagesOf } from "./Lifecycle.js"
 import type * as Plugin from "./Plugin.js"
-import { ActivePlugin, isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Resolver.js"
+import { isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Resolver.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -21,10 +20,7 @@ const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, leases: Leases, changes: Stream.Stream<unknown>, children: Pick<Plugin.RuntimeShape, "install" | "unmount">, { def } = registration): Plugin.RuntimeShape => {
   /** Runs `work` until it ends, or this scope or the activation does. */
   const beside = <E, R>(work: Effect.Effect<void, E, R>) => Effect.gen(function* () {
-    const fiber = yield* Effect.forkIn(work.pipe(Effect.provideService(CurrentTransition, Option.none()),
-      // A service may start it as it answers a call, which it then outlives: it has nothing to do with who called, and with what they hold for that call.
-      Effect.provideService(HeldPlugins, yield* ScopedPlugins),
-      Effect.provideService(ActivePlugin, Option.some({ registration, running })), Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with("")), running.scope)
+    const fiber = yield* Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
     // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
     yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Fiber.interrupt(fiber)), { startImmediately: true })
   })
@@ -126,9 +122,7 @@ export const watchHealth = (r: Registration, running: Activation, services: Cont
   const { check, every, failureThreshold, timeout } = r.def.health!
   const captured = Context.merge(services, running.captured)
   const probe = (check as Effect.Effect<void, unknown>).pipe(
-    Effect.provideService(HeldPlugins, HashSet.make(nameOf(r))),
-    Effect.provideService(ActivePlugin, Option.some({ registration: r, running })),
-    Effect.updateContext((caller: Context.Context<never>) => Context.merge(closedContext(caller), captured)))
+    Effect.provideContext(captured), runAs({ kind: "health", owner: { registration: r, running } }))
   const count = (exit: Exit.Exit<void, unknown>) => Effect.suspend(() => {
     if (Deferred.isDoneUnsafe(leaving)) return Effect.void
     if (Exit.isSuccess(exit)) { running.failedChecks = 0; return host.show("healthy") }

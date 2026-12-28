@@ -1,17 +1,14 @@
 // The two steps that run plugin code: building an activation and closing it (references/core behaviours 05 and 06).
 import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Option, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
-import { correlatedBy, CurrentCorrelation } from "./Attribution.js"
-import { closedContext } from "./internal/closedContext.js"
+import { CurrentCorrelation } from "./Attribution.js"
+import { runAs } from "./CodeContext.js"
 import { detached } from "./internal/detached.js"
 import { limitOf } from "./internal/duration.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { ActivePlugin, nameOf, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration, wrappedFor } from "./Resolver.js"
+import { nameOf, type Activation, type Broken, type Leaked, type Leak, type Override, type Registration, wrappedFor } from "./Resolver.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
-
-/** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
-export const CurrentTransition = Context.Reference<Option.Option<PluginId>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
 
 /**
  * Raw configuration by plugin id. A function returns the schema's encoded form: for a secret given as
@@ -34,12 +31,6 @@ export const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Dura
 const stillRunning = (limit: Duration.Duration) => `a finalizer is still running after ${Duration.toMillis(limit)} ms`
 /** How long a cleanup of the plugin may take: its own limit, or else the host's. */
 const closeLimit = ({ closeTimeout }: Plugin.Any, host: Duration.Duration) => closeTimeout === undefined ? host : limitOf(closeTimeout)
-
-/** Runs plugin code with nothing of its caller's but References, marked as this plugin's own step. */
-const asStepOf = (plugin: PluginId) => <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(
-  Effect.provideService(CurrentTransition, Option.some(plugin)),
-  identified(plugin),
-  Effect.updateContext(closedContext))
 
 /** An author's own message can quote the value it rejects, so only texts that Effect derives from the schema are kept (BEH-BR-103). */
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
@@ -70,7 +61,7 @@ const readConfig = ({ def, override }: Pick<Registration, "def" | "override">, s
 
 /** What `reconfigure` checks before it touches anything: the configuration that the next activation would get. */
 export const tryConfig = (plugin: PluginId, def: Plugin.Any, override: Override | undefined, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration }): Effect.Effect<Exit.Exit<unknown, string>> =>
-  readConfig({ def, ...(override && { override }) }, options.config, options.buildTimeout).pipe(asStepOf(plugin), Effect.exit)
+  readConfig({ def, ...(override && { override }) }, options.config, options.buildTimeout).pipe(runAs({ kind: "config", plugin }), identified(plugin), Effect.exit)
 /** The top-level fields that differ; `undefined` when they do not account for the difference (BEH-BR-102). */
 export const changedFields = (before: unknown, after: unknown): ReadonlyArray<string> | undefined => {
   if (Equal.equals(before, after)) return []
@@ -175,7 +166,7 @@ export const build = (
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
   return services
-}).pipe(askingChange(registration), Effect.provideService(ActivePlugin, Option.some({ registration, running })), asStepOf(nameOf(registration)), traced("build", nameOf(registration), running.number), Effect.exit)
+}).pipe(runAs({ kind: "build", owner: { registration, running } }), identified(nameOf(registration)), traced("build", nameOf(registration), running.number), Effect.exit)
 
 /** Runs a build or a close of `r`, which tells the plugin's code meanwhile what it is part of. What the plugin leaves running afterwards is part of nothing. */
 export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Effect<A> => Effect.flatMap(CurrentCorrelation.get, (id) => {
@@ -183,12 +174,9 @@ export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Ef
   return Effect.ensuring(step, Effect.sync(() => { r.correlation = undefined }))
 })
 
-/** Tells code of `r` what `partOfChange` says, asked each time. */
-const askingChange = (r: Registration) => correlatedBy(() => Option.fromUndefinedOr(r.correlation))
-
 /** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */
 const finalize = (r: Registration, finalizers: Effect.Effect<void>, limit: Duration.Duration) => Effect.gen(function* () {
-  const end = yield* awaitWithin(yield* Effect.forkDetach(asStepOf(nameOf(r))(askingChange(r)(finalizers))), limit)
+  const end = yield* awaitWithin(yield* Effect.forkDetach(runAs({ kind: "finalizers", of: r })(finalizers)), limit)
   if (Option.isNone(end)) return undefined
   if (Exit.isFailure(end.value)) yield* Effect.logError(`Bridger: plugin ${r.def.id}: a finalizer failed`, end.value.cause)
   return messagesOf(end.value)
