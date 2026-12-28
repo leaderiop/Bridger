@@ -5,6 +5,7 @@ import type { ConfigChange } from "./Audit.js"
 import { CleanupError, type OperationError } from "./Errors.js"
 import type { Interception, Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
+import type { Placed } from "./Places.js"
 import type * as Plugin from "./Plugin.js"
 import type { Realm } from "./Realm.js"
 import type { CleanupFailure, Health, Operation, PluginFailure, PluginId } from "./Snapshot.js"
@@ -154,19 +155,13 @@ export interface Stopping {
   childGone: boolean
 }
 
-/** The place of a build among those that may run at once (BEH-BR-124). */
-export type Place =
-  | { readonly state: "held" }
-  /** Left to the builds of its children while it waits for them, so many times at once. */
-  | { readonly state: "lent"; readonly waits: number }
-  /** The last wait is over: it is in line for a place again. */
-  | { readonly state: "returning" }
-export interface Building {
+/** `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
+export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; madeReadyIn?: Context.Context<never> }
+export interface Building extends Placed {
   readonly state: "starting"
   readonly phase: "building"
   readonly activation: number
   readonly running: Activation
-  place: Place
 }
 
 export interface Active {
@@ -185,8 +180,7 @@ export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; re
 /** `state` is what a snapshot shows, `phase` what the host has to tell apart within it. */
 export type Status =
   | { readonly state: "waiting" }
-  /** `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
-  | { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; madeReadyIn?: Context.Context<never> }
+  | Queued
   | Building
   /** The build has failed. Its children stop under `drive`, then its scope closes. */
   | { readonly state: "starting"; readonly phase: "clearing"; readonly activation: number; readonly running: Activation; readonly drive: Drive }
@@ -249,10 +243,10 @@ export const buildOf = ({ registration: { status }, running }: Owner): Building 
     case "waiting": case "active": case "stopping": case "failed": case "disabled": return undefined
   }
 }
-export const isQueued = (status: Status) => status.state === "starting" && status.phase === "queued"
+export const isQueued = (status: Status): status is Queued => status.state === "starting" && status.phase === "queued"
 /** A build of it has begun and not ended, one that has failed and is being cleared included. */
 export const isUnderway = (status: Status) => status.state === "starting" && status.phase !== "queued"
-export const holdsPlace = (status: Status) => status.state === "starting" && status.phase === "building" && status.place.state === "held"
+export const isBuilding = (status: Status): status is Building => status.state === "starting" && status.phase === "building"
 /** Its stop waits for somebody to take it up again. */
 export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
 export const isCleaning = (status: Status) => status.state === "failed" && status.phase === "cleaning"
