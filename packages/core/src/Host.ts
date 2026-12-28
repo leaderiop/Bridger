@@ -242,7 +242,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       ...(next.state === "stopping" && { reason: reasonOf(registry, r, next) }), ...(next.state === "failed" && { failure: next.failure })
     })
     const status: Status = next.state === "stopping" ? { ...next, seq } : next
-    become(r, status)
+    become(w, r, status)
     if (from.state === "active") Deferred.doneUnsafe(from.leaving, Exit.void)
     if (status.state === "waiting") w.after(watchForStall(r))
     if (status.state === "active") {
@@ -329,7 +329,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, resolve(registry, r.realm, key)!]))
       const running: Activation = { number, providers, captured: Context.empty(), ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
-      become(r, { state: "starting", phase: "building", activation: number, running, place: { state: "held" } })
+      become(w, r, { state: "starting", phase: "building", activation: number, running, place: { state: "held" } })
       w.event({ type: "build-started", ...about(r) })
       w.after(Effect.updateContext(activate(r, running), () => madeReadyIn))
     }))
@@ -379,7 +379,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     yield* revisions.report((w) => {
       discard = discardOf(r, running, mine)
       if (discard) drive = discard.drive
-      become(r, { state: "starting", phase: "clearing", activation: running.number, running, drive })
+      become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, drive })
       if (failure.code === "ConfigInvalid") w.event({ type: "config-rejected", ...about(r), message: failure.message })
       buildFinished(w, r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, discard !== undefined)
     })
@@ -499,10 +499,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (isInstalled(registry, r) && isAtRest(r.status) && isGoing(fate)) drop(w, r, fate.drive.origin)
     })))
     // Whatever is broken still is: nothing more can be published, but whoever waits is told.
-    return Effect.ensuring(onItsOwn(orderly), revisions.locked(() => Effect.sync(() => {
+    return Effect.ensuring(onItsOwn(orderly), revisions.locked((lock) => Effect.sync(() => {
       const { pending } = r
       if (unfinished()) {
-        become(r, remains())
+        become(lock, r, remains())
         delete r.pending
         if (pending) Deferred.doneUnsafe(pending.outcome, Exit.succeed({ exit: Exit.fail(leakOf(r)!) }))
       }
@@ -550,14 +550,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     w.event({ type: "stop-resumed", ...about(r), by: who, ...(!flight && r.pending && { endsIntent: r.pending.operation }) })
     if (flight) r.pending = flight
     else delete r.pending
-    become(r, { ...status, phase: "draining", system: status.system || !flight, drive })
+    become(w, r, { ...status, phase: "draining", system: status.system || !flight, drive })
     w.after(stop(r, status.running, drive))
   }
   /** Every stop that runs for `from` goes on for the operation that overtook it, under that one's limits. */
   const takeOver = (w: Writer, from: Flight, to: Flight) => {
     for (const r of plugins.values()) if (r.status.state === "stopping" && r.status.drive === from) {
       const { phase, running } = r.status
-      become(r, { ...r.status, drive: to })
+      become(w, r, { ...r.status, drive: to })
       if (phase !== "closing") w.after(stop(r, running, to))
     }
     settle(w, from, Exit.fail(new Superseded(nameOf(from.target))), { as: "overtaken", by: to.origin })
@@ -587,7 +587,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     w.event({ type: "drain-timeout", ...about(who), leases: leases.size, ...other(who) })
     for (const r of plugins.values()) if (r.status.state === "stopping" && r.status.drive === drive && r.status.phase !== "closing") {
       const { running } = r.status
-      become(r, { ...r.status, phase: "parked" })
+      become(w, r, { ...r.status, phase: "parked" })
       w.event({ type: "stop-parked", ...about(r), leases: running.leases.size, ...other(r) })
     }
     settle(w, drive, Exit.fail(new DrainTimeout({ ...nameOf(who), leases: leases.size, ...other(who) })))
@@ -636,11 +636,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const ready = alongside(r, drive).pipe(
       Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(within(drained, r, running, drive), Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
-    const isOwn = yield* revisions.locked(() => Effect.sync(() => {
+    const isOwn = yield* revisions.locked((lock) => Effect.sync(() => {
       const { status } = r
       if (drive.settled || status.state !== "stopping" || status.drive !== drive) return false
       closes()
-      become(r, { ...status, phase: "closing" })
+      become(lock, r, { ...status, phase: "closing" })
       return true
     }))
     return isOwn ? yield* closeStopped(r, running) : undefined
@@ -650,9 +650,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     let closing = false
     const closes = () => { closing = true }, once = stopOnce(r, running, drive, closes)
     /** Its provider closes next, so it has to be closed itself, whatever cannot be told or waited for any more. */
-    const atOnce = revisions.locked(() => Effect.sync(() => {
+    const atOnce = revisions.locked((lock) => Effect.sync(() => {
       closes()
-      if (r.status.state === "stopping") become(r, { ...r.status, phase: "closing" })
+      if (r.status.state === "stopping") become(lock, r, { ...r.status, phase: "closing" })
     })).pipe(Effect.andThen(Effect.suspend(() => revoke(running).interrupt)), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
     const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
       if (closing) return giveUpOn(r, running)
@@ -838,9 +838,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
 
   /** Runs what failed in a cleanup again, in a fiber of the host. */
-  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit(() => Effect.sync(() => {
+  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit((w) => Effect.sync(() => {
     // Which of them have run again is not known, so none is kept to be tried once more.
-    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) become(r, remainsOf(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]) as Leaked)
+    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) become(w, r, remainsOf(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]) as Leaked)
   }))), Effect.suspend(() => {
     const leak = leakOf(r)
     return Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: leak ? Exit.fail(leak) : isClosing(registry) ? Exit.fail(new HostClosed()) : Exit.void }))
@@ -850,7 +850,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const remains = remainsOf(undefined, left)
     const exit = yield* revisions.commit((w): Effect.Effect<Exit.Exit<void, OperationError>> => {
       const answer = isClosing(registry) ? Exit.fail(new HostClosed()) : hasLeaked(remains) ? Exit.fail(cleanupError(r, remains.failure)) : Exit.void
-      if (hasLeaked(remains)) become(r, remains)
+      if (hasLeaked(remains)) become(w, r, remains)
       else if (isClosing(registry)) {
         stopped.push(nameOf(r))
         unregister(w, r)
@@ -936,9 +936,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return Effect.succeed(isSame ? NOOP : DONE)
     })
   }
-  const cleanupRetried = ({ outcome }: Asking, r: Registration, { failure, leaks }: Leaked): Decided => {
+  const cleanupRetried = (lock: UnderLock, { outcome }: Asking, r: Registration, { failure, leaks }: Leaked): Decided => {
     const cleaned = Deferred.makeUnsafe<void>()
-    become(r, { state: "failed", phase: "cleaning", failure, over: cleaned })
+    become(lock, r, { state: "failed", phase: "cleaning", failure, over: cleaned })
     return Effect.as(Effect.forkDetach(cleanAgain(r, leaks, cleaned, outcome)), Deferred.await(outcome))
   }
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
@@ -975,7 +975,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         return carriedOut(under, asking, r, (w) => resume(w, r, status, { asked: "operator", flight: flightOf(asking, r, operation, brought) }),
           Effect.map(ends, (outcome) => ({ ...outcome, resumes: met?.flight.origin.recordId, configChange: brought?.change })))
       }
-      case "cleans": return cleanupRetried(asking, r, verdict.status)
+      case "cleans": return cleanupRetried(under, asking, r, verdict.status)
       case "refused": case "nothing": case "forgets": case "disables": case "enables": case "stores": case "starts": case "replaces": {
         const next = changeFor(r, verdict, change, by)
         if (typeof next === "function") return carriedOut(under, asking, r, next, Effect.succeed(DONE))
@@ -1113,7 +1113,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
           settle(w, status.drive, Exit.fail(new HostClosed()))
           if (isParked(status)) resume(w, r, status, { asked: "shutdown", drive })
           else {
-            become(r, { ...status, drive })
+            become(w, r, { ...status, drive })
             if (status.phase !== "closing") w.after(stop(r, status.running, drive))
           }
         } else if (isAtRest(status) && !leakOf(r)) unregister(w, r)

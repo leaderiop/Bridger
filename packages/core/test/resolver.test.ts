@@ -6,7 +6,7 @@ import { realmOf } from "../src/Realm.js"
 import { become, type Registration } from "../src/Registration.js"
 import { availableIn, dependentsOf, fateOf, isBereft, isRequiredBy, leavingProvider, missing, returnsWith, waitsFor } from "../src/Resolver.js"
 import { A, B, C, D, id } from "./support.js"
-import { drive, everywhere, flight, origin, stop, world } from "./world.js"
+import { drive, everywhere, flight, origin, stop, unlocked, world } from "./world.js"
 
 const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
 const diamond = () => {
@@ -76,7 +76,7 @@ it("a realm sees a service only while the provider that it means is active", () 
   expect(missing(registry, tenant, user.def)).toEqual(["test/A"])
   // It goes on with what it captured.
   expect(snapshotOf(registry, user, 3)).toMatchObject({ state: "active", providerIds: [{ id: "a", realm: "tenant" }] })
-  become(user, { state: "waiting" })
+  become(unlocked, user, { state: "waiting" })
   user.discardedFailures = 3
   expect(snapshotOf(registry, user, 3)).toMatchObject({ state: "waiting", missingServiceIds: ["test/A"], flapping: { discardedFailures: 3 } })
 })

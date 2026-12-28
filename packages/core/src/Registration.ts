@@ -8,6 +8,7 @@ import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { Placed } from "./Places.js"
 import type * as Plugin from "./Plugin.js"
 import type { Realm } from "./Realm.js"
+import type { Locked } from "./Revisions.js"
 import type { CleanupFailure, Health, Operation, PluginFailure, PluginId } from "./Snapshot.js"
 
 /** What leases can be held on: an activation, or a listener of the event bus. */
@@ -205,10 +206,13 @@ export interface Registration {
 }
 
 /**
- * The one way into another state or phase, only by the fiber that has the lock of `Revisions`. What a snapshot shows changes as
+ * The one way into another state or phase, only by the fiber that has the lock of `Revisions`: `lock` proves it. What a snapshot shows changes as
  * part of a commit, except for what is true when nothing can be published any more; "closing" and "cleaning" are not shown.
  */
-export const become = (r: { status: Status }, status: Status) => { r.status = status }
+export const become = (lock: Locked, r: { status: Status }, status: Status) => {
+  lock.assertLocked()
+  r.status = status
+}
 
 /** One run of one plugin. */
 export interface Owner { readonly registration: Registration; readonly running: Activation }

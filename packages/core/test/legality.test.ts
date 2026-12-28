@@ -6,7 +6,7 @@ import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Ve
 import { become, type Flight, type Registration, type Status } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service } from "./support.js"
-import { drive, everywhere, flight, stop, world } from "./world.js"
+import { drive, everywhere, flight, stop, unlocked, world } from "./world.js"
 
 const ledger = readFileSync(new URL("../../../references/core/transitions.yaml", import.meta.url), "utf8")
 const rows = (part: "rows" | "in-flight") => ledger.slice(ledger.indexOf(`\n${part}:\n`) + part.length + 3).split(/\n(?=\S)/)[0]!.trim().split("\n").map((line) => {
@@ -35,7 +35,7 @@ const runningOf = ({ status }: Registration) => { if (status.state !== "active")
 /** The plugin `a`, and an operation in flight on it, which for a `reconfigure` brings `value`. */
 const given = (standing: Standing, inFlight?: Flight["operation"], value?: unknown) => {
   const { add, registry } = world(), r = add("a", A)
-  become(r, PUT[standing](r))
+  become(unlocked, r, PUT[standing](r))
   if (inFlight) r.pending = { ...flight(r, inFlight, drive()), ...(inFlight === "reconfigure" && { config: { override: { raw: value } } }) }
   return { registry, r }
 }
@@ -124,7 +124,7 @@ it("BEH-BR-074: abort names the provider that stops before the child that is gon
   const provider = a.status
   stop(a, drive())
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "provider-stopping" })
-  become(a, provider)
+  become(unlocked, a, provider)
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "child-removed" })
   const parked = stop(b, drive(), { phase: "parked" })
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "returns", back: new Map([[b, parked]]) })

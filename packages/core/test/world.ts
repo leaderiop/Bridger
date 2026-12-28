@@ -5,6 +5,7 @@ import { keeping } from "../src/Lifecycle.js"
 import { DEFAULT, keyOf, realmOf, type Realm } from "../src/Realm.js"
 import { become, type Activation, type Drive, type Flight, type Registration, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
+import type { Locked } from "../src/Revisions.js"
 import { service } from "./support.js"
 
 export const origin = { correlationId: "x", recordId: undefined }, everywhere = realmOf(DEFAULT, { isolate: [] })
@@ -30,11 +31,13 @@ export const world = () => {
   }
   return { registry, add }
 }
+/** Without a host there is no lock to hold. */
+export const unlocked: Locked = { assertLocked: () => {} }
 /** Its stop has begun, whatever it did before. */
 export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
   if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)
   const { running, services } = r.status
   const status: Stopping = { state: "stopping", running, services, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
-  become(r, status)
+  become(unlocked, r, status)
   return status
 }

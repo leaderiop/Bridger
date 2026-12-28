@@ -1,5 +1,5 @@
 // How a change of the host becomes visible: one at a time, as one revision, in one order (references/core behaviours 04 and 13).
-import { Clock, Effect, PubSub, Semaphore, Stream, SubscriptionRef, type Fiber } from "effect"
+import { Clock, Effect, PubSub, Semaphore, Stream, SubscriptionRef, Fiber } from "effect"
 import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import type { HostEvent } from "./Events.js"
 import { onItsOwn } from "./internal/rescued.js"
@@ -9,8 +9,13 @@ import type { HostSnapshot } from "./Snapshot.js"
 export type Draft = HostEvent extends infer E ? E extends HostEvent ? Omit<E, "hostId" | "seq" | "timestamp" | "revision"> : never : never
 type Numbered = Draft & { readonly seq: number }
 
+/** Proof that the lock is held, for what may change only then. */
+export interface Locked {
+  /** Throws unless the fiber that runs now has the lock. */
+  readonly assertLocked: () => void
+}
 /** What a change tells of itself. Only for as long as that is being made: afterwards writing throws. */
-export interface Writer {
+export interface Writer extends Locked {
   /** Yields the number of the event. */
   readonly event: (draft: Draft) => number
   /** The events that are not published yet, those of this change last. */
@@ -21,14 +26,14 @@ export interface Writer {
   readonly after: (work: Effect.Effect<unknown>) => void
 }
 /** What the fiber that has the lock can do. Nobody else changes anything meanwhile. */
-export interface UnderLock {
+export interface UnderLock extends Locked {
   /** Makes one change, completes it, and publishes both as one revision. A change that fails publishes nothing. */
   readonly commit: <A, E>(change: (w: Writer) => Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** Publishes without a new revision: `write` changes nothing that a snapshot shows, and makes nothing ready. */
   readonly report: (write: (w: Writer) => void) => Effect.Effect<void>
 }
 /** `commit` and `report` take the lock themselves. Whoever has it already uses those that `locked` gives: these die there, as they would wait for ever. */
-export interface Revisions extends UnderLock {
+export interface Revisions extends Pick<UnderLock, "commit" | "report"> {
   /** Decides, between two changes, whether to make one. */
   readonly locked: <A, E>(decide: (under: UnderLock) => Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** Reads between two changes, so that the state and the revision belong together. Changes nothing, so whoever waits for it can be interrupted. */
@@ -61,6 +66,8 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   const events: Array<Numbered> = [], records: Array<readonly [make: () => RecordDraft, recordId: string | undefined]> = [], work: Array<Effect.Effect<unknown>> = []
   const isClosed = () => events.some(({ type }) => type === "closed")
 
+  const notLocked = () => new Error("Bridger: a change by a fiber that does not have the lock")
+  const assertLocked = () => { if (!holder || Fiber.getCurrent() !== holder) throw notLocked() }
   /** Runs `change` with a writer of its own, and takes back what it wrote if it fails. */
   const written = <A, E>(change: (w: Writer) => Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.suspend(() => {
     let isOpen = true
@@ -70,6 +77,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
     }
     const lengths = [events, records, work].map((list) => ({ list, length: list.length }))
     return change({
+      assertLocked,
       events,
       event: (draft) => { put(events, { ...draft, seq: ++seq }); return seq },
       record: (make, recordId) => { if (audit) put(records, [make, recordId]) },
@@ -91,8 +99,9 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   /** Whatever becomes of `telling`: the change is made, and somebody waits for what it began. */
   const thenWork = (telling: Effect.Effect<void>) => Effect.ensuring(telling, Effect.suspend(() => Effect.forEach(work.splice(0), (x) => Effect.forkDetach(onItsOwn(x)), { discard: true })))
 
-  const held = <A, E>(step: Effect.Effect<A, E>) => Effect.withFiber<A, E>((fiber) => fiber === holder ? step : Effect.die(new Error("Bridger: a change by a fiber that does not have the lock")))
+  const held = <A, E>(step: Effect.Effect<A, E>) => Effect.withFiber<A, E>((fiber) => fiber === holder ? step : Effect.die(notLocked()))
   const under: UnderLock = {
+    assertLocked,
     commit: (change) => held(Effect.tap(written(change), () => thenWork(Effect.gen(function* () {
       yield* written(complete)
       revision++
