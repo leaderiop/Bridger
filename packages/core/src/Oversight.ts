@@ -12,6 +12,7 @@ import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
 import type { Outcome, Registration } from "./Registration.js"
+import { isClosing, untilClosing, type Registry } from "./Resolver.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
@@ -97,7 +98,7 @@ const causeOf = (role: Role): string | undefined => {
   }
 }
 
-export const makeOversight = ({ attribution, audit, closeBegun, controls, fingerprinter, gate, isClosing, nextId, redacted }: {
+export const makeOversight = ({ attribution, audit, controls, fingerprinter, gate, nextId, redacted, registry }: {
   readonly attribution: AttributionPolicy
   readonly audit: AuditWriter | undefined
   readonly gate: OperationGate["Service"] | undefined
@@ -107,9 +108,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
   readonly nextId: Effect.Effect<string>
   /** Makes a text of the plugin's own fit for a record. */
   readonly redacted: (tag: string, message: string) => NonNullable<AuditRecord["error"]>
-  readonly isClosing: () => boolean
-  /** Done when the close begins. */
-  readonly closeBegun: Effect.Effect<void>
+  readonly registry: Pick<Registry, "life">
 }): Oversight => {
   /** Otherwise a call can run in the fiber of its caller; not so a `reconcile`, of which an interruption would leave a part undone. */
   const isWired = audit !== undefined || gate !== undefined || fingerprinter !== undefined
@@ -154,7 +153,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     const { operation, target } = o
     // A list is no change in itself: each of its changes is asked about.
     if (!gate || operation === "shutdown" || operation === "reconcile") return
-    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), annotations: Annotations.filter(o.labels, "gate") }), { closing: closeBegun, timeout: controls.gateTimeout, waits })
+    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
     if (!refused) return
     const error = rejection(refused === "host-closed" ? { by: "host", reason: refused } : refused)
     if (audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "rejected", error })))) counted(o)
@@ -203,7 +202,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     const run = Effect.uninterruptibleMask((waits) => Effect.gen(function* () {
       const found = (yield* waits(check)) ?? {}, over = Deferred.makeUnsafe<void>()
       // The trail may have ended meanwhile. From here on a shutdown waits for this call.
-      if (isClosing() && !o.closes) return yield* new HostClosed()
+      if (isClosing(registry) && !o.closes) return yield* new HostClosed()
       owing.set(over, o)
       return yield* Effect.ensuring(answered(found, over, waits), Effect.sync(() => {
         owing.delete(over)
@@ -217,7 +216,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
   const plainly = <A, E>(change: Changing<A, E>) => Effect.flatMap(origin, (origin) => plain(origin, change))
   /** What comes before every call that somebody makes: who that is, and under which id it runs. */
   const attributed = <A, E>(operation: Mutation, { context }: OperationOptions = {}, alsoFor: (() => ReadonlyArray<Mutation>) | undefined, run: (who: Who) => Overseen<A, E>): Overseen<A, E> => Effect.suspend(() => {
-    if (isClosing() && operation !== "shutdown") return Effect.fail(new HostClosed())
+    if (isClosing(registry) && operation !== "shutdown") return Effect.fail(new HostClosed())
     return Effect.flatMap(checkAttribution(operation, context, operation === "acknowledgeAuditDegraded" ? { require: true, requireReason: [operation] } : attribution, alsoFor), (who) =>
       correlated(context?.correlationId, nextId)(run({ ...who, correlationId: context?.correlationId })))
   })
@@ -229,7 +228,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
       return overseen("reconcile", who, {}, (call) => change({
         ...call,
         ask: (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "entry", of: call.origin, tally }) : plainly(change),
-        mayGoOn: Effect.suspend((): Effect.Effect<void, HostClosed | AuditUnavailable> => isClosing() ? Effect.fail(new HostClosed()) : intact("reconcile")),
+        mayGoOn: Effect.suspend((): Effect.Effect<void, HostClosed | AuditUnavailable> => isClosing(registry) ? Effect.fail(new HostClosed()) : intact("reconcile")),
         reasonFor: (operations) => Effect.suspend(() => lacksReason(attribution, who.reason, () => operations) ?? Effect.void)
       }), { as: "list", tally })
     }),

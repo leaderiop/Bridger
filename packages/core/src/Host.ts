@@ -11,7 +11,7 @@ import type { InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
-import { makeConfigurations, ownFrom, ownOf, type ConfigSource, type Found } from "./Configuration.js"
+import { makeConfigurations, ownAsFound, ownFrom, ownOf, type ConfigSource, type Found } from "./Configuration.js"
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
@@ -31,7 +31,7 @@ import { makeRuntime } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { makeReconcile, type ReconcileError, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { ActivePlugin, nameOf, type Outcome, type Registration } from "./Registration.js"
-import { availableIn, checkInstall, find, isClosing, isInstalled, untilClosing, type Life, type Registry } from "./Resolver.js"
+import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { makeTelemetry } from "./Telemetry.js"
@@ -227,7 +227,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     try { return { _tag, message: String(options.auditMessage(message)) } } catch { return { _tag, message: "withheld: auditMessage failed" } }
   }
   // ---- changing state
-  const oversight = makeOversight({ ...options, redacted, isClosing: () => isClosing(registry), closeBegun: Effect.suspend(() => untilClosing(registry)) })
   /** Tells of what the audit trail lacks, if the snapshot does not show it yet. */
   const showAudit = (w: Writer) => {
     if (!audit) return
@@ -286,7 +285,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return ask("install", { target, installed: installedAs(() => find(registry, target)), def, check }, (call) => Effect.map(revisions.commit((w): Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigFingerprintUnavailable | HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       return Effect.flatMap(into.realm, (realm) => {
-        const error = checkInstall(registry, { realm }, def, disabled), { override } = call.config ?? given
+        const error = checkInstall(registry, { realm }, def, disabled), { override } = ownAsFound(given, call)
         if (error) return Effect.fail(error)
         const r: Registration = { def, realm, intercept: { source: "install", list }, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, def, disabled) }
         transitions.register(w, r)
@@ -376,6 +375,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
   const bus = makeBus({ ...options, scope: busScope, tell: (event) => revisions.report((w) => { w.event(event) }) })
   const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), realms, shared: options.shared, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const oversight = makeOversight({ ...options, redacted, registry })
   const leasesIn = makeLeases(registry, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
@@ -389,7 +389,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
   const builds: Builds = makeBuilds({
-    ...options, registry, revisions, transitions, stops, activationScopes, nextRecordId, isRecorded: audit !== undefined,
+    ...options, registry, revisions, transitions, stops, activationScopes, nextRecordId,
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
     runtimeOf: (owner, cause, fail) => makeRuntime(owner.registration, owner.running, fail, leasesIn(owner.registration.realm), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })

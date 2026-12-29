@@ -37,7 +37,7 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, isRecorded, nextId, nextRecordId, registry, revisions, runtimeOf, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, registry, revisions, runtimeOf, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -56,8 +56,6 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   readonly nextId: Effect.Effect<string>
   /** Nothing when nobody records. */
   readonly nextRecordId: Effect.Effect<string | undefined>
-  /** Whether somebody records. */
-  readonly isRecorded: boolean
 }): Builds => {
   const { plugins } = registry
   let activations = 0
@@ -81,7 +79,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     })) : Effect.void)
     // Only getting worse is on record, as the root of what may follow.
     const degraded = correlated(undefined, nextId)(Effect.flatMap(correlation, (correlationId) => show("degraded", (w) => { note(w, "health-degraded", r, { correlationId }) })))
-    return watchHealth(r, check, running, Context.merge(built.services, built.captured), leaving, { show: (health) => health === "degraded" && isRecorded ? degraded : show(health, () => {}), fail: signal(r, running) })
+    return watchHealth(r, check, running, Context.merge(built.services, built.captured), leaving, { show: (health) => health === "degraded" ? degraded : show(health, () => {}), fail: signal(r, running) })
   }
   const buildFinished = (w: Writer, r: Registration, outcome: "success" | "failure" | "interrupted", durationMs: number, stale: boolean) => {
     r.lastBuildMs = durationMs

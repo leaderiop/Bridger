@@ -25,7 +25,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   })
   const builds: Builds = makeBuilds({
     registry, revisions, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
-    staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"), isRecorded: false,
+    staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration }, _cause, fail) => {
       failOf.set(registration.def.id, fail)
       return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })

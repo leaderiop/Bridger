@@ -131,11 +131,11 @@ export interface Found {
   readonly read?: Read | undefined
   /** What the plugin had when `configChange` was worked out; absent when the call does not touch it. */
   readonly against?: Configured
-  /** With what a record says of it; that of the operation counts when nobody records or approves it. */
-  readonly config?: Own
 }
-/** The request with its value as the check found it, and what the records say of that. */
-export const asFound = (request: Asked, { config }: Found): Asked => config && isToCheck(request) ? { ...request, config } : request
+/** What a call brings, with what the records say of it; as it is when nobody records or approves the call. */
+export const ownAsFound = (own: Own, { configChange: change }: Found): Own => change ? { override: own.override && { ...own.override, change }, change } : own
+/** The same for a request that brings a value or clears one. */
+export const asFound = (request: Asked, found: Found): Asked => isToCheck(request) ? { ...request, config: ownAsFound(request.config, found) } : request
 
 /** What the configuration of a request comes to for the plugin as it is now. */
 export type Settled =
@@ -168,7 +168,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
   const misfit = (r: Registration, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), message: Option.getOrThrow(Exit.findErrorOption(result)) })
   return {
     ofInstall: (target, { override }) => !override ? Effect.succeed({}) : Effect.map(describeChange(fingerprinter, fingerprintTimeout, { operation: "install", target, form: "raw" }, fieldsOf(override.raw)),
-      (change) => ({ configChange: change, config: { change, override: { ...override, change } } })),
+      (configChange) => ({ configChange })),
     prepare: (r, request) => Effect.gen(function* () {
       if (!isToCheck(request)) return {}
       const { config: { override }, operation } = request, against = configuredOf(r), target = nameOf(r), found = yield* read(target, defOf(r, request), override)
@@ -179,7 +179,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
         const now = Option.isSome(against.value) ? against.value.value : Option.getOrUndefined(Exit.getSuccess((yield* read(target, r.def, against.override)).result))
         change = yield* describeChange(fingerprinter, fingerprintTimeout, { operation, target, form: "decoded" }, changesBetween(now ?? {}, found.result.value))
       }
-      return { configChange: change, against, read: found, config: { change, override: override && { ...override, ...only("change", change) } } }
+      return { configChange: change, against, read: found }
     }),
     settle: (r, request, found, onlyStores) => {
       if (!isToCheck(request)) return { kind: "goes with the operation" }
