@@ -366,6 +366,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return { ...options.controls, ...(trail && { auditPosition: { lastWritten: trail.lastWritten, lastNumbered: trail.lastNumbered } }) }
     }),
     awaitIdle: ({ timeout } = {}) => Effect.gen(function* () {
+      // Any of them would do; the one whose code runs says most.
       const [waiting] = [...Option.toArray(yield* CurrentTransition), ...(yield* HeldPlugins)]
       if (waiting) return yield* new WouldDeadlock(waiting)
       if (isClosing(registry)) return yield* new HostClosed()

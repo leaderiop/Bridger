@@ -198,6 +198,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       if (r === undefined) return notThere(asking, asked)
       const reason = outdated(call, r)
       if (reason) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason } }))
+      // Only code that its own source runs holds up the read: a lease does not, nor does the step of another plugin.
       if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(call.waits(Deferred.await(r.configuring)), attempt))
       const verdict = verdictOn(registry, r, request)
       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))

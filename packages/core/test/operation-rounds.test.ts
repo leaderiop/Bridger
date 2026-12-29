@@ -1,7 +1,7 @@
 // How an operation takes its turn and rolls back (BEH-BR-049, 072), without a host: nothing is built, and no call is recorded or approved.
 import { expect } from "@effect/vitest"
-import { Deferred, Duration, Effect, Exit, Fiber, identity, Schema } from "effect"
-import { ReplaceRolledBack } from "../src/index.js"
+import { Deferred, Duration, Effect, Exit, Fiber, HashSet, identity, Option, Schema } from "effect"
+import { CurrentTransition, HeldPlugins, ReplaceRolledBack } from "../src/index.js"
 import { makeConfigurations } from "../src/Configuration.js"
 import { makeOperations, type Operations } from "../src/Operations.js"
 import type { Ask } from "../src/Oversight.js"
@@ -39,6 +39,19 @@ it.effect("BEH-BR-072: a later call waits until an earlier one has read its conf
   // One stop for both.
   expect(log).toEqual(["active>stopping a operator", "stopping>starting a system"])
   expect(a.configuring).toBeUndefined()
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-072, 088: only the source that is read for a plugin cannot wait until that is done; a lease on the plugin does not hold it up, nor does the build of another", () => Effect.gen(function* () {
+  const { add, ask, operations, registry } = yield* made(Effect.never), a = add("a", A), read = Deferred.makeUnsafe<void>()
+  a.configuring = read
+  const retry = operations.operate(ask, { operation: "retry" }, () => find(registry, id("a")), id("a"))
+  expect(yield* Effect.flip(Effect.provideService(retry, CurrentTransition, Option.some(id("a"))))).toMatchObject({ _tag: "WouldDeadlock", ...id("a") })
+  const waiting = yield* Effect.forEach([Effect.provideService(retry, CurrentTransition, Option.some(id("b"))), Effect.provideService(retry, HeldPlugins, HashSet.make(id("a")))], (call) => Effect.forkScoped(call))
+  yield* settle
+  expect(waiting.map((call) => call.pollUnsafe())).toEqual([undefined, undefined])
+  delete a.configuring
+  yield* Deferred.succeed(read, undefined)
+  yield* Effect.forEach(waiting, Fiber.join)
 }).pipe(Effect.scoped))
 
 it.effect("BEH-BR-049: a replace whose definition fails puts its fallback in place, once, as an undo of the call", () => Effect.gen(function* () {
