@@ -48,7 +48,7 @@ export interface Drive {
   settled: boolean
 }
 /** The plugin's own raw configuration, which takes the place of the source. */
-export interface Override { readonly raw: unknown; /** What a record said of it when it was stored. */ readonly change?: ConfigChange }
+export interface Override { readonly raw: unknown; /** What a record said of it when it was stored. */ readonly change?: ConfigChange; /** Every field that a record named since the source last counted: to drop this gives them all back. */ readonly fields?: ReadonlyArray<string> }
 /** None, for the source, is not the same as one that is `undefined`. */
 export const isSameConfig = (a: Override | undefined, b: Override | undefined) => a && b ? Equal.equals(a.raw, b.raw) : a === b
 /** The configuration that an operation gives the plugin for its own. Without `override` the source counts again. */

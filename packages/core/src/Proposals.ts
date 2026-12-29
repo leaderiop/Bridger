@@ -2,7 +2,7 @@
 import { Cause, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
 import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
-import type { ContractRegistry, RegistryEntry } from "./ContributionRegistry.js"
+import type { ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
@@ -95,8 +95,8 @@ export const collect = <A, K extends keyof A & string>(registry: ContractRegistr
   }).pipe(Effect.catchCause((cause) => Effect.succeed(failed(Cause.hasFails(cause) ? "failed" : "defect", Cause.squash(cause)))))
 
   /** Whether the entry is still the one that the view showed: another may have come under its id. */
-  const isStill = (entry: RegistryEntry<A>) => Effect.map(registry.view, ({ entries }) => entries.some(({ id, value, version }) => id === entry.id && value === entry.value && version === entry.version))
-  const ask = (entry: RegistryEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+  const isStill = (entry: ImplementationEntry<A>) => Effect.map(registry.view, ({ entries }) => entries.some(({ id, value, version }) => id === entry.id && value === entry.value && version === entry.version))
+  const ask = (entry: ImplementationEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
     const asking = registry.use(entry.id, (value) => Effect.flatMap(isStill(entry), (isSame) => isSame ? answerOf(value) : Effect.succeed(failed("withdrawn"))), { timeout })
     // A fiber of its own, which was never given what the caller has.
     const fiber = yield* Effect.forkDetach(runAs({ kind: "participant" })(Effect.provideService(asking, Collecting, new Set([...collecting, registry]))))
@@ -116,5 +116,5 @@ export const collect = <A, K extends keyof A & string>(registry: ContractRegistr
     ...answers.flatMap(({ answer, entry: { id } }) => "failure" in answer ? [{ id, ...answer.failure }] : [])
   ]
   if (failures.length > 0 && onFailure === "refuse") return yield* Effect.fail(new ProposalsFailed({ registry: name, method, failures }))
-  return { failures, proposals: answers.flatMap(({ answer, entry: { id, version = "" } }) => "value" in answer ? [{ id, version, value: answer.value }] : []) }
+  return { failures, proposals: answers.flatMap(({ answer, entry: { id, version } }) => "value" in answer ? [{ id, version, value: answer.value }] : []) }
 })

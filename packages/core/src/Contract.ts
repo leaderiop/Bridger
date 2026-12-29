@@ -284,16 +284,17 @@ export const isSameKey = (required: Context.Key<unknown, unknown>, provided: Con
 }
 
 export interface Mismatch { readonly provided?: ContractVersion; readonly missingMethods: ReadonlyArray<string>; readonly mismatchedMethods: ReadonlyArray<string> }
+/** Whoever provides it says nothing of the contract. */
+export const undeclared: Mismatch = { missingMethods: [], mismatchedMethods: [] }
 /** Why what is provided will not do, if it will not. */
 export const mismatchOf = ({ contract, range }: Required, provided: ContractDescriptor | undefined): Mismatch | undefined => {
-  const nothing = { missingMethods: [], mismatchedMethods: [] }
-  if (!provided) return nothing
+  if (!provided) return undeclared
   const { version } = provided
-  if (!satisfies(version, range)) return { ...nothing, provided: version }
+  if (!satisfies(version, range)) return { ...undeclared, provided: version }
   // A copy that is newer than the provider knows methods that the provider need not have.
   const missingMethods = isEarlier(version, contract.version) ? [] : contract.methods.filter((name) => !provided.methods.includes(name))
-  if (missingMethods.length > 0) return { ...nothing, provided: version, missingMethods }
+  if (missingMethods.length > 0) return { ...undeclared, provided: version, missingMethods }
   const theirs = new Map(provided.schemas.map(({ digest, method }) => [method, digest]))
   const mismatchedMethods = contract.schemas.flatMap(({ digest, method }) => (theirs.get(method) ?? digest) === digest ? [] : [method])
-  return mismatchedMethods.length > 0 ? { ...nothing, provided: version, mismatchedMethods } : undefined
+  return mismatchedMethods.length > 0 ? { ...undeclared, provided: version, mismatchedMethods } : undefined
 }

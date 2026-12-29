@@ -51,7 +51,7 @@ it.effect("BEH-BR-188, 197: an install shows the fields as they were given; with
   yield* next(records)
   yield* host.reconfigure("a", NextConfig.value({ n: 1 }))
   yield* host.restart("a")
-  // It clears the override; the source is nobody's change.
+  // It clears the override, and names all that had been given since the source last counted, though the last call changed nothing.
   yield* host.reconfigure("a", NextConfig.source)
   yield* host.awaitIdle()
   yield* host.remove("a")
@@ -62,7 +62,7 @@ it.effect("BEH-BR-188, 197: an install shows the fields as they were given; with
   yield* host.install(tunable(), { config: "text" })
   expect(selected).toHaveLength(1)
   const changes = (yield* next(records)).filter((r) => r.phase === "completed").map((r) => r.configChange)
-  expect(changes).toEqual([{ paths: [] }, undefined, { paths: [] }, undefined, undefined, undefined, { paths: [] }, undefined, { paths: [] }])
+  expect(changes).toEqual([{ paths: [] }, undefined, { paths: ["n", "db", "secret"] }, undefined, undefined, undefined, { paths: [] }, undefined, { paths: [] }])
 }))
 
 it.effect("BEH-BR-197: a clear names the fields it was stored for, without fingerprints", () => Effect.gen(function* () {

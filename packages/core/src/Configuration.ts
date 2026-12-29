@@ -176,7 +176,11 @@ export interface Found {
 export const broughtBack = (r: Registration, own: Own, def: Plugin.Any): Found =>
   ({ configChange: takenBack(r.override?.change ?? own.override?.change, own.override?.change), configFrom: moveOf(r, own, def) })
 /** What a call brings, with what the records say of it; as it is when nobody records or approves the call. */
-export const ownAsFound = (own: Own, { configChange: change }: Found): Own => change ? { override: own.override && { ...own.override, change }, change } : own
+export const ownAsFound = (own: Own, { against, configChange: change }: Found): Own => {
+  if (!change) return own
+  const fields = [...new Set([...against?.override?.fields ?? [], ...change.paths])]
+  return { override: own.override && { ...own.override, change, fields }, change }
+}
 /** The same for a request that brings a value or clears one. */
 export const asFound = (request: Asked, found: Found): Asked => isBringing(request) ? { ...request, config: ownAsFound(request.config, found) } : request
 
@@ -215,8 +219,8 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
     prepare: (r, request) => Effect.gen(function* () {
       if (!isBringing(request)) return {}
       const { config, operation } = request, { override } = config, def = defOf(r, request), against = configuredOf(r), configFrom = moveOf(r, config, def), target = nameOf(r)
-      // One that is dropped for what the source has names what it had been stored for: that itself is nobody's change.
-      let change: ConfigChange | undefined = against.override?.change && { paths: against.override.change.paths }
+      // One that is dropped for what the source has names all that it had changed: what the source has by now is nobody's change.
+      let change: ConfigChange | undefined = against.override?.fields && { paths: against.override.fields }
       if (!isToCheck(r, request)) return { configChange: change, configFrom, against }
       const found = yield* read(target, def, override)
       if (Exit.isFailure(found.result)) return yield* misfit(r, found.result)

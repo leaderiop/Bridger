@@ -7,7 +7,7 @@ import { ContributionUnavailable } from "./Errors.js"
 /** One call of the service, as it is made. */
 export interface Call { readonly method: string; readonly args: ReadonlyArray<unknown> }
 /** Who answers a call, by id; asked again, once, if there is none of that id. Such as `first` and `byKey(…)`. */
-export type Select<A> = (view: ContributionRegistry.RegistryView<A>, call: Call) => string | undefined
+export type Select<A> = (view: ContributionRegistry.RegistryView<A, ContributionRegistry.ImplementationEntry<A>>, call: Call) => string | undefined
 export interface Broker<Shape> {
   /** What the implementations are added to. To exchange one restarts nobody who uses the service. */
   readonly registry: ContributionRegistry.ContractRegistry<Shape>

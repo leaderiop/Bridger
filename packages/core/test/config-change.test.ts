@@ -47,7 +47,7 @@ it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and app
   expect(settled).toMatchObject({ kind: "in place", isNoop: false, paths: ["n"] })
   expect(found.against && isConfiguredAs(a, found.against)).toBe(true)
   if (settled.kind === "in place") yield* settled.apply
-  expect([a.override, valueOf(a)]).toEqual([{ raw: { n: 2 }, change }, { n: 2 }])
+  expect([a.override, valueOf(a)]).toEqual([{ raw: { n: 2 }, change, fields: ["n"] }, { n: 2 }])
   expect(found.against && isConfiguredAs(a, found.against)).toBe(false)
   // A field that no run takes over goes with the restart, and one that does not fit goes nowhere.
   const other = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2, m: 3 })) } as const
