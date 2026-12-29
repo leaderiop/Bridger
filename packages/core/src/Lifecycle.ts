@@ -93,14 +93,6 @@ export const verdictOnConfig = ({ def, override, status }: Registration, config:
   return isSameConfig(override, config.override) ? { kind: "changes nothing" } : { kind: "stores" }
 }
 
-/** Every field that differs, as "db.pool.max", and what it becomes; under "" the whole value, when no field of it accounts for the difference. */
-export const changesBetween = (before: unknown, after: unknown, at = ""): ReadonlyArray<{ readonly path: string; readonly value: unknown }> => {
-  if (Equal.equals(before, after)) return []
-  const hasFields = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && (at === "" || Array.isArray(x) || Object.getPrototypeOf(x) === Object.prototype)
-  const changes = hasFields(before) && hasFields(after) ? [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((name) => changesBetween(before[name], after[name], at === "" ? name : `${at}.${name}`)) : []
-  return changes.length > 0 ? changes : [{ path: at, value: after }]
-}
-
 /** What an activation leaves behind: a plugin that may run again, one that has failed, or one that may still hold something. */
 export type Remains = { readonly state: "waiting" } | Broken | Leaked
 export const leakedWith = (failure: PluginFailure | undefined, leaks: readonly [Leak, ...ReadonlyArray<Leak>]): Leaked => ({ state: "failed", phase: "leaked", leaks, failure: {

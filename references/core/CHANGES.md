@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.56 (2026-12-28): CCR-BR-061 registered; what `packages/core` implements (CCR-BR-061)
+- 0.55 (2026-12-28): CCR-BR-060 registered; what `packages/core` implements (CCR-BR-060)
 - 0.54 (2026-12-28): CCR-BR-059 registered; what `packages/core` implements (CCR-BR-059)
 - 0.53 (2026-12-28): CCR-BR-058 registered; what `packages/core` implements (CCR-BR-058)
 - 0.52 (2026-12-28): CCR-BR-057 registered; what `packages/core` implements (CCR-BR-057)
@@ -588,6 +590,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): BEH-BR-153 every `ReconcileReport` list names a plugin as `{ id, realm }`, and `rejected` entries carry `realm` (C2) (SPEC-AUDIT-05); BEH-BR-153 `ReconcileOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.12 (2026-11-10): BEH-BR-156 an entry that would close a dependency cycle is a validation-stage rejection computed by the diff, listed in the plan's `rejected`, so `atomic` applies nothing; REQ-BR-098 row extended (C7) (CCR-BR-035)
 - 0.11 (2026-11-10): BEH-BR-156 edges on a cycle of the change phase are ignored for the order (list order) and the entry closing the cycle is rejected with `DependencyCycle` (C9); BEH-BR-157 shutdown during a non-atomic `reconcile` issues no further action and fails with `HostClosed`, parent record `failed` (C10) (CCR-BR-034)
