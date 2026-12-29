@@ -128,7 +128,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     queue.sort((a, b) => a.status.activation - b.status.activation)
     yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, present(resolve(registry, r.realm, key), `the provider of ${key}`)]))
-      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
+      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
       become(w, r, building)
       w.event({ type: "build-started", ...about(r) })

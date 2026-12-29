@@ -148,6 +148,8 @@ export const PluginInspection = Schema.Struct({
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
   listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Finite, dropped: Schema.Natural })),
+  /** What it has added to registries of the application, by the name of each, while it is there or being removed. */
+  contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String })),
   /** The operation in flight on it, also while parked. */
   pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
   /** How long its latest finished build took, successful or not. */

@@ -4,6 +4,7 @@ export { ConfigFingerprinter, ConfigFingerprintFailed, type FingerprintQuery } f
 export { AuditRecord, AuditSink, AuditWriteFailed, ConfigChange, verifyAuditSequence } from "./Audit.js"
 export * as Bridger from "./Bridger.js"
 export type { BridgerOptions } from "./Bridger.js"
+export * as ContributionRegistry from "./ContributionRegistry.js"
 export { HostControlsData, type CloseTail, type HostControls } from "./Controls.js"
 export * from "./Errors.js"
 export { Event, type AroundOptions, type EventArgs, type EventBus, type EventKey, type EventMode, type ListenerOptions, type OrderOptions, type ParallelOptions } from "./EventBus.js"
