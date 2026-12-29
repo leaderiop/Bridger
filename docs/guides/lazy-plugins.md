@@ -194,8 +194,6 @@ There are limits:
 - The event is dropped if the plugin fails, is not active within `holdTimeout`
   (60 seconds, unless you give another) or has no `on` listener for it. The
   host logs a warning and sends `held-event-dropped`.
-- It is lost without a warning if the plugin is removed, or the host closes, at
-  the very moment the plugin becomes `active`.
 - `around` and `observe` listeners do not get it.
 
 ## When nothing needs it any more

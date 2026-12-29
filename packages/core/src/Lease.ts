@@ -150,25 +150,39 @@ const endOf = <A, E>({ revoked }: Lease, exit: Exit.Exit<A, E>): End<A, E> => {
 export type RunLeased = <A, E, R, W>(work: Effect.Effect<A, E, R>, watch: (child: Fiber.Fiber<A, E>) => Effect.Effect<W>) => Effect.Effect<{ readonly watched: W; readonly end: End<A, E> }, never, R>
 /** What to hold a lease on, and what to do with it. */
 export interface Leasing<A, E, R> extends Pick<Lease, "on" | "over"> {
+  /** The lease on `on`, if it was taken before. */
+  readonly reserved?: Reserved | undefined
   readonly use: (run: RunLeased) => Effect.Effect<A, E, R>
+}
+/** A lease that was taken before the work that it is for has a fiber. */
+export interface Reserved {
+  readonly lease: Lease
+  /** The child that does the work, or none when it ended without one: only then can the lease be taken back. */
+  readonly child: Deferred.Deferred<Fiber.Fiber<unknown, unknown> | undefined>
+}
+/** Takes a lease at once, for whoever has found all of `on` to admit it. It is to be given to `leasing`, or to `giveUp`: a stop waits for that. */
+export const reserve = ({ by, on, over }: Pick<Lease, "by" | "on" | "over">): Reserved => {
+  const child = Deferred.makeUnsafe<Fiber.Fiber<unknown, unknown> | undefined>()
+  return { child, lease: take({ on, by, interrupt: Effect.flatMap(Deferred.await(child), (fiber) => fiber ? Fiber.interrupt(fiber) : Effect.void), ...(over && { over }) }) }
+}
+/** Ends what was reserved. Nothing if it has ended. */
+export const giveUp = ({ child, lease }: Reserved) => {
+  Deferred.doneUnsafe(child, Exit.succeed(undefined))
+  release(lease)
 }
 /** Takes the lease that `decide` asks for, in the same step, and ends it with `use` at the latest. Without one it does what `decide` gives instead. */
 export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.uninterruptibleMask((restore) => Effect.withFiber((fiber) => {
   const decided = decide()
   if (Effect.isEffect(decided)) return decided
   // The lease may be taken back before the child exists: the interruption then waits for it, or until `use` has ended without one.
-  const { on, over, use } = decided, child = Deferred.makeUnsafe<Fiber.Fiber<unknown, unknown> | undefined>()
-  const lease = take({ on, by: Context.get(fiber.context, ActivePlugin), interrupt: Effect.flatMap(Deferred.await(child), (fiber) => fiber ? Fiber.interrupt(fiber) : Effect.void), ...(over && { over }) })
+  const { use, reserved = reserve({ ...decided, by: Context.get(fiber.context, ActivePlugin) }) } = decided, { child, lease } = reserved
   const run: RunLeased = (work, watch) => Effect.flatMap(Effect.forkChild(work), (fiber) => {
     Deferred.doneUnsafe(child, Exit.succeed(fiber))
     // If the lease ended first, the finalizers of `work` would find a closed provider (BEH-BR-084).
     return Effect.ensuring(restore(watch(fiber)), Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))).pipe(
       Effect.flatMap((watched) => Effect.map(Fiber.await(fiber), (exit) => ({ watched, end: endOf(lease, exit) }))))
   })
-  return Effect.ensuring(use(run), Effect.sync(() => {
-    Deferred.doneUnsafe(child, Exit.succeed(undefined))
-    release(lease)
-  }))
+  return Effect.ensuring(use(run), Effect.sync(() => giveUp(reserved)))
 }))
 
 /** Runs `work` under its lease on `on`, as one that holds the plugins of that, for `timeout` at most and not beyond the caller's deadline. A timeout names `first`, and `tell` hears of it. */
