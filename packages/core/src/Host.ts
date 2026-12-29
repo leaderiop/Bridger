@@ -22,7 +22,7 @@ import type { OperationGate } from "./OperationGate.js"
 import { done, makeOversight, outdated, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { answerAfterCleanup, hasLeaked, lostTo, unwantedOf, verdictOnBuild, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
-import { awaitWithin, build, type AfterReconfigure, type BuildFailure, changesBetween, close, closeAgain, keeping, leakedWith, partOfChange, remainsOf, tryConfig, verdictOnConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
+import { awaitWithin, build, type AfterReconfigure, type BuildFailure, changesBetween, close, closeAgain, closeFailed, keeping, leakedWith, remainsOf, tryConfig, verdictOnConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
 import { inspectionOf, outcomeOf, reasonOf, snapshotOf } from "./Observation.js"
@@ -394,7 +394,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return { message, failure: { phase: "activation", code: "RuntimeFailed", message }, end: (clear) => Effect.as(clear, []) }
   }
   /** Clears what a failed build leaves: its children, then its scope. */
-  const clearFailed = (r: Registration, { config, running }: Building, { end, failure }: BuildFailure, durationMs: number, mine: Origin) => Effect.gen(function* () {
+  const clearFailed = (r: Registration, { config, running }: Building, broken: BuildFailure, durationMs: number, mine: Origin) => Effect.gen(function* () {
+    const { failure } = broken
     let unwanted: Unwanted | undefined, drive = alone(mine)
     yield* revisions.report((w) => {
       unwanted = unwantedOf(registry, r, running, mine)
@@ -405,10 +406,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     })
     // It has left its place.
     yield* places.refill
-    const leaks = yield* following(drive.origin)(Effect.gen(function* () {
-      const early = yield* partOfChange(r)(end(clear(r, drive)))
-      return [...early, ...yield* partOfChange(r)(close(r, running, options.closeTimeout))]
-    }))
+    const leaks = yield* following(drive.origin)(closeFailed(r, running, broken, clear(r, drive), options.closeTimeout))
     // A discarded build has not failed its plugin; what it leaked has.
     const remains = unwanted && leaks.length === 0 ? remainsOf(undefined, []) : remainsOf(failure, leaks)
     yield* following(drive.origin)(ended(r, running, remains, unwanted?.why))
@@ -416,7 +414,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
-    const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, building, makeRuntime(r, running, signal(r, running), leasesIn(r.realm), Stream.concat(changes, Stream.never), mount(owner, mine)), options)))
+    const [took, result] = yield* Effect.timed(build(r, building, makeRuntime(r, running, signal(r, running), leasesIn(r.realm), Stream.concat(changes, Stream.never), mount(owner, mine)), options))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
@@ -660,7 +658,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // Nothing has closed when it dies the first time, so beginning again repeats nothing.
     return rescued(once, orElse(rescued(once, orElse(rescued(atOnce, giveUpOn(r, running))))))
   }
-  const closeStopped = (r: Registration, running: Activation) => Effect.tap(partOfChange(r)(close(r, running, options.closeTimeout)), (leaks) =>
+  const closeStopped = (r: Registration, running: Activation) => Effect.tap(close(r, running, options.closeTimeout), (leaks) =>
     leaks.length > 0 ? Effect.annotateCurrentSpan("leaks", leaks.length) : Effect.void)
   /** Outside the stop's span: what the host starts next is not part of the stop. */
   const stopEnded = (r: Registration, running: Activation) => (leaks: ReadonlyArray<Leak>) => {
@@ -870,7 +868,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }))), Effect.suspend(() =>
     Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: answerAfterCleanup(registry, r) })))))
   const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
-    const left = yield* partOfChange(r)(closeAgain(r, leaks, options.closeTimeout))
+    const left = yield* closeAgain(r, leaks, options.closeTimeout)
     const exit = yield* revisions.commit((w) => Effect.sync(() => {
       cleaned(w, r, remainsOf(undefined, left))
       return answerAfterCleanup(registry, r)

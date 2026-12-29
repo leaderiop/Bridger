@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Fiber, Layer, Option, Scope, Stream, Tracer, type Context, Struct } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
-import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann, field, loaded } from "./support.js"
+import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann, field, loaded, pass } from "./support.js"
 import { it } from "./watched.js"
 
 const by = (actor: Actor, reason?: string): OperationOptions => ({ context: { actor, ...(reason !== undefined && { reason }) } })
@@ -154,6 +154,20 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
   yield* host.awaitIdle()
   expect((yield* host.inspect("b")).state).toBe("failed")
   expect(seen).toEqual(["one", "three", "five", "six", "seven"].map((x) => `closes: nobody, ${x}`))
+}))
+
+it.effect("BEH-BR-187: also what still runs of a build that took too long, and is told to end", () => Effect.gen(function* () {
+  const seen: Array<string> = []
+  const { host } = yield* closable({ buildTimeout: "1 second" })
+  // Part of the change that wants it gone, if there is one.
+  for (const [ask, expected] of [[Effect.void, "early"], [host.disable("a", correlate("late")), "late"]] as const) {
+    yield* host.install(loaded({ id: "a", build: Layer.effectDiscard(Effect.never.pipe(Effect.onInterrupt(() => probe(seen, "ends")))) }), correlate("early"))
+    yield* settle
+    yield* Effect.forkChild(ask)
+    yield* pass("1 second")
+    expect(seen.splice(0)).toEqual([`ends: nobody, ${expected}`])
+    yield* host.remove("a")
+  }
 }))
 
 it.effect("BEH-BR-187: what follows a build whose plugin has to go is part of the change that wants it gone", () => Effect.gen(function* () {
