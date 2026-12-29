@@ -78,7 +78,7 @@ export const makePlaces = ({ builds, change, isAnyQueued, limit }: {
         Deferred.doneUnsafe(x.back, Exit.void)
       }
       // A copy, as `begin` may take from the queue.
-      for (const next of [...queue]) {
+      for (const next of Array.from(queue)) {
         if (!hasFree()) break
         yield* begin(next)
       }
