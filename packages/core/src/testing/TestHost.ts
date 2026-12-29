@@ -80,14 +80,13 @@ interface Held { readonly step: PendingStep; readonly canGoOn: () => boolean; re
 
 /** Holds what a host hands it. */
 const makeSteps = () => {
-  const held: Array<Held> = [], stops = new Map<string, PendingStep>()
+  const held: Array<Held> = []
   let isHolding = true
   const drop = (item: Held) => { const at = held.indexOf(item); if (at >= 0) held.splice(at, 1) }
   const letGo = (item: Held) => Effect.suspend(() => { drop(item); return Deferred.succeed(item.goOn, undefined) })
   /** Listed for as long as `run` takes. */
   const listed = <A>(kind: PendingStep["kind"], plugin: PluginId, waiter: PluginId | undefined, owner: StepOwner, canGoOn: () => boolean, run: (goesOn: Effect.Effect<void>) => Effect.Effect<A>) => Effect.flatMap(callFor(waiter ?? plugin), (call) => {
     const step: PendingStep = { kind, plugin, ...(waiter && { waiter }), owner: call?.operation ?? owner, ...(call && { correlationId: call.correlationId }), parked: false }
-    if (kind === "stop") stops.set(keyOf(plugin), step)
     if (!isHolding) return run(Effect.void)
     const item: Held = { step, canGoOn, goOn: Deferred.makeUnsafe() }
     held.push(item)
@@ -102,8 +101,6 @@ const makeSteps = () => {
   }
   return {
     scheduler, held, letGo,
-    /** The stop of the plugin that began last. */
-    stopOf: (plugin: PluginId) => stops.get(keyOf(plugin)),
     endHolding: Effect.suspend(() => { isHolding = false; return Effect.forEach([...held], letGo, { discard: true }) })
   }
 }
@@ -161,7 +158,7 @@ const makeFaults = (host: Host) => {
 type Taking<E> = Pick<RealmOperations<PluginRef, E>, "install" | "reconcile" | "replace">
 
 const make = <EBase = never>(options?: Bridger.BridgerOptions<EBase>): Effect.Effect<TestHost, EBase, Scope.Scope> => Effect.gen(function* () {
-  const { endHolding, held, letGo, scheduler, stopOf } = makeSteps()
+  const { endHolding, held, letGo, scheduler } = makeSteps()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
   const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentScheduler, scheduler), Effect.provideService(IdGenerator, ids))
   // Added after those of the host, so it runs before them: nobody can step the end of a scope.
@@ -181,13 +178,13 @@ const make = <EBase = never>(options?: Bridger.BridgerOptions<EBase>): Effect.Ef
   /** The first that can go on, now that the host has settled. */
   const next = (isMeant: (step: PendingStep) => boolean = () => true) => Effect.map(settled, () => held.find(({ canGoOn, step }) => canGoOn() && isMeant(step)))
   const advance = (isMeant?: (step: PendingStep) => boolean) => Effect.flatMap(next(isMeant), (item) => item ? Effect.as(Effect.andThen(letGo(item), settled), true) : Effect.succeed(false))
-  const pending = Effect.map(Effect.andThen(settled, host.snapshot), ({ plugins }): ReadonlyArray<PendingStep> => [
-    ...held.map(({ step }) => step),
-    ...plugins.flatMap(({ id, realm, ...x }): ReadonlyArray<PendingStep> => {
-      const plugin = { id, realm }
-      return x.state === "stopping" && x.parked ? [{ ...stopOf(plugin) ?? { kind: "stop", plugin, owner: x.reason }, parked: true }] : []
-    })
-  ])
+  /** A parked stop is part of the call whose operation it still carries out, if there is one. */
+  const parked = ({ plugins }: HostSnapshot) => Effect.forEach(plugins.flatMap((x) => x.state === "stopping" && x.parked ? [x] : []), ({ id, realm, reason }) =>
+    Effect.map(Effect.option(host.inspect({ id, realm })), (seen): PendingStep => {
+      const pending = Option.getOrUndefined(seen)?.pending
+      return { kind: "stop", plugin: { id, realm }, owner: reason, ...(pending && { correlationId: pending.correlationId }), parked: true }
+    }))
+  const pending = Effect.andThen(settled, Effect.map(Effect.flatMap(host.snapshot, parked), (stops): ReadonlyArray<PendingStep> => [...held.map(({ step }) => step), ...stops]))
   const runUntilIdleWith: TestHost["runUntilIdleWith"] = ({ maxSteps = 1000 }) => Effect.gen(function* () {
     for (let steps = 0; ; steps++) {
       const item = yield* next()
