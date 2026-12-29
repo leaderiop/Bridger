@@ -4,7 +4,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Conflict, HeldPlugins, Plugin, type RemoveOptions } from "../src/index.js"
-import { A, B, brief, C, chain, closable, D, entry, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing, the, errorOf, field, matching, including } from "./support.js"
+import { A, B, brief, C, chain, closable, D, entry, fork, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing, the, errorOf, field, matching, including } from "./support.js"
 import { it, plants } from "./watched.js"
 
 /** `service`, told apart by its version. */
@@ -749,6 +749,23 @@ it.effect("BEH-BR-049, 067: the host rolls back even without its caller, but nev
     if (other !== "close") yield* host.awaitIdle()
     yield* settle
     expect([other, states(yield* host.snapshot)]).toEqual([other, other === "none" ? { a: "active" } : other === "replace" ? { a: "failed" } : {}])
+  }
+}))
+
+it.effect("BEH-BR-049: a replace by the same definition takes over from an earlier one, with what it says of a failure", () => Effect.gen(function* () {
+  for (const [second, ends] of [["stay-failed", { state: "failed", meta: { version: "2" } }], [{ rollback: versioned("later", "a", A, []) }, { state: "active", meta: { version: "later" } }]] as const) {
+    const { host } = yield* installed([service("a", A, [])], { config }), first = yield* Deferred.make<void>(), last = yield* Deferred.make<void>()
+    let builds = 0
+    const next = { ...versioned("2", "a", A, []), build: Layer.effect(A, Effect.andThen(Effect.suspend(() => Deferred.await(++builds === 1 ? first : last)), Effect.fail("no luck"))) }
+    const one = yield* fork(host.replace(next, { onFailure: { rollback: versioned("earlier", "a", A, []) } }))
+    const two = yield* fork(host.replace(next, { onFailure: second }))
+    yield* Deferred.succeed(first, undefined)
+    yield* settle
+    yield* Deferred.succeed(last, undefined)
+    expect(failureOf(yield* Fiber.join(one).pipe(Effect.flatten, Effect.exit))).toBeUndefined()
+    expect(failureOf(yield* Fiber.join(two).pipe(Effect.flatten, Effect.exit))).toEqual(second === "stay-failed" ? undefined : including({ _tag: "ReplaceRolledBack", rollback: "restored" }))
+    yield* host.awaitIdle()
+    expect(yield* entry(host, "a")).toMatchObject(ends)
   }
 }))
 

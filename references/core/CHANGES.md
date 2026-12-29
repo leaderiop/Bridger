@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.46 (2026-12-28): CCR-BR-051 registered; what `packages/core` implements (CCR-BR-051)
+- 0.45 (2026-12-28): CCR-BR-050 registered; what `packages/core` implements (CCR-BR-050)
 - 0.44 (2026-12-28): CCR-BR-049 registered; what `packages/core` implements (CCR-BR-049)
 - 0.43 (2026-12-28): CCR-BR-048 registered; what `packages/core` implements (CCR-BR-048)
 - 0.42 (2026-12-28): CCR-BR-047 registered; what `packages/core` implements (CCR-BR-047)
@@ -353,6 +355,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.8 (2026-11-10): BEH-BR-049 `replace` completes on entering `dormant` or `disabled` ("refused-digest") as BEH-BR-068 states; BEH-BR-054, BEH-BR-056, BEH-BR-058 and BEH-BR-062 by-state lists gain `dormant`, phase "load" and the "refused-digest" landings and cases (C1); BEH-BR-060 `disable` split by reason: on "refused-digest" it proceeds without a stop and clears the reason, recorded as a change (C2) (CCR-BR-035)
 - 0.7 (2026-11-10): BEH-BR-052, BEH-BR-057 and BEH-BR-062 name the two other landings of a reactivating operation: `dormant` for a lazy registration not yet loaded (BEH-BR-247), and `disabled` ("refused-digest") for a start refused after step 4b (C3) (CCR-BR-034)
 - 0.6 (2026-11-09): BEH-BR-050 and BEH-BR-061 a `replace` that leaves the plugin disabled runs the disabled-install checks only and reserves nothing (U-07); BEH-BR-051 and BEH-BR-061 dependents end `waiting` except where their own stop ends otherwise (C-17); BEH-BR-059 `PluginHandle.restart` takes `HandoffCallOptions` (C-01); BEH-BR-062 every `enable` re-check listed in BEH-BR-018's order, with its place in the call order (U-08); BEH-BR-060 shutdown unregisters a disabled plugin when it begins (U-01) (CCR-BR-032)
 - 0.5 (2026-11-08): BEH-BR-058 `restart` takes `HandoffCallOptions`; handoff on restart when declared (34, BEH-BR-353) (CCR-BR-025)
@@ -438,6 +441,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.14 (2026-11-11): BEH-BR-108 a terminal, `rejected` or system record unwritten at the close flush's end sets the latch (`CloseTail.auditDegraded`) whether numbered or not; the error log alone covers a never-numbered `requested` record only (C2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.12 (2026-11-10): BEH-BR-108 the wait for a running `reconcile`'s parent record applies only when an `AuditSink` is wired (C3); BEH-BR-108 and BEH-BR-110 a record lost in the close flush, and the shutdown's terminal record, are signalled by the error log and `Host.controls().auditPosition`, not by `CloseReport.auditDegraded`, which is produced before them (C5); BEH-BR-105 `WouldDeadlock` carries `realm` (C1) (CCR-BR-036)

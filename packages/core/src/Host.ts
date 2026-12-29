@@ -807,7 +807,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const conflict = (r: Registration, pending: Conflict["pending"]) => new Conflict({ ...nameOf(r), pending })
   const unfit = (r: Registration, { def, fallback }: Change) => {
     const check = (def: Plugin.Any | undefined) => def && checkAgain(registry, r, def, r.status.state === "disabled")
-    const cause = check(def) ?? (fallback && fallback.id !== r.def.id ? new InvalidDefinition({ id: fallback.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback))
+    const cause = check(def) ?? (fallback && fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback?.def))
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
   const configure = (r: Registration, config: Change["config"]) => {
@@ -835,7 +835,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         land(w, r, trigger)
       }
       case "replaces": return (w) => {
-        if (fallback) r.fallback = { def: fallback, override: fallback === r.def ? r.override : undefined }
+        if (fallback) r.fallback = { asked: fallback, override: fallback.def === r.def ? r.override : undefined }
         else delete r.fallback
         r.def = present(def, "the definition of a replace")
         r.discardedFailures = 0
@@ -845,10 +845,21 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }
   }
 
+  /** Where a repeated cleanup leaves the plugin; one that was to go meanwhile goes now, however the cleanup ended. */
+  const cleaned = (w: Writer, r: Registration, remains: Remains) => {
+    if (hasLeaked(remains)) become(w, r, remains)
+    else if (isClosing(registry)) {
+      stopped.push(nameOf(r))
+      unregister(w, r)
+    }
+    else move(w, r, { state: "disabled" }, { trigger: "operator" })
+    const fate = fateOf(registry, r)
+    if (isGoing(fate)) drop(w, r, fate.drive.origin)
+  }
   /** Runs what failed in a cleanup again, in a fiber of the host. */
   const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit((w) => Effect.sync(() => {
     // Which of them have run again is not known, so none is kept to be tried once more.
-    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) become(w, r, leakedWith(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
+    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
   }))), Effect.suspend(() => {
     const leak = leakOf(r)
     return Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: leak ? Exit.fail(leak) : isClosing(registry) ? Exit.fail(new HostClosed()) : Exit.void }))
@@ -858,14 +869,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const remains = remainsOf(undefined, left)
     const exit = yield* revisions.commit((w): Effect.Effect<Exit.Exit<void, OperationError>> => {
       const answer = isClosing(registry) ? Exit.fail(new HostClosed()) : hasLeaked(remains) ? Exit.fail(cleanupError(r, remains.failure)) : Exit.void
-      if (hasLeaked(remains)) become(w, r, remains)
-      else if (isClosing(registry)) {
-        stopped.push(nameOf(r))
-        unregister(w, r)
-      }
-      else move(w, r, { state: "disabled" }, { trigger: "operator" })
-      const fate = fateOf(registry, r)
-      if (isGoing(fate)) drop(w, r, fate.drive.origin)
+      cleaned(w, r, remains)
       return Effect.succeed(answer)
     })
     yield* Deferred.succeed(over, undefined)
@@ -952,7 +956,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
   const accepted = ({ call, change: { def, fallback }, limits }: Asking, r: Registration, then: Attempt): Decided => {
     if (!fallback || !def) return Effect.succeed(then)
-    const guarded = Effect.flatMap(then, (outcome) => Exit.isFailure(outcome.exit) ? Effect.succeed(outcome) : Effect.map(Effect.exit(guard(call, r, def, limits)), (exit) => ({ ...outcome, exit })))
+    const guarded = Effect.flatMap(then, (outcome) => Exit.isFailure(outcome.exit) ? Effect.succeed(outcome) : Effect.map(Effect.exit(guard(call, r, fallback, limits)), (exit) => ({ ...outcome, exit })))
     return Effect.map(Effect.forkDetach(guarded), Fiber.join)
   }
   const carriedOut = ({ commit }: UnderLock, asking: Asking, r: Registration, write: (w: Writer) => void, then: Attempt): Decided => Effect.andThen(commit((w) => Effect.sync(() => write(w))), accepted(asking, r, then))
@@ -1055,22 +1059,22 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const on = <O extends Asked>(operation: O, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions, change?: Change) => asked(oversight.byCaller(options), operation, find, target, options, change)
   const onRef = <O extends Asked>(operation: O, ref: PluginRef, options?: RemoveOptions, change?: Change) => on(operation, () => find(registry, parse(ref)), parse(ref), options, change)
   /** Where the plugin comes to rest with this definition: its failure, if it is one. Also ends when the plugin gets another one, or goes. */
-  const restOf = (r: Registration, def: Plugin.Any): Effect.Effect<Failure | undefined> => changes.pipe(
-    Stream.filter(() => !isInstalled(registry, r) || r.def !== def || !(r.status.state === "starting" || r.status.state === "stopping")), Stream.runHead,
-    Effect.map(() => isInstalled(registry, r) && r.def === def && r.status.state === "failed" ? r.status.failure : undefined))
+  const restOf = (r: Registration, isStill: () => boolean): Effect.Effect<Failure | undefined> => changes.pipe(
+    Stream.filter(() => !isInstalled(registry, r) || !isStill() || !(r.status.state === "starting" || r.status.state === "stopping")), Stream.runHead,
+    Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
-  const guard = (call: Call, r: Registration, def: Plugin.Any, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
-    const fallback = r.def === def ? r.fallback : undefined, failure = yield* restOf(r, def)
-    const free = () => { if (r.fallback === fallback) delete r.fallback }
+  const guard = (call: Call, r: Registration, asked: NonNullable<Change["fallback"]>, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
+    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* restOf(r, isMine)
+    const free = () => { if (isMine()) delete r.fallback }
     if (isClosing(registry)) return yield* new HostClosed()
-    if (!failure || !fallback) return free()
+    if (!failure) return free()
     // Only while it is still this failure: what others have done to the plugin meanwhile stands.
-    const target = nameOf(r), find = () => isInstalled(registry, r) && r.def === def && r.status.state === "failed" ? r : undefined
-    const step = (call: Call) => operate(call, "replace", find, target, limits, { def: fallback.def, config: { override: fallback.override } }, "system")
+    const target = nameOf(r), find = () => isInstalled(registry, r) && isMine() && r.status.state === "failed" ? r : undefined
+    const step = (call: Call) => operate(call, "replace", find, target, limits, { def: asked.def, config: { override } }, "system")
     // A change like any other, as the call that asked for it: else a `replace` that fails on purpose would bring in what no gate has seen.
     const back = yield* Effect.exit(Effect.andThen(
-      oversight.undoing(call)("replace", { target, installed: installedAs(() => r), def: fallback.def, check: Effect.suspend(() => find() ? Effect.void : Effect.fail(new UnknownPlugin(target))) }, step),
-      restOf(r, fallback.def)))
+      oversight.undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.void : Effect.fail(new UnknownPlugin(target))) }, step),
+      restOf(r, () => r.def === asked.def)))
     free()
     if (isClosing(registry)) return yield* new HostClosed()
     /** Why the fallback does not run now; nothing when it does. */
@@ -1276,7 +1280,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     },
     remove: (ref, options) => onRef("remove", ref, options),
     replace: (def, { onFailure = "stay-failed", realm = DEFAULT, ...options } = {}) =>
-      on("replace", () => find(registry, { id: def.id, realm }), { id: def.id, realm }, options, { def, ...(onFailure !== "stay-failed" && { fallback: onFailure.rollback }) }),
+      on("replace", () => find(registry, { id: def.id, realm }), { id: def.id, realm }, options, { def, ...(onFailure !== "stay-failed" && { fallback: { def: onFailure.rollback } }) }),
     reconfigure: (ref, config, options) => onRef("reconfigure", ref, options, { config: { override: config === undefined ? undefined : { raw: copied(config) } } }),
     restart: (ref, options) => onRef("restart", ref, options),
     disable: (ref, options) => onRef("disable", ref, options),

@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.26 (2026-12-28): CCR-GX-026 registered (coupling answer to core CCR-BR-055) (CCR-GX-026)
 - 0.25 (2026-12-28): CCR-GX-025 registered (coupling answer to core CCR-BR-054) (CCR-GX-025)
 - 0.24 (2026-12-28): CCR-GX-024 registered (coupling answer to core CCR-BR-053) (CCR-GX-024)
 - 0.23 (2026-12-28): CCR-GX-023 registered (coupling answer to core CCR-BR-052) (CCR-GX-023)
@@ -53,6 +54,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.30 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-050 (CCR-GX-021)
 - 0.29 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-049 (CCR-GX-020)
 - 0.28 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-048 (CCR-GX-019)
 - 0.27 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-047; no behaviour the companion uses changed (CCR-GX-018)

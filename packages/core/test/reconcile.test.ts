@@ -246,6 +246,23 @@ it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plu
   expect(yield* run).toEqual({ rejected: ["a Conflict"] })
 }))
 
+it.effect("BEH-BR-154: a replace in flight by the listed definition counts too, as it drops the configuration that the list asks for", () => Effect.gen(function* () {
+  const { host } = yield* closable(), until = yield* Deferred.make<void>(), log: Array<string> = []
+  const plugin = versioned("a", "1", log), a = { ...plugin, provides: [A], build: Layer.merge(plugin.build, Layer.succeed(A, "a")) }, list = [listing(a, { config: { port: 1 } })]
+  yield* host.reconcile(list)
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  const replacing = yield* fork(host.replace(a))
+  expect(shown(yield* host.reconcile(list))).toEqual({ rejected: ["a Conflict"] })
+  yield* Deferred.succeed(until, undefined)
+  yield* Fiber.join(replacing)
+  yield* host.awaitIdle()
+  expect(shown(yield* host.reconcile(list))).toEqual({ reconfigured: ["a"] })
+  yield* host.awaitIdle()
+  expect(log).toEqual(["a 1 1", "a 1 -", "a 1 1"])
+}))
+
 it.effect("BEH-BR-157: a change that fails ends the changes to that plugin alone; a plugin that fails to start is no failed change", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = []
   yield* host.reconcile([listing(versioned("p", "1", log))])

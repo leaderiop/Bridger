@@ -64,7 +64,8 @@ const isSame = (a: Plugin.Any, b: Plugin.Any) => a === b
 const actionsFor = ({ def, override, pending, status }: Registration, { config, disabled = false, plugin }: DesiredPlugin): ReadonlyArray<Action> => {
   const replaced = !isSame(def, plugin) || (pending?.def !== undefined && !isSame(pending.def, plugin))
   // A `replace` drops the configuration that the plugin had.
-  const reconfigured = replaced ? config !== undefined : !Equal.equals(override?.raw, config) || (pending?.config !== undefined && !Equal.equals(pending.config.override?.raw, config))
+  const isOther = (own: typeof override) => !Equal.equals(own?.raw, config), setsConfig = pending?.operation === "replace" || pending?.config !== undefined
+  const reconfigured = replaced ? config !== undefined : isOther(override) || (setsConfig && isOther(pending.config?.override))
   const isOff = status.state === "disabled", changes: ReadonlyArray<Action> = [...(replaced ? [{ do: "replace", def: plugin } as const] : []), ...(reconfigured ? [{ do: "reconfigure", config } as const] : [])]
   // Off first and on last, so that nothing is built that would stop again at once.
   if (disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
