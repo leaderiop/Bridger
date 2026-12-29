@@ -53,11 +53,12 @@ describe("definePlugin", () => {
   })
 
   it.effect("BEH-KT-001, BEH-KT-003: a function gets the decoded configuration, and follows a volatile field without a restart", () => Effect.scoped(Effect.gen(function* () {
-    let starts = 0
+    let starts = 0, given: unknown
     const reader = definePlugin({
       id: "reader", provides: Reader, config: Settings, volatile: ["max"],
       make: ({ config, current, changes }) => Effect.gen(function* () {
         starts += 1
+        given = config
         const first = yield* Stream.runHead(changes)
         return { read: Effect.map(current, ({ max }) => `${config.table} ${max} ${first._tag}`) }
       })
@@ -68,7 +69,7 @@ describe("definePlugin", () => {
     yield* host.reconfigure("reader", { config: { table: "orders", max: 9 } })
     yield* host.awaitIdle()
     expect(yield* host.use(Reader, ({ read }) => read)).toBe("orders 9 Some")
-    expect(starts).toBe(1)
+    expect([starts, given]).toStrictEqual([1, { table: "orders" }])
   })))
 
   it.effect("a key is an Effect and a function: as `make` it is the Effect", () => Effect.scoped(Effect.gen(function* () {

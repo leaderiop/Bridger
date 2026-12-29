@@ -13,7 +13,7 @@ const mailer = { send: (to: string) => Effect.log(to) }
 
 test("the result has the type that Plugin.define gives", () => {
   expect(definePlugin({ id: "p", requires: [Db], provides: Mailer, config: Settings, volatile: ["retries"], optional: [Db], make: Effect.succeed(mailer) }))
-    .type.toBe<Plugin.Plugin<readonly [typeof Db], readonly [typeof Mailer], never, Settings, Raw, readonly [typeof Db]>>()
+    .type.toBe<Plugin.Plugin<readonly [typeof Db], readonly [typeof Mailer], never, Settings, Raw, readonly [typeof Db], "retries">>()
   expect(definePlugin({ id: "p", make: Effect.fail("no") })).type.toBe<Plugin.Plugin<readonly [], readonly [], string, void>>()
   expect(definePlugin({ id: "p", provides: { db: Db, mailer: Mailer }, make: Effect.succeed({ db: { url: "" }, mailer }) })).type.toBeAssignableTo<Plugin.Any>()
   expect<Plugin.IdentifiersOf<ReturnType<typeof two>["provides"]>>().type.toBe<Db | Mailer>()

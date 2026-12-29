@@ -4,6 +4,7 @@ import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { readConfig, type ConfigSource } from "./Configuration.js"
 import { KeyMismatch } from "./Errors.js"
+import { without } from "./internal/copied.js"
 import { limitOf } from "./internal/duration.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
@@ -90,7 +91,7 @@ export const build = (
   const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = building.config = yield* SubscriptionRef.make(config)
   const captured = required.pipe(Context.merge(runtime),
-    Context.add(Plugin.Config<unknown>(), { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
+    Context.add(Plugin.Config<unknown>(), { value: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
   const fiber = yield* Layer.buildWithMemoMap(def.build, finalizers.memoMap, scope).pipe(
     Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, captured)),

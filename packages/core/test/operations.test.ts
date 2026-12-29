@@ -1,7 +1,7 @@
 // Behaviours 07 and 08: replace, restart, reconfigure, disable, enable, retry, abort and retryCleanup, seen only through the host's own members.
 import { readFileSync } from "node:fs"
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, HashSet, Layer, Option, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Conflict, HeldPlugins, IdGenerator, Plugin, type StopOptions } from "../src/index.js"
 import { A, audit, B, brief, by, C, chain, closable, D, entry, fork, failureOf, holding, id, installed, pass, recorder, service, settle, states, broken as failing, the, errorOf, field, matching, including } from "./support.js"
@@ -467,8 +467,8 @@ const Settings = Schema.Struct({ port: Schema.Number, level: Schema.String, key:
 type Settings = typeof Settings.Type
 /** Provides `A`; notes the port and level of every build, and of every change it is told while it runs. */
 const tunable = (built: Array<string> = [], told: Array<string> = [], requires: Plugin.Keys = []): Plugin.Any => Plugin.define({ id: "a", requires, provides: [A], config: Settings, volatile: ["level", "key"], build: Layer.effect(A, Effect.gen(function* () {
-  const { changes, value } = yield* Plugin.Config<Settings>()
-  built.push(`${value.port} ${value.level}`)
+  const { changes, current, value } = yield* Plugin.Config<Settings, "level" | "key">()
+  built.push(`${value.port} ${(yield* current).level}`)
   yield* Effect.forkScoped(Stream.runForEach(changes, ({ level, port }) => Effect.sync(() => { told.push(`${port} ${level}`) })))
   return "x"
 })) })
@@ -494,6 +494,27 @@ it.effect("BEH-BR-100, 101, 102: a change in volatile fields reaches the running
   yield* host.awaitIdle()
   expect(built).toEqual(["1 info", "1 debug", "2 debug", "1 info"])
   expect(JSON.stringify(seen)).not.toContain("s3cret")
+}))
+
+it.effect("BEH-BR-100: `value` lacks the volatile fields, set or not, and stays what it was; `current` and `changes` have them", () => Effect.gen(function* () {
+  class Tuned extends Schema.Class<Tuned>("Tuned")({ port: Schema.Number, rate: Schema.optionalKey(Schema.Number) }) { get address() { return `:${this.port}` } }
+  const both: Array<unknown> = [], plugin = (id: string, config: Schema.Codec<unknown, unknown>, volatile?: ReadonlyArray<string>): Plugin.Any => ({ ...Plugin.define({ id, requires: [], provides: [], config, build: Layer.effectDiscard(Effect.gen(function* () {
+    const { changes, current, value } = yield* Plugin.Config<unknown>()
+    both.push(value, yield* current, yield* Stream.runHead(changes))
+  })) }), ...(volatile && { volatile }) })
+  const { host } = yield* closable(), Fields = Schema.Struct({ port: Schema.Number, rate: Schema.optionalKey(Schema.Number) })
+  const seen = (it: Plugin.Any, config: unknown) => Effect.gen(function* () {
+    yield* host.install(it, { config })
+    yield* host.awaitIdle()
+    return both.splice(0)
+  })
+  expect(yield* seen(plugin("set", Fields, ["rate"]), { port: 1, rate: 2 })).toStrictEqual([{ port: 1 }, { port: 1, rate: 2 }, Option.some({ port: 1, rate: 2 })])
+  expect(yield* seen(plugin("not-set", Fields, ["rate"]), { port: 1 })).toStrictEqual([{ port: 1 }, { port: 1 }, Option.some({ port: 1 })])
+  const [value, current] = yield* seen(plugin("none", Fields), { port: 1, rate: 2 })
+  expect(value).toBe(current)
+  // One with a class of its own keeps it.
+  const [made, whole] = yield* seen(plugin("class", Tuned, ["rate"]), { port: 1, rate: 2 })
+  expect([made instanceof Tuned && [made.address, "rate" in made], whole]).toEqual([[":1", false], new Tuned({ port: 1, rate: 2 })])
 }))
 
 it.effect("BEH-BR-102: a difference that no top-level field accounts for restarts; equal contents are no difference", () => Effect.gen(function* () {

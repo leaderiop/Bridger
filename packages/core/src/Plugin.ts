@@ -63,10 +63,18 @@ export class Runtime extends Context.Service<Runtime, RuntimeShape>()("@bridger/
 declare const ConfigTypeId: unique symbol
 /** The identifier of a plugin's decoded configuration, by its type and the names of its volatile fields. */
 export interface Config<in out C, in out Volatile extends string = never> { readonly [ConfigTypeId]: (_: [C, Volatile]) => [C, Volatile] }
+/** Whether `K` is the key of an index signature, such as `string`, and not the name of one field. */
+type IsIndex<K extends PropertyKey> = Record<never, never> extends Record<K, 1> ? true : false
+/** The fields that `volatile` may list. None that an index signature covers: `value.name` would have the type of that signature, though the field is not there. */
+export type FieldOf<C> = Exclude<keyof { readonly [K in keyof C as IsIndex<K> extends true ? never : K]: 1 }, keyof { readonly [K in keyof C as IsIndex<K> extends true ? K : never]: 1 }> extends infer Name extends string ? Name : never
+/** Stands in `value` for a volatile field that is optional, and is never there. Without it `value` would pass for the whole configuration, with that field not set. */
+export interface ReadFromCurrent { readonly [ConfigTypeId]: "it may change without a restart: read it from `current`" }
+type OptionalAmong<C, Names extends string> = { readonly [K in keyof C & Names & FieldOf<C>]: Record<never, never> extends Pick<C, K> ? K : never }[keyof C & Names & FieldOf<C>]
+type Without<C, Names extends string> = [OptionalAmong<C, Names>] extends [never] ? Omit<C, Names> : Omit<C, Names> & { readonly [K in OptionalAmong<C, Names>]?: ReadFromCurrent }
 /** Distributive, so that each of several forms loses its own fields. */
-type Fixed<C, Volatile extends string> = [Volatile] extends [never] ? C : C extends unknown ? Omit<C, Volatile> : never
+type Fixed<C, Volatile extends string> = [Volatile] extends [never] ? C : C extends unknown ? Without<C, Volatile> : never
 export interface ConfigShape<C, Volatile extends string = never> {
-  /** Decoded at the start of the activation; never changes during it (BEH-BR-100). So it has no volatile field: read that from `current` whenever it is used. */
+  /** Decoded at the start of the activation; never changes during it (BEH-BR-100). It lacks the volatile fields, so that nothing shows one that is out of date: read those from `current` whenever they are used. */
   readonly value: Fixed<C, Volatile>
   /** The latest decoded value, with its volatile fields. */
   readonly current: Effect.Effect<C>
@@ -74,7 +82,7 @@ export interface ConfigShape<C, Volatile extends string = never> {
   readonly changes: Stream.Stream<C>
 }
 /** `yield* Plugin.Config<C>()` in a build, or `Plugin.Config<C, "rate" | "level">()` with every field that `volatile` lists. `define` refuses any other `C` than the decoded type of `config`, and any other list. */
-export const Config = <C, Volatile extends keyof C & string = never>(): Context.Key<Config<C, Volatile>, ConfigShape<C, Volatile>> =>
+export const Config = <C, Volatile extends FieldOf<C> = never>(): Context.Key<Config<C, Volatile>, ConfigShape<C, Volatile>> =>
   Context.Service<Config<C, Volatile>, ConfigShape<C, Volatile>>("@bridger/core/Plugin.Config")
 
 declare const OptionalTypeId: unique symbol
@@ -114,7 +122,7 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   /** Decoded before each build (behaviour 11). */
   readonly config?: Schema.Codec<C, Raw>
   /** Top-level `config` fields that may change without a restart. The build names them too, in `Plugin.Config<C, Volatile>()`. */
-  readonly volatile?: ReadonlyArray<Volatile & keyof NoInfer<C>>
+  readonly volatile?: ReadonlyArray<Volatile & FieldOf<NoInfer<C>>>
   /** Used when present, through `Plugin.Optional`; never holds back activation (behaviour 15). */
   readonly optional?: Optionals
   readonly meta?: Meta
