@@ -45,10 +45,10 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### UnknownRealm
 
-*error* · origin: core · raised by: `install`, `replace`, `use`, `useAll`, `lease`, `wake`
+*error* · origin: core · raised by: `Host.realm`, `wake`, `Plugin.Runtime.install`; `install`, `use`, `useAll`, `lease` of a `RealmHandle`
 
-- **Cause.** The realm was never defined.
-- **Example.** `host.install(repo, { realm: "tenant-a" })` before `defineRealm("tenant-a", …)`.
+- **Cause.** The realm was never defined, or was retired.
+- **Example.** `host.realm("tenant-a")` before `defineRealm("tenant-a", …)`.
 - **Fix.** Call `defineRealm` first.
 
 ### ReplaceRolledBack

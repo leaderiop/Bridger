@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.53 (2026-12-28): CCR-BR-058 registered; what `packages/core` implements (CCR-BR-058)
+- 0.52 (2026-12-28): CCR-BR-057 registered; what `packages/core` implements (CCR-BR-057)
 - 0.51 (2026-12-28): CCR-BR-056 registered; what `packages/core` implements (CCR-BR-056)
 - 0.50 (2026-12-28): CCR-BR-055 registered; what `packages/core` implements (CCR-BR-055)
 - 0.49 (2026-12-28): CCR-BR-054 registered; what `packages/core` implements (CCR-BR-054)
@@ -309,6 +311,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)
+- 0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)
 - 0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)
 - 0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)
 - 0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)
@@ -383,6 +387,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.9 (2026-11-11): BEH-BR-050 a parked `replace`'s intent is also ended by a child's sub-scope close or unmount of a stop parked outside its parent's stop (CL2); BEH-BR-055 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05); BEH-BR-049 `ReplaceOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-049 `replace` completes on entering `dormant` or `disabled` ("refused-digest") as BEH-BR-068 states; BEH-BR-054, BEH-BR-056, BEH-BR-058 and BEH-BR-062 by-state lists gain `dormant`, phase "load" and the "refused-digest" landings and cases (C1); BEH-BR-060 `disable` split by reason: on "refused-digest" it proceeds without a stop and clears the reason, recorded as a change (C2) (CCR-BR-035)
 - 0.7 (2026-11-10): BEH-BR-052, BEH-BR-057 and BEH-BR-062 name the two other landings of a reactivating operation: `dormant` for a lazy registration not yet loaded (BEH-BR-247), and `disabled` ("refused-digest") for a start refused after step 4b (C3) (CCR-BR-034)
 - 0.6 (2026-11-09): BEH-BR-050 and BEH-BR-061 a `replace` that leaves the plugin disabled runs the disabled-install checks only and reserves nothing (U-07); BEH-BR-051 and BEH-BR-061 dependents end `waiting` except where their own stop ends otherwise (C-17); BEH-BR-059 `PluginHandle.restart` takes `HandoffCallOptions` (C-01); BEH-BR-062 every `enable` re-check listed in BEH-BR-018's order, with its place in the call order (U-08); BEH-BR-060 shutdown unregisters a disabled plugin when it begins (U-01) (CCR-BR-032)
@@ -737,6 +742,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.10 (2026-11-11): BEH-BR-267 step 4b submits exactly the calls able to start, decided by the cell of BEH-BR-071 or, for `stopping`, BEH-BR-072 or BEH-BR-073, so `Conflict` cells of BEH-BR-072 and joins are not submitted; check 104 aligned (C9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.9 (2026-11-10): BEH-BR-267 step 4b skips `Conflict` cells as well as no-op cells, `enable` of `failed` listed as not submitted; check 104 aligned (C6, C7); a `whenAvailable` re-run under "restart" is a consult point and counts as a background restart (C11) (CCR-BR-036)
 - 0.8 (2026-11-10): BEH-BR-267 one step-4b criterion: the listed operations except where the BEH-BR-071 cell is a no-op, a `reconfigure` of a `dormant` plugin never submitted; check 104 aligned (C8); BEH-BR-263 mount-check order includes the `InstallError` checks (audit round 3, Low) (CCR-BR-035)
 - 0.7 (2026-11-10): BEH-BR-257 a build that supersedes another in `starting` begins a new activation in a new revision, so the principal's revision stays unique (audit round 2, Low); BEH-BR-263 a mount refused by `allowChildren` or the `AccessPolicy` writes no record, one refused by the `RefusalList` writes `start-refused`, and the order of the mount checks (audit round 2, Low); BEH-BR-267 a trigger on a `dormant` plugin is its own consult point, to `waiting` too (C14), and a refused background restart stops with `StopReason` "refused-digest" (C5); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)
@@ -784,6 +790,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/33-realm-families.md`
 
+- 0.8 (2026-11-10): BEH-BR-329 `FamilyEvictionError` declared, carrying the stopping step, its error and the outcome; BEH-BR-333 `family.evict` and `reset` fail with it, "realm-kept" for `RealmInUse` (CL5); BEH-BR-336 `Realm.ephemeral`'s union gains `HostClosed`, a rejected reconcile entry fails creation with `FamilyMemberUnavailable` "rejected" (CL4); REQ-BR-085 and REQ-BR-086 extended (CCR-BR-036)
 - 0.7 (2026-11-10): BEH-BR-331 the failed and refused-digest rules hold for any "creating" member, an expired wait included (C9); BEH-BR-334 `use` reports the reason the member was marked with, and an operator `enable` or `replace` recovers a refused-digest plugin (Low); BEH-BR-329 family scope close and BEH-BR-336 teardown and creation undo stop on any error of any step, `retireRealm` refused and `HostClosed` included; `FamilyEvent.outcome` "refused" (C10); REQ-BR-084, 086 rows (CCR-BR-035)
 - 0.6 (2026-11-10): BEH-BR-329 family scope close removes a `failed(cleanup)` plugin as BEH-BR-047 allows, as an ephemeral realm does (C13); BEH-BR-331 a ready member whose plugin fails or is refused is marked "failed" (C16); BEH-BR-336 a teardown step refused by the gate or blocked by the latch stops, logs at error level and leaves the realm visible (C19) (CCR-BR-034)
 - 0.5 (2026-11-09): BEH-BR-331 a member is ready when every plugin is `active`, `dormant` or disabled by an operator; a plugin disabled "refused-digest" fails the member ("rejected"); after `activationTimeout` the member stays "creating", the next `use` waits again without a host call, and BEH-BR-333 lets idle eviction evict it (U-03); BEH-BR-336 `EphemeralRealm.use` is `Host.useAll` with the realm, with its callback shape and error union (C-15); acceptance row REQ-BR-084 (CCR-BR-033)

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -28,7 +28,7 @@ limit. This file owns BEH-BR-081–088 and uses all eight.
 Source: `packages/core/src/Lease.ts` for admission, the callback's child, the
 revocation and `HeldPlugins`, `packages/core/src/CodeContext.ts` for what work
 beside a plugin holds, and `packages/core/src/Host.ts` for the drain
-and the `realm` option.
+and the realm of a call.
 
 Removal ordering itself (dependents first, hide from new consumers) is in
 [06 — Removal](./06-removal.md); the state × operation table is in
@@ -47,23 +47,25 @@ interface Host {
   use<Service, A, E, R>(
     key: Context.Key<any, Service>,
     run: (service: Service) => Effect.Effect<A, E, R>,
-    options?: { readonly timeout?: Duration.Input; readonly realm?: string }
-  ): Effect.Effect<A, E | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout
+    options?: { readonly timeout?: Duration.Input }
+  ): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
       | ResolutionRefused, R>                                    // ResolutionRefused: 29, BEH-BR-274
   // useAll and lease: see BEH-BR-082 and BEH-BR-083
+  // on a RealmHandle all three also fail with UnknownRealm (17, BEH-BR-147)
 }
 ```
 
 ```
 REQUIREMENT: `use` MUST admit a lease only on a provider that is `active` in
-             the resolution scope named by `options.realm` (default
-             "default"). When no such provider exists it MUST fail with
+             the resolution scope of the realm it is called on: the default
+             realm for `Host`, its own for a `RealmHandle` (17 — Realms and
+             Interception, BEH-BR-147). When no such provider exists it MUST fail with
              `ServiceUnavailable { serviceId }` and MUST NOT run `run`.
 ```
 
 ```
-REQUIREMENT: When `options.realm` names a realm that has not been defined
-             (17 — Realms and Interception), `use`, `useAll` and `lease` MUST
+REQUIREMENT: On a `RealmHandle` whose realm is no longer defined (17 —
+             Realms and Interception), `use`, `useAll` and `lease` MUST
              fail with `UnknownRealm { id }`, admit no lease, and MUST NOT run
              `run`.
 ```
@@ -107,12 +109,11 @@ SPEC.md do not include `HostClosed`, every provider is by then stopping or
 gone, and `ServiceUnavailable` is the accurate statement. (2) A key served
 by the base Context or base Layer can be leased like any provider; such a
 lease never delays the removal of any plugin, and base services remain
-available until every plugin has stopped during shutdown. (3) An undefined
-`realm` fails with `UnknownRealm`, as in the `Host` interface of
+available until every plugin has stopped during shutdown. (3) A realm that is gone fails with
+`UnknownRealm`, as in the `RealmHandle` of
 [02 — Host Construction](./02-host-construction.md), rather than with
-`ServiceUnavailable`: a misspelt realm name is a caller error, and reporting
-it as an absent provider would send the caller looking for a plugin that was
-never meant to be there.
+`ServiceUnavailable`: reporting it as an absent provider would send the
+caller looking for a plugin that cannot be there.
 
 ## BEH-BR-082: useAll is all-or-nothing in a canonical key order
 
@@ -124,8 +125,8 @@ never meant to be there.
 useAll<Keys extends Readonly<Record<string, Context.Key<any, any>>>, A, E, R>(
   keys: Keys,
   run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R>,
-  options?: { readonly timeout?: Duration.Input; readonly realm?: string }
-): Effect.Effect<A, E | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout
+  options?: { readonly timeout?: Duration.Input }
+): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
     | ResolutionRefused, R>                                      // ResolutionRefused: 29, BEH-BR-274
 
 // Each service under the name of its key.
@@ -184,9 +185,8 @@ names.
 
 ```ts
 lease<Keys extends Readonly<Record<string, Context.Key<any, any>>>>(
-  keys: Keys,
-  options?: { readonly realm?: string }
-): Effect.Effect<ServicesOf<Keys>, ServiceUnavailable | UnknownRealm | ResolutionRefused,
+  keys: Keys
+): Effect.Effect<ServicesOf<Keys>, ServiceUnavailable | ResolutionRefused,
     Scope.Scope>                                                 // ResolutionRefused: 29, BEH-BR-274
 
 // use and useAll are defined in terms of it:

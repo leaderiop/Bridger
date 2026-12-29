@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)<br>0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.15 (2026-12-29): BEH-BR-151: `Interception.make` checks what `wrap` returns (CCR-BR-076)<br>0.14 (2026-12-28): Source: `Registration.ts` (CCR-BR-070)<br>0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)<br>0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)<br>0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)<br>0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)<br>0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)<br>0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.18 (2026-12-29): BEH-BR-145, 147: `defineRealm` and `Host.realm` give a `RealmHandle`, which replaces the `realm` options (CCR-BR-086)<br>0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)<br>0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.15 (2026-12-29): BEH-BR-151: `Interception.make` checks what `wrap` returns (CCR-BR-076)<br>0.14 (2026-12-28): Source: `Registration.ts` (CCR-BR-070)<br>0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)<br>0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)<br>0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)<br>0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)<br>0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)<br>0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -23,13 +23,13 @@ named service-resolution namespace that makes the rule "one provider per key
 **per realm**". An interception is the companion mechanism that decorates a
 service for the consumers in its scope. This file converts SPEC.md "Realms and
 interception", and the realm parts of "Host interface" (`PluginRef`,
-`InstallOptions.realm`, `InstallOptions.intercept`, `HostSnapshot.realms`).
+`RealmHandle`, `InstallOptions.intercept`, `HostSnapshot.realms`).
 This file owns BEH-BR-145–152 and uses all eight.
 
 Source: `packages/core/src/Realm.ts` (what a realm is, `scopeOf` and the
 canonical key), `packages/core/src/Resolver.ts` (the provider of a service, the
-slots and the cycle check) and `packages/core/src/Host.ts` (`defineRealm`, the
-`realm` options and the snapshot) implement BEH-BR-145 to 150.
+slots and the cycle check) and `packages/core/src/Host.ts` (`defineRealm`,
+`realm`, `RealmHandle` and the snapshot) implement BEH-BR-145 to 150.
 `packages/core/src/Interception.ts` (the type), `packages/core/src/Registration.ts`
 (what applies to a plugin, and in which order),
 `packages/core/src/Lifecycle.ts` (required services) and
@@ -57,7 +57,7 @@ interface RealmOptions {
 interface Host {
   defineRealm(id: string, options: RealmOptions, operation?: OperationOptions):
     Effect.Effect<
-      void,
+      RealmHandle,
       | InvalidRealm | DuplicateRealm | HostClosed
       | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
     >
@@ -68,8 +68,8 @@ class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm",
                                                                  // isolate, or the segment or owner-actor rule a
                                                                  // Realm.ephemeral id breaks (33, BEH-BR-336)
 
-host.defineRealm("tenant-a", { isolate: [Database] })
-host.install(repository, { realm: "tenant-a" })
+const tenantA = yield* host.defineRealm("tenant-a", { isolate: [Database] })
+yield* tenantA.install(repository)
 ```
 
 ```
@@ -216,8 +216,9 @@ realm's scope (CCR-BR-032). The host-owned keys `Bridger.Host` and
 interface PluginId { readonly id: string; readonly realm: string }
 type PluginRef = string | PluginId   // a bare string means "default"
 
+// host.realm("tenant-a"): Effect.Effect<RealmHandle, UnknownRealm>; RealmHandle: 02 — Host Construction, BEH-BR-013
+
 interface InstallOptions extends OperationOptions {
-  readonly realm?: string                          // default: "default"
   readonly config?: unknown
   readonly disabled?: boolean
   readonly intercept?: readonly Interception<any>[]
@@ -263,25 +264,40 @@ REQUIREMENT: An interface of a behaviour not yet implemented that names a
 ```
 
 ```
-REQUIREMENT: `install` into a realm that has not been defined MUST fail with
-             `UnknownRealm { id }` and MUST register nothing. So MUST
-             `Plugin.Runtime.install`, whose `realm` defaults to that of the
+REQUIREMENT: `defineRealm(R)`, once it has succeeded, and `Host.realm(R)`
+             MUST give a `RealmHandle` for R. `Host.realm` MUST fail with
+             `UnknownRealm { id }` when R is not defined; it is a read: it
+             changes, asks and records nothing. "default" is a realm like
+             any other for it. A handle names its realm and holds nothing of
+             it: each call looks the realm up again (CCR-BR-086).
+```
+
+```
+REQUIREMENT: `Plugin.Runtime.install` with a `realm` that has not been
+             defined MUST fail with `UnknownRealm { id }` and MUST register
+             nothing. Its `realm` defaults to that of the
              parent (14, BEH-BR-122).
 ```
 
 ```
-REQUIREMENT: Every plugin-addressed operation MUST take a `PluginRef`; a bare
-             string MUST mean the plugin of that id in the default realm.
-             `use`, `useAll` and `lease` MUST take a `realm` option whose
-             default is "default", and resolve their keys with scopeOf of
-             that realm.
+REQUIREMENT: Every plugin-addressed operation of `Host` MUST take a
+             `PluginRef`; a bare string MUST mean the plugin of that id in
+             the default realm. The members of a `RealmHandle` MUST act as
+             those of `Host` do, on the plugin of that id in its realm.
+             `install` and `replace` MUST act in the default realm when
+             called on `Host`, and in the handle's realm when called on a
+             `RealmHandle`; `use`, `useAll` and `lease` MUST resolve their
+             keys with scopeOf of that same realm. None of the five takes a
+             `realm` option (CCR-BR-086).
 ```
 
 ```
-REQUIREMENT: `use`, `useAll` and `lease` naming a realm that has not been
-             defined MUST fail with `UnknownRealm { id }` without admitting
-             any lease or running any callback; `UnknownRealm` is part of
-             their error unions.
+REQUIREMENT: On a `RealmHandle` whose realm is no longer defined (33 —
+             Realm Families, BEH-BR-335), `install`, `use`, `useAll` and
+             `lease` MUST fail with `UnknownRealm { id }`, registering
+             nothing, admitting no lease and running no callback;
+             `UnknownRealm` is part of their error unions there, and not on
+             `Host`, whose default realm is always defined.
 ```
 
 ```
@@ -292,6 +308,16 @@ This is the proper replacement for SPEC.md's "factory with distinct IDs and
 keys" workaround: the same definition object can be installed into
 `tenant-a` and `tenant-b`, each copy publishing its isolated keys into its own
 realm's slot.
+
+**Settled here (CCR-BR-086).** Until then the realm was an option of `install`,
+`replace`, `use`, `useAll` and `lease`, and part of the reference elsewhere. A
+call that forgot it acted on the default realm without a word: `remove("ledger")`,
+meant for a tenant, removed the default ledger. With a handle there is nothing to
+forget: code that serves one tenant is given that tenant's handle, not the host.
+Data still names realms by id: the entries of `reconcile` (18), a snapshot's
+plugins, and the `PluginId` that `Host` takes, which is what a snapshot or an event
+says. The helper that is about one realm only, `Plugin.Runtime.install`, keeps its
+option: its default is the parent's realm, not "default".
 
 ## BEH-BR-148: Duplicate-provider and cycle checks run per resolution scope
 

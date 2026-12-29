@@ -15,18 +15,19 @@ const value = <X>(x: X) => Effect.succeed(x)
 it.effect("BEH-BR-145, 147: one definition runs once in each realm that isolates its services, each on its own provider", () => Effect.gen(function* () {
   const { close, host } = yield* closable()
   for (const realm of ["one", "two"]) {
-    yield* host.defineRealm(realm, { isolate: [A, B] })
-    yield* host.install(named("db", realm), { realm })
-    const { plugin } = yield* host.install(reader("repo", A), { realm })
+    const here = yield* host.defineRealm(realm, { isolate: [A, B] })
+    yield* here.install(named("db", realm))
+    const { plugin } = yield* here.install(reader("repo", A))
     expect(plugin).toEqual({ id: "repo", realm })
   }
   yield* host.awaitIdle()
-  expect(yield* host.use(B, value, { realm: "one" })).toBe("repo on one")
-  expect(yield* host.useAll({ A, B }, value, { realm: "two" })).toEqual({ A: "two", B: "repo on two" })
-  expect(yield* Effect.scoped(host.lease({ A }, { realm: "two" }))).toEqual({ A: "two" })
+  const one = yield* host.realm("one"), two = yield* host.realm("two")
+  expect(yield* one.use(B, value)).toBe("repo on one")
+  expect(yield* two.useAll({ A, B }, value)).toEqual({ A: "two", B: "repo on two" })
+  expect(yield* Effect.scoped(two.lease({ A }))).toEqual({ A: "two" })
   // Nothing leaks out of a realm that isolates it.
   expect(failureOf(yield* Effect.exit(host.use(A, value)))).toEqual(new ServiceUnavailable({ serviceId: A.key }))
-  expect(failureOf(yield* Effect.exit(host.install(named("db", "again"), { realm: "one" })))).toMatchObject({ _tag: "DuplicatePlugin", id: "db", realm: "one" })
+  expect(failureOf(yield* Effect.exit(one.install(named("db", "again"))))).toMatchObject({ _tag: "DuplicatePlugin", id: "db", realm: "one" })
   // An operation on one of them leaves the other alone.
   yield* host.remove({ id: "db", realm: "one" })
   expect(where(yield* host.snapshot)).toEqual({ "repo@one": "waiting", "db@two": "active", "repo@two": "active" })
@@ -50,66 +51,85 @@ it.effect("BEH-BR-145: a realm is defined once, and cannot isolate what belongs 
 
 it.effect("BEH-BR-146: a service that the realm does not isolate is that of the default realm, for its users and its providers", () => Effect.gen(function* () {
   const { close, host } = yield* closable()
-  yield* host.defineRealm("tenant", { isolate: [B], provideNonIsolated: "allow" })
-  yield* host.install(service("a", A, []), { realm: "tenant" })
-  yield* host.install(reader("b", A), { realm: "tenant" })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [B], provideNonIsolated: "allow" })
+  yield* inTenant.install(service("a", A, []))
+  yield* inTenant.install(reader("b", A))
   yield* host.install(reader("b", A))
   yield* host.awaitIdle()
   // `a` serves everybody, so nobody else can provide it, in either realm.
   expect(yield* host.use(A, value)).toBe("a")
-  for (const realm of ["default", "tenant"]) expect(failureOf(yield* Effect.exit(host.install(service("other", A, []), { realm })))).toMatchObject({ _tag: "DuplicateProvider", provider: tenant("a") })
+  for (const realm of ["default", "tenant"]) expect(failureOf(yield* Effect.exit((yield* host.realm(realm)).install(service("other", A, []))))).toMatchObject({ _tag: "DuplicateProvider", provider: tenant("a") })
   yield* close
 }))
 
 it.effect("BEH-BR-146: a realm that isolates a service of the application does not see the application's", () => Effect.gen(function* () {
   const { close, host } = yield* closable({ base: Context.make(A, "base") })
-  yield* host.defineRealm("tenant", { isolate: [A, B] })
-  yield* host.defineRealm("open", { isolate: [B], provideNonIsolated: "allow" })
-  for (const realm of ["default", "tenant", "open"]) yield* host.install(reader("b", A), { realm })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A, B] })
+  const inOpen = yield* host.defineRealm("open", { isolate: [B], provideNonIsolated: "allow" })
+  for (const realm of ["default", "tenant", "open"]) yield* (yield* host.realm(realm)).install(reader("b", A))
   yield* host.awaitIdle()
   expect(where(yield* host.snapshot)).toEqual({ "b@default": "active", "b@tenant": "waiting", "b@open": "active" })
-  yield* (yield* host.install(named("a", "own"), { realm: "tenant" })).awaitActive()
+  yield* (yield* inTenant.install(named("a", "own"))).awaitActive()
   yield* host.awaitIdle()
-  expect([yield* host.use(B, value), yield* host.use(B, value, { realm: "tenant" })]).toEqual(["b on base", "b on own"])
-  expect(failureOf(yield* Effect.exit(host.install(named("a", "own"), { realm: "open" })))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
+  expect([yield* host.use(B, value), yield* inTenant.use(B, value)]).toEqual(["b on base", "b on own"])
+  expect(failureOf(yield* Effect.exit(inOpen.install(named("a", "own"))))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
   yield* close
 }))
 
 it.effect("BEH-BR-146: a realm refuses a plugin that would provide a service to every realm, unless it is defined to allow that", () => Effect.gen(function* () {
   const { close, host } = yield* closable(), refused = new InvalidDefinition({ id: "x", reason: `non-isolated-provide-in-realm: ${B.key}` })
-  yield* host.defineRealm("tenant", { isolate: [A] })
-  for (const disabled of [false, true]) expect(failureOf(yield* Effect.exit(host.install(service("x", B, []), { realm: "tenant", disabled })))).toEqual(refused)
-  yield* host.install(service("x", A, []), { realm: "tenant" })
-  expect(failureOf(yield* Effect.exit(host.replace(service("x", B, []), { realm: "tenant" })))).toMatchObject({ _tag: "ReplaceError", ...tenant("x"), cause: refused })
-  yield* host.replace(named("x", "new"), { realm: "tenant" })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A] })
+  for (const disabled of [false, true]) expect(failureOf(yield* Effect.exit(inTenant.install(service("x", B, []), { disabled })))).toEqual(refused)
+  yield* inTenant.install(service("x", A, []))
+  expect(failureOf(yield* Effect.exit(inTenant.replace(service("x", B, []))))).toMatchObject({ _tag: "ReplaceError", ...tenant("x"), cause: refused })
+  yield* inTenant.replace(named("x", "new"))
   yield* host.awaitIdle()
-  expect(yield* host.use(A, value, { realm: "tenant" })).toBe("new")
+  expect(yield* inTenant.use(A, value)).toBe("new")
   yield* close
 }))
 
-it.effect("BEH-BR-147: a realm that is not defined is a mistake of the caller, and changes nothing", () => Effect.gen(function* () {
-  const { close, host } = yield* closable({ base: Context.make(A, "base") }), realm = "nowhere", unknown = new UnknownRealm({ id: realm })
-  const { revision } = yield* host.snapshot
-  let ran = false
-  const run = () => Effect.sync(() => { ran = true })
-  // Before what is wrong with the definition.
-  expect(failureOf(yield* Effect.exit(host.install(service(" ", B, []), { realm })))).toEqual(unknown)
-  expect(failureOf(yield* Effect.exit(host.use(A, run, { realm })))).toEqual(unknown)
-  expect(failureOf(yield* Effect.exit(host.useAll({ A }, run, { realm })))).toEqual(unknown)
-  expect(failureOf(yield* Effect.exit(Effect.scoped(host.lease({ A }, { realm }))))).toEqual(unknown)
-  expect(failureOf(yield* Effect.exit(host.replace(service("b", B, []), { realm })))).toMatchObject({ _tag: "UnknownPlugin", id: "b", realm })
-  expect([ran, (yield* host.snapshot).revision]).toEqual([false, revision])
+it.effect("BEH-BR-147: a realm that is not defined is a mistake of the caller", () => Effect.gen(function* () {
+  const { close, host } = yield* closable()
+  expect(failureOf(yield* Effect.exit(host.realm("nowhere")))).toEqual(new UnknownRealm({ id: "nowhere" }))
+  expect(failureOf(yield* Effect.exit(host.remove({ id: "b", realm: "nowhere" })))).toMatchObject({ _tag: "UnknownPlugin", id: "b", realm: "nowhere" })
+  yield* close
+}))
+
+it.effect("BEH-BR-147: what a realm gives acts on that realm alone, whatever the others have under the same names", () => Effect.gen(function* () {
+  const { close, host } = yield* closable()
+  const acme = yield* host.defineRealm("acme", { isolate: [A] }), again = yield* host.realm("acme"), other = yield* host.realm("default")
+  expect([acme.id, again.id, other.id]).toEqual(["acme", "acme", "default"])
+  yield* host.install(named("db", "shared"))
+  yield* acme.install(named("db", "acme"))
+  yield* host.awaitIdle()
+  expect([yield* host.use(A, value), yield* other.use(A, value), yield* acme.use(A, value), yield* again.useAll({ A }, value), yield* Effect.scoped(acme.lease({ A }))]).toEqual(["shared", "shared", "acme", { A: "acme" }, { A: "acme" }])
+  // Every operation that names a plugin.
+  const states = Effect.map(host.snapshot, where)
+  yield* acme.disable("db")
+  expect(yield* states).toEqual({ "db@default": "active", "db@acme": "disabled" })
+  yield* acme.enable("db")
+  yield* host.awaitIdle()
+  yield* acme.restart("db")
+  yield* acme.reconfigure("db", "source")
+  yield* host.awaitIdle()
+  yield* acme.replace(named("db", "new"))
+  yield* host.awaitIdle()
+  expect([yield* acme.use(A, value), yield* host.use(A, value), (yield* acme.inspect("db")).realm, (yield* host.inspect("db")).realm]).toEqual(["new", "shared", "acme", "default"])
+  for (const call of [acme.retry("nobody"), acme.abort("nobody"), acme.retryCleanup("nobody")]) expect(failureOf(yield* Effect.exit(call))).toMatchObject({ _tag: "UnknownPlugin", id: "nobody", realm: "acme" })
+  yield* again.remove("db")
+  expect(yield* states).toEqual({ "db@default": "active" })
+  expect(failureOf(yield* Effect.exit(acme.remove("db")))).toMatchObject({ _tag: "UnknownPlugin", id: "db", realm: "acme" })
   yield* close
 }))
 
 it.effect("BEH-BR-148: a cycle is one only where the services mean the plugins along it", () => Effect.gen(function* () {
   const { close, host } = yield* closable()
-  yield* host.defineRealm("tenant", { isolate: [A], provideNonIsolated: "allow" })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A], provideNonIsolated: "allow" })
   yield* host.install(service("b", B, [A]))
   // Its B is that of `b`, but the A of `b` is not that of the tenant.
-  yield* host.install(service("a", A, [B]), { realm: "tenant" })
+  yield* inTenant.install(service("a", A, [B]))
   expect(failureOf(yield* Effect.exit(host.install(service("a", A, [B]))))).toMatchObject({ _tag: "DependencyCycle", path: [{ id: "a", realm: "default" }, { id: "b", realm: "default" }] })
-  yield* host.install(service("c", C, [A]), { realm: "tenant" })
+  yield* inTenant.install(service("c", C, [A]))
   expect(failureOf(yield* Effect.exit(host.replace(service("b", B, [C]))))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [{ id: "b", realm: "default" }, tenant("c"), tenant("a")] } })
   yield* close
 }))
@@ -117,10 +137,10 @@ it.effect("BEH-BR-148: a cycle is one only where the services mean the plugins a
 it.effect("BEH-BR-148: a provider stops after its users in every realm, and only those", () => Effect.gen(function* () {
   const log: Array<string> = [], { close, host } = yield* closable()
   yield* host.defineRealm("tenant", { isolate: [B] })
-  yield* host.defineRealm("apart", { isolate: [A, B] })
+  const inApart = yield* host.defineRealm("apart", { isolate: [A, B] })
   yield* host.install(service("a", A, [], log))
-  yield* host.install(service("a", A, []), { realm: "apart" })
-  for (const realm of ["default", "tenant", "apart"]) yield* host.install(service("b", B, [A], log), { realm })
+  yield* inApart.install(service("a", A, []))
+  for (const realm of ["default", "tenant", "apart"]) yield* (yield* host.realm(realm)).install(service("b", B, [A], log))
   yield* host.awaitIdle()
   yield* host.remove("a")
   expect(log).toEqual(["b closed before a", "b closed before a", "a closed"])
@@ -130,22 +150,22 @@ it.effect("BEH-BR-148: a provider stops after its users in every realm, and only
 
 it.effect("BEH-BR-088, 147: a lease in one realm keeps no operation from the plugin of the same id in another", () => Effect.gen(function* () {
   const { close, host } = yield* closable()
-  yield* host.defineRealm("tenant", { isolate: [A] })
-  for (const realm of ["default", "tenant"]) yield* host.install(service("a", A, []), { realm })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A] })
+  for (const realm of ["default", "tenant"]) yield* (yield* host.realm(realm)).install(service("a", A, []))
   yield* host.awaitIdle()
-  yield* host.use(A, () => Effect.gen(function* () {
+  yield* inTenant.use(A, () => Effect.gen(function* () {
     expect(failureOf(yield* Effect.exit(host.remove(tenant("a"))))).toMatchObject({ _tag: "WouldDeadlock", ...tenant("a") })
     yield* host.remove("a")
-  }), { realm: "tenant" })
+  }))
   expect(where(yield* host.snapshot)).toEqual({ "a@tenant": "active" })
   yield* close
 }))
 
 it.effect("BEH-BR-149: a snapshot shows what each realm isolates and what can be used in it", () => Effect.gen(function* () {
   const { close, host } = yield* closable({ base: Context.make(C, "base") }), own = [Bridger.Events.key, Bridger.Host.key]
-  yield* host.defineRealm("tenant", { isolate: [C, A] })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [C, A] })
   yield* host.install(service("b", B, []))
-  yield* host.install(service("a", A, []), { realm: "tenant" })
+  yield* inTenant.install(service("a", A, []))
   const { availableServiceIds, realms } = yield* host.awaitIdle()
   expect(realms).toEqual([
     { id: "default", isolatedServiceIds: [], availableServiceIds },
@@ -157,8 +177,8 @@ it.effect("BEH-BR-149: a snapshot shows what each realm isolates and what can be
 
 it.effect("BEH-BR-121, 147: a child goes into the realm of its parent, or into the one its mount names", () => Effect.gen(function* () {
   const { close, host } = yield* closable(), seen: Array<unknown> = []
-  yield* host.defineRealm("tenant", { isolate: [A, B] })
-  yield* host.install(Plugin.define({ id: "p", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A, B] })
+  yield* inTenant.install(Plugin.define({ id: "p", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     const { install } = yield* Plugin.Runtime, a = yield* Plugin.Optional(A)
     // What the plugin asks for itself is looked up in its own realm too.
     const kid = yield* install(named("kid", "own"))
@@ -166,7 +186,7 @@ it.effect("BEH-BR-121, 147: a child goes into the realm of its parent, or into t
     yield* kid.awaitActive()
     seen.push(yield* a.isThere, yield* a.use(value))
     seen.push(failureOf(yield* Effect.exit(install(named("lost", ""), { realm: "nowhere" }))))
-  })) }), { realm: "tenant" })
+  })) }))
   const { plugins } = yield* host.awaitIdle()
   expect(seen).toMatchObject([tenant("p/kid"), { id: "p/kid", realm: "default" }, true, { value: "own" }, { _tag: "UnknownRealm", id: "nowhere" }])
   expect(plugins.map(({ id, parentId, realm }) => [id, realm, parentId])).toEqual([["p", "tenant", undefined], ["p/kid", "tenant", tenant("p")], ["p/kid", "default", tenant("p")]])
@@ -193,9 +213,9 @@ it.effect("BEH-BR-188, 196, 210: the definition of a realm is approved and recor
 
 it.effect("BEH-BR-107: a closing host stops every realm, users first", () => Effect.gen(function* () {
   const log: Array<string> = [], { host } = yield* closable({ drainTimeout: "1 second" }), until = yield* Deferred.make<void>()
-  yield* host.defineRealm("tenant", { isolate: [B] })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [B] })
   yield* host.install(service("a", A, [], log))
-  yield* host.install(service("b", B, [A], log), { realm: "tenant" })
+  yield* inTenant.install(service("b", B, [A], log))
   yield* host.awaitIdle()
   yield* holding(host, A, until, log)
   const closing = yield* fork(host.shutdown())
@@ -208,7 +228,7 @@ it.effect("BEH-BR-107: a closing host stops every realm, users first", () => Eff
 it.effect("BEH-BR-042, 148: a plugin that waits for its turn to build does not lose it to a provider that leaves another realm", () => Effect.gen(function* () {
   const { close, host } = yield* closable({ concurrency: 1 }), until = yield* Deferred.make<void>()
   yield* host.defineRealm("tenant", { isolate: [A] })
-  for (const realm of ["default", "tenant"]) yield* host.install(service("a", A, []), { realm })
+  for (const realm of ["default", "tenant"]) yield* (yield* host.realm(realm)).install(service("a", A, []))
   yield* host.awaitIdle()
   yield* host.install(Plugin.define({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(until)) }))
   yield* host.install(service("b", B, [A]))
