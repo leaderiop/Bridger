@@ -99,6 +99,9 @@ export type StopLeft = typeof StopLeft.Type
 /** Everything a caller can ask the host to change. */
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "retireRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
+/** What a `reconcile` does to a plugin. */
+export const ListOperation = Schema.Literals(["install", "replace", "reconfigure", "enable", "disable", "remove"])
+export type ListOperation = typeof ListOperation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, that nothing has needed it for long, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "refused-digest", "shutdown"])
 export type StopReason = typeof StopReason.Type

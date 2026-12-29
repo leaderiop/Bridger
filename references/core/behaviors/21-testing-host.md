@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.43                                                        |
+> | Revision       | 0.44                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -1465,16 +1465,15 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  undone in reverse by the opposite operation, each
                  attributed to the call, gated with `undo: true` and
                  recorded with `undoes`; the call fails `ApplyRolledBack`;
-                 a validation-stage rejection applies nothing; an activation
-                 failure starts no undo; the plan carries `atomic` and
+                 a validation-stage rejection applies nothing; a listed
+                 plugin that does not start begins the undo, and one that
+                 had failed before does not; the plan carries `atomic` and
                  per-entry `undo`; a multi-action entry (`[replace,
                  reconfigure, enable]`, `[disable, replace, reconfigure]`)
-                 is undone in full with each `registeredAt` check made
-                 against the revision the previous undo action produced;
+                 is undone in full with each check made against what the
+                 action undone had left;
                  the undo of a `replace` of a plugin that had an override
-                 puts that override back, and when that `reconfigure` fails
-                 or is skipped the step is one `notUndone` entry with
-                 `action` `replace`, not in `undone`; with `prune: false` the undo of an
+                 puts that override back; with `prune: false` the undo of an
                  `install` removes with the call's `drain` and `onDrainTimeout`; a
                  refused digest in the diff applies nothing, and one refused
                  at step 4b stops the apply with `OperationRejected`
@@ -1627,7 +1626,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  other entry `reversible`, the gate request of such a stop
                  carries the class and any other request none; an atomic
                  apply defers the irreversible removal past every change,
-                 and one whose replace fails (with `settle`) rolls back
+                 and one whose replace fails rolls back
                  without the irreversible step having run, while a
                  dependency still forces the order of BEH-BR-156 (32,
                  BEH-BR-327, BEH-BR-328).

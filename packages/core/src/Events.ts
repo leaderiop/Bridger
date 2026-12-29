@@ -2,7 +2,7 @@
 import { Schema } from "effect"
 import { Route } from "./Capability.js"
 import { LazyTrigger } from "./internal/manifest.js"
-import { Failure, Operation, PluginId, PluginState, StopReason, StopLeft } from "./Snapshot.js"
+import { Failure, ListOperation, Operation, PluginId, PluginState, StopReason, StopLeft } from "./Snapshot.js"
 
 const Common = {
   hostId: Schema.String,
@@ -77,6 +77,8 @@ export const HostEvent = Schema.Union([
    * not start. "ended": it was removed, replaced or disabled first, or the host closed. "timeout": it was not active within `holdTimeout`.
    */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("held-event-dropped"), event: Schema.String, reason: Schema.Literals(["no-listener", "activation-failed", "ended", "timeout"]) }),
+  /** A `reconcile` with `atomic` failed, and could not take these changes back: they stay until somebody deals with them. */
+  Schema.Struct({ ...Common, type: Schema.Literal("reconcile-partial"), realm: Schema.String, scope: Schema.String, correlationId: Schema.String, notUndone: Schema.Array(Schema.Struct({ ...PluginId.fields, action: ListOperation })) }),
   /** From now on changes are refused: a record was not written in time, or lost. */
   Schema.Struct({ ...Common, type: Schema.Literal("audit-degraded"), message: Schema.String }),
   Schema.Struct({ ...Common, type: Schema.Literal("audit-acknowledged") }),

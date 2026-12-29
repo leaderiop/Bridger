@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -28,7 +28,10 @@ records; gives drafts the expected versions that let a stale draft be
 detected and re-planned; and adds `Host.plan`, a dry run of `reconcile` that
 returns the diff with no effect, so that an agent can propose a plugin set,
 show what would change and ask for approval before anything happens. It has
-no SPEC.md source section ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
+no SPEC.md source section. Of it, `packages/core/src/Reconcile.ts` has the
+diff and the option `atomic` (BEH-BR-322 to 326), without the handoff;
+`Host.plan`, `expect`, `Gate<Req>` and the reversibility of entries are
+planned ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
 building on [ADR-BR-032](../decisions/032-operation-gate.md) and
 [ADR-BR-023](../decisions/023-desired-state-reconcile.md)). This file owns
 BEH-BR-313–328 and uses all of them.
@@ -737,14 +740,25 @@ yield* host.reconcile(bundle, {
 ```
 
 ```
-REQUIREMENT: With `atomic: true` and `settle: true`, after its last forward
-             action `reconcile` MUST wait for the first activation outcome
-             of every entry it installed, replaced or enabled, bounded by
-             `buildTimeout`, and a `failed` outcome MUST count as a forward
-             action that did not complete: the undo of this behaviour
-             applies, the entry is in `rejected` with `ActivationFailed`,
-             and the call ends `ApplyRolledBack` or `PartialApply`. `settle`
-             without `atomic` MUST have no effect (report 01, R4).
+REQUIREMENT: With `atomic: true`, after its last forward action
+             `reconcile` MUST wait until no listed plugin, and no member of
+             one, changes by itself any more (05 — Activation, as
+             `awaitSettled` does). One that has become `failed` since the
+             call began MUST count as a forward action that did not
+             complete: the undo of this behaviour applies, it is in `failed`
+             with `ActivationFailed`, and the call ends `ApplyRolledBack` or
+             `PartialApply`. One that is `waiting`, `dormant` or `disabled`
+             MUST NOT count, nor one that had failed before and that no
+             action of the call has started again (CCR-BR-122).
+```
+
+```
+REQUIREMENT: Called by code that holds a plugin, or from a build or a
+             finalizer of one, `reconcile` with `atomic: true` MUST fail with
+             `WouldDeadlock`, change nothing and write no record. The type
+             of `reconcile` MUST name `ApplyRolledBack`, `PartialApply` and
+             `WouldDeadlock` only for a call that can have the option
+             (CCR-BR-122).
 ```
 
 ```
@@ -771,12 +785,10 @@ REQUIREMENT: With `atomic: true`, `reconcile` MUST issue its forward actions
 REQUIREMENT: With `atomic: true`, a diff that holds a validation-stage
              rejection (the plan's `rejected`, BEH-BR-318, `PolicyMismatch`,
              a `DependencyCycle` found by the diff (18, BEH-BR-156) and a
-             `RefusalList` refusal included) MUST apply nothing. Found at step 4 of BEH-BR-188, the
-             call MUST fail with `ApplyRolledBack` (`undone` empty) and MUST
-             write no record; found only in the diff recomputed at the
-             intent, the call MUST fail with `ApplyRolledBack`, MUST write a
-             parent `failed` terminal record with it (`children: 0`) and MUST
-             issue no entry action.
+             `RefusalList` refusal included) MUST apply nothing. The
+             call MUST fail with `ApplyRolledBack` (`undone` empty), MUST
+             write a parent `failed` terminal record with it (`children: 0`)
+             and MUST issue no entry action.
 ```
 
 ```
@@ -784,10 +796,7 @@ REQUIREMENT: What `atomic` covers MUST be the host's plugin set as far as
              the diff addresses it: for each (id, realm) the call acts on,
              whether it is registered, its definition, its override, its
              `disabled` flag, its reconcile ownership, its mandatory
-             interceptions and its `allowChildren`. An activation outcome
-             after a completed action — a build or activation that fails —
-             MUST NOT count as a failure of the apply and MUST NOT start an
-             undo; it remains plugin state, as BEH-BR-157 states.
+             interceptions and its `allowChildren`.
 ```
 
 ```
@@ -812,9 +821,14 @@ that put back what it changed.
 host owns. A plugin that sent a message during its build has sent it; the
 host cannot take it back and does not pretend to
 ([19 — Contribution Registry](./19-contribution-registry.md), BEH-BR-161).
-(2) Activation failures do not trigger the undo. `reconcile` does not wait for
-activations (BEH-BR-156), and an undo that depended on build timing would
-make the outcome of one list on one state vary from run to run. (3) Validation
+(2) A plugin that does not start triggers the undo (CCR-BR-122). Earlier
+revisions left that to a second option, `settle`, which meant nothing without
+`atomic`; without it, a list that moved a service to a provider of another id
+removed the old provider, reported success and left every dependent waiting
+when the new one did not start. That is the very case for which a caller asks
+for all or nothing. The objection was that `reconcile` does not wait for
+activations (BEH-BR-156), so that the outcome would depend on build timing.
+With the option it does wait, and so it does not. (3) Validation
 rejections are known before any action, so an atomic apply refuses them up
 front instead of applying entries only to undo them. A `RefusalList`
 answer is one of them: the list is synchronous and pure, so the diff can
@@ -833,9 +847,8 @@ action, which stops the apply like any refused forward action (R1-12).
 ```ts
 // illustrative — not type-checked: the undo action of each completed action
 //   install       → remove        (every undo action stops with the call's `drain` and `onDrainTimeout`)
-//   replace       → replace       with the previous definition (handoff applies, 34), then, when the
-//                                 entry's previous override is not none, reconfigure with it
-//                                 (replace drops the override, 11 — Configuration, BEH-BR-099)
+//   replace       → replace       with the previous definition and the previous override, or with
+//                                 none when there was none (handoff applies, 34)
 //   reconfigure   → reconfigure   with the entry's previous override, or with none when there was none
 //   disable       → enable
 //   enable        → disable
@@ -845,45 +858,19 @@ action, which stops the apply like any refused forward action (R1-12).
 ```
 
 ```
-REQUIREMENT: The undo MUST issue one undo step per completed action of
+REQUIREMENT: The undo MUST issue one undo action per completed action of
              the call, in the reverse of the order in which those actions
              completed, each completing or failing before the next is issued.
-             An undo step MUST be one undo action, except for the undo of a
-             `replace` when the entry's previous override is not none: that
-             step MUST be two undo actions, `replace` with the previous
-             definition and then `reconfigure` with the entry's previous
-             override, the second issued only when the first completed.
-             Each undo action of a step MUST be checked, gated, recorded and
-             reported as any undo action (BEH-BR-325); `PlannedEntry.undo`
-             MUST list both.
+             Each MUST be checked, gated, recorded and reported as
+             BEH-BR-325 states (CCR-BR-122).
 ```
 
 ```
-REQUIREMENT: When the first action of a two-action undo step completes and
-             the second is not issued (its `ChangedSinceApply` check
-             failed) or does not complete (refused or failed), the step
-             MUST be reported once, in `PartialApply.notUndone`, with
-             `action` the forward action (`replace`) and the reason of the
-             second action (`ChangedSinceApply` when its check failed), and
-             MUST NOT be listed in `undone`. When the first action does not
-             complete, the second MUST NOT be issued and the step is
-             reported once in `notUndone` with the first action's reason.
-             Documentation MUST say that after the first case the previous
-             definition is registered without its previous override
-             (CCR-BR-030, host-core prototype finding G-P24).
-```
-
-```
-REQUIREMENT: The *entry's previous override* of a plugin MUST be its
-             override before the first action of its entry in this call,
-             not before the individual action being undone; the same holds
-             for the previous definition, `disabled` flag and ownership.
-             For an entry `[replace, reconfigure]` the undo is therefore
-             `reconfigure` with the entry's previous override, then
-             `replace` with the previous definition, then, when that
-             override is not none, `reconfigure` with it again, which
-             leaves the override the plugin had before the entry
-             (CCR-BR-029).
+REQUIREMENT: "Previous" MUST mean what the plugin had right before the
+             action that is undone: its definition, override, `disabled`
+             flag, policy and ownership. As the actions of an entry are
+             undone in reverse, the plugin ends with what it had before the
+             first of them.
 ```
 
 ```
@@ -899,19 +886,15 @@ REQUIREMENT: For the duration of an atomic call, the host MUST keep, for
 ```
 
 ```
-REQUIREMENT: Before issuing an undo action, the host MUST check that the
-             plugin is still as this call last left it: its `registeredAt`
-             (BEH-BR-318) equals the revision produced by this call's most
-             recent completed action on that plugin, forward or undo — the
-             forward action being undone when no undo action of this call
-             has yet completed on the plugin, otherwise the latest completed
-             undo action on it — or, to undo a removal, the (id, realm) is
-             not registered. When the check fails — another call changed the
-             plugin in between — the undo action MUST NOT be issued, and the
-             action MUST be reported as not undone with the reason tag
-             `ChangedSinceApply`. An undo action that was refused or failed
-             produced no revision, so the next check on that plugin compares
-             with the revision before it (CCR-BR-029).
+REQUIREMENT: An undo action MUST be issued only for a plugin that is still
+             as the action being undone left it: it is owned by the call's
+             scope in the realm, and has that definition object, an equal
+             override and that `disabled` flag; or, to undo a removal, the
+             (id, realm) is not registered. This MUST be asked until the
+             undo action is decided. When another call changed or removed
+             the plugin in between, the undo action MUST change nothing and
+             the change MUST be reported as not undone with
+             `ChangedSinceApply` (CCR-BR-122).
 ```
 
 ```
@@ -945,22 +928,20 @@ whole issues the opposite operations, each a new stop-then-start.
 **Settled here.** (1) The undo of a removal is a reinstall, and so a cold
 start: the removed activation's in-memory state is gone, and what its
 finalizers did stays done. (2) An undo never overwrites a change someone else
-made after the forward action. The `registeredAt` check is the expected
+made after the forward action. The check before it is the expected
 version of [BEH-BR-316](#beh-br-316-drafts-carry-expected-versions-and-a-stale-draft-is-re-planned)
 applied to the undo: a plugin another operator replaced in the meantime is
-reported, not reverted. (3) The undo goes on after a failed undo action, so
+reported, not reverted. What is compared is what an undo would overwrite, so a
+plugin that another call has only restarted is still taken back. (3) The undo goes on after a failed undo action, so
 that as much as possible is put back and the report lists exactly what was
 not. Undo actions that depend on a failed one may fail in turn (an
 `IncompatibleContract` on a provider not restored), and are listed with their
-own reason. (4) The expected revision moves with the undo: an entry
-`[replace, reconfigure, enable]` is undone by `disable`, `reconfigure` and
-`replace`, each changing `registeredAt`, so each check compares with the
-revision the previous undo action on that plugin produced; comparing every
-check with the forward revision would report `ChangedSinceApply` for every
-multi-action entry (CCR-BR-029, agent review R1-02). (5) "Previous" is read
-per entry, and the undo of a `replace` restores the override that `replace`
-dropped; without it an undone `replace` would report `ApplyRolledBack` with
-the override lost (R1-01). (6) An undo cannot restore the reason
+own reason. (4) Each undo action is compared with what the action it undoes had left. An
+entry `[replace, enable]` is undone by `disable` and `replace`, and what the
+first of these leaves is what the second expects. (5) The undo of a `replace` brings the override from before along, as a
+`replace` can since CCR-BR-076; it took a second operation until then, which
+could fail by itself and leave the definition back without its override (R1-01,
+CCR-BR-122). (6) An undo cannot restore the reason
 "refused-digest" (28, BEH-BR-267). The diff never issues `enable` for a
 registration so disabled (18, BEH-BR-154), but it can `disable` or `replace`
 one: the undo `enable` or `replace` is submitted to the `RefusalList` at
@@ -978,19 +959,20 @@ definition (R1-12).
 
 ```ts
 // illustrative — not type-checked
-const ActionTag = Schema.Literal("install", "replace", "reconfigure", "disable", "enable", "remove")
-const Reason = Schema.Struct({ _tag: Schema.String, message: Schema.String })   // core-written; never a cause
-const Step = Schema.Struct({ id: Schema.String, realm: Schema.String, action: ActionTag })
+const Plugin = { id: Schema.String, realm: Schema.String }
+const Step = Schema.Struct({ ...Plugin, action: Schema.Literals(["install", "replace", "reconfigure", "enable", "disable", "remove"]) })
+// EntryReason: the errors that `rejected` can hold (18, BEH-BR-153), the errors of the whole call,
+// `ActivationFailed` and `ChangedSinceApply`
 
 class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", {
-  failed: Schema.Array(Schema.Struct({ ...Step.fields, reason: Reason })),   // what stopped the apply
+  failed: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })),   // what stopped the apply
   undone: Schema.Array(Step)                                                 // in the order undone
 }) {}
 
 class PartialApply extends Schema.TaggedError<PartialApply>()("PartialApply", {
-  failed: Schema.Array(Schema.Struct({ ...Step.fields, reason: Reason })),
+  failed: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })),
   undone: Schema.Array(Step),
-  notUndone: Schema.Array(Schema.Struct({ ...Step.fields, reason: Reason }))   // left applied, with why
+  notUndone: Schema.Array(Schema.Struct({ ...Step.fields, reason: EntryReason }))   // left applied, with why
 }) {}
 ```
 
@@ -1010,28 +992,26 @@ REQUIREMENT: With `atomic: true`, when every forward action completed,
 ```
 
 ```
-REQUIREMENT: `failed` MUST hold the forward action that stopped the apply —
-             or, for a validation-stage refusal (BEH-BR-322), every
-             validation rejection of the diff, with `action` the first action
-             the entry would have issued. When the latch, an unwritten
-             `requested` record or shutdown is what stops the forward
-             actions (BEH-BR-326),
-             `failed` MUST hold the one forward action that was in flight or,
-             if none was, the one the host would have issued next, with
-             reason `AuditUnavailable` or `HostClosed` — so `failed` is
-             never empty, also when no action had completed (CCR-BR-035).
-             Each `reason` MUST be the error's
-             `_tag` with a message core writes from the tag and the
-             identifiers involved, never the error object, a cause, a
-             configuration value or a plugin's text, so that both errors are
-             plain serialisable values (as BEH-BR-318).
+REQUIREMENT: `failed` MUST name the plugin of the forward action that stopped
+             the apply; for a validation-stage refusal (BEH-BR-322), every
+             plugin that the diff rejects; and, when the forward actions all
+             completed, every plugin that did not start. When the latch, an
+             unwritten `requested` record or shutdown is what stops the
+             forward actions (BEH-BR-326), it MUST name the plugin of the
+             action that was in flight or, if none was, of the one the host
+             would have issued next, or of the last one when all had
+             completed, with reason `AuditUnavailable` or `HostClosed`, so
+             that `failed` is never empty (CCR-BR-035). Each `reason` MUST be
+             the tagged error that a report would have for it, never a cause
+             or a configuration value, so that both errors can be encoded
+             with their schemas (CCR-BR-122).
 ```
 
 ```
 REQUIREMENT: A `PartialApply` MUST be logged at error level naming the scope,
              the `correlationId` and every (id, realm) in `notUndone`, and
-             MUST be published as a `reconcile-partial { scope, correlationId,
-             notUndone }` host event carrying (id, realm, action) triples
+             MUST be published as a `reconcile-partial { realm, scope,
+             correlationId, notUndone }` host event carrying (id, realm, action) triples
              only.
 ```
 
@@ -1105,9 +1085,10 @@ REQUIREMENT: With a sink wired, the records of an undo action MUST carry
 ```
 
 ```
-REQUIREMENT: An undo action not issued because of `ChangedSinceApply`
-             (BEH-BR-323) MUST write no record; it MUST appear in
-             `PartialApply.notUndone` only.
+REQUIREMENT: An undo action whose plugin was changed (`ChangedSinceApply`,
+             BEH-BR-323) before its request is recorded MUST write no
+             record; it MUST appear in `PartialApply.notUndone` only. Found
+             out later, its terminal record MUST be `failed`.
 ```
 
 An undo is an operator change like any other — a plugin removed, a version
@@ -1161,7 +1142,9 @@ REQUIREMENT: Every forward and undo action that stops a plugin MUST use the
              parked action in `notUndone` with reason `DrainTimeout`,
              because its intent can still be resumed by a later call (08,
              BEH-BR-080). The same holds for a stop that parks under
-             "abort" because it cannot be undone (BEH-BR-074). An undo action that fails with `DrainTimeout`
+             "abort" because it cannot be undone (BEH-BR-074), and for a
+             forward action that fails with `CleanupError`, which leaves the
+             plugin `failed` (CCR-BR-122). An undo action that fails with `DrainTimeout`
              leaves its forward action applied and MUST be listed in
              `notUndone` with that reason, parked or not (CCR-BR-109,
              CCR-BR-110).
@@ -1289,8 +1272,8 @@ REQUIREMENT: In an atomic apply, a removal whose entry is irreversible MUST
              run after every change of the apply, unless a change replaces a
              provider of the removed plugin or a removal that stays in the
              removal phase is a provider of it, in which case BEH-BR-156
-             decides. Before an irreversible entry runs, an apply that
-             `settle`s MUST have observed the first outcome of every
+             decides. Before an irreversible entry runs, the apply
+             MUST have observed the first outcome of every
              forward action completed so far (BEH-BR-322), so an activation
              that fails stops the apply before the irreversible step.
              An irreversible step that never ran is not in the apply's
@@ -1313,7 +1296,7 @@ scenario once code exists; none has run.
 | REQ-BR-081 | `Gate.run` calls `decide` once with only "gate"-flow annotations, maps defects, timeouts and malformed drafts to `Refuse`, returns the draft and its `draftId` unchanged, and ends without a decision on caller interruption; `Gate.all` consults in order, the first refusal wins, a deferral yields to a later refusal; `Draft.check` reports every mismatch and nothing else | BEH-BR-313, BEH-BR-314, BEH-BR-316, BEH-BR-321 |
 | REQ-BR-082 | `OperationGate.fromGate`: `Defer` reaches the host as `OperationRejected` with the defer reason and one `rejected` record; with and without the adapter, every host scenario of 25 — Operation Gate produces identical records | BEH-BR-315 |
 | REQ-BR-083 | `Host.plan` equals the diff `reconcile` then applies, including the decoded `configChange.paths` of a `reconfigure` entry, writes no record, consults no gate or fingerprinter, emits no event and carries no value; `reconcile` with `expect` fails `PlanStale` with no record when stale at the call (including a changed incoming version, digest or consent diff), with a parent `failed` record when stale at the intent, with host-level mismatches carrying no `id` or `realm`, compares `realm`, `scope`, `prune`, `drain`, `onDrainTimeout` and `cold` (an absent option as its default), and otherwise gates every entry | BEH-BR-317, BEH-BR-318, BEH-BR-319, BEH-BR-320 |
-| REQ-BR-099 | With `atomic: true`: actions in dependency order; the first refused or failed forward action stops the apply; completed actions are undone in reverse with the opposite operations, each attributed to the call, gated with `undo: true` and recorded with `undoes`; the call fails `ApplyRolledBack`; a validation-stage rejection applies nothing; an activation failure starts no undo; the plan lists `undo` and `atomic`, and `expect` compares `atomic`; a multi-action entry is undone in full, each check against the revision the previous undo action produced; an undone `replace` gets its previous override back, and a two-action undo step whose `reconfigure` fails or is skipped is one `notUndone` entry with `action` `replace` and is not in `undone`; undo removals use the call's `drain` and `onDrainTimeout` whatever `prune` is, and a forward action undone at its limit parks nothing; a refused digest in the diff applies nothing and one refused at step 4b stops the apply | BEH-BR-317, BEH-BR-318, BEH-BR-319, BEH-BR-322, BEH-BR-323, BEH-BR-324, BEH-BR-325, BEH-BR-326 |
+| REQ-BR-099 | With `atomic: true`: actions in dependency order; the first refused or failed forward action stops the apply; completed actions are undone in reverse with the opposite operations, each attributed to the call, gated with `undo: true` and recorded with `undoes`; the call fails `ApplyRolledBack`; a validation-stage rejection applies nothing; a listed plugin that does not start begins the undo, and one that had failed before does not; the plan lists `undo` and `atomic`, and `expect` compares `atomic`; a multi-action entry is undone in full, each check against what the action undone had left; an undone `replace` gets its previous override back; undo removals use the call's `drain` and `onDrainTimeout` whatever `prune` is, and a forward action undone at its limit parks nothing; a refused digest in the diff applies nothing and one refused at step 4b stops the apply | BEH-BR-317, BEH-BR-318, BEH-BR-319, BEH-BR-322, BEH-BR-323, BEH-BR-324, BEH-BR-325, BEH-BR-326 |
 | REQ-BR-100 | An undo refused by the gate, failing, or skipped by `ChangedSinceApply` yields `PartialApply` with every action left applied and a `reconcile-partial` event; a forward stop left parked (`onDrainTimeout: "park"`) yields `PartialApply`; a latch set mid-apply and shutdown each yield `PartialApply` with no further action once a forward action has completed, and `ApplyRolledBack` (`failed` naming the next forward action) before; caller interruption after the intent still completes the undo and the parent record; an undo `replace` hands off state as any replace; the next reconcile waits for the undo | BEH-BR-323, BEH-BR-324, BEH-BR-326, BEH-BR-353 |
 
 ---

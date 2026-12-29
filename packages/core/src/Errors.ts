@@ -1,7 +1,7 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 // `message` is for people and its text may change; programs read `_tag` and the fields.
 import { Schema } from "effect"
-import { Causes, DEFAULT, Failure, HostSnapshot, isMoving, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+import { Causes, DEFAULT, Failure, HostSnapshot, isMoving, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -253,6 +253,34 @@ export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout 
 export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
+
+/** The host did not take a change back: another call has changed the plugin since, or removed it. */
+export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("ChangedSinceApply", Plugin) {
+  override get message() { return `another call has changed ${named(this)} meanwhile` }
+}
+/** Why one plugin of a list is not as the list wants it, or not as it was before. */
+const EntryReason = Schema.Union([
+  Unattributed, ReasonRequired, AuditUnavailable, OperationRejected, HostClosed, UnknownRealm, UnknownPlugin, Conflict, Superseded, CleanupError, DrainTimeout, WouldDeadlock, PolicyMismatch, ConfigInvalid, ConfigFingerprintUnavailable,
+  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, ChangedSinceApply
+])
+const Applied = Schema.Struct({ ...Plugin, action: ListOperation })
+const OfApply = {
+  /** What was in the way: all that is wrong with the list, or the first change that was not made, or every plugin that did not start. */
+  failed: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })),
+  /** The changes that were taken back, in that order. */
+  undone: Schema.Array(Applied)
+}
+const changeName = (x: typeof Applied.Type) => `${x.action} of ${named(x)}`
+const whatFailed = (failed: ReadonlyArray<PluginId & { readonly reason: { readonly message: string } }>, undone: ReadonlyArray<typeof Applied.Type>) =>
+  `${failed.map((x) => `${named(x)}: ${x.reason.message}`).join("; ")}${undone.length === 0 ? "" : `; undone: ${undone.map(changeName).join(", ")}`}`
+/** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh, or will. */
+export class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", OfApply) {
+  override get message() { return `the list was not applied: ${whatFailed(this.failed, this.undone)}` }
+}
+/** As `ApplyRolledBack`, but what `notUndone` names is still changed, and nobody will take it back by itself. */
+export class PartialApply extends Schema.TaggedError<PartialApply>()("PartialApply", { ...OfApply, notUndone: Schema.Array(Schema.Struct({ ...Applied.fields, reason: EntryReason })) }) {
+  override get message() { return `the list was applied in part: ${whatFailed(this.failed, this.undone)}; not undone: ${this.notUndone.map((x) => `${changeName(x)} (${x.reason.message})`).join("; ")}` }
+}
 
 /** The code does not run for a plugin. */
 export class NoPluginPrincipal extends Schema.TaggedError<NoPluginPrincipal>()("NoPluginPrincipal", {}) {

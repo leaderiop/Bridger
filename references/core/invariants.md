@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.65                                                        |
+> | Revision       | 0.66                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -2320,25 +2320,26 @@ unchecked: no test citing this id asserts at-most-once delivery of a held event 
 
 ## INV-BR-048: An atomic apply leaves the prior plugin set, or reports what it left
 
-A `reconcile` with `atomic: true` ends in exactly one of three ways: every
-forward action completed and the report is returned; every completed action
+A `reconcile` with `atomic: true` that has changed something ends in exactly
+one of three ways: every forward action completed, no listed plugin failed to
+start, and the report is returned; every completed action
 was undone by an attributed, gated, recorded opposite operation and the call
 fails with `ApplyRolledBack`; or the call fails with `PartialApply` listing
 every completed action that was not undone, with its reason. No completed
 action is left applied without appearing in `PartialApply.notUndone`.
 
-**Source**: the option `atomic` of `reconcile` *(Planned)* — the call records
-each completed action and the previous registration it replaced, and undoes
-them in reverse completion order before writing the parent terminal record.
+**Source**: `packages/core/src/Reconcile.ts` — with `atomic`, the call keeps
+each completed action with what the plugin had before it, and undoes them in
+reverse completion order before the parent terminal record is written.
 
 **Implication**: an approved bundle is never left half-applied silently; the
 scope is the host's plugin set, not external effects of plugin code.
 
-**Verification** *(Planned)*: scenarios injecting a gate refusal, a build-time
-operational failure, an undo refusal, a concurrent change, a parked drain, a
-latch and shutdown at every position of a list; a property test comparing the
-registered set after `ApplyRolledBack` with the set before the call; checks
-99 and 100.
+**Verification**: `packages/core/test/atomic.test.ts` — a plugin that does not
+start, a gate refusal, an undo refusal, a concurrent change, a parked drain, a
+cleanup failure, a lost record and shutdown; the plugins after
+`ApplyRolledBack` are compared with those before the call. *(Planned)*: a
+property test over random lists; checks 99 and 100 in full.
 
 **Related**: [BEH-BR-322](behaviors/32-generic-gate-and-plan.md), [BEH-BR-323](behaviors/32-generic-gate-and-plan.md), [BEH-BR-324](behaviors/32-generic-gate-and-plan.md), [BEH-BR-325](behaviors/32-generic-gate-and-plan.md), [BEH-BR-326](behaviors/32-generic-gate-and-plan.md), [ADR-BR-051](decisions/051-atomic-bundle-apply.md).
 
@@ -2346,10 +2347,11 @@ registered set after `ApplyRolledBack` with the set before the call; checks
 
 ```yaml
 predicate: none
-scope: no evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises it yet; planned check is the registered set after a failure injected at each position of a list
-evidence: none
-status: Planned
-unchecked: no test injects a failure at each position to check the prior set or the report
+scope: scenarios with a plugin that does not start, a refused change and undo, a change by another call, a parked and an undone stop, a cleanup failure, a lost record and shutdown; the plugins after a rollback are compared with those before
+evidence:
+  - packages/core/test/atomic.test.ts
+status: Tested
+unchecked: no failure is injected at every position of a list, and no random lists are applied
 ```
 
 ---

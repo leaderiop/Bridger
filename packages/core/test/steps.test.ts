@@ -18,8 +18,9 @@ const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unk
   const call = (name: string, what: unknown) => Effect.suspend(() => { calls.push(name); given.push(what); return becomes(name) })
   const hosting: Hosting = {
     registry, between: (read) => read(0),
-    byList: (_, __, ___, change) => Effect.flatMap(change({ origin, waits: identity, ask: () => Effect.die("asked by the list itself"), mayGoOn, reasonFor: () => Effect.void }), ({ exit }) => exit),
-    install: (_, { scope }, def, options) => call(`install ${def.id}`, { ...options, scope }),
+    byList: (_, __, ___, change) => Effect.flatMap(change({ origin, waits: identity, ask: () => Effect.die("asked by the list itself"), undoing: () => () => Effect.die("nothing to take back"), mayGoOn, reasonFor: () => Effect.void }), ({ exit }) => exit),
+    install: (_, { scope }, def, config, options) => call(`install ${def.id}`, { config, ...options, scope }),
+    mayWait: Effect.void, settled: () => Effect.void, refusal: () => undefined, tell: () => Effect.void,
     operate: (_, request, find, target, options) => Effect.suspend(() => find() ? call(`${request.operation} ${target.id}`, { request, options }) : Effect.fail(new UnknownPlugin(target)))
   }
   const reconcile = makeReconcile(hosting)
@@ -126,7 +127,7 @@ it.effect("BEH-BR-153, 155: the list is read at the call, and each step that sto
   expect(given).toEqual([
     { request: { operation: "remove" }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
     { request: { operation: "reconfigure", config: { override: { raw: { port: 1 } } } }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
-    { config: { port: 1 }, disabled: false, mandatory: [], allowChildren: true, scope: "default" }
+    { config: { override: { raw: { port: 1 } } }, disabled: false, mandatory: [], allowChildren: true, scope: "default" }
   ])
 }))
 
