@@ -1,8 +1,8 @@
 // What becomes of a host whose own steps die (BEH-BR-116): the clock and the log fail at every place where the host uses them, once or for good.
 import { expect } from "@effect/vitest"
-import { Clock, Deferred, Effect, Exit, type Fiber, Layer, Logger, Scope } from "effect"
+import { Clock, Deferred, Effect, Exit, Fiber, Layer, Logger, Scope } from "effect"
 import { Bridger, type ChildHandle, Plugin } from "../src/index.js"
-import { A, ann, audit, B, broken, C, closable, fork, holding, pass, service, settle, states, changed } from "./support.js"
+import { A, ann, audit, B, broken, C, closable, failureOf, fork, holding, pass, service, settle, states, changed } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const failing = Effect.map(Clock.Clock, (clock) => {
@@ -123,3 +123,26 @@ for (const stops of ["unmount", "restart of the parent"] as const)
       closing = Effect.void
     }).pipe(Effect.provide(Logger.layer([log])))
   })
+
+it.effect("BEH-BR-074: whoever has a cleanup tried again is told that the host has closed, also when the step that did it dies", () => {
+  let armed = false
+  const log = Logger.make(() => {
+    if (!armed) return
+    armed = false
+    throw new Error("out of order")
+  })
+  return Effect.gen(function* () {
+    const { host } = yield* closable(), until = yield* Deferred.make<void>()
+    let closing: Effect.Effect<void> = Effect.die("busy")
+    yield* host.install(service("a", A, [], [], Effect.suspend(() => closing)))
+    yield* host.awaitIdle()
+    yield* fork(host.disable("a"))
+    closing = Effect.andThen(Deferred.await(until), Effect.die("busy"))
+    const trying = yield* fork(host.retryCleanup("a")), shutdown = yield* fork(host.shutdown())
+    armed = true
+    yield* Deferred.succeed(until, undefined)
+    expect(failureOf(yield* Fiber.join(trying))).toMatchObject({ _tag: "HostClosed" })
+    expect(yield* Fiber.join(shutdown)).toMatchObject({ value: { failed: [{ id: "a", cause: "cleanup", message: "a step of the host died" }] } })
+    expect(armed).toBe(false)
+  }).pipe(Effect.provide(Logger.layer([log])))
+})

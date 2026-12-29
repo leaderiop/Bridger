@@ -895,7 +895,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
   }))), Effect.suspend(() => {
     const leak = leakOf(r)
-    return Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: leak ? Exit.fail(leak) : isClosing(registry) ? Exit.fail(new HostClosed()) : Exit.void }))
+    return Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: isClosing(registry) ? Exit.fail(new HostClosed()) : leak ? Exit.fail(leak) : Exit.void }))
   })))
   const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
     const left = yield* partOfChange(r)(closeAgain(r, leaks, options.closeTimeout))
