@@ -1,0 +1,57 @@
+# ADR-BR-056: The owner of a service opens it to extension
+
+> **Document Control**
+>
+> | Property       | Value                                                        |
+> | -------------- | ------------------------------------------------------------ |
+> | Document ID    | BRIDGER-ADR-056                                              |
+> | Revision       | 0.1                                                          |
+> | Effective Date | — (pending approval)                                         |
+> | Status         | Proposed                                                     |
+> | Author         | Bridger Engineering                                          |
+> | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
+> | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
+> | Classification | Architecture Decision Record                                 |
+> | Change History | 0.1 (2026-12-29): Initial draft (CCR-BR-137) |
+
+---
+
+## Context
+
+A module often has to change what the service of another module does: a discount changes a price, a tax rule adds to an invoice. Interceptions do not serve this ([ADR-BR-019](./019-realms-are-resolution-namespaces.md)): the host, the realm, the installation or the parent gives them, so the application has to pass on what a plugin brings, and what goes through `Host.use` is not reached. A `Broker` chooses one implementation for a call and cannot chain them. Yet if any plugin could wrap any service, one could change what others do without the owner or the application knowing.
+
+## Decision
+
+- The owner of a service decides. `Extensible.make(key, service)` gives the service to provide, and a `ContributionRegistry` of extensions for it. The owner provides that registry under a key of its own; a service whose owner does not is not open.
+- An extension is a function for each member that it changes. It gets the member as it was, `next`, and the arguments, and has the types of the member.
+- The extensions of a call are found when the call begins. So they come and go without a restart of any consumer, and they apply to every caller, `Host.use` included.
+- It is a helper over the registry, as the `Broker` is. Uniqueness, order, realms, leases, `AccessPolicy` and `inspect` are those of the registry, and the host knows nothing of it.
+
+## Alternatives considered
+
+- **`extends` in a plugin definition, which the host resolves.** Rejected: it is a second way to add to an extension point, with its own rules for order, realms and stops. The key of the registry in `requires` says the same, and the plugin waits for the owner as for any provider.
+- **Any plugin may give interceptions for the whole host.** Rejected: neither the owner nor the application would have agreed.
+- **The application opens the service of another module.** Not needed: the application has `interceptions`, which wrap without the owner's consent and are its own to give.
+- **Wrap once, when a consumer captures the service, as interceptions do.** Rejected: a consumer would keep the function of an extension that has stopped, or would have to restart whenever one comes or goes.
+- **A `waterfall` event before or after the work.** It stays right for one step that the owner names. It needs an event for each method, which the owner has to dispatch.
+
+## Consequences
+
+**Positive**:
+
+- A module is extended by another without a line in the application, and its owner sees in its own definition that it is open.
+- What a consumer relies on is kept: an extension cannot answer with another type or another error.
+
+**Negative**:
+
+- Each call of such a service looks for extensions, and holds the plugin of each one that it goes through.
+- An extension is trusted code: it can answer anything of the right type, or never call `next`. The owner opens all members that do work, not some.
+- A call can fail with `LeaseRevoked`, which the type of the service does not say, as with a `Broker`.
+
+**Trade-off accepted**: a service that nobody opened stays closed to other plugins, so an author has to think of it, or the application has to step in with an interception.
+
+## References
+
+- Behaviours: [19 — Contribution registry](../behaviors/19-contribution-registry.md) (BEH-BR-168), [17 — Realms and interception](../behaviors/17-realms-and-interception.md) (BEH-BR-151)
+- Requirements: [URS-BR-014](../urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
+- Decisions: [ADR-BR-003](./003-one-provider-per-key-per-realm.md), [ADR-BR-019](./019-realms-are-resolution-namespaces.md), [ADR-BR-024](./024-shared-state-helpers.md)

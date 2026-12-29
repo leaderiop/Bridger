@@ -9,6 +9,7 @@ export { CapabilityPolicy, Grant, type CapabilityPolicyShape, type ResolutionReq
 export * as Contract from "./Contract.js"
 export * as Broker from "./Broker.js"
 export * as ContributionRegistry from "./ContributionRegistry.js"
+export * as Extensible from "./Extensible.js"
 export { HostControlsData, type CloseTail, type HostControls } from "./Controls.js"
 export * from "./Errors.js"
 export { Event, type EventArgs, type EventBus, type EventKey, type EventMode, type EventOptions, type ListenerOptions, type OrderOptions, type ParallelOptions, type RuleOptions } from "./EventBus.js"

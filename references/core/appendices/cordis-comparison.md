@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-02                                               |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.5 (2026-12-29): Drain options, and the dispatch modes (CCR-BR-110, CCR-BR-111)<br>0.4 (2026-12-29): `Plugin.Optional` (CCR-BR-080)<br>0.3 (2026-11-10): Bridger's state list names `dormant` (audit round 2, Low) (CCR-BR-034)<br>0.2 (2026-10-03): No "lossless" claim about the audit sequence (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft, moved from `docs/SPEC.md` "Comparison with Cordis" (CCR-BR-001) |
+> | Change History | 0.6 (2026-12-29): `mixin` and `accessor`: a broker or an extensible service (CCR-BR-137)<br>0.5 (2026-12-29): Drain options, and the dispatch modes (CCR-BR-110, CCR-BR-111)<br>0.4 (2026-12-29): `Plugin.Optional` (CCR-BR-080)<br>0.3 (2026-11-10): Bridger's state list names `dormant` (audit round 2, Low) (CCR-BR-034)<br>0.2 (2026-10-03): No "lossless" claim about the audit sequence (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft, moved from `docs/SPEC.md` "Comparison with Cordis" (CCR-BR-001) |
 
 ---
 
@@ -48,7 +48,7 @@ Bridger's core is built on the same paradigm as Cordis (revertible effects for t
 | `ctx.registry`, `fiber.getEffects()` | `snapshot`, `changes`, `inspect` | Names and counts only |
 | Silent `PENDING` stalls | `plugin-stalled` event | |
 | `ctx.timer / interval / debounce` | `Effect.sleep`, `Schedule`, `Effect.forkIn(scope)` | Native, scope-owned |
-| `ctx.mixin`, `ctx.accessor`, `Service.invoke`, `ctx.extend` | Not adopted | Effect services are reached through keys; scoping is `Context`/`Scope` |
+| `ctx.mixin`, `ctx.accessor`, `Service.invoke`, `ctx.extend` | Not adopted | Effect services are reached through keys; scoping is `Context`/`Scope`. To swap or extend a service: `Broker` or `Extensible` (19, BEH-BR-168) |
 | Session log, profiles, bundles | Application layer | Out of core scope |
 
 **Beyond Cordis, from Effect:** typed requirements and errors per service and per event; scoped leases with drain, undo, revocation and re-entrancy detection; a specified operation-race table; supervised background work, health checks and a runtime-failure path; atomic `Generation` publication; schema-checked, redacted configuration; a deterministic test host with fault injection; and tracing and interruption that follow the fiber.

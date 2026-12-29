@@ -316,6 +316,56 @@ over the limit of 250
 out and a rule that is not running lets everything pass:** `check` succeeds
 when nobody objects. For rules that may or may not be installed that is right.
 
+### Letting other plugins extend a service
+
+A plugin can let others change what its service does. It wraps the service with
+`Extensible.make`, and provides the extension point beside it:
+
+```ts product
+// prices.ts
+import { Context, Effect, References } from "effect"
+import { Bridger, Extensible, Plugin } from "@bridger/core"
+
+interface PricesShape {
+  readonly priceOf: (item: string) => Effect.Effect<number>
+}
+class Prices extends Context.Service<Prices, PricesShape>()("example/Prices") {}
+class PricesExtensions extends Context.Service<PricesExtensions, Extensible.Extensions<PricesShape>>()("example/PricesExtensions") {}
+
+const prices = Plugin.define({ id: "example/prices", provides: { prices: Prices, extensions: PricesExtensions } }, () =>
+  Effect.gen(function* () {
+    const { registry, service } = yield* Extensible.make(Prices, { priceOf: () => Effect.succeed(100) })
+    return { prices: service, extensions: registry }
+  }))
+
+const discount = Plugin.define({ id: "example/discount", requires: [PricesExtensions] }, () =>
+  Effect.gen(function* () {
+    const extensions = yield* PricesExtensions
+    yield* extensions.add("discount", { priceOf: (next, item) => Effect.map(next(item), (price) => price * 0.9) })
+  }))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.reconcile([{ plugin: prices }, { plugin: discount }])
+  yield* host.requireActive(["example/prices", "example/discount"])
+  const price = host.use(Prices, (service) => service.priceOf("book"))
+  console.log(yield* price)
+  yield* host.remove("example/discount")
+  console.log(yield* price)
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of prices.ts
+90
+100
+```
+
+`next` is the method as it was: call it with the same arguments or others, or not
+at all. The lowest `priority` sees a call first. Extensions come and go without a
+restart of the plugins that use the service, and one in a tenant changes only that
+tenant's calls. A plugin cannot extend a service whose owner does not offer this:
+there, the application decides, with `interceptions`.
+
 ### One list for several tenants
 
 A `ContributionRegistry` is a list that plugins add to, such as a menu. The

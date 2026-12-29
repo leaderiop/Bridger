@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.22                                                        |
+> | Revision       | 0.23                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -26,7 +26,8 @@ each value cleanly when its scope closes. This file converts SPEC.md
 namespace and its rules. This file owns BEH-BR-161–168 and uses all eight.
 
 Source: `packages/core/src/ContributionRegistry.ts`, on the leases of
-`packages/core/src/Lease.ts`, and `packages/core/src/Broker.ts`. The
+`packages/core/src/Lease.ts`, `packages/core/src/Broker.ts`, and
+`packages/core/src/Extensible.ts`. The
 event bus keeps its listeners itself
 ([16 — Event Bus](./16-event-bus.md), BEH-BR-140; CCR-BR-061); `Generation`, the second helper, is in
 [20 — Generation](./20-generation.md).
@@ -625,6 +626,56 @@ contract once, provide the facade as the single service, and let each
 extending plugin contribute an implementation with `implements` and a
 priority. Selection moves from "the last mixin wins" to the declared
 `select`.
+
+**Extending a service (CCR-BR-137, [ADR-BR-056](../decisions/056-extensible-services.md)).**
+A broker chooses one of several implementations. When there is one service, and
+other plugins change what it does, its owner makes it extensible.
+
+```ts
+// illustrative — not type-checked
+type Extension<S> = { [K in methods and effects of S]?: (next: S[K], ...args) => ReturnType<S[K]> }
+interface Extensible<S> {
+  readonly registry: Registry<Extension<S>>        // for the owner to provide under a key of its own
+  readonly service: S                              // for the owner to provide in place of the plain one
+}
+declare const Extensible: {
+  make<I, S>(key: Context.Key<I, S>, service: S, options?: Options): Effect.Effect<Extensible<S>, never, Scope.Scope>
+}
+```
+
+```
+REQUIREMENT: `Extensible.make` MUST give a registry, named by the `ServiceId`
+             of the key by default, and a view of the service. A call of a
+             method that returns an `Effect` or a `Stream`, and a run of a
+             member that is an `Effect`, MUST go through each extension of
+             that member which the registry shows for the realm of the call
+             (BEH-BR-165) when the work begins, the first of the view
+             outermost. Any other member MUST be left as it is.
+```
+
+```
+REQUIREMENT: An extension MUST get `next`, the member behind it, before the
+             arguments of the call, and MAY call it with others, repeatedly
+             or not at all. The call MUST hold an extension, and thus its
+             plugin, while it runs that extension, a stream until it has
+             ended (BEH-BR-166, 167). An extension that is withdrawn after
+             the call began and before the call reached it MUST be passed
+             over. A coming or going extension MUST NOT restart a dependent
+             of the service.
+```
+
+```
+REQUIREMENT: `add` of that registry MUST be a defect for an extension of no
+             member, of one that the service does not have or that does no
+             work, or that is no function. An answer that is no `Effect`, or
+             no `Stream` where the member gives one, MUST be a defect naming
+             the member and the extension.
+```
+
+The service calls its own methods without extensions. A method is called once
+outside the extensions, to see whether it gives an `Effect` or a `Stream`, so it
+must do its work when that runs and not before. An extension that calls the
+extended service itself, and not `next`, comes back to itself.
 
 ```
 REQUIREMENT: `inspect` of a plugin MUST list `{ registry, id }` of each
