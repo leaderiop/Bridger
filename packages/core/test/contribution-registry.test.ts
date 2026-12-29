@@ -236,8 +236,8 @@ it.effect("BEH-BR-119, 163, 165, 168: what a plugin adds names it, there and in 
   expect(yield* ids(menu)).toEqual(["app", "orders", "quotes"])
   log.length = 0
   const open = yield* Deferred.make<void>(), user = yield* using(menu, "quotes", open, log), disabling = yield* fork(host.disable("sales"))
-  // Removed the last first: "quotes" is out of sight, while "orders" waits for its turn.
-  expect([yield* ids(menu), (yield* host.inspect("sales")).contributions.length]).toEqual([["app", "orders"], 2])
+  // Both are out of sight as soon as it stops, and are removed the last first.
+  expect([yield* ids(menu), (yield* host.inspect("sales")).contributions.length]).toEqual([["app"], 2])
   yield* Deferred.succeed(open, undefined)
   yield* Fiber.join(disabling)
   yield* Fiber.join(user)
@@ -265,13 +265,12 @@ it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => 
   expect(yield* ids(menu)).toEqual(["orders"])
 }))
 
-it.effect("BEH-BR-167: a callback that waits for the plugin of what it uses is ended at the limit", () => Effect.gen(function* () {
+it.effect("BEH-BR-088, 166: a callback that waits for the plugin of what it uses is refused at once, also from a hold of a scope", () => Effect.gen(function* () {
   const menu = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds" }), { host } = yield* installed([contributor("sales", ["orders"])], { base: Context.make(Menu, menu) })
-  const user = yield* fork(menu.use("orders", () => host.disable("sales")))
-  yield* pass("5 seconds")
-  expect(failureOf(yield* Fiber.join(user))).toMatchObject({ _tag: "LeaseRevoked", of: { kind: "contribution", id: "orders" } })
-  yield* settle
-  expect(states(yield* host.snapshot)).toEqual({ sales: "disabled" })
+  for (const waiting of [menu.use("orders", () => host.disable("sales")), menu.useAll(() => host.disable("sales")), Effect.scoped(Effect.andThen(menu.acquire("orders"), host.disable("sales")))])
+    expect(yield* errorOf(waiting)).toMatchObject({ _tag: "WouldDeadlock", ...id("sales") })
+  expect(states(yield* host.snapshot)).toEqual({ sales: "active" })
+  yield* host.disable("sales")
 }))
 
 const Name = Schema.Literals(["a", "b", "c"])

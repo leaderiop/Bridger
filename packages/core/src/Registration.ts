@@ -19,10 +19,12 @@ export interface Held {
   /** Done when the last lease ends, if somebody waits for that. */
   drained?: Deferred.Deferred<void>
 }
+/** What a lease uses of a thing, and the plugin whose that is. */
+export interface LeasedOn { readonly of: Leased; readonly plugin?: PluginId }
 /** Granted for one call or one scope, on all that it needs: such as every plugin that provides one of its services. */
 export interface Lease {
   /** With what it uses of each: of a plugin, the first service by id. */
-  readonly on: Map<Held, { readonly plugin?: PluginId; readonly of: Leased }>
+  readonly on: Map<Held, LeasedOn>
   /** Ends the holder's work, finalizers included. */
   readonly interrupt: Effect.Effect<void>
   /** Set once the host has taken the lease back: what had to go. */
@@ -128,8 +130,8 @@ export interface Activation extends Held {
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
-  /** What it has added to registries, until that is removed. */
-  readonly contributions: Set<{ readonly registry: string; readonly id: string }>
+  /** What it has added to registries, until that is removed. A registry shows it while the run lasts, and is told by `refresh` when that begins or ends. */
+  readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly refresh: Effect.Effect<void> }>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */

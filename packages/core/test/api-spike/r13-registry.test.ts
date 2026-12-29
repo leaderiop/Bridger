@@ -1,7 +1,7 @@
 // R13 (#91): what the registry gives to the authors of a menu, of its entries, and of an application with tenants.
 import { expect, it } from "@effect/vitest"
 import { Bridger, ContributionRegistry, Event, Plugin } from "@bridger/core"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, type Duration } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, type Duration, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { contributor, menu, Menu, shell, unseen, type MenuItem } from "./shell.js"
 
@@ -96,7 +96,7 @@ it.effect("problem 2, solved also there by a contributor that takes the menu as 
   expect((yield* host.use(Menu, (items) => items.view)).entries[0]?.owner).toMatchObject({ id: "orders" })
 }))
 
-// ---- who uses an entry does not hold its plugin, as a listener of the event bus does. Each of these is what an author expects.
+// ---- who uses an entry holds its plugin, as a listener of the event bus does
 /** Removes "orders" while its entry runs for `work`. */
 const removedWhile = (work: "20 seconds" | "40 seconds", options?: { readonly drain: "5 seconds" | "2 minutes" }) => Effect.gen(function* () {
   const host = yield* Bridger.make()
@@ -107,25 +107,30 @@ const removedWhile = (work: "20 seconds" | "40 seconds", options?: { readonly dr
   yield* settle
   return { host, clicked, removing }
 })
-it.effect("today: with every default, the removal of a plugin whose entry runs for 40 seconds counts as a leak", () => Effect.gen(function* () {
-  const { host, removing } = yield* removedWhile("40 seconds")
+it.effect("with every default, a plugin whose entry runs for 40 seconds is not removed, and nothing is lost", () => Effect.gen(function* () {
+  const { clicked, host, removing } = yield* removedWhile("40 seconds")
   yield* pass("30 seconds")
-  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "CleanupError", message: "a finalizer is still running after 30000 ms" })
-  expect(yield* states(host)).toEqual({ menu: "active", orders: "failed" })
+  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout", id: "orders", leases: 1, stop: { state: "undone" } })
+  yield* pass("10 seconds")
+  expect([yield* states(host), yield* Fiber.join(clicked)]).toEqual([{ menu: "active", orders: "active" }, Exit.succeed("orders saved")])
 }))
-it.effect.fails("gap 1: `drain` of the call counts for who runs an entry", () => Effect.gen(function* () {
+it.effect("`drain` of the call counts for who runs an entry", () => Effect.gen(function* () {
   const { clicked, host, removing } = yield* removedWhile("40 seconds", { drain: "2 minutes" })
   yield* pass("41 seconds")
   expect([yield* Fiber.join(removing), yield* Fiber.join(clicked)]).toEqual([Exit.void, Exit.succeed("orders saved")])
   expect(yield* states(host)).toEqual({ menu: "active" })
 }))
-it.effect.fails("gap 1: past the drain, the call fails with DrainTimeout, and `abort` takes it back", () => Effect.gen(function* () {
+it.effect("an entry is out of sight while its plugin stops, and there again once that is undone", () => Effect.gen(function* () {
   const { clicked, host, removing } = yield* removedWhile("20 seconds", { drain: "5 seconds" })
+  const shown = host.use(Menu, (items) => Effect.map(items.view, ({ entries, revision }) => [revision, entries.map((x) => x.id)]))
+  const seen: Array<unknown> = [], watching = yield* Effect.forkChild(host.use(Menu, (items) => Stream.runForEach(items.changes, ({ entries }) => Effect.sync(() => { seen.push(entries.length) }))))
+  expect(yield* shown).toEqual([2, []])
   yield* pass("5 seconds")
-  const aborted = yield* Effect.exit(host.abort("orders"))
+  expect([yield* shown, seen]).toEqual([[3, ["orders/open"]], [0, 1]])
+  yield* Fiber.interrupt(watching)
   yield* pass("20 seconds")
   expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout", id: "orders", leases: 1 })
-  expect([aborted, yield* Fiber.join(clicked), yield* states(host)]).toEqual([Exit.void, Exit.succeed("orders saved"), { menu: "active", orders: "active" }])
+  expect([yield* Fiber.join(clicked), yield* states(host)]).toEqual([Exit.succeed("orders saved"), { menu: "active", orders: "active" }])
 }))
 
 const Uninstall = Event.parallel<void, string>("shell/uninstall")
@@ -149,10 +154,7 @@ const uninstalledBy = (use: (host: Bridger.Host) => Effect.Effect<unknown, unkno
 it.effect("a listener that removes its own plugin is refused at once", () => Effect.gen(function* () {
   expect(yield* uninstalledBy((host) => host.use(Bridger.Events, (bus) => bus.parallel(Uninstall)))).toMatchObject({ answer: { _tag: "WouldDeadlock" }, states: { orders: "active" } })
 }))
-it.effect("today: an entry that removes its own plugin waits for itself, and leaves the plugin failed", () => Effect.gen(function* () {
-  expect(yield* uninstalledBy((host) => click(host, "orders/uninstall"))).toEqual({ answer: undefined, states: { menu: "active", orders: "failed" } })
-}))
-it.effect.fails("gap 2: an entry that removes its own plugin is refused at once, as a listener is", () => Effect.gen(function* () {
+it.effect("an entry that removes its own plugin is refused at once, as a listener is", () => Effect.gen(function* () {
   expect(yield* uninstalledBy((host) => click(host, "orders/uninstall"))).toMatchObject({ answer: { _tag: "WouldDeadlock" }, states: { orders: "active" } })
 }))
 

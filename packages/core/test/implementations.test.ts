@@ -182,7 +182,7 @@ it.effect("BEH-BR-235: whoever declares a way to write may not propose, nor may 
   for (const [name, requires, optional, barred] of [["db", [Db], [], "test/Db"], ["maybe", [], [Db], "test/Db"], ["tx", [transactions], [], "test/Tx@1"], ["range", [transactions.range("^1")], [], "test/Tx@1"], ["bare", [Tx], [], "test/Tx@1"]] as const) {
     yield* host.install(proposer(name, requires, optional))
     yield* host.awaitIdle()
-    expect(yield* entry(host, name)).toMatchObject({ state: "failed", failure: { message: `reviews/${name}: whoever proposes must not declare ${barred}` } })
+    expect(yield* entry(host, name)).toMatchObject({ state: "failed", failure: { message: `may not contribute reviews/${name}: whoever proposes must not declare ${barred}` } })
   }
   const parent = Plugin.define({ id: "parent", requires: [Db], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(proposer("kid", [])))) })
   yield* host.install(parent)

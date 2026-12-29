@@ -79,6 +79,9 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     const status: Status = next.state === "stopping" ? { ...next, seq } : next
     become(w, r, status)
     if (from.state === "active") Deferred.doneUnsafe(from.leaving, Exit.void)
+    // What it contributes is out of sight from here on, or, after a stop that was undone, there again.
+    const run = from.state === "active" ? from.running : status.state === "active" ? status.running : undefined
+    for (const refresh of new Set(Array.from(run?.contributions ?? [], (x) => x.refresh))) w.after(refresh)
     follows(w, r, status)
   }
   const register = (w: Writer, r: Registration) => {

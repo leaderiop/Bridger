@@ -5,7 +5,7 @@ import { AccessDenied, ContributionUnavailable, DuplicateContribution, Incompati
 import { checkLimits, limitOf } from "./internal/duration.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
-import { ActivePlugin, nameOf, type Held, type Registration } from "./Registration.js"
+import { ActivePlugin, isOver, nameOf, type Held, type Lease, type LeasedOn, type Owner, type Registration } from "./Registration.js"
 import type { ContractDescriptor, PluginId } from "./Snapshot.js"
 
 export interface RegistryEntry<A> {
@@ -100,12 +100,21 @@ export interface ContractOptions<Self, Shape> extends RegistryOptions {
   readonly withheld?: ReadonlyArray<Context.Key<unknown, unknown>>
 }
 
+const contributionOf = (id: string): Leased => ({ kind: "contribution", id })
 interface Contribution<A> extends Held {
   readonly entry: RegistryEntry<A>
-  /** "leaving": out of sight, while its id is still taken. */
-  state: "there" | "leaving"
+  /** Whose run added it. None for one of the application. */
+  readonly plugin: Owner | undefined
+  /** "leaving": its scope is closing, and its id still taken. */
+  state: "listed" | "leaving"
 }
-const contributionOf = (id: string): Leased => ({ kind: "contribution", id })
+/** Whether callers find it: not once its plugin has begun to stop, which can be undone. */
+const isThere = ({ plugin, state }: Contribution<unknown>) => state === "listed" && !(plugin && isOver(plugin))
+/** Whoever uses an entry holds its plugin too, as a caller of `Host.use` does: so the limits of a stop, and its undoing, count for both. */
+const holding = (all: ReadonlyArray<Contribution<unknown>>): Lease["on"] => new Map(all.flatMap((x): ReadonlyArray<readonly [Held, LeasedOn]> => {
+  const of = contributionOf(x.entry.id)
+  return x.plugin ? [[x, { of }], [x.plugin.running, { of, plugin: nameOf(x.plugin.registration) }]] : [[x, { of }]]
+}))
 const inOrder = (a: RegistryEntry<unknown>, b: RegistryEntry<unknown>) => a.priority - b.priority || (a.id < b.id ? -1 : 1)
 
 /** What a contribution claims, in the terms of the registry's contract. */
@@ -139,14 +148,21 @@ export function make<A>({ contract, drainTimeout = "30 seconds", name = "registr
 
   const there = (id: string) => {
     const found = contributions.get(id)
-    return found?.state === "there" ? found : undefined
+    return found && isThere(found) ? found : undefined
   }
-  const allThere = () => Array.from(contributions.values()).filter(({ state }) => state === "there")
-  const show = Effect.suspend(() => views.set({ revision: views.get().revision + 1, entries: allThere().map(({ entry }) => entry).sort(inOrder) }))
+  const allThere = () => Array.from(contributions.values()).filter(isThere)
+  let latest: RegistryView<A> = { revision: 0, entries: [] }
+  /** The view as it is now: a plugin that begins or ceases to stop changes it at once, and tells the registry only then. */
+  const upToDate = () => {
+    const entries = allThere().map(({ entry }) => entry).sort(inOrder)
+    if (entries.length !== latest.entries.length || entries.some((entry, i) => entry !== latest.entries[i])) latest = { revision: latest.revision + 1, entries }
+    return latest
+  }
+  const refresh = Effect.suspend(() => views.set(upToDate()))
   const withdraw = (contribution: Contribution<A>) => Effect.gen(function* () {
     const { entry: { id, owner } } = contribution
     contribution.state = "leaving"
-    yield* show
+    yield* refresh
     const { revoked, stuck } = (yield* endWithin(contribution, limitOf(drainTimeout))) ? { revoked: 0, stuck: 0 } : yield* takeBack(contribution, limitOf(revokeTimeout))
     if (revoked > 0) {
       yield* Effect.logWarning(`Bridger: registry ${name}: removing ${id} interrupted ${revoked} that used it${stuck > 0 ? `, of which ${stuck} still run` : ""}`)
@@ -170,20 +186,21 @@ export function make<A>({ contract, drainTimeout = "30 seconds", name = "registr
     const only = ({ entries, revision }: RegistryView<A>): RegistryView<A> => ({ revision, entries: entries.filter(isIn) })
     return {
       get: (id) => Effect.sync(() => Option.map(Option.fromUndefinedOr(found(id)), ({ entry }) => entry.value)),
-      view: Effect.sync(() => only(views.get())),
+      view: Effect.sync(() => only(upToDate())),
       changes: Stream.map(views.changes, only),
       use: <B, E, R>(id: string, run: (value: A) => Effect.Effect<B, E, R>, { timeout }: UseOptions = {}) => leasing((): Leasing<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ContributionUnavailable> => {
         const contribution = found(id)
         if (!contribution) return Effect.fail(new ContributionUnavailable({ id }))
-        return { on: new Map([[contribution, { of: contributionOf(id) }]]), use: (leased) => runWithin(leased, Effect.suspend(() => run(contribution.entry.value)), { timeout, first: contributionOf(id) }) }
+        const on = holding([contribution])
+        return { on, use: (runLeased) => runWithin(runLeased, on, Effect.suspend(() => run(contribution.entry.value)), { timeout, first: contributionOf(id) }) }
       }),
       useAll: (run, { timeout } = {}) => leasing(() => {
-        const view = only(views.get())
-        return { on: new Map(allThere().filter(({ entry }) => isIn(entry)).map((x) => [x, { of: contributionOf(x.entry.id) }])), use: (leased) => runWithin(leased, Effect.suspend(() => run(view)), { timeout }) }
+        const view = only(upToDate()), on = holding(allThere().filter(({ entry }) => isIn(entry)))
+        return { on, use: (runLeased) => runWithin(runLeased, on, Effect.suspend(() => run(view)), { timeout }) }
       }),
       acquire: (id) => leased(() => {
         const contribution = found(id)
-        return contribution ? { on: new Map([[contribution, { of: contributionOf(id) }]]), value: contribution.entry.value } : Effect.fail(new ContributionUnavailable({ id }))
+        return contribution ? { on: holding([contribution]), value: contribution.entry.value } : Effect.fail(new ContributionUnavailable({ id }))
       })
     }
   }
@@ -205,11 +222,11 @@ export function make<A>({ contract, drainTimeout = "30 seconds", name = "registr
       if (incompatible) return yield* Effect.fail(incompatible)
       const what = contract && claim !== undefined && claimed(contract.descriptor, claim)
       if (contributions.has(id)) return yield* Effect.fail(new DuplicateContribution({ id }))
-      const contribution: Contribution<A> = { entry: { id, priority, value, ...(owner && { owner }), ...(what && { version: what.version, methods: what.methods }) }, state: "there", leases: new Set() }
-      const listed = { registry: name, id }
+      const contribution: Contribution<A> = { entry: { id, priority, value, ...(owner && { owner }), ...(what && { version: what.version, methods: what.methods }) }, plugin, state: "listed", leases: new Set() }
+      const listed = { registry: name, id, refresh }
       contributions.set(id, contribution)
       plugin?.running.contributions.add(listed)
-      yield* show
+      yield* refresh
       yield* Effect.addFinalizer(() => Effect.andThen(withdraw(contribution), Effect.sync(() => { plugin?.running.contributions.delete(listed) })))
     })),
     revocations: notices.stream
