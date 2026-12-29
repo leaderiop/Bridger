@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)<br>0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)<br>0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)<br>0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)<br>0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)<br>0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)<br>0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)<br>0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -318,9 +318,9 @@ promises nothing about it beyond using it.
 interface Host {
   // — mutating operations —
   install<Raw>(plugin: Plugin.Configured<Raw>, options?: InstallOptions<NoInfer<Raw>>):
-    Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed | G>     // 03
+    Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | G>     // 03
   install(plugin: Plugin.Any | LazyPluginDefinition, options?: InstallOptions):
-    Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed | G>     // 01, 27
+    Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | G>     // 01, 27
   remove(ref: PluginRef, options?: RemoveOptions):
     Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>   // 06
   replace<Raw>(plugin: Plugin.Configured<Raw>, options?: ReplaceOptions<NoInfer<Raw>>):
@@ -347,7 +347,7 @@ interface Host {
       | ApplyRolledBack | PartialApply | HostClosed>                                             // 18, 32; gate refusals are per entry;
                                                                                                  // the last two only with atomic: true (BEH-BR-324)
   defineRealm(id: string, options: RealmOptions, operation?: OperationOptions):
-    Effect.Effect<void, InvalidRealm | DuplicateRealm | HostClosed | G>                          // 17
+    Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed | G>                   // 17
   retireRealm(id: string, operation?: OperationOptions):
     Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | G>                              // 33
   shutdown(options?: OperationOptions & { readonly timeout?: Duration.Input }):
@@ -357,6 +357,7 @@ interface Host {
     Effect.Effect<void, HostClosed | G>                                                          // 23
 
   // — observation and diagnostics (not mutating) —
+  realm(id: string): Effect.Effect<RealmHandle, UnknownRealm>                                    // 17, BEH-BR-147
   readonly snapshot: Effect.Effect<HostSnapshot>                                                 // 04
   readonly changes: Stream.Stream<HostSnapshot>                                                  // 04
   readonly events: Stream.Stream<HostEvent>                                                      // 13
@@ -376,18 +377,25 @@ interface Host {
 
   // — leases (not mutating) —
   use<Service, A, E, R>(key: Context.Key<any, Service>, run: (service: Service) => Effect.Effect<A, E, R>,
-    options?: { readonly timeout?: Duration.Input; readonly realm?: string }):
-    Effect.Effect<A, E | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout
+    options?: { readonly timeout?: Duration.Input }):
+    Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
       | ResolutionRefused, R>                                                                    // 09, 29
   useAll<Ks extends Readonly<Record<string, Context.Key<any, any>>>, A, E, R>(keys: Ks,
     run: (services: ServicesOf<Ks>) => Effect.Effect<A, E, R>,
-    options?: { readonly timeout?: Duration.Input; readonly realm?: string }):
-    Effect.Effect<A, E | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout
+    options?: { readonly timeout?: Duration.Input }):
+    Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
       | ResolutionRefused, R>                                                                    // 09, 29
-  lease<Ks extends Readonly<Record<string, Context.Key<any, any>>>>(keys: Ks,
-    options?: { readonly realm?: string }):
-    Effect.Effect<ServicesOf<Ks>, ServiceUnavailable | UnknownRealm | ResolutionRefused,
+  lease<Ks extends Readonly<Record<string, Context.Key<any, any>>>>(keys: Ks):
+    Effect.Effect<ServicesOf<Ks>, ServiceUnavailable | ResolutionRefused,
       Scope.Scope>                                                                               // 09, 29
+}
+
+// One realm of the host (17, BEH-BR-147). Its members are those of Host with the same names, for the plugins and
+// services of that realm: `ref` is the plugin's id, a string; `install` fails with the whole InstallError, and
+// `use`, `useAll` and `lease` also with UnknownRealm.
+interface RealmHandle extends Pick<Host, "install" | "remove" | "replace" | "reconfigure" | "restart" | "disable"
+    | "enable" | "retry" | "abort" | "retryCleanup" | "use" | "useAll" | "lease" | "inspect"> {
+  readonly id: string
 }
 
 // The one name of a plugin (17, BEH-BR-147). A Schema.
@@ -403,7 +411,6 @@ interface RemoveOptions extends OperationOptions {
 }
 
 interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
-  readonly realm?: string                       // realm of the plugin being replaced (default "default")
   readonly config?: Raw                         // the override from now on; absent: none (07, BEH-BR-054)
   readonly cold?: boolean                       // skip a handoff (34, BEH-BR-353); default false
 }
@@ -433,9 +440,10 @@ REQUIREMENT: This behaviour MUST be the single source of every `Host`
 ```
 
 ```
-REQUIREMENT: Every operation that names a plugin MUST take a `PluginRef`. A
-             bare string MUST mean the plugin of that ID in the "default"
-             realm. Two plugins with the same ID in different realms MUST be
+REQUIREMENT: Every operation of `Host` that names a plugin MUST take a
+             `PluginRef`. A bare string MUST mean the plugin of that ID in
+             the "default" realm, and on a `RealmHandle` the one in its
+             realm (CCR-BR-086). Two plugins with the same ID in different realms MUST be
              distinct plugins for every operation, and for every check that
              names plugins, `WouldDeadlock` included (09 — Leases,
              BEH-BR-088; CCR-BR-036).
@@ -487,7 +495,7 @@ a silent success:
 4. `reconfigure` adds `DrainTimeout` and `WouldDeadlock`, as
    [11 — Configuration](./11-configuration.md) also settles.
 5. `awaitIdle` and `inspect` add `HostClosed`; `use`, `useAll` and `lease`
-   add `UnknownRealm` for an undefined `realm`; `retry`, `enable`,
+   of a `RealmHandle` add `UnknownRealm` for a realm that is gone; `retry`, `enable`,
    `reconfigure` and `defineRealm` gain an `OperationOptions` parameter and
    `reconcile`'s options become `ReconcileOptions & OperationOptions`, with
    the union fixed by [18 — Reconciliation and

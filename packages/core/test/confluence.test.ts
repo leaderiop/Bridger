@@ -30,7 +30,7 @@ it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states 
   yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
-    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? host.install(defs[at], { realm }) : host[op]({ id: at, realm }))
+    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realm(realm)).install(defs[at]) : host[op]({ id: at, realm }))
     if (Exit.isSuccess(exit)) switch (op) {
       case "install": case "enable": enabled.set(name, { at, realm, on: true }); break
       case "disable": enabled.set(name, { at, realm, on: false }); break

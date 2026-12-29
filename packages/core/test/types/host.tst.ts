@@ -1,10 +1,11 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
+declare const realm: RealmHandle
 declare const row: { readonly id: string; readonly plugin: Plugin.Any }
 
 test("the host's key names its type, and what `make` and the key yield", () => {
@@ -54,7 +55,7 @@ test("a callback gets the services under the names of their keys, and keeps its 
     return Effect.andThen(Log, Effect.fail("mine" as const))
   }))
   expect(call.a).type.toBe<never>()
-  expect(call.e).type.toBe<"mine" | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout>()
+  expect(call.e).type.toBe<"mine" | ServiceUnavailable | LeaseRevoked | LeaseTimeout>()
   expect(call.r).type.toBe<Log>()
   expect(host.useAll).type.not.toBeCallableWith({ db: 1 }, () => Effect.void)
   expect(effectOf(host.use(Db, (db) => Effect.succeed(db.query()))).a).type.toBe<number>()
@@ -63,10 +64,27 @@ test("a callback gets the services under the names of their keys, and keeps its 
 test("a scoped lease needs a scope and cannot time out; a removal says all that can stop it", () => {
   const lease = effectOf(host.lease({ log: Log, db: Db }))
   expect(lease.a).type.toBe<{ readonly log: string; readonly db: { readonly query: () => number } }>()
-  expect(lease.e).type.toBe<ServiceUnavailable | UnknownRealm>()
+  expect(lease.e).type.toBe<ServiceUnavailable>()
   expect(lease.r).type.toBe<Scope.Scope>()
   expect(effectOf(host.remove("a")).e).type.toBe<Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
   expect(host.remove).type.not.toBeCallableWith(handle)
+})
+
+test("a realm takes the ids of its own plugins, and its calls may find that it is gone; the host's own realm is always there", () => {
+  const defined = effectOf(host.defineRealm("tenant", { isolate: [Db] })), found = effectOf(host.realm("tenant"))
+  expect(defined.a).type.toBe<RealmHandle>()
+  expect(found.a).type.toBe<RealmHandle>()
+  expect(found.e).type.toBe<UnknownRealm>()
+  expect(realm.remove).type.toBeCallableWith("a")
+  expect(realm.remove).type.not.toBeCallableWith({ id: "a", realm: "default" })
+  expect(effectOf(realm.lease({ log: Log })).e).type.toBe<ServiceUnavailable | UnknownRealm>()
+  expect(effectOf(realm.install(Plugin.group("suite", []))).e).type.toBe<InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>()
+  expect(effectOf(host.install(Plugin.group("suite", []))).e).type.toBe<Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | Refusal>()
+  // One way to name a realm: the thing that was given for it.
+  expect(host.use).type.not.toBeCallableWith(Log, Effect.succeed, { realm: "tenant" })
+  expect(host.lease).type.not.toBeCallableWith({ log: Log }, { realm: "tenant" })
+  expect(host.install).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
+  expect(host.replace).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
 })
 
 test("an operation fails only with what its row of the legality tables allows", () => {

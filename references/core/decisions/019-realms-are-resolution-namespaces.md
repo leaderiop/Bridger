@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-019                                              |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.6 (2026-12-29): amendment: a realm refuses by default what it does not isolate (CCR-BR-085)<br>0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.7 (2026-12-29): amendment: `RealmHandle` replaces the `realm` options (CCR-BR-086)<br>0.6 (2026-12-29): amendment: a realm refuses by default what it does not isolate (CCR-BR-085)<br>0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -28,7 +28,7 @@ The same mechanism invites a dangerous reading. A word like "realm" or "isolate"
 - `defineRealm(id, { isolate, interceptors })` creates a realm; `DuplicateRealm` if it exists. The `"default"` realm always exists. Installing into an undefined realm fails with `UnknownRealm`. Realms live as long as the host unless retired while empty ([ADR-BR-048](../decisions/048-realm-families-and-retirement.md)); their plugins are removed individually.
 - **Resolution rule.** A plugin installed in realm *R* resolves each required or optional key as follows: if the key is in *R*'s `isolate` list, only providers installed in *R* count; otherwise providers in the default realm count. Isolated keys never leak out of *R*. Base services belong to the default realm: a realm that isolates a key the base also provides gets its own provider slot for it, which a plugin installed in the realm may fill, and the base service is invisible there. The host-owned keys `Bridger.Host` and `Bridger.Events` cannot be isolated (`InvalidRealm`), so that every realm resolves the one host and the one bus.
 - **Per-realm uniqueness.** Plugin IDs are unique per realm, and so are provider slots for isolated keys; dependency-cycle and `DuplicateProvider` checks run per resolution scope. The same definition can therefore be installed in two realms that isolate its provided keys.
-- **Addressing.** Plugin-addressed operations take a `PluginRef` (`string` for the default realm, or `{ id, realm }`); `use`, `useAll` and `lease` take a `realm` option. Snapshots record each plugin's `realm`; `HostSnapshot.realms` lists each realm's isolated keys and available service IDs.
+- **Addressing.** Plugin-addressed operations take a `PluginRef` (`string` for the default realm, or `{ id, realm }`); `use`, `useAll` and `lease` take a `realm` option (replaced by `RealmHandle`, amendment of CCR-BR-086 below). Snapshots record each plugin's `realm`; `HostSnapshot.realms` lists each realm's isolated keys and available service IDs.
 - **Interception.** An `Interception<S>` (`Interception.make({ key, wrap(service, consumer) })`), set by `InstallOptions.intercept`, by the realm, or inherited from a parent plugin, makes the consumer receive `wrap(service, { pluginId, realm })` when its provider is captured. It is applied once per activation and cannot see other consumers. Leases stay on the provider, not on the wrapper.
 - **Not a security boundary.** A realm changes resolution only. It does not isolate memory, globals, modules or base services, and it is not an access-control mechanism; an interception wrapper that leaks the underlying object is the author's responsibility. Process or browser sandboxing of untrusted code is a core exclusion ([ADR-BR-027](../decisions/027-core-exclusions.md)).
 - **Publication of non-isolated keys (settled).** SPEC.md does not state where a non-isolated key provided by a plugin installed in a non-default realm is published. Read together with "a definition that must run twice is installed into two realms that isolate its keys" (API decisions row 4), the consistent reading is adopted: a key that is not isolated in realm *R*, provided by a plugin installed in *R*, is published in the default realm's provider slot, and is subject to `DuplicateProvider` there. [17 — Realms and interception](../behaviors/17-realms-and-interception.md) specifies it.
@@ -66,6 +66,12 @@ The same mechanism invites a dangerous reading. A word like "realm" or "isolate"
 **Amendments (2026-12-29, CCR-BR-085)**:
 
 - `provideNonIsolated` is `"refuse"` unless the realm says `"allow"`: a plugin that provides a key its realm does not isolate cannot be installed there. A key forgotten in `isolate` used to be published to every realm without a word. The publication rule above holds for a realm that says `"allow"`, and for the default realm ([17 — Realms and interception](../behaviors/17-realms-and-interception.md), BEH-BR-146).
+
+**Amendments (2026-12-29, CCR-BR-086)**:
+
+- **Addressing.** A realm is something one calls, not something each call names: `defineRealm` and `Host.realm(id)` give a `RealmHandle` with the operations on plugins and the leases, and `install`, `replace`, `use`, `useAll` and `lease` lose their `realm` option. A forgotten option acted on the default realm without a word. Whether an application has tenants is its own choice, so both kinds are served: one realm is `host.use(…)` as before, and code for one tenant is given that tenant's handle. The operations of `Host` stay those of the default realm.
+- Rejected: **no implied default**, `host.default.use(…)`. Nothing could then be meant for a tenant and reach the default realm, but every application without tenants would name a realm at each call for a mistake that it cannot make. Rejected too: **refusing at run time** a call without a realm once others are defined; defining a realm would break calls elsewhere that were right.
+- What remains: code that holds the host can still call it where it meant a tenant, and an entry of a `reconcile` without `realm` means "default". An application with tenants hands out handles, not the host, and keeps what belongs to a tenant out of the default realm.
 
 ## References
 

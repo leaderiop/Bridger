@@ -48,13 +48,11 @@ const scopedLeasesOf = (fiber: Fiber.Fiber<unknown, unknown>) => {
 export interface UseOptions {
   /** From the moment the lease is granted. On expiry the callback is interrupted, and its finalizers run, before the call fails. An earlier `Annotation.Deadline` of the caller counts instead. */
   readonly timeout?: Duration.Input
-  /** The realm in which the services are looked up. Default: "default". */
-  readonly realm?: string
 }
 
 /** For whoever asks from one realm. */
 export interface Leases {
-  readonly useAll: <A, E, R>(keys: Plugin.Keys, run: (get: Get) => Effect.Effect<A, E, R>, options?: Pick<UseOptions, "timeout">) =>
+  readonly useAll: <A, E, R>(keys: Plugin.Keys, run: (get: Get) => Effect.Effect<A, E, R>, options?: UseOptions) =>
     Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
   readonly lease: (keys: Plugin.Keys) => Effect.Effect<Get, ServiceUnavailable, Scope.Scope>
   /** Whether a lease on all of `keys` would be granted now. */
@@ -159,7 +157,7 @@ export const makeLeases = (
       return owner === undefined || owner === "base" ? [] : [Deferred.await(owner.leaving)]
     })]),
     // The callback runs in a child, so that the host can end it without interrupting its caller.
-    useAll: <A, E, R>(keys: Plugin.Keys, run: (get: Get) => Effect.Effect<A, E, R>, { timeout }: Pick<UseOptions, "timeout"> = {}) =>
+    useAll: <A, E, R>(keys: Plugin.Keys, run: (get: Get) => Effect.Effect<A, E, R>, { timeout }: UseOptions = {}) =>
       leasing((): Leasing<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ServiceUnavailable> => {
         const admitted = admit(keys)
         if (admitted instanceof ServiceUnavailable) return Effect.fail(admitted)

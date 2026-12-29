@@ -29,7 +29,7 @@ it("BEH-BR-151: an interception may be an object of a class", () => {
 
 it.effect("BEH-BR-151: those of the realm come first, then its own or, without any, those of the parent", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = []
-  yield* host.defineRealm("r", { isolate: [], interceptors: [tag("R1"), tag("R2")] })
+  const inR = yield* host.defineRealm("r", { isolate: [], interceptors: [tag("R1"), tag("R2")] })
   yield* host.defineRealm("s", { isolate: [], interceptors: [tag("S")] })
   yield* host.install(service("a", A, []))
   const parent = (id: string) => reader(id, log, (runtime) => Effect.gen(function* () {
@@ -39,16 +39,16 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
     // The realm of the parent does not follow a child into another.
     yield* runtime.install(reader("moved", log), { realm: "s" })
   }))
-  yield* host.install(parent("p"), { realm: "r", intercept: [tag("P1"), tag("other", B), tag("P2")] })
+  yield* inR.install(parent("p"), { intercept: [tag("P1"), tag("other", B), tag("P2")] })
   yield* host.install(reader("plain", log))
   yield* host.awaitIdle()
   expect(log.sort()).toEqual([
     "grand: P2(P1(R2(R1(a))))", "kid: P2(P1(R2(R1(a))))", "moved: P2(P1(S(a)))", "none: R2(R1(a))", "own: O(R2(R1(a)))", "p: P2(P1(R2(R1(a))))", "plain: a"
   ])
   // The application, and whoever asks the host, gets the service itself.
-  expect(yield* host.use(A, value, { realm: "r" })).toBe("a")
-  expect(yield* host.useAll({ A }, value, { realm: "r" })).toEqual({ A: "a" })
-  expect(yield* Effect.scoped(host.lease({ A }, { realm: "r" }))).toEqual({ A: "a" })
+  expect(yield* inR.use(A, value)).toBe("a")
+  expect(yield* inR.useAll({ A }, value)).toEqual({ A: "a" })
+  expect(yield* Effect.scoped(inR.lease({ A }))).toEqual({ A: "a" })
   const listed = (id: string, realm = "r") => Effect.map(host.inspect({ id, realm }), (seen) => {
     expect(Schema.decodeUnknownSync(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
     return seen.interceptions.map((x) => `${x.source} ${x.id} ${x.key}`)
@@ -66,10 +66,10 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   const own = [counted("own")], shared = [counted("realm")]
   const defining = host.defineRealm("r", { isolate: [], interceptors: shared })
   shared.push(tag("late"))
-  yield* defining
+  const inR = yield* defining
   yield* host.install(service("a", A, []))
   const checked = (id: string): Plugin.Any => ({ ...reader(id, log), health: { check: Effect.flatMap(A, (a) => Effect.sync(() => { log.push(`check: ${a}`) })), every: "10 seconds", timeout: "1 second", failureThreshold: 1 } })
-  const installing = host.install(checked("p"), { realm: "r", intercept: own })
+  const installing = inR.install(checked("p"), { intercept: own })
   own.push(tag("late"))
   yield* installing
   yield* host.awaitIdle()
@@ -80,7 +80,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   yield* host.restart({ id: "p", realm: "r" })
   yield* host.awaitIdle()
   expect(log.splice(0)).toEqual(["p: own2(realm1(a))"])
-  yield* host.replace(reader("p", log), { realm: "r" })
+  yield* inR.replace(reader("p", log))
   yield* host.awaitIdle()
   expect(log).toEqual(["p: own4(realm3(a))"])
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })

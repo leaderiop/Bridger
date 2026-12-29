@@ -27,7 +27,10 @@ export interface WhenAvailableOptions {
   readonly onFailure?: "fail-plugin" | "restart" | "ignore"
 }
 /** A mount is part of the parent's own start, so it names nobody. */
-export type MountOptions<Raw = unknown> = Omit<InstallOptions<Raw>, "context">
+export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context"> {
+  /** The realm to install it into, which `Host.defineRealm` has defined. Default: that of the parent. */
+  readonly realm?: string
+}
 /** The host's services for one activation; the members of behaviour 28 arrive with it. */
 export interface RuntimeShape {
   /**

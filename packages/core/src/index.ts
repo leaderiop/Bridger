@@ -10,7 +10,7 @@ export { Event, type AroundOptions, type EventArgs, type EventBus, type EventKey
 export { Desired, type DesiredChange, type DesiredPatch, type DesiredPlugin } from "./Desired.js"
 export { HostEvent } from "./Events.js"
 export type { ChildHandle, InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
-export type { Host, ReplaceOptions, ShutdownOptions } from "./Host.js"
+export type { Host, RealmHandle, RealmOperations, ReplaceOptions, ShutdownOptions } from "./Host.js"
 export { IdGenerator } from "./IdGenerator.js"
 export { CurrentTransition } from "./CodeContext.js"
 export type { ConfigSource } from "./Lifecycle.js"
