@@ -36,8 +36,8 @@ test("a local contract lists every member", () => {
 })
 test("a reference stands for its key", () => {
   expect<Plugin.IdentifiersOf<[typeof store, ReturnType<typeof store.range>]>>().type.toBe<Store>()
-  expect(Plugin.define).type.toBeCallableWith({ id: "a", requires: [store.range("^1")], provides: [], build: Layer.effectDiscard(Store) })
-  expect(Plugin.define).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(store) })
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [store.range("^1")], provides: [], build: Layer.effectDiscard(Store) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(store) })
 })
 test("a registry with a contract holds its service, and proposals are typed by it", () => {
   expect(ContributionRegistry.make({ contract: store })).type.toBe<ReturnType<typeof ContributionRegistry.make<Store, Shape>>>()

@@ -18,7 +18,7 @@ it.effect("a fake dependency", () => Effect.gen(function* () {
 
 it.effect("a fake dependency that is itself a plugin, which leaves and comes back", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const db = Plugin.define({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, inserting) })
+  const db = Plugin.fromLayer({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, inserting) })
   yield* host.install(invoices)
   yield* host.install(db)
   yield* host.awaitIdle()
@@ -46,7 +46,7 @@ it.effect("a gate that wants a reason, and the trail of both answers", () => Eff
 it.effect("a build that fails once", () => Effect.gen(function* () {
   let isBroken = true
   const host = yield* Bridger.make({ base })
-  yield* host.install(Plugin.define({ ...invoices, build: Layer.unwrap(Effect.suspend(() => isBroken ? Effect.fail(new Error("broken")) : Effect.succeed(invoices.build))) }))
+  yield* host.install(Plugin.fromLayer({ ...invoices, build: Layer.unwrap(Effect.suspend(() => isBroken ? Effect.fail(new Error("broken")) : Effect.succeed(invoices.build))) }))
   yield* host.awaitIdle()
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "invoices", state: "failed", failure: { message: "broken" } }])
   isBroken = false

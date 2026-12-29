@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-OVW                                               |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.9 (2026-12-27): BEH-CM-065 (CCR-CM-014)<br>0.8 (2026-12-27): `RequestMessage` (CCR-CM-013)<br>0.7 (2026-12-27): `RequestOutbox` and `RequestAuthority` (CCR-CM-012)<br>0.6 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — dispatch option `services` (the caller services of one dispatch); layer option `receiptContext` withdrawn (CCR-CM-011)<br>0.5 (2026-11-09): API surface: `CommandAdmission` and option `admissions` (C-10); options `receiptPartition`, `receiptContext`; port calls take `services` (M-04); command spec field `retryable` (CCR-CM-004)<br>0.4 (2026-11-08): Batch wording no longer claims all-or-nothing effects; reads exempt from the taint floor by declaration; API surface: `CommandReceipts.void`, `CommandTaskStore`, options `receiptGrace`, `taintFloor`, `tasks.store`, `TaskStoreUnavailable` (round-2 agent review A-05, A-08, A-15) (CCR-CM-003)<br>0.3 (2026-11-08): API surface: idempotency key and receipts, handler and batch wrappers, breaker, hook options and `attach`, batches, tasks, typed metadata, envelope, new errors; `DispatchCorrelation` withdrawn for core `CurrentCorrelation` (CCR-CM-003, round 2: recheck items 1–5, 7, 8, 10)<br>0.2 (2026-11-08): API surface: catalog options, gate wrappers, taint floor, `GenerationView`, `ApprovalMismatch`, supplied JSON Schema (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.10 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.9 (2026-12-27): BEH-CM-065 (CCR-CM-014)<br>0.8 (2026-12-27): `RequestMessage` (CCR-CM-013)<br>0.7 (2026-12-27): `RequestOutbox` and `RequestAuthority` (CCR-CM-012)<br>0.6 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — dispatch option `services` (the caller services of one dispatch); layer option `receiptContext` withdrawn (CCR-CM-011)<br>0.5 (2026-11-09): API surface: `CommandAdmission` and option `admissions` (C-10); options `receiptPartition`, `receiptContext`; port calls take `services` (M-04); command spec field `retryable` (CCR-CM-004)<br>0.4 (2026-11-08): Batch wording no longer claims all-or-nothing effects; reads exempt from the taint floor by declaration; API surface: `CommandReceipts.void`, `CommandTaskStore`, options `receiptGrace`, `taintFloor`, `tasks.store`, `TaskStoreUnavailable` (round-2 agent review A-05, A-08, A-15) (CCR-CM-003)<br>0.3 (2026-11-08): API surface: idempotency key and receipts, handler and batch wrappers, breaker, hook options and `attach`, batches, tasks, typed metadata, envelope, new errors; `DispatchCorrelation` withdrawn for core `CurrentCorrelation` (CCR-CM-003, round 2: recheck items 1–5, 7, 8, 10)<br>0.2 (2026-11-08): API surface: catalog options, gate wrappers, taint floor, `GenerationView`, `ApprovalMismatch`, supplied JSON Schema (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -124,7 +124,7 @@ const RenameItem = Command.make("catalog.rename-item", {
 })
 
 // 2. A plugin contributes the handler for its activation's lifetime.
-const CatalogPlugin = Plugin.define({
+const CatalogPlugin = Plugin.fromLayer({
   id: "catalog",
   requires: [CommandCatalog, ItemStore],
   provides: [],

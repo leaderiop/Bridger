@@ -41,7 +41,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     yield* background(`${from} background`, Effect.andThen(Effect.addFinalizer(() => look(`background, from ${from}: finalizer`)), Effect.andThen(look(`background, from ${from}`), Effect.never)))
     yield* whenAvailable({ b }, () => look(`whenAvailable, from ${from}`))
   })
-  const p = Plugin.define({
+  const p = Plugin.fromLayer({
     id: "p", requires: [A, Bridger.Events], optional: [B], provides: [Starter], config: Schema.String, health: { check: look("health check"), every: "1 second", timeout: "1 second", failureThreshold: 1 },
     build: Layer.effect(Starter, Effect.gen(function* () {
       yield* look("build")

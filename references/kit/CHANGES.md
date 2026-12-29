@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)
 - 0.10 (2026-11-11): Register row CCR-KT-008 (round 5 findings of the specification audit of 2026-11-11: H9, PL18, PL19, PL20, PL21); `Plugin.Any` described as core's (PL18) (CCR-KT-008)
 - 0.9 (2026-11-10): Register row CCR-KT-007 (round 4 findings of the specification audit of 2026-11-10: L3, A1, CL2, PL3, PL13; catalog aligned) (CCR-KT-007)
 - 0.8 (2026-11-10): Register row CCR-KT-006 (audit round 3: catalog rows aligned with the round's fixes; guides) (CCR-KT-006)
@@ -38,6 +39,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/04-cli.md`
 
+- 0.9 (2026-11-11): BEH-KT-026: `dev --plan` calls `Host.plan` with the options it passes to `reconcile`, `cold` included (PL14) (SPEC-AUDIT-08) (CCR-KT-011)
 - 0.8 (2026-11-11): BEH-KT-026: `dev --cold` passes `cold: true` on the reload's `reconcile` (core `ReconcileOptions.cold`, applied to every replace it issues) and on any `replace` it issues directly (`ReplaceOptions.cold`) (H9) (SPEC-AUDIT-05) (CCR-KT-008)
 - 0.7 (2026-11-10): Synopsis: `verify-chain` takes `--keyed <module>` and `--expect-keyed [<seriesId>]` (06, BEH-KT-047) (A1) (SPEC-AUDIT-04) (CCR-KT-007)
 - 0.6 (2026-11-09): BEH-KT-029: `pack` writes the entry in `extensions["@bridger/loader"].entry` and refuses a partner manifest without the guest shape (M-03, F-06); BEH-KT-032: `countersign --statement first-party` signs the loader's "first-party" statement (F-06) (CCR-KT-004)
@@ -58,6 +60,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.32 (2026-11-22): `AppendRefused` and `VersionConflict` rows (improvement report 06, S38-S41)
 - 0.31 (2026-11-22): `KeyVersionLimit` row (improvement report 06, S23)
 - 0.30 (2026-11-22): `ShredRefused` row (improvement report 06, S13)
 - 0.29 (2026-11-22): `EvaluationFailed` row names the unresolved import (improvement report 06, R7)

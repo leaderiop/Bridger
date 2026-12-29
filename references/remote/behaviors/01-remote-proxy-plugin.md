@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-BEH-01                                            |
-> | Revision       | 0.10                                                          |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.9 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — BEH-RM-001: `RemoteOptions.accepts` narrows the range `"^" + contract.version` (core BEH-BR-232) (C9) (CCR-RM-007)<br>0.8 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03, M15) — BEH-RM-004: `WireExit.Refused` names its one exception, a callback-result tagged "CallLogUnavailable" whose host service ran (CCR-RM-006)<br>0.7 (2026-11-09): Specification audit of 2026-11-09 (F-07, U-11, M-02): `RemoteOptions.disclose` and `LinkStatus.disclosed`; `RemoteOptions.manifest` carried unchanged and required to agree with the link; every mount failure of the session child (`ChildNotAllowed` included) ends the session, is not retried and is reported; a link needs `allowChildren`; BEH-RM-007 added: a local contract is refused by `Remote.define` (link build), `Remote.serve`, `Guest.serve` and callback grants with `LocalContractRefused` or `CallbackDenied` "local-contract" (core CCR-BR-033) (CCR-RM-004)<br>0.6 (2026-11-08): Round-2 agent review (R4 F20, F23) — `hello.wire` lists the versions an end speaks and `welcome.wire` names the agreed one; `WireExit.InProgress` for a duplicate copy of a running call (CCR-RM-003)<br>0.5 (2026-11-08): BEH-RM-002 the session child provides the contract itself instead of `contract.key`, which core now defines as the `ServiceId` string (core BEH-BR-225, CCR-BR-028) (CCR-RM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-01) |
+> | Change History | 0.11 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.10 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.9 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — BEH-RM-001: `RemoteOptions.accepts` narrows the range `"^" + contract.version` (core BEH-BR-232) (C9) (CCR-RM-007)<br>0.8 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03, M15) — BEH-RM-004: `WireExit.Refused` names its one exception, a callback-result tagged "CallLogUnavailable" whose host service ran (CCR-RM-006)<br>0.7 (2026-11-09): Specification audit of 2026-11-09 (F-07, U-11, M-02): `RemoteOptions.disclose` and `LinkStatus.disclosed`; `RemoteOptions.manifest` carried unchanged and required to agree with the link; every mount failure of the session child (`ChildNotAllowed` included) ends the session, is not retried and is reported; a link needs `allowChildren`; BEH-RM-007 added: a local contract is refused by `Remote.define` (link build), `Remote.serve`, `Guest.serve` and callback grants with `LocalContractRefused` or `CallbackDenied` "local-contract" (core CCR-BR-033) (CCR-RM-004)<br>0.6 (2026-11-08): Round-2 agent review (R4 F20, F23) — `hello.wire` lists the versions an end speaks and `welcome.wire` names the agreed one; `WireExit.InProgress` for a duplicate copy of a running call (CCR-RM-003)<br>0.5 (2026-11-08): BEH-RM-002 the session child provides the contract itself instead of `contract.key`, which core now defines as the `ServiceId` string (core BEH-BR-225, CCR-BR-028) (CCR-RM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-01) |
 
 ---
 
@@ -73,7 +73,7 @@ type DisclosedClaim = "actor" | "onBehalfOf" | "org" | "correlationId"
 
 ```
 REQUIREMENT: `Remote.define` MUST return a `PluginDefinition` produced by the
-             core's `Plugin.define`, with `id` equal to `options.id`,
+             core's `Plugin.fromLayer`, with `id` equal to `options.id`,
              `requires` equal to `options.requires` (default empty), and
              `provides` empty. It MUST NOT return a wrapper, subclass or
              host extension.
@@ -138,7 +138,7 @@ mounts and unmounts lets a partition use the dependency-loss path instead
 ```ts
 // illustrative — not type-checked
 // mounted by the link with Plugin.Runtime.install, once per established session
-const sessionChild = Plugin.define({
+const sessionChild = Plugin.fromLayer({
   id: "session",                            // core prefixes it: `${linkId}/session` (BEH-BR-122)
   requires: [],
   provides: [contract],                     // the contract itself: a provision of its version, all methods (core BEH-BR-227)

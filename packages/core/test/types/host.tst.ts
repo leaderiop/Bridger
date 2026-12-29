@@ -159,7 +159,7 @@ test("an interception is made for its key: it takes and gives that service, and 
 })
 
 test("a configuration has the encoded form of the plugin's own schema; where only `Any` is known, it can be anything", () => {
-  const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.NumberFromString, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
+  const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.NumberFromString, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
   const plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
   expect(host.install).type.toBeCallableWith(tuned, { config: { port: "1" } })
   expect(host.install).type.toBeCallableWith(tuned)
@@ -174,8 +174,8 @@ test("a configuration has the encoded form of the plugin's own schema; where onl
 })
 
 test("each entry of a list has the configuration of its own plugin; one that is held apart from it can have any", () => {
-  const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
-  const text = Plugin.define({ id: "text", requires: [], provides: [], config: Schema.String, build: Layer.empty }), plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
+  const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
+  const text = Plugin.fromLayer({ id: "text", requires: [], provides: [], config: Schema.String, build: Layer.empty }), plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
   expect(host.reconcile).type.toBeCallableWith([{ plugin: tuned, config: { port: 1 } }, { plugin: text, config: "x" }, { plugin: plain, disabled: true }, { plugin: tuned }, { plugin: loaded, config: 1 }])
   // The entry before it does not make up for it.
   expect(host.reconcile).type.not.toBeCallableWith([{ plugin: text, config: "x" }, { plugin: tuned, config: { port: "1" } }])
@@ -189,7 +189,7 @@ test("each entry of a list has the configuration of its own plugin; one that is 
 })
 
 test("a replace says what the new version gets, as the old one's own configuration goes with it; one without a schema gets none", () => {
-  const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.optionalKey(Schema.Number) }), build: Layer.empty })
+  const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.optionalKey(Schema.Number) }), build: Layer.empty })
   const plain = Plugin.group("suite", []), loaded: Plugin.Any = plain
   for (const { replace } of [host, realm]) {
     expect(replace).type.not.toBeCallableWith(tuned)

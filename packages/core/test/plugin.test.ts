@@ -17,7 +17,7 @@ const reasonOf = (change: object) => problemOf(loaded({ ...valid, ...change })) 
 it("BEH-BR-001: define returns the same object and builds nothing", () => {
   let builds = 0
   const definition = { id: "p", requires: [], provides: [A], build: Layer.effect(A, Effect.sync(() => ++builds)) } as const
-  expect(Plugin.define(definition)).toBe(definition)
+  expect(Plugin.fromLayer(definition)).toBe(definition)
   expect(Reflect.ownKeys(definition)).toEqual(["id", "requires", "provides", "build"])
   expect(builds).toBe(0)
 })
@@ -25,13 +25,6 @@ it("BEH-BR-001: define returns the same object and builds nothing", () => {
 it("BEH-BR-010: the per-activation services have their exact identifiers", () => {
   expect([Plugin.Runtime.key, Plugin.Config().key]).toEqual(["@bridger/core/Plugin.Runtime", "@bridger/core/Plugin.Config"])
 })
-
-it.effect("BEH-BR-004: fromEffect is an ordinary layer that releases with its scope", () => Effect.gen(function* () {
-  let released = false
-  const build = Plugin.fromEffect(Effect.as(Effect.addFinalizer(() => Effect.sync(() => { released = true })), Context.make(A, 1)))
-  expect(yield* Effect.scoped(Effect.map(Layer.build(build), (c) => [Context.get(c, A), released]))).toEqual([1, false])
-  expect(released).toBe(true)
-}))
 
 it.each<[string, object]>([
   ["the minimal definition", {}],

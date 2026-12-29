@@ -86,7 +86,7 @@ it.effect("BEH-BR-106: the report is about the close alone, and waiting for a bu
   yield* pass("6 seconds")
   yield* Deferred.succeed(gate, undefined)
   for (const fiber of before) yield* Fiber.join(fiber)
-  yield* host.install(Plugin.define({ id: "b", requires: [A], provides: [], build: Layer.effectDiscard(Deferred.await(built)) }))
+  yield* host.install(Plugin.fromLayer({ id: "b", requires: [A], provides: [], build: Layer.effectDiscard(Deferred.await(built)) }))
   yield* settle
   const closing = yield* Effect.forkChild(host.shutdown({ timeout: "1 second" }))
   yield* settle
@@ -97,7 +97,7 @@ it.effect("BEH-BR-106: the report is about the close alone, and waiting for a bu
 
 it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke, and with it the limit", () => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const { host } = yield* installed([Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "a" })) })], { drainTimeout: "5 seconds" })
+  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "a" })) })], { drainTimeout: "5 seconds" })
   const using = yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
   yield* runtime.reportFailure(Cause.fail("lost"))
@@ -112,7 +112,7 @@ it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke
 
 it.effect("BEH-BR-105, 106: a build that runs is left to end; only one that succeeded counts as stopped", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void>(), { host } = yield* closable()
-  const slow = (name: string, end: Effect.Effect<void, string>) => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Deferred.await(gate), end)) })
+  const slow = (name: string, end: Effect.Effect<void, string>) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Deferred.await(gate), end)) })
   yield* host.install(slow("good", Effect.void))
   yield* host.install(slow("bad", Effect.fail("no")))
   yield* settle
@@ -160,7 +160,7 @@ it.effect("BEH-BR-105: a build and a finalizer cannot shut down the host that wa
   const refused: Array<unknown> = [], attempt = Effect.suspend(() => Effect.flatMap(Effect.flip(host.shutdown()), (e) => Effect.sync(() => { refused.push(e) })))
   const { host: made } = yield* closable()
   host = made
-  yield* host.install(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.andThen(Effect.orDie(attempt), Effect.addFinalizer(() => Effect.orDie(attempt))), "a")) }))
+  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.andThen(Effect.orDie(attempt), Effect.addFinalizer(() => Effect.orDie(attempt))), "a")) }))
   yield* host.awaitIdle()
   expect(refused).toMatchObject([{ _tag: "WouldDeadlock", ...id("a") }])
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })

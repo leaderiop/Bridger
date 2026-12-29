@@ -5,27 +5,23 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-00                                                |
-> | Revision       | 0.30                                                        |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Companion Specification — Master Index                       |
-> | Change History | 0.30 (2026-12-29): `implementation: partial`: `packages/kit` exists (CCR-KT-027)<br>0.29 (2026-12-29): CCR-KT-027 registered; `definePlugin` is implemented (coupling answer to core CCR-BR-109 to CCR-BR-116) (CCR-BR-115)<br>0.28 (2026-12-29): CCR-KT-026 registered (CCR-KT-026)<br>0.27 (2026-12-29): CCR-KT-025 registered (CCR-KT-025)<br>0.26 (2026-12-29): CCR-KT-024 registered (CCR-KT-024)<br>0.25 (2026-12-29): CCR-KT-023 registered (CCR-KT-023)<br>0.24 (2026-12-29): CCR-KT-022 registered (CCR-KT-022)<br>0.23 (2026-12-29): CCR-KT-021 registered (coupling answer to core CCR-BR-088) (CCR-KT-021)<br>0.22 (2026-12-29): CCR-KT-020 registered (coupling answer to core CCR-BR-086) (CCR-KT-020)<br>0.21 (2026-12-29): CCR-KT-019 registered (CCR-KT-019)<br>0.20 (2026-12-29): CCR-KT-018 registered (CCR-KT-018)<br>0.19 (2026-12-29): CCR-KT-017 registered (CCR-KT-017)<br>0.18 (2026-12-29): CCR-KT-016 registered (CCR-KT-016)<br>0.17 (2026-12-28): CCR-KT-015 registered (Effect UI only, browser and native) (CCR-KT-015)<br>0.16 (2026-12-28): CCR-KT-014 registered (coupling answer to core CCR-BR-047) (CCR-KT-014)<br>0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)<br>0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)<br>0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-kt-00) |
+> | Change History | 0.31 (2026-12-29): CCR-KT-028 registered; `implementation: absent`: `packages/kit` is removed (CCR-KT-028)<br>0.30 (2026-12-29): `implementation: partial`: `packages/kit` exists (CCR-KT-027)<br>0.29 (2026-12-29): CCR-KT-027 registered; `definePlugin` is implemented (coupling answer to core CCR-BR-109 to CCR-BR-116) (CCR-BR-115)<br>0.28 (2026-12-29): CCR-KT-026 registered (CCR-KT-026)<br>0.27 (2026-12-29): CCR-KT-025 registered (CCR-KT-025)<br>0.26 (2026-12-29): CCR-KT-024 registered (CCR-KT-024)<br>0.25 (2026-12-29): CCR-KT-023 registered (CCR-KT-023)<br>0.24 (2026-12-29): CCR-KT-022 registered (CCR-KT-022)<br>0.23 (2026-12-29): CCR-KT-021 registered (coupling answer to core CCR-BR-088) (CCR-KT-021)<br>0.22 (2026-12-29): CCR-KT-020 registered (coupling answer to core CCR-BR-086) (CCR-KT-020)<br>0.21 (2026-12-29): CCR-KT-019 registered (CCR-KT-019)<br>0.20 (2026-12-29): CCR-KT-018 registered (CCR-KT-018)<br>0.19 (2026-12-29): CCR-KT-017 registered (CCR-KT-017)<br>0.18 (2026-12-29): CCR-KT-016 registered (CCR-KT-016)<br>0.17 (2026-12-28): CCR-KT-015 registered (Effect UI only, browser and native) (CCR-KT-015)<br>0.16 (2026-12-28): CCR-KT-014 registered (coupling answer to core CCR-BR-047) (CCR-KT-014)<br>0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)<br>0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-kt-00) |
 
 ---
 
-**implementation: partial**
+**implementation: absent**
 
 This is the specification of `@bridger/kit`, the developer-experience
 companion of `@bridger/core`. It gives the people who adopt Bridger a shorter
 path than the raw core API:
 
-- a `definePlugin` facade that writes the `Layer` for the author, checks the
-  declared keys against what the code uses with readable type errors, and
-  removes the casts that the prototype's tests needed
-  ([appendix A](./appendices/a-cast-inventory.md));
 - `PluginTest.mount` and `it.plugin`, a test harness on top of core's
   `TestHost`;
 - conformance kits (`Conformance.verify`) generated from versioned contracts;
@@ -44,10 +40,10 @@ Human-facing guides built on this specification live in
 
 ## Status: prospective
 
-`definePlugin` ([behaviour 01](./behaviors/01-plugin-facade.md)) is implemented in
-`packages/kit`; nothing else described here is. Every document is a `Draft`, every
+Nothing described here is implemented, and there is no `packages/kit`. Its one
+part that was, `definePlugin`, is core's `Plugin.define` (CCR-KT-028). Every document is a `Draft`, every
 decision is `Proposed`, and every source or test path that does not exist is marked *Planned*. The
-line `implementation: partial` above has the meaning it has in the
+line `implementation: absent` above has the meaning it has in the
 [core README](../core/README.md). A document becomes Effective, and a decision
 Accepted, only through review
 ([ADR-BR-036](../core/decisions/036-prospective-specification.md)).
@@ -64,7 +60,7 @@ casts removed. That is evidence about the prototype's types, not about the kit.
 The [core rule](../core/README.md#the-honest-claims-rule) applies unchanged.
 In particular this package makes **no** claim that:
 
-- a plugin written with the facade is correct because it type-checks — the
+- a plugin is correct because it type-checks — the
   type check covers the keys a build uses, not what a returned method reaches
   at call time ([BEH-BR-002](../core/behaviors/01-plugin-definition.md));
 - a conformance pass proves that a provider honours its contract — it proves
@@ -98,7 +94,7 @@ In particular this package makes **no** claim that:
 | 2 | [Behaviours](./behaviors/01-plugin-facade.md) | What the package must do, as `BEH-KT` requirements |
 | 3 | [Invariants](./invariants.md) | Properties that hold for every execution |
 | 4 | [Decisions](./decisions/001-kit-is-sugar-and-tools-over-core.md) | Why, as `ADR-KT` records |
-| 5 | [Appendix A — cast inventory](./appendices/a-cast-inventory.md) | The evidence behind the facade types |
+| 5 | [Appendix A — cast inventory](./appendices/a-cast-inventory.md) | The evidence behind the types of `Plugin.define` |
 | 6 | [Guides](../../docs/guides/README.md) | Persona guides (informative) |
 
 ## Contents
@@ -107,7 +103,7 @@ In particular this package makes **no** claim that:
 
 | # | File | Identifiers |
 | - | ---- | ----------- |
-| 01 | [Plugin facade](./behaviors/01-plugin-facade.md) | BEH-KT-001–008 |
+| 01 | [Plugin facade](./behaviors/01-plugin-facade.md), withdrawn | BEH-KT-001–008 |
 | 02 | [Plugin test harness](./behaviors/02-plugin-test.md) | BEH-KT-009–016 |
 | 03 | [Conformance kits](./behaviors/03-conformance-kits.md) | BEH-KT-017–024 |
 | 04 | [Command line](./behaviors/04-cli.md) | BEH-KT-025–032 |
@@ -189,3 +185,4 @@ _Next: [Overview](./overview.md)_
 | CCR-KT-025 | 2026-12-29 | Follows core CCR-BR-107. `ChildNotAllowed` names one more cause, a child that the manifest of its parent does not name. `AccessDenied` no longer lists a child mount, which fails with `ChildNotAllowed`. The fix of `PolicyMismatch` was a `replace`, which keeps what an installation imposes: it takes a `remove` and an `install`. `docs/guides/error-catalog.md` says the same. **Classification:** clarification. **Risk:** none changed. **GxP impact:** none. **Revalidation:** `verify-errors.sh`. |
 | CCR-KT-026 | 2026-12-29 | Follows core CCR-BR-108. The row of `ResolutionRefused` names the three reasons that core itself gives, which mean a policy to mend and not a grant to ask for. That of `InvalidCallEntry` said to fill in `origin` and a principal, which the host does itself: it names `companion` and the part of the kind. `docs/guides/error-catalog.md` says the same. **Classification:** correction. **Impact:** kit 07. **Risk:** none. **Revalidation:** `verify-errors.sh`. |
 | CCR-KT-027 | 2026-12-29 | Coupling answer to core CCR-BR-109 to CCR-BR-116. **Changed:** `definePlugin(definition, make)` has one form, as `packages/kit` has it: no `ctx.use` and no `ctx.useOptional`; the examples stop with `onDrainTimeout`; the error catalogue has `GenerationDrainTimeout` and follows `packages/core/src/Errors.ts`. **Impact:** behaviours 01, 02, 04, 07 and 08, the overview, INV and ADR texts that named the other forms; `docs/guides`. **Risk:** none changed. **GxP impact:** no. **Revalidation:** none. **Compatibility:** nothing is released. |
+| CCR-KT-028 | 2026-12-29 | Coupling answer to core CCR-BR-124. **Withdrawn:** behaviour 01 (BEH-KT-001 to 006), INV-KT-001 and checks 1 to 6: `definePlugin` is core's `Plugin.define`. **Removed:** `packages/kit`, which had nothing else; `implementation: absent`. **Why:** the kit is for tools that core must not depend on; how a plugin is written is not one. **Impact:** behaviours 01, 02, 04 and 08, the overview, the invariants, ADR-KT-001 and 002; `docs/guides`. **Risk:** none changed. **GxP impact:** no. **Revalidation:** none. **Compatibility:** breaking; nothing is released. |

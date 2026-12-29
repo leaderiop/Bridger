@@ -265,7 +265,7 @@ const ShellLayout = Html.component({ name: "ShellLayout", props: ContributedProp
     )
   })
 
-export const shell = Plugin.define({
+export const shell = Plugin.fromLayer({
   id: "app/shell",
   requires: [Ui] as const,
   provides: [] as const,
@@ -311,7 +311,7 @@ const OrderPage = Html.component({
   })
 }).pipe(Component.provide(GetOrder.layer))
 
-export const sales = Plugin.define({
+export const sales = Plugin.fromLayer({
   id: "sales",
   requires: [Ui, Api] as const,
   provides: [Sales] as const,
@@ -331,7 +331,7 @@ With locale `ar-MA` and `fallbackLocales: ["en"]`, the chain is `ar-MA`, `ar`, `
 ### 4.3 A plugin extending another plugin's UI
 
 ```ts
-export const invoicing = Plugin.define({
+export const invoicing = Plugin.fromLayer({
   id: "invoicing",
   requires: [Ui, Sales] as const,
   optional: [Pdf] as const,
@@ -348,7 +348,7 @@ export const invoicing = Plugin.define({
 ### 4.4 Overriding the shell and the theme
 
 ```ts
-export const kioskShell = Plugin.define({
+export const kioskShell = Plugin.fromLayer({
   id: "kiosk/shell",
   requires: [Ui] as const,
   provides: [] as const,

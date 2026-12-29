@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-OVW                                               |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Companion Specification — Overview                           |
-> | Change History | 0.5 (2026-12-29): `definePlugin(definition, make)` exists, with one form; no `KitTypeError` (CCR-KT-027) (CCR-BR-115)<br>0.4 (2026-11-11): `Plugin.Any` is core's (CCR-BR-020), not a requested type; core files 27, 32 and 34 exist and are linked (PL18) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.3 (2026-11-08): `countersign` and `verify-chain`; loader statement and audit-chain bundle seams; core testing fixtures (round 2: recheck items 11, 14, 17) (CCR-KT-003)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-KT-001)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.6 (2026-12-29): No facade: plugins are written with core's `Plugin.define`; nothing of the kit is implemented (CCR-KT-028)<br>0.5 (2026-12-29): `definePlugin(definition, make)` exists, with one form; no `KitTypeError` (CCR-KT-027) (CCR-BR-115)<br>0.4 (2026-11-11): `Plugin.Any` is core's (CCR-BR-020), not a requested type; core files 27, 32 and 34 exist and are linked (PL18) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.3 (2026-11-08): `countersign` and `verify-chain`; loader statement and audit-chain bundle seams; core testing fixtures (round 2: recheck items 11, 14, 17) (CCR-KT-003)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-KT-001)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -24,19 +24,18 @@ in step with it, and — in the prototype — cast definitions to get them into 
 host ([appendix A](./appendices/a-cast-inventory.md) counts 55 type assertions
 in 3,453 lines of tests). A partner who only wants to implement one contract
 should not have to learn Effect at all. The gap report lists "the Effect
-learning curve" as a risk and names the facade and the Promise SDK as the
-mitigation.
+learning curve" as a risk and names a shorter way to write plugins and the Promise SDK as the
+mitigation. The first is core's `Plugin.define` (core CCR-BR-124).
 
-`@bridger/kit` is that mitigation. It is sugar and tooling over core and adds
+`@bridger/kit` is the rest of it: tooling over core that adds
 no runtime semantics ([ADR-KT-001](./decisions/001-kit-is-sugar-and-tools-over-core.md)):
-every plugin the facade produces is a core `PluginDefinition`; every test runs
+plugins are written with core's `Plugin.define`; every test runs
 on core's `TestHost`; every reload is a core operation, attributed and audited.
 
 ## Package boundary
 
 | Entry point | Contents | Depends on |
 | ----------- | -------- | ---------- |
-| `@bridger/kit` | `definePlugin`, its types `PluginSpec` and `MakeContext` | `@bridger/core`, `effect` |
 | `@bridger/kit/testing` | `PluginTest`, `it.plugin` | `@bridger/core/testing`, a test runner adapter |
 | `@bridger/kit/conformance` | `Conformance.suite`, `Conformance.verify`, `Conformance.http` | `@bridger/core` (contracts), `@bridger/remote` (HTTP subject only) |
 | `@bridger/kit/devtools` | `Devtools.plugin`, `Inspector`, `InspectorReport` | `@bridger/core` |
@@ -50,13 +49,10 @@ kit is never imported by core.
 
 ## Public API surface
 
-`definePlugin` is implemented in `packages/kit`; the other signatures are
-illustrative until code exists.
+All signatures are illustrative until code exists.
 
 | Export | Kind | Purpose | Behaviour |
 | ------ | ---- | ------- | --------- |
-| `definePlugin` | function | Declare a plugin from its definition and `make`, a function that returns an Effect of the services it provides, by name; writes the `Layer` | [01](./behaviors/01-plugin-facade.md) |
-| `PluginSpec`, `MakeContext` | types | The definition that `definePlugin` takes; what `make` is given: `config`, `current`, `changes` | [01](./behaviors/01-plugin-facade.md) |
 | `PluginTest.mount` | function | Install one plugin with stubs and configuration on a `TestHost`, wait for activation | [02](./behaviors/02-plugin-test.md) |
 | `PluginTest.stub`, `PluginTest.partial` | functions | Full or partial service doubles, installed as plugins | [02](./behaviors/02-plugin-test.md) |
 | `PluginTest.actor`, `PluginTest.record` | functions | Typed test actors and audit-record fixtures | [02](./behaviors/02-plugin-test.md) |
@@ -72,8 +68,8 @@ illustrative until code exists.
 
 | Seam | Defined in | Used by |
 | ---- | ---------- | ------- |
-| `Plugin.define`, `PluginDefinition`, `IdentifiersOf` | [01 — Plugin definition](../core/behaviors/01-plugin-definition.md) | facade |
-| `Plugin.Any` | [01](../core/behaviors/01-plugin-definition.md) (BEH-BR-001; CCR-BR-020, as [ADR-KT-002](./decisions/002-plugin-any-is-the-contravariant-top.md) requested), accepted by [03](../core/behaviors/03-installation.md), [14](../core/behaviors/14-children-and-groups.md), [18](../core/behaviors/18-reconciliation-and-confluence.md) | facade, test harness, `dev` |
+| `Plugin.define` | [01 — Plugin definition](../core/behaviors/01-plugin-definition.md) (BEH-BR-004) | `create`, examples |
+| `Plugin.Any` | [01](../core/behaviors/01-plugin-definition.md) (BEH-BR-001; CCR-BR-020, as [ADR-KT-002](./decisions/002-plugin-any-is-the-contravariant-top.md) requested), accepted by [03](../core/behaviors/03-installation.md), [14](../core/behaviors/14-children-and-groups.md), [18](../core/behaviors/18-reconciliation-and-confluence.md) | test harness, `dev` |
 | `inspect`, `snapshot`, `events`, `controls`, `plugin-stalled` | [04](../core/behaviors/04-states-and-snapshots.md), [13 — Observability](../core/behaviors/13-observability-and-diagnostics.md) | devtools, `inspect --json` |
 | `TestHost`, `Fault`, fixtures | [21 — Testing host](../core/behaviors/21-testing-host.md) | test harness, conformance |
 | `reconcile`, ownership scopes | [18 — Reconciliation](../core/behaviors/18-reconciliation-and-confluence.md) | `dev` |
@@ -92,14 +88,13 @@ illustrative until code exists.
 ```ts
 // illustrative — not type-checked (`@bridger/kit/testing` does not exist yet)
 import { Context, Effect, Schema } from "effect"
-import { Bridger } from "@bridger/core"
-import { definePlugin } from "@bridger/kit"
+import { Plugin } from "@bridger/core"
 import { PluginTest, it } from "@bridger/kit/testing"
 
 class Logger extends Context.Service<Logger, { readonly log: (m: string) => Effect.Effect<void> }>()("example/Logger") {}
 class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => Effect.Effect<string> }>()("example/Greeter") {}
 
-export const greeter = definePlugin({
+export const greeter = Plugin.define({
   id: "example/greeter",
   requires: [Logger],                       // no `as const`: inferred as a tuple
   provides: { greeter: Greeter },           // each service under a name, by which `make` returns it
@@ -124,8 +119,7 @@ Remove `requires: [Logger]` and the compiler reports, at `make`:
 Argument of type '…' is not assignable to parameter of type '"example/greeter: make uses example/Logger, which requires does not list"'.
 ```
 
-The same plugin installs in a production host with `host.install(greeter, ctx)`,
-exactly as a definition written with `Plugin.define`.
+The same plugin installs in a production host with `host.install(greeter, ctx)`.
 
 ---
 

@@ -6,7 +6,7 @@
     "moduleResolution": "NodeNext",
     "types": [],
     // To the source, so that nothing has to be built before a check or a test; `lib` keeps the package name.
-    "paths": { "@bridger/core": ["./packages/core/src/index.ts"], "@bridger/core/testing": ["./packages/core/src/testing/TestHost.ts"], "@bridger/kit": ["./packages/kit/src/index.ts"] },
+    "paths": { "@bridger/core": ["./packages/core/src/index.ts"], "@bridger/core/testing": ["./packages/core/src/testing/TestHost.ts"] },
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,

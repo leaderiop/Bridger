@@ -2,11 +2,11 @@
 
 Status: **runs.** The blocks of this page are the files of one program, in the
 order in which they appear. [`scripts/guides.test.ts`](../../scripts/guides.test.ts)
-compiles them against `packages/core` and `packages/kit`, runs them, and
+compiles them against `packages/core`, runs them, and
 compares what they print. What the specification has and the packages do not
 yet is on [its own page](./planned.md). Normative text:
-[kit behaviour 01](../../references/kit/behaviors/01-plugin-facade.md) and
-the [core behaviours](../../references/core/README.md).
+[core behaviour 01](../../references/core/behaviors/01-plugin-definition.md) and
+the [other core behaviours](../../references/core/README.md).
 
 This guide is for first-party plugins: code you trust, running in the host's
 process. Partner code does not belong here; see the
@@ -30,12 +30,11 @@ export class Mailer extends Context.Service<Mailer, { readonly send: (to: string
 ```ts product
 // shapes.ts
 import { Bridger, Event, Plugin } from "@bridger/core"
-import { definePlugin } from "@bridger/kit"
 import { Console, Effect, Layer } from "effect"
 import { Database, Logger, Reader, Writer } from "./services.js"
 
 // 1. One service: provides gives it a name, and make returns it under that name
-export const logger = definePlugin({
+export const logger = Plugin.define({
   id: "example/logger",
   provides: { logger: Logger }
 }, () => Effect.succeed({
@@ -43,7 +42,7 @@ export const logger = definePlugin({
 }))
 
 // 2. Several services: the same, with several names
-export const store = definePlugin({
+export const store = Plugin.define({
   id: "example/store",
   requires: [Database],
   provides: { reader: Reader, writer: Writer }
@@ -57,7 +56,7 @@ export const store = definePlugin({
 
 // 3. No service: make registers listeners or starts work, and returns nothing
 export const OrderPlaced = Event.parallel<{ readonly id: string }>("example/order-placed")
-export const audit = definePlugin({
+export const audit = Plugin.define({
   id: "example/order-audit",
   requires: [Bridger.Events, Logger]
 }, () => Effect.gen(function* () {
@@ -66,8 +65,8 @@ export const audit = definePlugin({
   yield* events.on(OrderPlaced, (order) => log(`order ${order.id}`)) // goes with the plugin
 }))
 
-// 4. You already have a Layer: core's own form
-export const database = Plugin.define({
+// 4. You already have a Layer
+export const database = Plugin.fromLayer({
   id: "example/database",
   requires: [],
   provides: [Database],
@@ -78,8 +77,10 @@ export const database = Plugin.define({
 })
 ```
 
-`definePlugin` is a shorter way to write what `Plugin.define` makes; a host
-cannot tell the two apart. Rules worth remembering:
+The first three are how a plugin is written. `Plugin.fromLayer` is for a layer
+that exists already, from a library or composed of others. It takes a list of
+keys where `define` takes names, because a layer has its services by their
+keys. A host cannot tell the two apart. Rules worth remembering:
 
 - **Never cast a definition.** Every defined plugin fits wherever a host or a
   list accepts one (`Plugin.Any`).
@@ -107,11 +108,11 @@ cannot tell the two apart. Rules worth remembering:
 
 ```ts product
 // mailer.ts
-import { definePlugin } from "@bridger/kit"
+import { Plugin } from "@bridger/core"
 import { Effect, Schema } from "effect"
 import { Mailer } from "./services.js"
 
-export const mailer = definePlugin({
+export const mailer = Plugin.define({
   id: "example/mailer",
   provides: { mailer: Mailer },
   config: Schema.Struct({ host: Schema.String, retries: Schema.Number }),
@@ -138,11 +139,10 @@ whether it is there or not:
 ```ts product
 // notifier.ts
 import { Plugin } from "@bridger/core"
-import { definePlugin } from "@bridger/kit"
 import { Console, Effect } from "effect"
 import { Mailer } from "./services.js"
 
-export const notifier = definePlugin({
+export const notifier = Plugin.define({
   id: "example/notifier",
   optional: [Mailer]
 }, () => Effect.gen(function* () {
@@ -301,4 +301,4 @@ has an example that runs.
 A host can install a plugin without its code and load it when something needs
 it: [lazy plugins](./lazy-plugins.md).
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file.
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124).

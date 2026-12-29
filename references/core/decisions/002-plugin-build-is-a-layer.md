@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-002                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-11-22): The build and its fibers run in a closed context (improvement report 06, R1)<br>0.3 (2026-11-08): Heterogeneous lists use `Plugin.Any`; reference to ADR-KT-002 (CCR-BR-020)<br>0.2 (2026-10-02): Layer.effectContext and the memo-map behaviour confirmed (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-29): `Plugin.define` takes a function and `Plugin.fromLayer` a layer; why there were two functions in two packages, and why there is now one normal way; `fromEffect` is withdrawn (CCR-BR-124)<br>0.4 (2026-11-22): The build and its fibers run in a closed context (improvement report 06, R1)<br>0.3 (2026-11-08): Heterogeneous lists use `Plugin.Any`; reference to ADR-KT-002 (CCR-BR-020)<br>0.2 (2026-10-02): Layer.effectContext and the memo-map behaviour confirmed (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -29,17 +29,20 @@ A plugin's `build` is an ordinary Effect `Layer`:
 
 `Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Plugin.Runtime | Plugin.Config<C>>`
 
-- `Plugin.define` infers `requires` and `provides` as `const` tuples. The layer's `RIn` may not exceed the declared requirements plus the host-provided `Plugin.Runtime` and `Plugin.Config`, and its `ROut` must cover every provided identifier; a mismatch is a compile error. This is the only type-level guarantee. Requirements hidden inside methods the layer returns are not tracked and remain an author contract.
+- `Plugin.fromLayer` takes such a layer as it is, and infers `requires` and `provides` as `const` tuples. The layer's `RIn` may not exceed the declared requirements plus the host-provided `Plugin.Runtime` and `Plugin.Config`, and its `ROut` must cover every provided identifier; a mismatch is a compile error. This is the only type-level guarantee. Requirements hidden inside methods the layer returns are not tracked and remain an author contract.
 - The runtime lists are still mandatory, because types are erased: the resolver needs `requires` and `provides` as values to wire plugins.
 - Each activation builds the layer with `Layer.buildWithMemoMap(build, memoMap, activationScope)`, where `memoMap` is created **fresh for that activation** (`Layer.makeMemoMap`) and `activationScope` is `Scope.fork(hostScope, "sequential")`. Inside one activation, memoization applies as usual, so two sub-layers sharing a third build it once. The captured provider services, `Plugin.Runtime` and `Plugin.Config` are the layer's input.
 - The provided services are published as one unit after the build succeeds; an omitted declared service is an activation failure and nothing is published.
-- `Plugin.fromEffect` is sugar for authors who prefer an `Effect<Context<…>>`; it lifts the effect with `Layer.effectContext`, confirmed to exist in effect 4.0.0 (prototype checks E2a–E2b, [ADR-BR-001](../decisions/001-effect-v4-as-effect-system.md)). The prototype also confirmed the memo-map trap this ADR avoids: one shared `MemoMap` reuses a build across activations, a fresh one rebuilds (E4a–E4b).
+- `Plugin.define(definition, make)` is the normal way to write a plugin (CCR-BR-124). `make` returns an Effect of the services, by name, and `define` lifts it with `Layer.effectContext`, confirmed to exist in effect 4.0.0 (prototype checks E2a–E2b, [ADR-BR-001](../decisions/001-effect-v4-as-effect-system.md)). The prototype also confirmed the memo-map trap this ADR avoids: one shared `MemoMap` reuses a build across activations, a fresh one rebuilds (E4a–E4b).
 - The layer is built in a **closed context** (improvement report 06, R1). `Effect.provideContext` merges onto the fiber context of whoever started the build, and finalizers and forked fibers inherit that context, so a service in the install caller's environment would be reachable by `Effect.service` or a cast. Core replaces the context with the References of the caller's fiber plus the declared services; a lookup of anything else fails the activation as `UndeclaredAccess`. A service kept past its lease throws `InactiveAccess` once the activation it came from has ended.
 - Bridger introduces no second resource abstraction beside `Scope` and `Layer`.
 
 ## Alternatives considered
 
-- **A bespoke `Effect<Context>` contract as the primary form.** Rejected: it duplicates what `Layer` already gives (scoped construction, typed requirements, composition) and loses `RIn` checking for composed sub-layers. It survives only as sugar (`Plugin.fromEffect`).
+- **A bespoke `Effect<Context>` contract as the primary form.** Rejected: it duplicates what `Layer` already gives (scoped construction, typed requirements, composition) and loses `RIn` checking for composed sub-layers. `Plugin.define` takes an Effect, but as a way to write the layer: what the host gets, activates and stops is the same `Layer`, and `Plugin.fromLayer` is there for composed sub-layers.
+- **Two authoring functions in two packages** (until CCR-BR-124: `Plugin.define` with a `Layer` in core, `definePlugin` with a function in `@bridger/kit`). Rejected. They were apart because this decision made the `Layer` core's only form, and the easier form was taken for sugar that core should not carry. In use that put the function that everyone needs first into a second package under a second name, while the plain name, `Plugin.define`, belonged to the special case, with compiler errors of up to six lines. The guides had to teach both and say that they are the same. One package now has both, and the plain name is the normal way. No alias is kept: nothing was released.
+- **One `define` that takes a function or a `Layer`.** Rejected: one argument with two meanings, `provides` in two forms in one signature, and an error that has to describe both.
+- **`Plugin.fromEffect`, which gave a `Layer` for `build`.** Withdrawn: it was another name for `Layer.effectContext`, and beside `fromLayer`, which gives a plugin, its name would mislead.
 - **A class or object with `start`/`stop` methods (Cordis-style).** Rejected: release order becomes the author's bookkeeping, and requirements are not typed through the construction.
 - **One memo map per host.** Rejected: memoization by reference would make a restart reuse a build whose scope is closed.
 - **One memo map per plugin, kept across activations.** Rejected for the same reason; the hazard is per activation, not per host.
@@ -63,6 +66,8 @@ A plugin's `build` is an ordinary Effect `Layer`:
 **Amendments (2026-11-08)**:
 
 - Heterogeneous lists use `Plugin.Any`, whose `build` is `Layer<never, unknown, any>` because `Layer` is contravariant in its output ([ADR-KT-002](../../kit/decisions/002-plugin-any-is-the-contravariant-top.md)).
+
+- `fromLayer` follows the names of Effect, where `from…` makes a value out of another kind of value. `layer` would read as if it returned one (`Bridger.layer` does), and `make` is the name of the function that `define` takes (CCR-BR-124).
 
 ## References
 

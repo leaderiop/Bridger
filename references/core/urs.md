@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-URS                                                  |
-> | Revision       | 0.31                                                         |
+> | Revision       | 0.32                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | User Requirements Specification                              |
-> | Change History | 0.31 (2026-12-29): G23: `check` and `ask`; G31: a fault reaches children (CCR-BR-111, CCR-BR-115)<br>0.30 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-BR-081)<br>0.29 (2026-12-27): URS-BR-049 covers a contributor that is not active for any reason; gap G64 closed (CCR-BR-043)<br>0.28 (2026-12-27): URS-BR-036 is also met by proposal contracts (26) (CCR-BR-042)<br>0.27 (2026-12-01): URS-BR-018 example no longer names React (ADR-KT-006, CCR-KT-013)<br>0.26 (2026-11-10): URS-BR-037 rationale states that code is bound only through `meta.digest`; gap G72 for a definition without one (INV-BR-043, RSK-BR-033) (C13) (CCR-BR-036)<br>0.25 (2026-11-10): URS-BR-039 when an approval control or an unavailable trail refuses the teardown, what was left is reported (C19); URS-BR-023 narrowed to operator changes, with shutdown and the host's own changes as stated exceptions (C17); §1.1 companions row names event-store, sequence and keyring (audit round 2, Low) (CCR-BR-034)<br>0.24 (2026-11-09): Gap G35 closed: the GxP companion Draft is present and re-baselined (CCR-GX-002), links restored; G8 and the allocation table link it; gap G71 opened (request fields the companion binds but the trail does not carry) (CCR-BR-031)<br>0.23 (2026-11-08): Gap G70 opened (no `settle` for a declaration answered `Run` whose wake failed) (CCR-BR-029)<br>0.22 (2026-11-08): URS-BR-059 retitled and narrowed to holders without another key copy, no erasure claim (agent review R5-08); gap G64 row narrowed (CCR-BR-029)<br>0.21 (2026-11-08): Gap G47 row: actor half settled with the narrowing delimiter rule, realm half still open (CCR-BR-028)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-urs) |
+> | Change History | 0.32 (2026-12-29): URS-BR-047: declaring a plugin is allocated to core (CCR-BR-124)<br>0.31 (2026-12-29): G23: `check` and `ask`; G31: a fault reaches children (CCR-BR-111, CCR-BR-115)<br>0.30 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-BR-081)<br>0.29 (2026-12-27): URS-BR-049 covers a contributor that is not active for any reason; gap G64 closed (CCR-BR-043)<br>0.28 (2026-12-27): URS-BR-036 is also met by proposal contracts (26) (CCR-BR-042)<br>0.27 (2026-12-01): URS-BR-018 example no longer names React (ADR-KT-006, CCR-KT-013)<br>0.26 (2026-11-10): URS-BR-037 rationale states that code is bound only through `meta.digest`; gap G72 for a definition without one (INV-BR-043, RSK-BR-033) (C13) (CCR-BR-036)<br>0.25 (2026-11-10): URS-BR-039 when an approval control or an unavailable trail refuses the teardown, what was left is reported (C19); URS-BR-023 narrowed to operator changes, with shutdown and the host's own changes as stated exceptions (C17); §1.1 companions row names event-store, sequence and keyring (audit round 2, Low) (CCR-BR-034)<br>0.24 (2026-11-09): Gap G35 closed: the GxP companion Draft is present and re-baselined (CCR-GX-002), links restored; G8 and the allocation table link it; gap G71 opened (request fields the companion binds but the trail does not carry) (CCR-BR-031)<br>0.23 (2026-11-08): Gap G70 opened (no `settle` for a declaration answered `Run` whose wake failed) (CCR-BR-029)<br>0.22 (2026-11-08): URS-BR-059 retitled and narrowed to holders without another key copy, no erasure claim (agent review R5-08); gap G64 row narrowed (CCR-BR-029)<br>0.21 (2026-11-08): Gap G47 row: actor half settled with the narrowing delimiter rule, realm half still open (CCR-BR-028)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-urs) |
 
 ---
 
@@ -412,8 +412,9 @@ list, and test it with doubles, without type assertions, and must get a
 one-line message naming the plugin and the key when declared and used
 services disagree.
 
-Rationale: architecture review 2026-11-08, item 17. Allocated to the
-`@bridger/kit` companion, with the core type `Plugin.Any` (BEH-BR-001).
+Rationale: architecture review 2026-11-08, item 17. Allocated to core for
+declaring (BEH-BR-001, BEH-BR-004; CCR-BR-124) and to the `@bridger/kit`
+companion for testing with doubles.
 
 ### URS-BR-048: Implement a contract without learning Effect
 
@@ -654,7 +655,7 @@ it satisfies in its `**Satisfies:**` line.
 | URS-BR-044 | [command 01–04](../command/behaviors/01-command-definition.md) (companion), [31](./behaviors/31-hook-points.md), [32](./behaviors/32-generic-gate-and-plan.md) | — |
 | URS-BR-045 | [mcp 01–04](../mcp/behaviors/01-server.md) (companion) | — |
 | URS-BR-046 | [agent 01–05](../agent/behaviors/01-agent-seams.md) (companion), [30](./behaviors/30-operation-context-annotations.md), [33](./behaviors/33-realm-families.md) | INV-BR-039 |
-| URS-BR-047 | [kit 01](../kit/behaviors/01-plugin-facade.md), [kit 02](../kit/behaviors/02-plugin-test.md) (companion), [01](./behaviors/01-plugin-definition.md) | INV-KT-001, INV-KT-002 (companion) |
+| URS-BR-047 | [01](./behaviors/01-plugin-definition.md), [kit 02](../kit/behaviors/02-plugin-test.md) (companion) | INV-KT-002 (companion) |
 | URS-BR-048 | [kit 03](../kit/behaviors/03-conformance-kits.md), [kit 05](../kit/behaviors/05-promise-sdk.md) (companion) | INV-KT-005, INV-KT-006 (companion) |
 | URS-BR-049 | [31](./behaviors/31-hook-points.md), [27](./behaviors/27-manifest-and-lazy-activation.md) | INV-BR-040, INV-BR-046 |
 | URS-BR-050 | [27](./behaviors/27-manifest-and-lazy-activation.md), [16](./behaviors/16-event-bus.md) | INV-BR-047 |

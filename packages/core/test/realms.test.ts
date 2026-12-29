@@ -6,8 +6,8 @@ import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, re
 import { it } from "./watched.js"
 
 /** Says which provider it was built with. */
-const reader = (id: string, from: Context.Key<A, string>, provides: Context.Key<B, string> = B) => Plugin.define({ id, requires: [from], provides: [provides], build: Layer.effect(provides, Effect.map(from, (x) => `${id} on ${x}`)) })
-const named = (id: string, value: string) => Plugin.define({ id, requires: [], provides: [A], build: Layer.succeed(A, value) })
+const reader = (id: string, from: Context.Key<A, string>, provides: Context.Key<B, string> = B) => Plugin.fromLayer({ id, requires: [from], provides: [provides], build: Layer.effect(provides, Effect.map(from, (x) => `${id} on ${x}`)) })
+const named = (id: string, value: string) => Plugin.fromLayer({ id, requires: [], provides: [A], build: Layer.succeed(A, value) })
 const tenant = (id: string) => ({ id, realm: "tenant" })
 const where = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [`${p.id}@${p.realm}`, p.state]))
 const value = <X>(x: X) => Effect.succeed(x)
@@ -91,7 +91,7 @@ it.effect("BEH-BR-146: a realm refuses a plugin that would provide a service to 
 it.effect("BEH-BR-146: a host that says what tenants share refuses whatever else would be in the default realm, or be looked for there", () => Effect.gen(function* () {
   const { close, host } = yield* closable({ base: based(C, "base"), shared: [B] })
   const inTenant = yield* host.defineRealm("tenant", { isolate: [A] }), inOpen = yield* host.defineRealm("open", { isolate: [], provideNonIsolated: "allow" })
-  const reason = `not-shared: ${A.key}`, user = Plugin.define({ id: "user", requires: [A], provides: [], build: Layer.empty })
+  const reason = `not-shared: ${A.key}`, user = Plugin.fromLayer({ id: "user", requires: [A], provides: [], build: Layer.empty })
   // Shared, the application's own, and the tenant's own.
   yield* host.install(service("b", B, [C]))
   yield* inTenant.install(service("a", A, [B, C]))
@@ -109,8 +109,8 @@ it.effect("BEH-BR-146: a host that says what tenants share refuses whatever else
   expect(yield* host.snapshot).toMatchObject({ revision })
   expect(where(yield* host.snapshot)).toEqual({ "b@default": "active", "a@tenant": "active", "user@tenant": "active" })
   // An optional service may be missing. A child is refused like any other plugin, and its parent hears of it.
-  yield* host.install(Plugin.define({ id: "asks", requires: [], provides: [], optional: [A], build: Layer.empty }))
-  yield* inTenant.install(Plugin.define({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "asks", requires: [], provides: [], optional: [A], build: Layer.empty }))
+  yield* inTenant.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const { install } = yield* Plugin.Runtime
     expect(failureOf(yield* Effect.exit(install(service("kid", A, []), { realm: "default" })))).toMatchObject({ _tag: "InvalidDefinition", reason })
   })) }))
@@ -220,7 +220,7 @@ it.effect("BEH-BR-149: a snapshot shows what each realm isolates and what can be
 it.effect("BEH-BR-121, 147: a child goes into the realm of its parent, or into the one its mount names", () => Effect.gen(function* () {
   const { close, host } = yield* closable(), seen: Array<unknown> = []
   const inTenant = yield* host.defineRealm("tenant", { isolate: [A, B] })
-  yield* inTenant.install(Plugin.define({ id: "p", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* inTenant.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     const { install } = yield* Plugin.Runtime, a = yield* Plugin.Optional(A)
     // What the plugin asks for itself is looked up in its own realm too.
     const kid = yield* install(named("kid", "own"))
@@ -344,7 +344,7 @@ it.effect("BEH-BR-042, 148: a plugin that waits for its turn to build does not l
   yield* host.defineRealm("tenant", { isolate: [A] })
   for (const realm of ["default", "tenant"]) yield* (yield* host.realm(realm)).install(service("a", A, []))
   yield* host.awaitIdle()
-  yield* host.install(Plugin.define({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(until)) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(until)) }))
   yield* host.install(service("b", B, [A]))
   const seen = yield* recorder(host)
   yield* host.remove(tenant("a"))

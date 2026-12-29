@@ -13,7 +13,7 @@ class Other extends Context.Service<Other, string>()("acme/Other") {}
 const text = { payload: Schema.String, success: Schema.String }
 const StoreAt = Contract.make(Store, { version: "2.1.0", methods: { get: text, put: { payload: Schema.String, success: Schema.Void } } })
 
-const code: Plugin.Any = { ...Plugin.define({ id: "shop", requires: [], provides: [], build: Layer.empty }), requires: [StoreAt.range("^2.0")], provides: [Plain, Second], optional: [Other], meta: { version: "1.2.3", digest: "sha-1" } }
+const code: Plugin.Any = { ...Plugin.fromLayer({ id: "shop", requires: [], provides: [], build: Layer.empty }), requires: [StoreAt.range("^2.0")], provides: [Plain, Second], optional: [Other], meta: { version: "1.2.3", digest: "sha-1" } }
 const sound: Manifest.PluginManifest = {
   manifestVersion: 1, id: "shop", version: "1.2.3", provides: [{ serviceId: "acme/Second" }, { serviceId: "acme/Plain" }], requires: [{ serviceId: "acme/Store@2", version: "2.1.0", range: "^2.0", methods: ["put", "get"] }], optional: [{ serviceId: "acme/Other" }]
 }

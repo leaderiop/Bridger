@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-02                                            |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.6 (2026-12-29): BEH-KT-009: the message of a missing provision is a string literal type; `use` fails with core's `UseError`; BEH-KT-013: core's faults reach every plugin of a name (CCR-KT-027) (CCR-BR-115)<br>0.5 (2026-11-22): as-built note: the prototype implements mount, stub, partial, actor, context and it.plugin (improvement report 05 follow-up)<br>0.4 (2026-11-22): BEH-KT-013 the settlement guarantee and the `runUntilIdle` bound are stated in the kit documentation (improvement report 05, DX-10)<br>0.3 (2026-11-11): BEH-KT-011: the close check excludes a "cleanup" entry whose plugin id is listed in `expectFailed` (L5) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.2 (2026-11-08): Core fixtures `scriptedRefusalList` and `memoryCallLog` (`onFailure`, `queue`) re-exported; hook `settle` observed through core (core alignment) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.7 (2026-12-29): `mount` reports as core's `Plugin.define` does (CCR-KT-028)<br>0.6 (2026-12-29): BEH-KT-009: the message of a missing provision is a string literal type; `use` fails with core's `UseError`; BEH-KT-013: core's faults reach every plugin of a name (CCR-KT-027) (CCR-BR-115)<br>0.5 (2026-11-22): as-built note: the prototype implements mount, stub, partial, actor, context and it.plugin (improvement report 05 follow-up)<br>0.4 (2026-11-22): BEH-KT-013 the settlement guarantee and the `runUntilIdle` bound are stated in the kit documentation (improvement report 05, DX-10)<br>0.3 (2026-11-11): BEH-KT-011: the close check excludes a "cleanup" entry whose plugin id is listed in `expectFailed` (L5) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.2 (2026-11-08): Core fixtures `scriptedRefusalList` and `memoryCallLog` (`onFailure`, `queue`) re-exported; hook `settle` observed through core (core alignment) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -76,8 +76,8 @@ REQUIREMENT: When the plugin is not `active` once the host is idle, `mount`
 ```
 
 ```
-REQUIREMENT: The type of `mount` MUST report, as `definePlugin` reports its
-             mistakes (BEH-KT-003), with the message "mount: no provision for
+REQUIREMENT: The type of `mount` MUST report, as `Plugin.define` reports its
+             mistakes (core BEH-BR-004), with the message "mount: no provision for
              <service id>", a required key of the plugin that no provision in
              a literal `provide` array provides, unless `allowWaiting` is
              `true`.

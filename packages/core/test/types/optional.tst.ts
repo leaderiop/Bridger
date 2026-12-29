@@ -11,14 +11,14 @@ declare const mail: Plugin.OptionalService<string>
 
 test("a build may ask only for the optional services that its definition lists", () => {
   const needs = <I, S>(key: Context.Key<I, S>) => Layer.effectDiscard(Plugin.Optional(key))
-  expect(Plugin.define).type.toBeCallableWith({ id: "a", requires: [], provides: [], optional: [Db, Mail], build: needs(Db) })
-  expect(Plugin.define).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], optional: [Mail], build: needs(Db) })
-  expect(Plugin.define).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], build: needs(Db) })
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [], provides: [], optional: [Db, Mail], build: needs(Db) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], optional: [Mail], build: needs(Db) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], build: needs(Db) })
   // One that is required is there anyway.
-  expect(Plugin.define).type.not.toBeCallableWith({ id: "a", requires: [Db], provides: [], build: needs(Db) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [Db], provides: [], build: needs(Db) })
   // Nor is an optional one to be had as if it were required.
-  expect(Plugin.define).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], optional: [Db], build: Layer.effectDiscard(Db) })
-  expect(Plugin.define({ id: "a", requires: [], provides: [], optional: [Db], build: needs(Db) })).type.toBeAssignableTo<Plugin.Any>()
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], optional: [Db], build: Layer.effectDiscard(Db) })
+  expect(Plugin.fromLayer({ id: "a", requires: [], provides: [], optional: [Db], build: needs(Db) })).type.toBeAssignableTo<Plugin.Any>()
 })
 test("the way to an optional service tells that it is there, never which", () => {
   expect(Effect.runSync).type.not.toBeCallableWith(Plugin.Optional(Db))

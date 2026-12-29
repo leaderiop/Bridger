@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-001                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-27): The API smoke test exists; effect 4.2.1 adopted by it; `effect` is a peer dependency (CCR-BR-044)<br>0.3 (2026-10-03): Consequence aligned with the prototype items closed by CCR-BR-003 (consistency pass) (CCR-BR-013)<br>0.2 (2026-10-02): Prototype items closed with evidence from the Effect API prototype (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.5 (2026-12-29): `Plugin.define` uses `Layer.effectContext`; `fromEffect` is withdrawn (CCR-BR-124)<br>0.4 (2026-12-27): The API smoke test exists; effect 4.2.1 adopted by it; `effect` is a peer dependency (CCR-BR-044)<br>0.3 (2026-10-03): Consequence aligned with the prototype items closed by CCR-BR-003 (consistency pass) (CCR-BR-013)<br>0.2 (2026-10-02): Prototype items closed with evidence from the Effect API prototype (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -32,7 +32,7 @@ Effect v4 is Bridger's effect system and its only runtime dependency (NFR-BR-006
 2. **Unstable imports.** Any import from an Effect unstable module is listed in a register (planned in `packages/core/UNSTABLE-IMPORTS.md` *(Planned)*) with the module path, the feature that needs it and the exact Effect version it was confirmed against. None is recorded yet. An unstable import without a register entry is a review failure.
 3. **Prototype items — closed by CCR-BR-003.** The three facts this specification relied on without confirmation were checked against the real `effect@4.0.0` runtime in `prototypes/effect-v4-api` (effect 4.0.0, Node 22; see its `RESULTS.md`):
    - *Sliding `PubSub` lag* is **per subscriber**: a subscriber that keeps up receives every message, a slow one loses only its own oldest messages, and publishing never blocks (E1a–E1c). [ADR-BR-007](../decisions/007-observation-primitives.md)'s `seq` rule is therefore exact: a gap means *this* subscriber fell behind.
-   - *`Layer.effectContext`* **exists** with the signature `(effect: Effect<Context<A>, E, R>) => Layer<A, E, Exclude<R, Scope>>`; resources acquired inside are released when the build scope closes (E2a–E2b). `Plugin.fromEffect` uses it directly.
+   - *`Layer.effectContext`* **exists** with the signature `(effect: Effect<Context<A>, E, R>) => Layer<A, E, Exclude<R, Scope>>`; resources acquired inside are released when the build scope closes (E2a–E2b). `Plugin.define` uses it.
    - *Forcing a `ManagedRuntime` build*: `runtime.context()` forces the build **without running an effect**, the result is cached, and a failing layer makes it reject (E3a–E3e). [ADR-BR-009](../decisions/009-managedruntime-hosting.md) uses `context()` rather than `runPromise(Effect.void)`.
 4. **Every other API name** taken from SPEC.md (`Layer.buildWithMemoMap`, `Layer.makeMemoMap`, `Scope.fork(scope, "sequential")`, `Effect.forkIn`, `Effect.forkChild`, `Effect.timeoutOrElse`, `Effect.serviceOption`, `Context.Reference`, `Schema.TaggedError`) is declared in effect 4.0.0, and the behaviours the specification relies on were exercised by the same prototype (E4–E9): a shared `MemoMap` reuses a build across activations while a fresh one rebuilds (the reason for a fresh memo map per activation); closing a host scope closes forked scopes; `SubscriptionRef.changes` emits the current value then every change; a `Context.Reference` is inherited by forked children; `Schema.TaggedError` narrows with `catchTag`; two key objects with one identifier resolve the same `Context` entry (why `KeyMismatch` is an explicit check). One name differs from SPEC.md's prose: `Effect.timeoutOrElse` takes `{ duration, orElse }`. These are entries of the smoke test, which re-checks them on every Effect upgrade.
 

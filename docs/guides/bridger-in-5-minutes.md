@@ -2,7 +2,7 @@
 
 Status: **runs.** The blocks of this page are the files of one small program.
 [`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them against
-`packages/core` and `packages/kit`, runs them, and compares what they print
+`packages/core`, runs them, and compares what they print
 with what this page says. Nothing is left out: what you read is all there is.
 
 Bridger composes an application from **plugins**. A plugin declares the
@@ -33,18 +33,18 @@ other.
 
 ```ts product
 // plugins.ts
-import { definePlugin } from "@bridger/kit"
+import { Plugin } from "@bridger/core"
 import { Console, Effect, Schema } from "effect"
 import { Greeter, Logger } from "./services.js"
 
-export const logger = definePlugin({
+export const logger = Plugin.define({
   id: "example/logger",
   provides: { logger: Logger }
 }, () => Effect.succeed({
   logger: { log: (message) => Console.log(`log: ${message}`) }
 }))
 
-export const greeter = definePlugin({
+export const greeter = Plugin.define({
   id: "example/greeter",
   requires: [Logger],
   provides: { greeter: Greeter },
@@ -59,7 +59,7 @@ export const greeter = definePlugin({
 
 The first argument says what the plugin is. The second, `make`, is a function
 that returns an Effect of what the plugin provides, under the names that
-`provides` gives. `definePlugin` turns it into the Effect `Layer` that a host
+`provides` gives. `Plugin.define` turns it into the Effect `Layer` that a host
 builds.
 
 If `make` uses a service that `requires` does not list, the compiler says so.
@@ -118,8 +118,7 @@ A plugin needs only a host and something that provides what it requires:
 
 ```ts product
 // greeter.test.ts
-import { Bridger } from "@bridger/core"
-import { definePlugin } from "@bridger/kit"
+import { Bridger, Plugin } from "@bridger/core"
 import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { greeter } from "./plugins.js"
@@ -128,7 +127,7 @@ import { Greeter, Logger } from "./services.js"
 it.effect("greets with the configured greeting, and logs it", () => Effect.scoped(Effect.gen(function* () {
   const logged: Array<string> = []
   const host = yield* Bridger.make()
-  yield* host.install(definePlugin({
+  yield* host.install(Plugin.define({
     id: "test/logger",
     provides: { logger: Logger }
   }, () => Effect.succeed({
@@ -150,4 +149,4 @@ can make plugins fail: [core 21](../../references/core/behaviors/21-testing-host
 - Writing plugins: [plugin author guide](./plugin-author-guide.md)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md).
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md). 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin` (CCR-BR-124).

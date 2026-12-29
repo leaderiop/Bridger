@@ -12,7 +12,7 @@ const shown = (report: ReconcileReport) => Object.fromEntries(Object.entries(rep
   found.length === 0 ? [] : [[name, found.map((x) => x.reason ? `${x.id} ${x.reason._tag}` : x.id)]]))
 const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
 /** Logs each build with its version and what it was configured with. */
-const versioned = (id: string, version: string, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({
+const versioned = (id: string, version: string, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.fromLayer({
   id, requires: [], provides: [], config: Schema.UndefinedOr(Schema.Struct({ port: Schema.optionalKey(Schema.Number) })), meta: { version, digest: `sha-${version}` },
   build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port?: number } | undefined>(), ({ value }) => { log.push(`${id} ${version} ${value?.port ?? "-"}`) }))
 }), ...more })
@@ -127,7 +127,7 @@ it.effect("BEH-BR-155: the host and the handle of the default realm keep one lis
 
 it.effect("BEH-BR-155: a child in another realm goes with its parent, not by the list of the realm it is in", () => Effect.gen(function* () {
   const { host } = yield* closable(), acme = yield* host.defineRealm("acme", { isolate: [A] })
-  const parent = Plugin.define({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(a, { realm: "acme" }))) })
+  const parent = Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(a, { realm: "acme" }))) })
   yield* host.reconcile([listing(parent)])
   yield* host.awaitIdle()
   expect(shown(yield* acme.reconcile([]))).toEqual({})
@@ -543,7 +543,7 @@ it.effect("BEH-BR-108: an outcome that comes after the close is lost, said to be
 
 it.effect("BEH-BR-124, 156: a build may ask for a list without keeping the place that others need", () => Effect.gen(function* () {
   const { host } = yield* closable({ concurrency: 1 })
-  const loader = Plugin.define({ id: "loader", requires: [], provides: [], build: Layer.effectDiscard(Effect.suspend(() => host.reconcile([listing(a), listing(b)], { scope: "loaded" }))) })
+  const loader = Plugin.fromLayer({ id: "loader", requires: [], provides: [], build: Layer.effectDiscard(Effect.suspend(() => host.reconcile([listing(a), listing(b)], { scope: "loaded" }))) })
   yield* host.install(loader)
   expect(states(yield* host.awaitIdle())).toEqual({ loader: "active", a: "active", b: "active" })
 }))

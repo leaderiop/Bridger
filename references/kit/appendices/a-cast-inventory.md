@@ -5,19 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-APP-A                                             |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix (informative)                                       |
-> | Change History | 0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.2 (2026-12-29): The facade is core's `Plugin.define` (CCR-KT-028)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
-This appendix is the evidence behind the facade types of
-[01 — Plugin facade](../behaviors/01-plugin-facade.md). The gap report says the
+This appendix is the evidence behind the types of core's `Plugin.define` and
+`Plugin.Any` ([core 01](../../core/behaviors/01-plugin-definition.md)), which were first
+those of the kit's facade. The gap report says the
 prototype's tests contain "about 43 casts". This inventory lists every type
 assertion in `prototypes/host-core/test/*.ts` and `src/plugin.ts`, says why
 each family exists, and tests each claim by compiling. It is evidence about the

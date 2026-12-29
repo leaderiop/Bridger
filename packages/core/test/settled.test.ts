@@ -30,7 +30,7 @@ it.effect("BEH-BR-040: a plugin that waits for one that is on its way has not se
   yield* host.install(service("b", B, [A]))
   yield* host.install(service("c", C, [A, B]))
   // For the D that nobody provides it stays, whatever becomes of a.
-  yield* host.install(Plugin.define({ id: "stays", requires: [A, D], provides: [], build: Layer.empty }))
+  yield* host.install(Plugin.fromLayer({ id: "stays", requires: [A, D], provides: [], build: Layer.empty }))
   const waiting = yield* fork(host.awaitSettled(["c"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   expect(shown(yield* host.awaitSettled(["stays"]))).toEqual(["stays waiting"])
@@ -100,7 +100,7 @@ it.effect("BEH-BR-040: it ends with its limit, naming what has not settled, and 
 
 it.effect("BEH-BR-040, 088: refused when it could end only after its caller, at once or from when that comes about", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("user", B, [A])]), seen: Array<unknown> = []
-  const app = Plugin.define({ id: "app", requires: [Bridger.Host], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
+  const app = Plugin.fromLayer({ id: "app", requires: [Bridger.Host], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
     const inside = yield* Bridger.Host
     for (const target of [["app"], ["needs"], ["a", "needs"]]) seen.push(yield* errorOf(inside.awaitSettled(target)))
     seen.push(shown(yield* Effect.orDie(inside.awaitSettled(["a", "nobody"]))))
@@ -119,7 +119,7 @@ it.effect("BEH-BR-040, 088: refused when it could end only after its caller, at 
 
 it.effect("BEH-BR-040, 124: a build that waits gives its place back", () => Effect.gen(function* () {
   const { host } = yield* closable({ concurrency: 1 })
-  yield* host.install(Plugin.define({ id: "loader", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "loader", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const inside = yield* Bridger.Host
     yield* inside.install(service("a", A, []))
     expect(shown(yield* inside.awaitSettled(["a"]))).toEqual(["a active"])

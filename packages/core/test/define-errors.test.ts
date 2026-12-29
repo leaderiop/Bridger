@@ -1,17 +1,16 @@
-// BEH-KT-003: what the compiler says of the usual mistakes, word for word. It must be one line that names the plugin and what is wrong.
+// BEH-BR-004: what the compiler says of the usual mistakes, word for word. It must be one line that names the plugin and what is wrong.
 import { expect, it } from "vitest"
 import { compile } from "../../../scripts/compile.js"
 
 const PRELUDE = `
 import { Plugin } from "@bridger/core"
 import { Context, Effect, Schema } from "effect"
-import { definePlugin } from "@bridger/kit"
 class Db extends Context.Service<Db, { readonly url: string }>()("app/Db") {}
 class Cache extends Context.Service<Cache, { readonly get: (key: string) => Effect.Effect<string> }>()("app/Cache") {}
 class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<void>; readonly sent: Effect.Effect<number> }>()("app/Mailer") {}
 const Settings = Schema.Struct({ host: Schema.String, retries: Schema.Number })
 const sent = Effect.succeed(1), send = (to: string) => Effect.log(to)
-export { Plugin, Db, Cache, Mailer, Settings, sent, send, definePlugin }
+export { Plugin, Db, Cache, Mailer, Settings, sent, send }
 `
 const says = (type: string) => new RegExp(`^Argument of type '[^\n]*' is not assignable to parameter of type '${type.replace(/[()|.]/g, "\\$&")}'\\.$`)
 
@@ -92,6 +91,14 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
     `{ id: "mail", config: Settings, volatile: ["retries"] }, ({ config }) => Effect.log(config.retries)`,
     /^Property 'retries' does not exist on type 'Omit<.*, "retries">'\.$/
   ],
+  "a Layer in place of the function": [
+    `{ id: "mail", provides: { db: Db } }, Layer.succeed(Db, { url: "" })`,
+    says(`"mail: make is not a function that returns an Effect"`)
+  ],
+  "no function at all": [
+    `{ id: "mail" }`,
+    "Expected 2 arguments, but got 1."
+  ],
   "none: a method parameter needs no type, in a value": [
     `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to) => Effect.log(to.length), sent } })`
   ],
@@ -100,18 +107,49 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ]
 }
 
-const DIR = "packages/kit/test/virtual"
+/** The same where the type of a list is expected: it must not lend the definition what that leaves out. */
+const INSIDE: typeof MISTAKES = {
+  "in a list, a service that requires does not list": [
+    `{ id: "mail" }, () => Effect.asVoid(Db)`,
+    says(`"mail: make uses app/Db, which requires does not list"`)
+  ],
+  "in a list, a service that optional does not list": [
+    `{ id: "mail" }, () => Effect.asVoid(Plugin.Optional(Db))`,
+    says(`"mail: make uses Plugin.Optional(app/Db), which optional does not list"`)
+  ],
+  "in a list, a configuration that the definition does not have": [
+    `{ id: "mail" }, () => Effect.asVoid(Plugin.Config<typeof Settings.Type>())`,
+    says(`"mail: make uses a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"`)
+  ],
+  "in a list, a volatile field that volatile does not list": [
+    `{ id: "mail", config: Settings }, () => Effect.asVoid(Plugin.Config<typeof Settings.Type, "retries">())`,
+    says(`"mail: make uses a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"`)
+  ],
+  "in a list, a forgotten provides": [
+    `{ id: "mail" }, () => Effect.succeed({ mailer: { send, sent } })`,
+    says(`"mail: make returns a value, but the definition has no provides"`)
+  ],
+  "none: in a list, all is well": [
+    `{ id: "mail", requires: [Cache], config: Settings }, ({ config }) => Effect.andThen(Cache, Effect.log(config.host, config.retries))`
+  ]
+}
+
+const DIR = "packages/core/test/virtual"
 const fileOf = (index: number) => `${DIR}/mistake${index}.ts`
+const ALL = [
+  ...Object.entries(MISTAKES).map(([mistake, [definition, ...messages]]) => ({ mistake, messages, code: `export const plugin = Plugin.define(${definition})` })),
+  ...Object.entries(INSIDE).map(([mistake, [definition, ...messages]]) => ({ mistake, messages, code: `export const plugins: ReadonlyArray<Plugin.Any> = [Plugin.define(${definition})]` }))
+]
 const found = compile({
   [`${DIR}/prelude.ts`]: PRELUDE,
-  ...Object.fromEntries(Object.values(MISTAKES).map(([definition], index) => [fileOf(index),
-    `import { Plugin, Db, Cache, Mailer, Settings, sent, send, definePlugin } from "./prelude.js"\nimport { Effect } from "effect"\nexport const all = { Plugin, Db, Cache, Mailer, Settings, sent, send, Effect }\nexport const plugin = definePlugin(${definition})\n`]))
+  ...Object.fromEntries(ALL.map(({ code }, index) => [fileOf(index),
+    `import { Plugin, Db, Cache, Mailer, Settings, sent, send } from "./prelude.js"\nimport { Effect, Layer } from "effect"\nexport const all = { Plugin, Db, Cache, Mailer, Settings, sent, send, Effect, Layer }\n${code}\n`]))
 })
 
 it("nothing else is wrong with the examples", () => {
   expect(found.filter(({ file, line }) => !file.startsWith(`${DIR}/mistake`) || line !== 4)).toStrictEqual([])
 })
-it.each(Object.entries(MISTAKES).map(([mistake, [, ...messages]], index) => ({ mistake, messages, index })))("$mistake", ({ messages, index }) => {
+it.each(ALL.map(({ mistake, messages }, index) => ({ mistake, messages, index })))("$mistake", ({ messages, index }) => {
   const said = found.filter(({ file }) => file === fileOf(index)).map(({ message }) => message)
   expect(said, said.join("\n")).toHaveLength(messages.length)
   messages.forEach((message, i) => typeof message === "string" ? expect(said[i]).toBe(message) : expect(said[i]).toMatch(message))

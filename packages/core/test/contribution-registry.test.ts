@@ -26,7 +26,7 @@ const using = (registry: Registry, name: string, open: Deferred.Deferred<void>, 
 
 // ---- a plugin that contributes
 class Menu extends Context.Service<Menu, Registry>()("test/Menu") {}
-const contributor = (name: string, items: ReadonlyArray<string>, log: Array<string> = []) => Plugin.define({
+const contributor = (name: string, items: ReadonlyArray<string>, log: Array<string> = []) => Plugin.fromLayer({
   id: name, requires: [Menu], provides: [],
   build: Layer.effectDiscard(Effect.gen(function* () {
     const menu = yield* Menu
@@ -248,7 +248,7 @@ it.effect("BEH-BR-119, 163, 165, 168: what a plugin adds names it, there and in 
 
 it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and is no longer listed with it", () => Effect.gen(function* () {
   const menu = yield* ContributionRegistry.make<string>(), scope = yield* Scope.make()
-  const { host } = yield* installed([Plugin.define({ id: "sales", requires: [Menu], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const { host } = yield* installed([Plugin.fromLayer({ id: "sales", requires: [Menu], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const items = yield* Menu
     yield* items.add("orders", "1")
     yield* Scope.provide(items.add("offer", "2"), scope)

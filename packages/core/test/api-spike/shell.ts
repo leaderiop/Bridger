@@ -6,10 +6,10 @@ export interface MenuItem { readonly label: string; readonly run: Effect.Effect<
 export class Menu extends Context.Service<Menu, ContributionRegistry.Registry<MenuItem>>()("shell/Menu") {}
 /** The plugin that owns the list and nothing else, so that it never has a reason to restart. */
 export const menu = (options?: ContributionRegistry.RegistryOptions) =>
-  Plugin.define({ id: "menu", requires: [], provides: [Menu], build: Layer.effect(Menu, ContributionRegistry.make<MenuItem>({ name: "menu", ...options })) })
+  Plugin.fromLayer({ id: "menu", requires: [], provides: [Menu], build: Layer.effect(Menu, ContributionRegistry.make<MenuItem>({ name: "menu", ...options })) })
 
 /** Renders what there is, each time that it changes. */
-export const shell = (screens: Array<ReadonlyArray<string>>) => Plugin.define({
+export const shell = (screens: Array<ReadonlyArray<string>>) => Plugin.fromLayer({
   id: "shell", requires: [Menu], provides: [],
   build: Layer.effectDiscard(Effect.gen(function* () {
     const items = yield* Menu, { background } = yield* Plugin.Runtime
@@ -20,7 +20,7 @@ export const shell = (screens: Array<ReadonlyArray<string>>) => Plugin.define({
 export interface Seen { builds: number; isOpen: boolean }
 export const unseen = (): Seen => ({ builds: 0, isOpen: false })
 /** Adds one entry, which uses the plugin's own database when it runs, and takes `work` for it. */
-export const contributor = (id: string, { priority, seen = unseen(), work = Effect.void }: { readonly priority?: number; readonly seen?: Seen; readonly work?: Effect.Effect<void> } = {}) => Plugin.define({
+export const contributor = (id: string, { priority, seen = unseen(), work = Effect.void }: { readonly priority?: number; readonly seen?: Seen; readonly work?: Effect.Effect<void> } = {}) => Plugin.fromLayer({
   id, requires: [Menu], provides: [],
   build: Layer.effectDiscard(Effect.gen(function* () {
     const items = yield* Menu

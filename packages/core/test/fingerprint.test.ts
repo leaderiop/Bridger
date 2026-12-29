@@ -7,7 +7,7 @@ import { it, plants } from "./watched.js"
 
 const Config = Schema.Struct({ n: Schema.Number, db: Schema.optionalKey(Schema.Struct({ host: Schema.String, pool: Schema.Number })), secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })
 const seen: Array<typeof Config.Type> = []
-const tunable = (version = "1"): Plugin.Any => Plugin.define({ id: "a", requires: [], provides: [A], meta: { version }, config: Config, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Config.Type>(), ({ value }) => { seen.push(value); return `n=${value.n}` })) })
+const tunable = (version = "1"): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version }, config: Config, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Config.Type>(), ({ value }) => { seen.push(value); return `n=${value.n}` })) })
 const source = () => Effect.succeed({ n: 1, db: { host: "x", pool: 1 } })
 /** A host with a sink, a gate and a fingerprinter; what they saw of the installation is dropped. */
 const stampedHost = (answer?: Parameters<typeof fingerprints>[0], options?: Bridger.BridgerOptions) => Effect.gen(function* () {
@@ -71,7 +71,7 @@ it.effect("BEH-BR-197, 201: the way back from a replace that dropped a configura
   for (const config of [{ n: 2 }, { n: 2 }]) yield* host.reconfigure("a", NextConfig.value(config))
   yield* host.awaitIdle()
   yield* next(records)
-  const broken = Plugin.define({ id: "a", requires: [], provides: [A], meta: { version: "2" }, config: Config, build: Layer.effect(A, Effect.fail("broken")) })
+  const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version: "2" }, config: Config, build: Layer.effect(A, Effect.fail("broken")) })
   yield* Effect.exit(host.replace(broken, NextConfig.source, { rollback: now }))
   const changes = (yield* next(records)).filter((r) => r.phase !== "system").map((r) => [r.undoes !== undefined, r.configChange?.paths])
   expect(changes).toEqual([[false, ["n", "db"]], [true, ["n", "db"]], [true, ["n", "db"]], [false, ["n", "db"]]])
@@ -233,7 +233,7 @@ it.effect("BEH-BR-197, 200: whoever carries on a parked reconfigure records its 
   const third = yield* Deferred.make<void>()
   yield* park({ n: 5, db: { host: "x", pool: 1 } }, third)
   yield* Deferred.succeed(third, undefined)
-  yield* host.replace(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }), NextConfig.source, by("plain"))
+  yield* host.replace(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }), NextConfig.source, by("plain"))
   expect((yield* next(records)).filter((r) => r.correlationId === "plain" && r.phase !== "system").map((r) => [r.phase, r.resumes !== undefined, r.configFrom])).toEqual([["requested", false, { before: "caller", after: "none" }], ["completed", true, { before: "caller", after: "none" }]])
 }))
 
@@ -251,7 +251,7 @@ it.effect("BEH-BR-197: with another definition the value may become another, so 
 }))
 
 it.effect("BEH-BR-197: two fields with one name are not told apart by a fingerprint", () => Effect.gen(function* () {
-  const { stamped } = fingerprints(), dotted = Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Unknown, build: Layer.succeed(A, "a") })
+  const { stamped } = fingerprints(), dotted = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Unknown, build: Layer.succeed(A, "a") })
   const { host } = yield* stamped(installed([dotted], { config: () => Effect.succeed({}) }))
   yield* host.reconfigure("a", NextConfig.value({ a: { b: 1 }, "a.b": 1 }))
   yield* host.awaitIdle()
@@ -281,14 +281,14 @@ it.effect("BEH-BR-197: a replace is on record with where the configuration came 
   // One that does not run has nothing to be read for, but its own is dropped all the same.
   yield* recorded(Effect.andThen(host.reconfigure("a", own), host.disable("a")))
   expect(yield* recorded(host.replace(tunable("6"), NextConfig.source))).toEqual([["requested", "caller > source", dropped], ["completed", "caller > source", dropped]])
-  expect(yield* recorded(host.replace(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }), NextConfig.source))).toEqual([["requested", "source > none", undefined], ["completed", "source > none", undefined]])
+  expect(yield* recorded(host.replace(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }), NextConfig.source))).toEqual([["requested", "source > none", undefined], ["completed", "source > none", undefined]])
 }))
 
 it.effect.each<readonly [string, NextConfig, string, object]>([
   ["the source", NextConfig.source, "source > caller", { paths: ["n", "db.pool"], fingerprints: [f("n", 2), f("db.pool", 9)] }],
   ["the caller", NextConfig.value({ n: 3, db: { host: "x", pool: 9 } }), "caller > caller", { paths: ["n"], fingerprints: [f("n", 2)] }]
 ])("BEH-BR-049, 197: the way back of a replace that has failed with a configuration from %s is on record with what it brings back", ([, to, move, change]) => Effect.gen(function* () {
-  const { host, records } = yield* stampedHost(), before = tunable(), broken: Plugin.Any = Plugin.define({ id: "a", requires: [], provides: [A], config: Config, build: Layer.effect(A, Effect.fail("broken")) })
+  const { host, records } = yield* stampedHost(), before = tunable(), broken: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Config, build: Layer.effect(A, Effect.fail("broken")) })
   yield* host.replace(before, NextConfig.value({ n: 2, db: { host: "x", pool: 9 } }))
   yield* host.awaitIdle()
   yield* next(records)

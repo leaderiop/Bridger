@@ -4,8 +4,8 @@ Status: **three pages run, the others describe the prototype.**
 
 - [Bridger in 5 minutes](./bridger-in-5-minutes.md), the
   [plugin author guide](./plugin-author-guide.md) and
-  [lazy plugins](./lazy-plugins.md) are about `packages/core` and
-  `packages/kit`. Their blocks are marked `ts product`.
+  [lazy plugins](./lazy-plugins.md) are about `packages/core`.
+  Their blocks are marked `ts product`.
   [`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them, runs
   them and compares what they print, as part of `pnpm test`.
 - The [cookbook](./cookbook/README.md) and the
@@ -36,7 +36,7 @@ library documentation.
 | Persona | You are | Read | Then the specification |
 | ------- | ------- | ---- | ---------------------- |
 | **App author** | You assemble a product from plugins: build a host, install plugins, wire realms and configuration | [5 minutes](./bridger-in-5-minutes.md), the "Hosting" section of the [plugin author guide](./plugin-author-guide.md#hosting-plugins-in-an-application) | core [overview](../../references/core/overview.md), behaviours 02–13, 18 (reconcile) |
-| **Plugin author** | You write first-party plugins that run in the host's process | [plugin author guide](./plugin-author-guide.md) | kit [01 — Plugin facade](../../references/kit/behaviors/01-plugin-facade.md), [02 — Test harness](../../references/kit/behaviors/02-plugin-test.md); core 01, 09, 14–20 |
+| **Plugin author** | You write first-party plugins that run in the host's process | [plugin author guide](./plugin-author-guide.md) | core [01 — Plugin definition](../../references/core/behaviors/01-plugin-definition.md), 09, 14–20; kit [02 — Test harness](../../references/kit/behaviors/02-plugin-test.md) |
 | **Partner** | You implement a published contract for someone else's product; your code runs behind a transport, never in the host's runtime | [partner SDK guide](./partner-sdk-guide.md) | kit [05 — Promise SDK](../../references/kit/behaviors/05-promise-sdk.md), [03 — Conformance](../../references/kit/behaviors/03-conformance-kits.md); [remote companion](../../references/remote/invariants.md); partner UI: [EFFECT-UI-PLUGINS.md §3.7](../EFFECT-UI-PLUGINS.md) |
 | **Operator** | You run hosts: watch state, find why a plugin waits, roll out changes | the "Inspecting a host" section of the [plugin author guide](./plugin-author-guide.md#inspecting-a-host), [error catalog](./error-catalog.md) | kit [06 — Devtools](../../references/kit/behaviors/06-devtools-inspector.md); core 13 (observability), 18 (reconcile) |
 | **Regulated user** | You must show who changed the system, when, why, with what approval | the "Attribution and audit" section of the [plugin author guide](./plugin-author-guide.md#attribution-and-audit) | core [README — honest-claims rule](../../references/core/README.md#the-honest-claims-rule), behaviours 22–25, [GxP documents](../../references/core/gxp/01-regulatory-scope.md) |

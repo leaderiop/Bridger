@@ -6,7 +6,7 @@ import { HostEvent, HostSnapshot, Plugin } from "../src/index.js"
 import { A, B, C, D, closable, settle, the } from "./support.js"
 
 /** One that takes a while to build, so that the next call finds it under way. */
-const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.define({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id)) })
+const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id)) })
 /** The same by its manifest, with code that comes and goes. */
 const lazily = (def: Plugin.Any): Plugin.Installable => {
   const ids = (keys: Plugin.Keys) => keys.map(({ key }) => ({ serviceId: key }))

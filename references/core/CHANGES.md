@@ -181,6 +181,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.15 (2026-11-11): `DrainTimeout` carries `realm` and `target` as `{ id, realm }` (C2) (SPEC-AUDIT-05); Handoff row names `ReplaceOptions.cold` and `ReconcileOptions.cold` (H9); `CloseTail` and `HostControls.closed`, and the `AuditSink` row's losses after the close report (C6, C5) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.14 (2026-11-10): `HeldPlugins` and `CurrentTransition` export rows: plugins named by the canonical key `JSON.stringify([realm, id])` (C1) (CCR-BR-036)
 - 0.13 (2026-11-10): Generation export row names `Generation.revocations` and `GenerationRevoked` (audit round 3, Low); `CurrentTransition` export row (H1) (CCR-BR-035)
 - 0.12 (2026-11-10): `@bridger/gxp` row: specified as a Draft (C20); `@bridger/audit-chain` row cites CCR-AC-001–004 (audit round 2, Low); errors section names the record-only handoff loss tags and `DigestRefused`, and agrees with ADR-BR-008's now complete table (C23) (CCR-BR-034)
@@ -200,6 +201,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.71 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-BR-081)
+- 0.70 (2026-12-29): CCR-BR-080 row (CCR-BR-080)
 - 0.69 (2026-12-29): CCR-BR-079 row (CCR-BR-079)
 - 0.68 (2026-12-29): CCR-BR-078 row (CCR-BR-078)
 - 0.67 (2026-12-29): CCR-BR-077 row (CCR-BR-077)
@@ -382,6 +385,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers
+- 0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)
 - 0.7 (2026-11-10): BEH-BR-003 rule (h) also rejects a `health.every` or `health.timeout` that is not a positive finite duration, rule (j) names the contract causes of 26, and the Settled note no longer claims a complete set, pointing to the manifest and `idle` causes of 27 (audit round 2, Low) (CCR-BR-034)
 - 0.6 (2026-11-08): BEH-BR-001 Settled: `Plugin.Any` re-checked against effect 4.0.0; host-core prototype finding G-P15 not adopted, with reason (CCR-BR-029)
@@ -961,6 +966,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/34-state-handoff.md`
 
+- 0.11 (2026-11-11): `cold` made part of the operation (decision R5): BEH-BR-353 a join requires equal `cold`, a different one is `Conflict` (C7); BEH-BR-351 a `cold: true` call that supersedes abandons the handoff with the skip record (C7); BEH-BR-350 the skip record is the one record of such an abandoned handoff and is reported by no host event (CL5); BEH-BR-353 the exclusion names the skip record (C6) and the plan carries `cold` (C8); REQ-BR-103 row (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.10 (2026-11-11): BEH-BR-350 a handoff skipped by `cold: true` writes one `handoff` record with `cold: true` and no `error`; BEH-BR-353 `cold` carried on the gate request and the call's records (and those of the actions a cold `reconcile` issues), no longer kept out of them; REQ-BR-103 row (C7) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-11): BEH-BR-346 and BEH-BR-353 `replace` and `reconcile` take `cold` (`ReplaceOptions.cold`, `ReconcileOptions.cold` applied to every replace and restarting reconfigure it issues), Settled (1); REQ-BR-103 row (H9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-347 and BEH-BR-349 the plugin is carried in `CurrentTransition` by its canonical key (C1) (CCR-BR-036)
@@ -976,6 +982,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.48 (2026-12-28): `EventBus.ts` exists (CCR-BR-061)
+- 0.47 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)
 - 0.46 (2026-12-28): `ConfigFingerprinter.ts` implements step 4a of 22 (CCR-BR-059)
 - 0.45 (2026-12-28): `OperationGate.ts` implements 25 (CCR-BR-058)
 - 0.44 (2026-12-28): `Audit.ts` and `AuditWriter.ts` implement 23 and part of 24 (CCR-BR-057)
@@ -1047,6 +1055,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)
 - 0.4 (2026-11-08): generic `install` overload takes the branded `Plugin`; `UnknownRealm` at the linearization point after a retirement (CCR-BR-022)
 - 0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)
 - 0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)

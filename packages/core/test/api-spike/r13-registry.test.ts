@@ -28,7 +28,7 @@ it.effect("two authors, one list: order, the feed, and removal with the contribu
 
 it.effect(" a duplicate fails the second author, and the snapshot says of which entry", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const rival = Plugin.define({ ...contributor("orders"), id: "rival" })
+  const rival = Plugin.fromLayer({ ...contributor("orders"), id: "rival" })
   yield* installed(host, [menu(), contributor("orders"), rival])
   const failed = (yield* host.snapshot).plugins.find((x) => x.id === "rival")
   expect(failed).toMatchObject({ state: "failed", failure: { code: "BuildFailed", message: matching(/orders\/open/) } })
@@ -77,7 +77,7 @@ it.effect("problem 2, still there when the renderer provides the registry itself
 
 it.effect("problem 2, solved also there by a contributor that takes the menu as optional", () => Effect.gen(function* () {
   let builds = 0
-  const host = yield* Bridger.make(), orders = Plugin.define({
+  const host = yield* Bridger.make(), orders = Plugin.fromLayer({
     id: "orders", requires: [], provides: [], optional: [Menu],
     build: Layer.effectDiscard(Effect.gen(function* () {
       builds++
@@ -138,7 +138,7 @@ const Uninstall = Event.parallel<void, string>("shell/uninstall")
 const uninstalledBy = (use: (host: Bridger.Host) => Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
   const host = yield* Bridger.make(), answers: Array<Exit.Exit<unknown, unknown>> = []
   const work = Effect.exit(host.remove("orders")).pipe(Effect.map((exit) => { answers.push(exit); return "asked" }))
-  yield* installed(host, [menu(), Plugin.define({
+  yield* installed(host, [menu(), Plugin.fromLayer({
     id: "orders", requires: [Menu, Bridger.Events], provides: [],
     build: Layer.effectDiscard(Effect.gen(function* () {
       yield* (yield* Menu).add("orders/uninstall", { label: "Uninstall", run: work })

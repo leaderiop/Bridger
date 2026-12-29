@@ -2,7 +2,7 @@
 
 Status: **runs.** The blocks of this page are the files of one small program.
 [`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them against
-`packages/core` and `packages/kit`, runs them, and compares what they print
+`packages/core`, runs them, and compares what they print
 with what this page says.
 
 Read the [plugin author guide](./plugin-author-guide.md) first.
@@ -32,11 +32,11 @@ export const OrderPlaced = Event.emit<{ readonly id: string }>("example/order-pl
 
 ```ts product
 // reports.ts
-import { definePlugin } from "@bridger/kit"
+import { Plugin } from "@bridger/core"
 import { Console, Effect } from "effect"
 import { Reports } from "./services.js"
 
-export const reports = definePlugin({
+export const reports = Plugin.define({
   id: "example/reports",
   provides: { reports: Reports },
   meta: { version: "1.0.0" }
@@ -50,12 +50,11 @@ export const reports = definePlugin({
 
 ```ts product
 // receipts.ts
-import { Bridger } from "@bridger/core"
-import { definePlugin } from "@bridger/kit"
+import { Bridger, Plugin } from "@bridger/core"
 import { Console, Effect } from "effect"
 import { OrderPlaced } from "./services.js"
 
-export const receipts = definePlugin({
+export const receipts = Plugin.define({
   id: "example/receipts",
   requires: [Bridger.Events],
   meta: { version: "1.0.0" }

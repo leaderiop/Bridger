@@ -59,7 +59,7 @@ describe("BEH-BR-267: what a call would start", () => {
   }))
 
   it.effect("is not what a run takes over while it goes on", () => Effect.gen(function* () {
-    const a = Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Struct({ level: Schema.Number, port: Schema.Number }), volatile: ["level"], build: Layer.succeed(A, "a") })
+    const a = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ level: Schema.Number, port: Schema.Number }), volatile: ["level"], build: Layer.succeed(A, "a") })
     const { bad, host } = yield* guarded([given(a, "one")], { config: () => Effect.succeed({ level: 1, port: 1 }) })
     bad.add("one")
     yield* host.reconfigure("a", NextConfig.value({ level: 2, port: 1 }))
@@ -161,7 +161,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
     const log: Array<string> = [], breaks = yield* Deferred.make<void>()
     let runs = 0
     const work = Effect.andThen(Effect.sync(() => { runs++ }), Effect.andThen(Deferred.await(breaks), Effect.fail("broke")))
-    const a = given(Plugin.define({ id: "a", requires: [], provides: [A], optional: [B], build: Layer.effect(A, Effect.gen(function* () {
+    const a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], optional: [B], build: Layer.effect(A, Effect.gen(function* () {
       const runtime = yield* Plugin.Runtime
       yield* kind === "background" ? runtime.background("work", work, { onFailure: "restart", schedule: Schedule.forever }) : runtime.whenAvailable({ b: yield* Plugin.Optional(B) }, () => work, { name: "work", onFailure: "restart" })
       yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("a closed") }))
@@ -188,7 +188,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
 
   it.effect("whenAvailable: only a run that follows a failed one is asked about", () => Effect.gen(function* () {
     let runs = 0
-    const a = given(Plugin.define({ id: "a", requires: [], provides: [A], optional: [B], build: Layer.effect(A, Effect.gen(function* () {
+    const a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], optional: [B], build: Layer.effect(A, Effect.gen(function* () {
       yield* (yield* Plugin.Runtime).whenAvailable({ b: yield* Plugin.Optional(B) }, () => ++runs === 1 ? Effect.fail("broke") : Effect.void, { onFailure: "restart" })
       return "a"
     })) }), "one")
@@ -205,7 +205,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
   }))
 
   it.effect("during its build: it comes up first, and an operation that waits for that stop finds it off", () => Effect.gen(function* () {
-    const open = yield* Deferred.make<void>(), a = given(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    const open = yield* Deferred.make<void>(), a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
       yield* (yield* Plugin.Runtime).background("work", Effect.fail("broke"), { onFailure: "restart", schedule: Schedule.forever })
       yield* Deferred.await(open)
       return "a"
@@ -224,7 +224,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
 
   it.effect("while a stop runs that is aborted: work that broke the plugin as well comes first, and it ends as failed", () => Effect.gen(function* () {
     const breaks = yield* Deferred.make<void>(), open = yield* Deferred.make<void>(), broken = Effect.andThen(Deferred.await(breaks), Effect.fail("broke"))
-    const a = given(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    const a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
       const { background } = yield* Plugin.Runtime
       yield* background("again", broken, { onFailure: "restart", schedule: Schedule.forever })
       yield* background("once", broken)
@@ -249,7 +249,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
 
   it.effect("an operation that waits for the stop meets the plugin as the list has left it", () => Effect.gen(function* () {
     const breaks = yield* Deferred.make<void>(), open = yield* Deferred.make<void>()
-    const a = given(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    const a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
       yield* (yield* Plugin.Runtime).background("work", Effect.andThen(Deferred.await(breaks), Effect.fail("broke")), { onFailure: "restart", schedule: Schedule.forever })
       return "a"
     })) }), "one")
@@ -267,7 +267,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
 
   it.effect("BEH-BR-121: while it stops for that it mounts nothing", () => Effect.gen(function* () {
     const breaks = yield* Deferred.make<void>(), open = yield* Deferred.make<void>(), runtimes: Array<Plugin.RuntimeShape> = []
-    const { bad, host } = yield* guarded([given(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    const { bad, host } = yield* guarded([given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
       const runtime = yield* Plugin.Runtime
       runtimes.push(runtime)
       yield* runtime.background("work", Effect.andThen(Deferred.await(breaks), Effect.fail("broke")), { onFailure: "restart", schedule: Schedule.forever })
@@ -285,7 +285,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
 })
 
 it.effect("BEH-BR-267, 263: a child that is refused is not mounted: one event, and one record that shows no plugin", () => Effect.gen(function* () {
-  const runtimes: Array<Plugin.RuntimeShape> = [], app = Plugin.define({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { runtimes.push(runtime) })) })
+  const runtimes: Array<Plugin.RuntimeShape> = [], app = Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { runtimes.push(runtime) })) })
   const { bad, host, records } = yield* guarded([app]), heard = yield* recorder(host), revision = (yield* host.snapshot).revision
   bad.add("kid")
   expect(yield* errorOf(Effect.scoped(the(runtimes[0]).install(given(service("kid", A, []), "kid"))))).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app"), childId: id("app/kid"), reason: REASON })

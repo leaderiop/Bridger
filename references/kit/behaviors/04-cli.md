@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-04                                            |
-> | Revision       | 0.16                                                          |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-29): BEH-KT-028: `UndeclaredCallTimeUse` says to list the key; `Dev.app` takes no layer of its own beside `host.base` (CCR-KT-027) (CCR-BR-113, CCR-BR-115)<br>0.19 (2026-11-22): BEH-KT-030: the Sigstore adapter reads DSSE-envelope bundles and Rekor v2 entry forms (improvement report 05 follow-up 7)<br>0.18 (2026-11-22): BEH-KT-030: publish targets are a port with a module adapter; the Sigstore adapter reads Sigstore bundles (SET or inclusion proof with checkpoint) (improvement report 05 follow-up 5)<br>0.17 (2026-11-22): BEH-KT-030, 032: publish re-runs check, a revocation list is verified under a trust root, data packs are packed, published and countersigned (improvement report 05 follow-up 4)<br>0.16 (2026-11-22): BEH-KT-026, 029, 030, 032: `dev --plan`, `pack`, `publish` and `countersign` are prototyped over the loader kernel (improvement report 05 follow-up 3)<br>0.15 (2026-11-22): BEH-KT-025..027, 031: the prototype CLI (`cli.ts`) is described (improvement report 05 follow-up)<br>0.14 (2026-11-22): BEH-KT-028 the `UndeclaredCallTimeUse` lint is prototyped (`lint.ts`, `check()` over `sources`) (improvement report 05 follow-up)<br>0.13 (2026-11-22): BEH-KT-025 extension commands and the `verify-cli.sh` gate; ERP-DX commands are extensions, `new plugin` is `create --template plugin` (improvement report 05 R10, DX-11)<br>0.12 (2026-11-22): BEH-KT-028 `doc-typecheck.sh` is the vehicle until the CLI exists (improvement report 05, R2, DX-02)<br>0.11 (2026-11-22): BEH-KT-028 `check` reports `UndeclaredCallTimeUse` (improvement report 05 R8, DX-05)<br>0.10 (2026-11-22): BEH-KT-028 `check` reports `plain-cross-boundary-key` for a plain key not annotated internal (report 02 R2, D-02)<br>0.9 (2026-11-11): BEH-KT-026: `dev --plan` calls `Host.plan` with the options it passes to `reconcile`, `cold` included (PL14) (SPEC-AUDIT-08) (CCR-KT-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-04) |
+> | Change History | 0.17 (2026-12-29): Templates and `check` refer to core's `Plugin.define` (CCR-KT-028)<br>0.16 (2026-12-29): BEH-KT-028: `UndeclaredCallTimeUse` says to list the key; `Dev.app` takes no layer of its own beside `host.base` (CCR-KT-027) (CCR-BR-113, CCR-BR-115)<br>0.19 (2026-11-22): BEH-KT-030: the Sigstore adapter reads DSSE-envelope bundles and Rekor v2 entry forms (improvement report 05 follow-up 7)<br>0.18 (2026-11-22): BEH-KT-030: publish targets are a port with a module adapter; the Sigstore adapter reads Sigstore bundles (SET or inclusion proof with checkpoint) (improvement report 05 follow-up 5)<br>0.17 (2026-11-22): BEH-KT-030, 032: publish re-runs check, a revocation list is verified under a trust root, data packs are packed, published and countersigned (improvement report 05 follow-up 4)<br>0.16 (2026-11-22): BEH-KT-026, 029, 030, 032: `dev --plan`, `pack`, `publish` and `countersign` are prototyped over the loader kernel (improvement report 05 follow-up 3)<br>0.15 (2026-11-22): BEH-KT-025..027, 031: the prototype CLI (`cli.ts`) is described (improvement report 05 follow-up)<br>0.14 (2026-11-22): BEH-KT-028 the `UndeclaredCallTimeUse` lint is prototyped (`lint.ts`, `check()` over `sources`) (improvement report 05 follow-up)<br>0.13 (2026-11-22): BEH-KT-025 extension commands and the `verify-cli.sh` gate; ERP-DX commands are extensions, `new plugin` is `create --template plugin` (improvement report 05 R10, DX-11)<br>0.12 (2026-11-22): BEH-KT-028 `doc-typecheck.sh` is the vehicle until the CLI exists (improvement report 05, R2, DX-02)<br>0.11 (2026-11-22): BEH-KT-028 `check` reports `UndeclaredCallTimeUse` (improvement report 05 R8, DX-05)<br>0.10 (2026-11-22): BEH-KT-028 `check` reports `plain-cross-boundary-key` for a plain key not annotated internal (report 02 R2, D-02)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-04) |
 
 ---
 
@@ -55,7 +55,7 @@ Planned source: `packages/kit/src/cli/*.ts` *(Planned)*. Prototype: `prototypes/
 ```
 REQUIREMENT: `create` MUST generate a package that, without edits, passes
              `bridger check` and `bridger test`. Templates: `plugin` (a
-             `definePlugin` plugin and an `it.plugin` test), `contract` (a
+             `Plugin.define` plugin and an `it.plugin` test), `contract` (a
              `Contract.make` contract, its conformance suite and generated
              SDK), `app` (an entry module that builds a host and installs
              plugins), `partner` (a Promise SDK handler module and a
@@ -248,7 +248,7 @@ REQUIREMENT: `check` MUST fail with `PlainCrossBoundaryKey { serviceId,
 REQUIREMENT: `check` MUST report `UndeclaredCallTimeUse { pluginId, serviceId }`
              for a `yield*` of a key, inside a function that `make`
              returns, that the definition does not list in `requires` or
-             `optional`, and say to list it (BEH-KT-003). The compiler cannot
+             `optional`, and say to list it (core BEH-BR-002). The compiler cannot
              see the closure's requirement. Prototype: `prototypes/host-core/src/lint.ts`, run by `check()` over a package's `sources` (syntactic: names, not ServiceIds).
 ```
 

@@ -7,8 +7,8 @@ import { it } from "./watched.js"
 
 const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
 /** Provides `A` as another plugin does, and does not start. */
-const failing = Plugin.define({ id: "a2", requires: [], provides: [A], build: Layer.effect(A, Effect.fail("no database")) })
-const tuned = (version: string, build: Effect.Effect<void, string> = Effect.void): Plugin.Any => Plugin.define({
+const failing = Plugin.fromLayer({ id: "a2", requires: [], provides: [A], build: Layer.effect(A, Effect.fail("no database")) })
+const tuned = (version: string, build: Effect.Effect<void, string> = Effect.void): Plugin.Any => Plugin.fromLayer({
   id: "tuned", requires: [], provides: [], config: Schema.UndefinedOr(Schema.Struct({ port: Schema.Number })), meta: { version, digest: `sha-${version}` }, build: Layer.effectDiscard(Effect.andThen(Plugin.Config<{ readonly port: number } | undefined>(), build))
 })
 const a = service("a", A, []), b = service("b", B, [A])
@@ -82,7 +82,7 @@ it.effect("BEH-BR-322: a list that cannot be applied changes nothing, and says a
 
 it.effect("BEH-BR-323: each change is taken back to the definition, configuration, state, policy and scope from before", () => Effect.gen(function* () {
   const { host } = yield* closable(), one = tuned("1"), off = service("off", B, []), on = service("on", C, []), scoped = { ...whole, scope: "mine" }
-  const gone = Plugin.define({ id: "gone", requires: [], provides: [], build: Layer.empty })
+  const gone = Plugin.fromLayer({ id: "gone", requires: [], provides: [], build: Layer.empty })
   yield* host.reconcile([listing(one, { config: { port: 1 } }), listing(off, { disabled: true }), listing(on), listing(gone, { allowChildren: false, disabled: true })], scoped)
   const before = yield* held(host), own = { config: { port: 1 } }
   const list = [listing(tuned("2"), { config: { port: 2 } }), listing(off), listing(on, { disabled: true }), listing(broken("z"))]
@@ -107,7 +107,7 @@ it.effect("BEH-BR-323: several changes of one plugin are taken back one by one",
 
 it.effect("BEH-BR-323, 324: what another call has changed meanwhile stays, and is named", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* closable(), seen = yield* recorder(host), go = yield* Deferred.make<void>()
-  const slow = Plugin.define({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Deferred.await(go), Effect.fail("late"))) })
+  const slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Deferred.await(go), Effect.fail("late"))) })
   yield* host.reconcile([listing(tuned("1"))], whole)
   const call = yield* fork(Effect.provide(outcome(host.reconcile([listing(tuned("2")), listing(slow), listing(a)], { ...whole, ...by("c-1") })), layer))
   yield* host.reconfigure("tuned", NextConfig.value({ port: 7 }))
@@ -182,7 +182,7 @@ it.effect("BEH-BR-326: a plugin that fails to close is named, as nobody puts tha
 }))
 
 it.effect("BEH-BR-326: a closing host, or a trail that has lost a record, ends it at once, and what was done is named", () => Effect.gen(function* () {
-  const stuck = Plugin.define({ id: "stuck", requires: [], provides: [], build: Layer.effectDiscard(Effect.never) })
+  const stuck = Plugin.fromLayer({ id: "stuck", requires: [], provides: [], build: Layer.effectDiscard(Effect.never) })
   const { host } = yield* closable(), call = yield* fork(outcome(host.reconcile([listing(a), listing(stuck)], whole)))
   yield* fork(host.shutdown())
   yield* pass("1 minute")
@@ -207,7 +207,7 @@ it.effect("BEH-BR-326: once a record is lost, nothing is taken back either", () 
 
 it.effect("BEH-BR-326: a caller that goes stops nothing, and the next list waits for all of it", () => Effect.gen(function* () {
   const { host } = yield* closable(), go = yield* Deferred.make<void>()
-  const slow = Plugin.define({ id: "a2", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Deferred.await(go), Effect.fail("late"))) })
+  const slow = Plugin.fromLayer({ id: "a2", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Deferred.await(go), Effect.fail("late"))) })
   yield* host.reconcile([listing(a), listing(b)], whole)
   const call = yield* fork(host.reconcile([listing(slow), listing(b)], whole))
   yield* Fiber.interrupt(call).pipe(Effect.forkChild)
@@ -225,7 +225,7 @@ it.effect("BEH-BR-326: who holds a plugin, or builds one, cannot wait for all of
   expect(yield* Effect.flip(host.use(A, () => host.reconcile([], whole)))).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
   expect(yield* host.reconcile([listing(a)], { atomic: false })).toMatchObject({ unchanged: [id("a")] })
   const built: Array<unknown> = []
-  yield* host.install(Plugin.define({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Effect.exit(host.reconcile([], whole)), (exit) => Effect.sync(() => { built.push(failureOf(exit)) }))) }))
+  yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Effect.exit(host.reconcile([], whole)), (exit) => Effect.sync(() => { built.push(failureOf(exit)) }))) }))
   yield* host.awaitIdle()
   expect(built).toMatchObject([{ _tag: "WouldDeadlock", id: "p" }])
 }))

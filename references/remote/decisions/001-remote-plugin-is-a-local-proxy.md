@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-ADR-001                                            |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-08): resolutions of the agent review of 2026-11-08 — host-side serving end `Remote.serve` and endpoint multiplexing named (R3-01) (CCR-RM-002)<br>0.1 (2026-11-08): Initial draft (CCR-RM-001)                 |
+> | Change History | 0.3 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.2 (2026-11-08): resolutions of the agent review of 2026-11-08 — host-side serving end `Remote.serve` and endpoint multiplexing named (R3-01) (CCR-RM-002)<br>0.1 (2026-11-08): Initial draft (CCR-RM-001)                 |
 
 ---
 
@@ -30,7 +30,7 @@ legality table, attribution, the gate, `reconcile` — carry over unchanged.
 ## Decision
 
 - `Remote.define(contract, options)` returns an ordinary `PluginDefinition`
-  (the **link**) built with `Plugin.define`. It provides nothing itself.
+  (the **link**) built with `Plugin.fromLayer`. It provides nothing itself.
 - For each established session the link mounts one child (`<id>/session`)
   with `Plugin.Runtime.install`. The child provides exactly the contract's
   key; its face service turns method calls into frames.
