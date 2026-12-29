@@ -1,6 +1,7 @@
 // Registrations as plain data, for the questions that are asked without a host.
 import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
+import { HostLink } from "../src/HostLink.js"
 import { keeping } from "../src/Lifecycle.js"
 import { DEFAULT, defaultRealm, keyOf, type Realm } from "../src/Realm.js"
 import { awaitBuild, become, isUnderway, type Activation, type Drive, type Flight, type Registration, type Request, type Status, type Stopping } from "../src/Registration.js"
@@ -22,7 +23,7 @@ export const world = () => {
       leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {
-      def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), intercept: { source: "install", list: [] }, discardedFailures: 0,
+      def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), intercept: { source: "install", list: [] }, link: HostLink.none, discardedFailures: 0,
       status: { state: "active", running, built: { services: Context.make(key, name), captured: Context.mergeAll<Array<unknown>>(), config: Effect.runSync(SubscriptionRef.make<unknown>(undefined)) }, leaving: Deferred.makeUnsafe() },
       ...(parent?.status.state === "active" && { parent: { registration: parent, running: parent.status.running, mounted: origin, bond: { state: "kept" } } })
     }
@@ -45,7 +46,7 @@ export const ask = (r: Registration, request: Request, of: Drive = drive()): Fli
 export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
   if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)
   const { built, running } = r.status
-  const status: Stopping = { state: "stopping", running, built, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
+  const status: Stopping = { state: "stopping", running, built, phase: "draining", system: false, drive: of, childGone: false, course: { kind: "asked" }, seq: 1, ...more }
   become(unlocked, r, status)
   return status
 }
@@ -53,6 +54,7 @@ export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): 
 const failure = { phase: "cleanup", code: "CleanupFailed", message: "stuck", causes: [{ message: "stuck" }] } as const
 /** Puts an active plugin in each state that the host tells apart. */
 export const PUT = {
+  dormant: () => ({ state: "dormant" }),
   waiting: () => ({ state: "waiting" }),
   queued: () => ({ state: "starting", phase: "queued", activation: 1 }),
   building: (r) => ({ state: "starting", phase: "building", activation: 1, running: runningOf(r), config: undefined, place: { state: "held" } }),

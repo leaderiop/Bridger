@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -27,8 +27,7 @@ Source: `packages/core/src/EventBus.ts`, with `packages/core/src/Lease.ts` for t
 lease of a running listener, `packages/core/src/CodeContext.ts` for what it sees and
 `packages/core/src/Host.ts`, which makes the
 bus, reports its events and lists listeners in `inspect`. Not implemented, as
-what they concern does not exist: the `AccessPolicy`, `CurrentPlugin`, and the
-`OnEvent` triggers and held events of BEH-BR-141.
+what they concern does not exist: the `AccessPolicy` and `CurrentPlugin`.
 
 Lifecycle observation is not on this bus; it is `Host.events`
 ([13 — Observability and Diagnostics](./13-observability-and-diagnostics.md)).

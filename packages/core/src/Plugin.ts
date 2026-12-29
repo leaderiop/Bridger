@@ -3,6 +3,8 @@ import type { Conflict, HostClosed, InstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
+import { declaredIn } from "./internal/declared.js"
+import type { FromJson, PluginManifest } from "./internal/manifest.js"
 
 export type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf }
 
@@ -114,6 +116,8 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   /** Used when present, through `Plugin.Optional`; never holds back activation (behaviour 15). */
   readonly optional?: Optionals
   readonly meta?: Meta
+  /** The same as data, for those who decide about the plugin without its code: it has to agree with `id`, `meta` and the services here. */
+  readonly manifest?: PluginManifest
   /** Asked while the plugin is active; `failureThreshold` failures in a row stop it, and it is `failed`. */
   readonly health?: HealthCheck<IdentifiersOf<Requires> | IdentifiersOf<Provides>>
   /** Overrides the host's `closeTimeout` for this plugin (BEH-BR-046). */
@@ -131,15 +135,19 @@ const defined = Brand.nominal<Defined>()({})
 /** A definition that went through `define`. The brand exists in the types only. */
 export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optionals extends Keys = readonly []> = PluginDefinition<Requires, Provides, E, C, Raw, Optionals> & Defined
 
-/** Any defined plugin, whatever its type arguments: what lists and loaders hold. */
-export interface Any extends Defined {
+/** What is known of a plugin before its code runs, or is even loaded. */
+export interface Declared {
   readonly id: string
   readonly requires: Keys
   readonly provides: Keys
-  readonly config?: Schema.Codec<unknown, unknown>
-  readonly volatile?: ReadonlyArray<string>
   readonly optional?: Keys
   readonly meta?: Meta
+  readonly manifest?: PluginManifest
+}
+/** Any defined plugin, whatever its type arguments: what lists and loaders hold. */
+export interface Any extends Defined, Declared {
+  readonly config?: Schema.Codec<unknown, unknown>
+  readonly volatile?: ReadonlyArray<string>
   readonly health?: HealthCheck<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
   /** Made by `group`: it counts as active once its members are. */
@@ -158,6 +166,55 @@ export interface Configured<Raw> extends Any { readonly config?: Schema.Codec<un
 export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optionals extends Keys = readonly []>(
   definition: PluginDefinition<Requires, Provides, E, C, Raw, Optionals>
 ): Plugin<Requires, Provides, E, NoInfer<C>, Raw, Optionals> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
+
+/** A plugin whose code is loaded when something needs it. The host knows it by its manifest, and by `meta` whether it is another one. */
+export interface Lazy extends Declared {
+  readonly _tag: "LazyPlugin"
+  readonly meta: Meta & { readonly version: string }
+  readonly manifest: PluginManifest
+  readonly load: Effect.Effect<Any, unknown>
+  readonly idle?: Duration.Input
+  readonly holdTimeout: Duration.Input
+}
+export interface LazyOptions {
+  /** One from a JSON file will do. It is checked when the plugin is installed. */
+  readonly manifest: PluginManifest | FromJson<PluginManifest>
+  /**
+   * Gets the code, such as by an `import()`, and checks where it comes from: the host only checks that it is what the manifest
+   * says. It runs before the build, under the same limit, each time the plugin starts without its code.
+   */
+  readonly load: Effect.Effect<Any, unknown>
+  /** That of the code, for a manifest that is part of its package and so cannot have it. The loaded definition has it as `meta.digest`. */
+  readonly digest?: string
+  /** When nothing has used or required the plugin for so long, it stops and gives its code back, until something needs it again. Default: never. */
+  readonly idle?: Duration.Input
+  /** How long the event that started the plugin is kept for its listeners. Default: 60 seconds. */
+  readonly holdTimeout?: Duration.Input
+}
+// The compiler sees any text in a JSON file where one of a few is meant. The host looks at them when the plugin is installed.
+function asManifest(given: LazyOptions["manifest"]): PluginManifest
+function asManifest(given: unknown) { return given }
+/**
+ * Installs like any other plugin, but is `dormant`: it holds the services that its manifest lists, and runs nothing. A plugin that
+ * requires one of them starts it, as do an event of the manifest's `activation` and `Host.wake`; a call that only looks for
+ * one does not. Loaded code runs with all the rights of the process.
+ */
+export const lazy = ({ digest, holdTimeout = "60 seconds", idle, load, manifest: given }: LazyOptions): Lazy => {
+  const manifest = asManifest(given), { description, id, version } = manifest, code = digest ?? manifest.digest
+  // Not before somebody asks: the manifest is not checked yet.
+  let declared: ReturnType<typeof declaredIn> | undefined
+  const keys = () => declared ??= declaredIn(manifest)
+  return {
+    _tag: "LazyPlugin", id, manifest, load, holdTimeout, ...(idle !== undefined && { idle }),
+    meta: { version, ...(code !== undefined && { digest: code }), ...(description !== undefined && { description }) },
+    get requires() { return keys().requires },
+    get provides() { return keys().provides },
+    get optional() { return keys().optional }
+  }
+}
+/** What can be installed. */
+export type Installable = Any | Lazy
+export const isLazy = (plugin: Installable): plugin is Lazy => "_tag" in plugin && plugin._tag === "LazyPlugin"
 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext

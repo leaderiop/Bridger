@@ -1,13 +1,14 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, type Types } from "effect"
+import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, HashSet, Option, Scope, type Duration, type Types } from "effect"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import type { HostEvent } from "./Events.js"
+import { HostLink } from "./HostLink.js"
 import { isCount } from "./internal/isCount.js"
-import { holdingAs, leasing, noLeases, revoke } from "./Lease.js"
+import { HeldPlugins, holdingAs, leasing, noLeases, revoke, ScopedPlugins } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Registration.js"
+import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Owner } from "./Registration.js"
 import { identified } from "./Telemetry.js"
 
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */
@@ -154,13 +155,20 @@ type Told = Extract<HostEvent, { readonly type: "listener-failed" | "listener-ov
 export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "hostId" | "seq" | "timestamp" | "revision"> : never : never) => Effect.Effect<void>
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope, tell }: {
+export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, scope, tell }: {
+  readonly link: HostLink
+  /** Told of every dispatch, for the plugins that it wakes. */
+  readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
   readonly drainTimeout: Duration.Duration
   readonly scope: Scope.Scope
   readonly tell: Tell
-}): EventBus => {
+}): {
+  readonly bus: EventBus
+  /** Has the listeners that the run has now hear an event which came before them, as an `emit` that nobody made. Nothing when it has none. */
+  readonly deliver: (running: Activation, event: HeldEvent) => Effect.Effect<void> | undefined
+} => {
   const listeners = new Map<string, ReadonlyArray<Listener>>(), modes = new Map<string, EventMode>()
   let registered = 0
 
@@ -218,19 +226,21 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     return false
   })
 
-  const begin = (key: { readonly id: string; readonly mode: EventMode }, mode: EventMode) => Effect.gen(function* () {
+  const begin = (key: { readonly id: string; readonly mode: EventMode }, mode: EventMode, args: ReadonlyArray<unknown>) => Effect.gen(function* () {
     const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
     claim(key, `\`${mode}\``, [mode])
     const dispatch: Dispatch = { mode, chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
-    return { dispatch, listeners: of(key.id) }
+    const listeners = of(key.id)
+    yield* dispatched({ id: key.id, args, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
+    return { dispatch, listeners }
   })
   /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. */
   const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId, mode } = dispatch
     const of = { serviceId: "", ...(owner && { plugin: nameOf(owner.registration) }) }
     const work = Effect.suspend(call).pipe(
-      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", owner, awaited: mode !== "emit", annotations, correlationId }))
+      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", link, owner, awaited: mode !== "emit", annotations, correlationId }))
     return leasing(() => !admits(listener) ? gone : {
       on: new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]),
       use: (runLeased) => Effect.flatMap(runLeased(work, Fiber.await), ({ end }) => end.state === "ended" ? end.exit : gone)
@@ -257,16 +267,25 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     })), scope, { startImmediately: true })
   })
 
-  return {
+  const deliver = (running: Activation, { annotations, args, correlationId, id }: HeldEvent) => {
+    const heard = of(id).filter((x): x is On<ReadonlyArray<unknown>, unknown, unknown> => x.by === "on" && x.owner?.running === running)
+    if (heard.length === 0) return undefined
+    const dispatch: Dispatch = { mode: "emit", chain: [id], annotations, correlationId }
+    // It runs in the fiber context of whatever woke the plugin, which waits for none of this.
+    return Effect.forEach(heard, (listener) => start(dispatch, listener, args), { discard: true }).pipe(
+      Effect.provideService(HeldPlugins, HashSet.empty()), Effect.provideService(ScopedPlugins, HashSet.empty()))
+  }
+
+  const bus: EventBus = {
     on: <Args extends EventArgs, Result, E, Mode extends "emit" | "parallel" | "serial">(event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]) =>
       register(event, "on", (registered) => ({ ...registered, by: "on", run: (args: Args) => listener(...args) }), options),
     around: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: (...args: NoInfer<[...Args, next: Effect.Effect<Result, E>]>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options: AroundOptions) => Effect.suspend(() => {
       if (options?.role !== "observe" && options?.role !== "decide") throw new Error(`event ${event.id}: \`around\` needs a role, "observe" or "decide"`)
       return register(event, "around", (registered) => ({ ...registered, by: "around", role: options.role, run: (args: Args, next: Effect.Effect<Result, E>) => listener(...args, next) }), options)
     }),
-    emit: (event, ...args) => Effect.flatMap(begin(event, "emit"), ({ dispatch, listeners }) => Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, args), { discard: true })),
+    emit: (event, ...args) => Effect.flatMap(begin(event, "emit", args), ({ dispatch, listeners }) => Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, args), { discard: true })),
     parallel: (event, ...args) => Effect.gen(function* () {
-      const { dispatch, listeners: heard } = yield* begin(event, "parallel"), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
+      const { dispatch, listeners: heard } = yield* begin(event, "parallel", args), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
       const call = (listener: (typeof listeners)[number]) => invoke(dispatch, listener, () => listener.run(args))
       if (failure === "fail-fast") return yield* Effect.forEach(listeners, call, { concurrency })
       const ended = yield* Effect.forEach(listeners, (listener) => Effect.map(Effect.exit(call(listener)), (exit) => ({ exit, listener })), { concurrency })
@@ -276,7 +295,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       return yield* Effect.failCause(first.cause)
     }),
     serial: (event, ...args) => Effect.gen(function* () {
-      const { dispatch, listeners } = yield* begin(event, "serial")
+      const { dispatch, listeners } = yield* begin(event, "serial", args)
       for (const listener of listeners.filter(isOn(event))) {
         const result = yield* invoke(dispatch, listener, () => listener.run(args))
         if (isGiven(result)) return Option.some(result)
@@ -284,7 +303,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       return Option.none()
     }),
     waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.gen(function* () {
-      const { dispatch, listeners: heard } = yield* begin(event, "waterfall"), listeners = heard.filter(isAround(event)), dispatcher = yield* Effect.context<never>()
+      const { dispatch, listeners: heard } = yield* begin(event, "waterfall", args), listeners = heard.filter(isAround(event)), dispatcher = yield* Effect.context<never>()
       const from = (i: number): Effect.Effect<Result, E> => {
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
@@ -311,4 +330,5 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       return yield* from(0)
     })
   }
+  return { bus, deliver }
 }

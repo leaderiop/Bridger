@@ -4,6 +4,7 @@ import { Annotation, withinDeadline } from "./Annotations.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
 import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
+import { HostLink } from "./HostLink.js"
 import type * as Plugin from "./Plugin.js"
 import { nameOf, type Activation, type Held, type Lease } from "./Registration.js"
 import { isClosing, resolveKey, type Registry } from "./Resolver.js"
@@ -71,12 +72,15 @@ const release = (lease: Lease) => {
   // Before anybody who waits for the leases goes on.
   lease.over?.()
   delete lease.over
-  for (const activation of lease.on.keys())
-    if (activation.leases.size === 0 && activation.drained) {
+  for (const activation of lease.on.keys()) {
+    if (activation.leases.size > 0) continue
+    activation.freed?.()
+    if (activation.drained) {
       Deferred.doneUnsafe(activation.drained, Effect.void)
       // The stop that waited may have been aborted: the next one must wait for the leases granted since.
       delete activation.drained
     }
+  }
 }
 /** A lease that `fiber` itself holds until `release`: it has no child to end, so revoking interrupts the fiber. */
 const takeFor = (fiber: Fiber.Fiber<unknown, unknown>, what: Pick<Lease, "on" | "over">): Lease => {
@@ -177,7 +181,7 @@ export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>,
 })
 
 export const makeLeases = (
-  registry: Registry, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
+  registry: Registry, link: HostLink, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): ((realm: Realm) => Leases) => (realm) => {
   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
   const admit = (keys: Plugin.Keys) => {
@@ -212,7 +216,7 @@ export const makeLeases = (
         const { first, get, on, plugins, span } = admitted
         return { on, over: begin(), use: (runLeased) => Effect.gen(function* () {
           const held = plugins.reduce((set, plugin) => HashSet.add(set, plugin), yield* HeldPlugins)
-          return yield* runWithin(runLeased, Effect.suspend(() => run(get)).pipe(Effect.provideService(HeldPlugins, held)), {
+          return yield* runWithin(runLeased, Effect.suspend(() => run(get)).pipe(Effect.provideService(HeldPlugins, held), Effect.provideService(HostLink.reference, Option.some(link))), {
             timeout, first, named: (serviceId) => ({ serviceId }),
             tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ serviceId }) => serviceId === first)?.plugin))
           })

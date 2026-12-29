@@ -3,17 +3,23 @@ import { expect, it } from "@effect/vitest"
 import { type Context, Arbitrary, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { quiescent, type Desired } from "../../../references/core/formal/model.js"
 import { HostEvent, HostSnapshot, Plugin } from "../src/index.js"
-import { A, B, C, D, closable, settle } from "./support.js"
+import { A, B, C, D, closable, settle, the } from "./support.js"
 
 /** One that takes a while to build, so that the next call finds it under way. */
 const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.define({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id)) })
+/** The same by its manifest, with code that comes and goes. */
+const lazily = (def: Plugin.Any): Plugin.Installable => {
+  const ids = (keys: Plugin.Keys) => keys.map(({ key }) => ({ serviceId: key }))
+  return Plugin.lazy({ manifest: { manifestVersion: 1, id: def.id, version: "1.0.0", provides: ids(def.provides), requires: ids(def.requires) }, load: Effect.as(settle, { ...def, meta: { version: "1.0.0" } }) })
+}
 const defs = { a: slow("a", A, []), b: slow("b", B, [A]), c: slow("c", C, [A]), d: slow("d", D, [B, C]) }
 const Realm = Schema.Literals(["default", "tenant"])
-const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, wait: Schema.Boolean })
+const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart", "wake"]), at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, wait: Schema.Boolean })
 /** The tenant has an A and a C of its own; the B and D of whoever comes first serve both realms. */
 const isolate = [A, C]
 /** Each plugin is there from the start, in one of the realms: of histories without that, few would have a service that crosses them. */
 const Start = Arbitrary.schema(Schema.Struct({ a: Realm, b: Realm, c: Realm, d: Realm }))
+const Lazies = Arbitrary.schema(Schema.Struct({ a: Schema.Boolean, b: Schema.Boolean, c: Schema.Boolean, d: Schema.Boolean }))
 const History = Arbitrary.array(Arbitrary.schema(Step), { maxLength: 24 })
 
 /** A host that never comes to rest is a finding with a history, not a test that runs out of time. */
@@ -25,25 +31,29 @@ const rests = (idle: Effect.Effect<void, unknown>) => Effect.gen(function* () {
 
 const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly realm: string; readonly state: string }>) => Object.fromEntries(plugins.map(({ id, realm, state }) => [`${id}@${realm}`, state]))
 
-it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives", [Start, History], ([start, steps]) => Effect.gen(function* () {
+it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives, but that a lazy plugin which nothing needs may still be dormant", [Start, Lazies, History], ([start, lazies, steps]) => Effect.gen(function* () {
   const { close, host } = yield* closable({ concurrency: 1 }), enabled = new Map<string, { readonly at: keyof typeof defs; readonly realm: string; readonly on: boolean }>()
   yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
-    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realm(realm)).install(defs[at]) : host[op]({ id: at, realm }))
+    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realm(realm)).install(lazies[at] ? lazily(defs[at]) : defs[at])
+      : op === "wake" ? host.wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }, { realm }) : host[op]({ id: at, realm }))
     if (Exit.isSuccess(exit)) switch (op) {
       case "install": case "enable": enabled.set(name, { at, realm, on: true }); break
       case "disable": enabled.set(name, { at, realm, on: false }); break
       case "remove": enabled.delete(name); break
-      case "restart": break
+      case "restart": case "wake": break
     }
     if (wait) yield* rests(host.awaitIdle())
   }
   yield* rests(host.awaitIdle())
   const desired: Desired = Array.from(enabled.values(), ({ at: id, on, realm }) => ({ enabled: on, reg: { id, realm, requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
-  expect(shown((yield* host.snapshot).plugins)).toEqual(shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })))
+  const expected = shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })), { plugins } = yield* host.snapshot
+  // Whether it was woken is history. It would wait or run, and nobody who requires it can tell: that would have woken it.
+  expect(shown(plugins.map((x) => x.state === "dormant" && expected[`${x.id}@${x.realm}`] !== "disabled" ? { ...x, state: String(expected[`${x.id}@${x.realm}`]) } : x))).toEqual(expected)
+  for (const x of plugins) if (x.state === "dormant") expect(lazies[defs.a.id === x.id ? "a" : defs.b.id === x.id ? "b" : defs.c.id === x.id ? "c" : "d"]).toBe(true)
   yield* close
-}), { timeout: 30_000, arbitrary: { runs: 100, size: 24 } })
+}), { timeout: 30_000, arbitrary: { runs: 150, size: 24 } })
 
 const Wanted = Schema.Struct({ at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, disabled: Schema.Boolean, version: Schema.Literals(["1", "2"]) })
 const Lists = Arbitrary.array(Arbitrary.array(Arbitrary.schema(Wanted), { maxLength: 4 }), { maxLength: 6 })

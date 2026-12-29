@@ -1,0 +1,118 @@
+// The shape of a manifest, and what can be read from one alone (references/core behaviour 27). It imports nothing of the package: snapshots and records name it too.
+import { Exit, Option, Schema, SchemaIssue } from "effect"
+
+const Text = Schema.optionalKey(Schema.String), Texts = Schema.optionalKey(Schema.Array(Schema.String))
+/** `version` and `methods` stand together, for a service with a contract. `internal`: a plain key that never leaves its package, which the host only passes on. */
+const Reference = { serviceId: Schema.String, internal: Schema.optionalKey(Schema.Boolean), version: Text, methods: Texts }
+const ProvidedRef = Schema.Struct(Reference)
+/** `range` stands with `version`, which is that of the plugin's own copy of the contract. */
+const RequiredRef = Schema.Struct({ ...Reference, range: Text })
+
+/** What starts a plugin whose code is not loaded yet. */
+export const LazyTrigger = Schema.Union([
+  /** Another plugin requires the service, or `Host.wake` names it. */
+  Schema.TaggedStruct("OnService", { serviceId: Schema.String }),
+  /** `Host.wake` names the contribution. */
+  Schema.TaggedStruct("OnContribution", { registry: Schema.String, id: Schema.String }),
+  /** Somebody dispatches the event, in any realm, or `Host.wake` names it. */
+  Schema.TaggedStruct("OnEvent", { eventId: Schema.String })
+])
+export type LazyTrigger = typeof LazyTrigger.Type
+
+/**
+ * The host reads `id`, `version`, `digest`, `provides`, `requires`, `optional`, `engines["@bridger/core"]`, `activation` and
+ * `contributions`. All else are labels, which it passes on and which mean what the application says they do. A manifest is
+ * public: it must hold no configuration value.
+ */
+export const PluginManifest = Schema.Struct({
+  manifestVersion: Schema.Literal(1),
+  id: Schema.String,
+  /** That of the plugin, `meta.version`. */
+  version: Schema.String,
+  /** Equal to `meta.digest`. One that is part of the package it describes cannot have it. */
+  digest: Text,
+  provides: Schema.Array(ProvidedRef),
+  requires: Schema.Array(RequiredRef),
+  optional: Schema.optionalKey(Schema.Array(RequiredRef)),
+  /** Ranges by name. */
+  engines: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** What starts it beside a service that it provides and a contribution that it declares. */
+  activation: Schema.optionalKey(Schema.Array(LazyTrigger)),
+  /** `target` is for the registry to understand. */
+  contributions: Schema.optionalKey(Schema.Array(Schema.Struct({
+    registry: Schema.String, id: Schema.String, role: Schema.optionalKey(Schema.Literals(["veto", "enrich", "advisory"])), target: Schema.optionalKey(Schema.Unknown)
+  }))),
+  /** The ids of the events that it listens to, and of those that it emits. */
+  listens: Texts,
+  emits: Texts,
+  /** The ids of the children that it mounts. */
+  mounts: Texts,
+  /** What it asks of the host through `Plugin.Runtime`: "install" and "unmount". */
+  hostOps: Texts,
+  description: Text,
+  publisher: Text,
+  tier: Text,
+  requested: Schema.optionalKey(Schema.Struct({
+    /** Without `methods`: all of them. */
+    capabilities: Schema.optionalKey(Schema.Array(Schema.Struct({ serviceId: Schema.String, methods: Texts }))),
+    permissions: Texts,
+    egress: Schema.optionalKey(Schema.Array(Schema.Struct({ host: Schema.String, purpose: Text })))
+  })),
+  residency: Text,
+  config: Schema.optionalKey(Schema.Struct({ schema: Schema.Unknown, volatile: Texts })),
+  /** Under the name of the package that they belong to. */
+  extensions: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown))
+})
+/** As an author writes it: these fields and no others. */
+export type PluginManifest = typeof PluginManifest.Type
+/** One that was read: it may come from a later version, and have fields that nobody here knows. */
+export type ManifestData = PluginManifest & { readonly [field: string]: unknown }
+/** What the compiler makes of a manifest that is imported from a JSON file. The host checks the values. */
+export type FromJson<T> = T extends string ? string : T extends number ? number : T extends boolean ? boolean
+  : T extends ReadonlyArray<infer X> ? ReadonlyArray<FromJson<X>> : T extends object ? { readonly [K in keyof T]: FromJson<T[K]> } : T
+
+export type Ref = typeof RequiredRef.Type
+export const LISTS = ["provides", "requires", "optional"] as const
+
+// ---- what is wrong with one
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
+/** As "provides[1].serviceId". */
+const pathOf = (path: ReadonlyArray<unknown>) => path.reduce<string>((at, name) => typeof name === "number" ? `${at}[${name}]` : at === "" ? String(name) : `${at}.${String(name)}`, "")
+/** The rules between the fields of one reference. */
+const refProblem = ({ internal, methods, range, version }: Ref, isRequired: boolean): string | undefined => {
+  if (version === undefined) return methods ? "methods: without a version" : range === undefined ? undefined : "range: without a version"
+  if (internal !== undefined) return "internal: with a version"
+  if (!methods) return "methods: missing beside a version"
+  return isRequired && range === undefined ? "range: missing beside a version" : undefined
+}
+/** Why it is no manifest. It names where, and never what stands there. */
+export const manifestProblem = (manifest: unknown): string | undefined => {
+  const read = Schema.decodeUnknownExit(PluginManifest)(manifest)
+  if (Exit.isFailure(read)) {
+    const [issue] = Option.match(Exit.findErrorOption(read), { onNone: () => [], onSome: (error) => issuesOf(error.issue).issues })
+    return `manifest: ${pathOf(issue?.path ?? []) || "it"} is missing, or not what it should be`
+  }
+  for (const list of LISTS) for (const [i, ref] of (read.value[list] ?? []).entries()) {
+    const problem = refProblem(ref, list !== "provides")
+    if (problem !== undefined) return `manifest: ${list}[${i}].${problem}`
+  }
+  return undefined
+}
+/** The range of "@bridger/core" that it asks for; the host knows no other engine. */
+export const engineOf = ({ engines }: PluginManifest): string | undefined => engines && Object.hasOwn(engines, "@bridger/core") ? engines["@bridger/core"] : undefined
+
+// ---- what starts its plugin
+/** All that starts the plugin, each once: the services it provides, its contributions, then what `activation` adds. */
+export const triggersOf = ({ activation = [], contributions = [], provides }: PluginManifest): ReadonlyArray<LazyTrigger> => {
+  const all: ReadonlyArray<LazyTrigger> = [
+    ...provides.map(({ serviceId }) => ({ _tag: "OnService" as const, serviceId })), ...contributions.map(({ id, registry }) => ({ _tag: "OnContribution" as const, registry, id })), ...activation
+  ]
+  return all.filter((trigger, i) => all.findIndex((x) => isSameTrigger(x, trigger)) === i)
+}
+export const isSameTrigger = (a: LazyTrigger, b: LazyTrigger): boolean => {
+  switch (a._tag) {
+    case "OnService": return b._tag === "OnService" && a.serviceId === b.serviceId
+    case "OnContribution": return b._tag === "OnContribution" && a.registry === b.registry && a.id === b.id
+    case "OnEvent": return b._tag === "OnEvent" && a.eventId === b.eventId
+  }
+}

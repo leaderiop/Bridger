@@ -3,9 +3,9 @@ import { expect, it } from "@effect/vitest"
 import { Duration, Effect, Schema, SubscriptionRef } from "effect"
 import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid } from "../src/index.js"
-import type { Registration } from "../src/Registration.js"
+import { define, type Registration } from "../src/Registration.js"
 import { A, id, stamp } from "./support.js"
-import { world } from "./world.js"
+import { unlocked, world } from "./world.js"
 
 it("BEH-BR-197: a change names the fields that differ, at any depth, and \"\" for a value without fields", () => {
   const before = { port: 1, db: { host: "x", pool: 1 }, hosts: ["a", "b"] }
@@ -31,7 +31,7 @@ it("BEH-BR-197: a dropped change names its own fields, with the fingerprints of 
 /** `a` runs with `{ n: 1 }` from the source, and can take `n` over while it does; a fingerprint is made of every field. */
 const running = Effect.gen(function* () {
   const a = world().add("a", A), field = Schema.optionalKey(Schema.Number)
-  a.def = { ...a.def, config: Schema.Struct({ n: Schema.Number, m: field }), volatile: ["n"] }
+  define(unlocked, a, { ...a.def, config: Schema.Struct({ n: Schema.Number, m: field }), volatile: ["n"] })
   if (a.status.state === "active") yield* SubscriptionRef.set(a.status.built.config, { n: 1 })
   const of = makeConfigurations({ source: () => Effect.succeed({ n: 1 }), buildTimeout: Duration.seconds(1), fingerprintTimeout: Duration.seconds(1), fingerprinter: { forChange: () => Effect.succeed(() => (value) => Effect.succeed(stamp(value))) } })
   return { a, of }
@@ -58,7 +58,7 @@ it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and app
 it.effect("BEH-BR-188: a configuration is read again for another definition, unless its fingerprints were made for the first", () => Effect.gen(function* () {
   const { a, of } = yield* running, plain = { operation: "reconfigure", config: ownFrom({ config: { n: 2 } }) } as const
   const found = yield* of.prepare(a, plain)
-  a.def = { ...a.def }
+  define(unlocked, a, { ...a.def })
   expect(of.settle(a, asFound(plain, found), found.read, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
   const settled = of.settle(a, plain, undefined, false)
   expect(settled.kind === "unread" && of.settle(a, plain, yield* settled.read, false).kind).toBe("in place")

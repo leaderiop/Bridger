@@ -9,10 +9,10 @@ import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import { build, HOST_DIED, keeping, type BuildFailure } from "./Lifecycle.js"
 import { makePlaces } from "./Places.js"
-import type * as Plugin from "./Plugin.js"
+import * as Plugin from "./Plugin.js"
 import { watchHealth, type Fail } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
-import { become, buildOf, isBuilding, isQueued, isUnderway, isUp, nameOf, pendingOf, type Activation, type Active, type Building, type Built, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
+import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, pendingOf, type Activation, type Active, type Building, type Built, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { find, isClosing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -28,9 +28,13 @@ export interface Builds {
    */
   readonly startReady: (w: Writer) => Effect.Effect<void>
   /** That of a plugin that is about to be registered. */
-  readonly firstStatus: (realm: Realm, def: Plugin.Any, disabled: boolean) => Status
+  readonly firstStatus: (realm: Realm, def: Plugin.Installable, disabled: boolean) => Status
   /** To `starting` when all it requires is there, else to `waiting` (BEH-BR-057). */
   readonly land: (w: Writer, r: Registration, trigger: Why["trigger"]) => void
+  /** The same for one that is turned on or gets another definition: without its code it becomes `dormant`. */
+  readonly enter: (w: Writer, r: Registration, trigger: Why["trigger"]) => void
+  /** Has a dormant plugin start, or wait for what it requires. Its start then follows from the record `from`. */
+  readonly rouse: (w: Writer, r: Registration, from: Origin) => Effect.Effect<void>
   /** Sets going what a plugin needs in the state it has just come to. */
   readonly follows: (w: Writer, r: Registration, status: Status) => void
   /** Runs `wait` without the place of that run's build, if it builds, as `Places.lend` does. */
@@ -38,7 +42,7 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, letGo, move, note } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -73,7 +77,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
 
   // ---- what begins with a state
   const checkingHealth = (r: Registration, { built, leaving, running }: Active): Effect.Effect<void> => {
-    const { health: check } = r.def
+    const check = codeOf(r)?.health
     if (!check) return Effect.void
     const show = (health: Health, tell: (w: Writer) => void) => revisions.locked(({ commit }) => isUp({ registration: r, running }) && running.health !== health ? commit((w) => Effect.sync(() => {
       tell(w)
@@ -105,14 +109,24 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   }
 
   // ---- from ready to active, discarded or failed
-  const queued = (): Status => ({ state: "starting", phase: "queued", activation: ++activations })
-  const firstStatus: Builds["firstStatus"] = (realm, def, disabled) => disabled ? { state: "disabled" } : missing(registry, realm, def).length > 0 ? { state: "waiting" } : queued()
+  const queued = (madeReadyIn?: Context.Context<never>): Status => ({ state: "starting", phase: "queued", activation: ++activations, ...only("madeReadyIn", madeReadyIn) })
+  const contextAfter = (from: Origin) => following(from)(Effect.context<never>())
+  const firstStatus: Builds["firstStatus"] = (realm, def, disabled) => disabled ? { state: "disabled" } : Plugin.isLazy(def) ? { state: "dormant" } : missing(registry, realm, def).length > 0 ? { state: "waiting" } : queued()
   const land: Builds["land"] = (w, r, trigger) => {
     // A build that failed and was discarded ends its start; what follows is another one.
     if (isUnderway(r.status)) move(w, r, { state: "waiting" }, { trigger })
     if (missing(registry, r.realm, r.def).length > 0) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
     else if (r.status.state !== "starting") move(w, r, queued(), { trigger })
   }
+  const enter: Builds["enter"] = (w, r, trigger) => {
+    if (codeOf(r)) return land(w, r, trigger)
+    // It leaves the start that it was to have.
+    if (r.status.state === "starting") move(w, r, { state: "waiting" }, { trigger })
+    if (r.status.state !== "dormant") move(w, r, { state: "dormant" }, { trigger })
+  }
+  const rouse: Builds["rouse"] = (w, r, from) => Effect.map(contextAfter(from), (after) => {
+    move(w, r, missing(registry, r.realm, r.def).length > 0 ? { state: "waiting", since: from } : queued(after), { trigger: "system" })
+  })
   const startReady: Builds["startReady"] = (w) => Effect.gen(function* () {
     /** The last of its providers to become active in this change. */
     const causeOf = (r: Registration) => w.events.findLast((draft) => {
@@ -120,7 +134,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       return provider !== undefined && isRequiredBy(provider, r)
     })
     for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.realm, r.def).length === 0)
-      move(w, r, queued(), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
+      move(w, r, queued(r.status.since && (yield* contextAfter(r.status.since))), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
     const here = yield* Effect.context<never>()
     const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, status: r.status }] : [])
     // Also for those that find no place yet: each belongs to the change that made it ready.
@@ -147,7 +161,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       case "discarded": return commit((w) => Effect.sync(() => {
         const { system, why } = verdict.unwanted, drive = driveFor(verdict.unwanted)
         buildFinished(w, r, "success", durationMs, true)
-        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, childGone: false, awaitedBy: pendingOf(r) }, why)
+        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, childGone: false, course: { kind: "asked" }, awaitedBy: pendingOf(r) }, why)
         return drive
       }))
       case "goes up": return commit((w) => Effect.sync(() => {
@@ -173,6 +187,8 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, config, drive, awaitedBy: pendingOf(r) })
       if (failure.code === "ConfigInvalid") w.event({ type: "config-rejected", ...about(r), message: failure.message })
       buildFinished(w, r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, unwanted !== undefined)
+      // Nothing begins again of itself: the operation that waited for it decides.
+      if (pendingOf(r)) letGo(w, r, "activation-failed")
     })
     // It has left its place.
     yield* places.refill
@@ -180,7 +196,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, signal(r, running)), { config, buildTimeout, closeTimeout }))
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, signal(r, running)), { config, buildTimeout, closeTimeout, keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
@@ -205,7 +221,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     yield* following(from)(commit((w) => Effect.sync(() => {
       const { message, seq } = signalled(w), failure: PluginFailure = { phase: "runtime", code: "RuntimeFailed", message }
       note(w, "runtime-failure", r, { correlationId }, failed(failure), from.recordId)
-      beginStop(w, r, status, alone(from), true, { trigger: "runtime-failure", ...only("causeSeq", seq) }, failure)
+      beginStop(w, r, status, alone(from), true, { trigger: "runtime-failure", ...only("causeSeq", seq) }, { kind: "broken", failure })
     })))
   })
   /** The first signal of an activation counts (BEH-BR-091). One that comes during the build fails it; one that comes during a stop changes nothing, unless that is aborted. */
@@ -223,7 +239,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     })))
 
   return {
-    startReady, firstStatus, land, follows,
+    startReady, firstStatus, land, enter, rouse, follows,
     lend: (owner) => places.lend(() => buildOf(owner)),
     leave: (owner) => places.leave(() => buildOf(owner))
   }

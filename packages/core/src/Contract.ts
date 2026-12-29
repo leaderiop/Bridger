@@ -1,5 +1,6 @@
 // A service with a version and a description of its methods, so that two copies of it can be compared (references/core behaviour 26). Pure: it registers nothing and runs nothing.
 import { Context, Duration, Option, Predicate, Schema, type Effect, type Stream } from "effect"
+import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import type { ContractDescriptor } from "./Snapshot.js"
 
@@ -85,6 +86,7 @@ const intervalOf = (range: string): { readonly from: Parts; readonly to: Parts }
   if (sign === "~") return second === undefined ? undefined : { from, to: minorAfter }
   return third === undefined ? undefined : { from, to: [major, minor, patch + 1] }
 }
+export const isRange = (range: string): boolean => intervalOf(range) !== undefined
 /** False too for what is no version or no range. */
 export const satisfies = (version: ContractVersion, range: ContractRange): boolean => {
   const at = partsOf(version), interval = intervalOf(range)
@@ -104,7 +106,6 @@ export const rangeProblem = ({ key, version }: Contract<unknown, unknown>, range
 }
 
 // ---- digests
-const byCodeUnit = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 /** Under these, the names are those of fields or definitions, and not words of JSON Schema: a field may be called "title". */
 const NAMED = new Set(["properties", "patternProperties", "definitions", "$defs"])
 /** Text that is the same for schemas that mean the same on the wire, in whatever order they were written, and whatever is said about them. */
@@ -222,6 +223,9 @@ export const proposal = <Self, Shape, const M extends Methods>(key: Context.Key<
 /** For `provides`: what a provider has that speaks an earlier version than its copy of the contract. It may claim less, never more. */
 export const at = <Self, Shape>(contract: Contract<Self, Shape>, version: ContractVersion, { methods }: { readonly methods: ReadonlyArray<string> }): ContractProvision<Self, Shape> =>
   keyed(contract.serviceKey, { [REFERENCE]: "provision" as const, contract, version, methods: [...methods] })
+/** What is known of a contract by its name, version and methods alone, as a manifest gives them: of its schemas nothing. */
+export const described = (serviceId: string, version: ContractVersion, methods: ReadonlyArray<string>): Contract<unknown, unknown> =>
+  build(Context.Service<unknown, unknown>(serviceId), version, Object.fromEntries(methods.map((name) => [name, { local: true } as const])), "remote", methods)
 /** How everybody who decodes what a contract describes must do it: what they do not know is dropped, and never an error. The host itself decodes nothing. */
 export const parseOptions: { readonly onExcessProperty: "ignore" } = Object.freeze({ onExcessProperty: "ignore" })
 

@@ -17,6 +17,9 @@ import type { Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
 
+/** Of this package. A manifest can ask for a range of it. */
+export { VERSION as version } from "./internal/version.js"
+
 /** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
 export const Host = Context.Service<HostInterface>(HOST_SERVICE)
 export type Host = HostInterface

@@ -1,5 +1,5 @@
 // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
-import { Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
+import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
 import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
@@ -8,6 +8,8 @@ import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
 import type { InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
+import type { HostLink, Wake } from "./HostLink.js"
+import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
@@ -48,7 +50,7 @@ export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
    * the call waits for the new build, and if that fails puts this definition in its place, once. That is a second
    * replacement, not an undo: its build runs its effects again.
    */
-  readonly onFailure?: "stay-failed" | { readonly rollback: Plugin.Any }
+  readonly onFailure?: "stay-failed" | { readonly rollback: Plugin.Installable }
 }
 
 export interface ShutdownOptions extends OperationOptions {
@@ -65,7 +67,7 @@ export interface RealmOperations<Ref, E> {
    * Registers the plugin and returns; it does not wait for the build. Providers may be installed in any order: a plugin
    * starts by itself once all it requires is active. A plugin that cannot start is a state, not an error of this call.
    */
-  readonly install: <Raw>(plugin: Plugin.Configured<Raw>, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigFingerprintUnavailable | HostClosed | Refusal>
+  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigFingerprintUnavailable | HostClosed | Refusal>
   /**
    * Stops the plugin, after every plugin that uses it, and forgets it. Those others stay installed and wait for another
    * provider. New calls are refused at once; running ones may finish. Interrupting the caller does not stop the removal.
@@ -80,7 +82,7 @@ export interface RealmOperations<Ref, E> {
    * `ReplaceRolledBack` after a failed one. The plugin has the `config` given here, or none of its own; a rollback to the very
    * definition that it had brings back what it was configured with. A disabled plugin stays disabled.
    */
-  readonly replace: <Raw>(plugin: Plugin.Configured<Raw>, options?: ReplaceOptions<NoInfer<Raw>>) => Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>
+  readonly replace: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: ReplaceOptions<NoInfer<Raw>>) => Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>
   /**
    * Gives the plugin a `config` of its own, in the encoded form, or returns it to the host's "source". It is
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
@@ -150,6 +152,16 @@ export interface Host extends RealmOperations<PluginRef, never> {
    * a finalizer of a plugin that a list may stop: the two would wait for each other until `buildTimeout` or `closeTimeout`.
    */
   readonly reconcile: (desired: ReadonlyArray<DesiredPlugin>, options?: ReconcileOptions & OperationOptions) => Effect.Effect<ReconcileReport, ReconcileError>
+  /**
+   * Starts the `dormant` plugins of a realm that a trigger names: those that provide a service, or whose manifest has the
+   * contribution or the event. `use` and `lease` start none, so a caller that wants a service of one wakes it first and then waits
+   * for it. It needs no approval, like any other consequence of an installation.
+   */
+  readonly wake: Wake
+  /** What the manifests of the plugins that are not active say that they add to the registry of that name, in every realm: it loads and starts nothing. */
+  readonly declaredContributions: HostLink["declaredContributions"]
+  /** The two above, for a helper that is not given the host. The code of a plugin has it as `HostLink.reference`. */
+  readonly link: HostLink
   readonly snapshot: Effect.Effect<HostSnapshot>
   /** The current snapshot, then every later one, latest-wins, until the host closes. A state feed, not an audit trail. */
   readonly changes: Stream.Stream<HostSnapshot>
@@ -237,7 +249,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     shownAudit = showing(audit, "dropped")
   }
   /** What every change brings about at once: builds that can begin, and the end of a host in which nothing runs any more. */
-  const complete = (w: Writer) => Effect.andThen(builds.startReady(w), Effect.sync(() => {
+  const complete = (w: Writer) => Effect.andThen(Effect.andThen(lazies.startNeeded(w), builds.startReady(w)), Effect.sync(() => {
     showAudit(w)
     close.complete(w)
     // A closed host counts none, or what leaked in it would be counted for as long as the process lives.
@@ -247,6 +259,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const nothing = () => Effect.void
 
   // ---- the host's members
+  const link: HostLink = {
+    hostId: options.hostId,
+    declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
+    wake: (trigger, options) => lazies.wake(trigger, options)
+  }
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
 
   const handleOf = (r: Registration): PluginHandle => {
@@ -280,7 +297,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const mayClose = Effect.flatMap(CurrentTransition, (step) => Option.isSome(step) ? Effect.fail(new WouldDeadlock(step.value)) : Effect.void)
 
   /** `scope` is that of the `reconcile` that installs it. */
-  const installs = <E>(ask: Ask, into: Target<E>, def: Plugin.Any, { config, disabled = false, intercept = [] }: InstallOptions = {}, scope?: string) => {
+  const installs = <E>(ask: Ask, into: Target<E>, def: Plugin.Installable, { config, disabled = false, intercept = [] }: InstallOptions = {}, scope?: string) => {
     // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
     const given = ownOf(config), list = [...intercept], target: PluginId = { id: def.id, realm: into.id }
     const check = Effect.flatMap(into.realm, (realm): Effect.Effect<Found, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable> => {
@@ -292,7 +309,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return Effect.flatMap(into.realm, (realm) => {
         const error = checkInstall(registry, { realm }, def, disabled), { override } = ownAsFound(given, call)
         if (error) return Effect.fail(error)
-        const r: Registration = { def, realm, intercept: { source: "install", list }, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, def, disabled) }
+        const r: Registration = { def, realm, intercept: { source: "install", list }, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), link, status: builds.firstStatus(realm, def, disabled) }
         transitions.register(w, r)
         return Effect.succeed(handleOf(r))
       })
@@ -337,6 +354,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   const host: Host = {
     ...operationsIn({ id: DEFAULT, realm: Effect.succeed(defaultRealm) }),
+    link, wake: link.wake, declaredContributions: link.declaredContributions,
     reconcile: (desired, options) => lendingHere(reconcile(desired, options)),
     defineRealm: (id, given, asked) => {
       const realm = realmOf(id, given)
@@ -378,13 +396,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
-  const bus = makeBus({ ...options, scope: busScope, tell: (event) => revisions.report((w) => { w.event(event) }) })
+  const { bus, deliver } = makeBus({ ...options, link, scope: busScope, dispatched: (event) => lazies.dispatched(event), tell: (event) => revisions.report((w) => { w.event(event) }) })
   const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), baseContracts: options.baseContracts, realms, shared: options.shared, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   const oversight = makeOversight({ ...options, redacted, registry })
-  const leasesIn = makeLeases(registry, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
+  const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
-  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { builds.follows(w, r, status) } }), { installedAs }: Transitions = transitions
+  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { builds.follows(w, r, status); lazies.follows(w, r, status) } }), { installedAs }: Transitions = transitions
   const stops: Stops = makeStops({
     registry, revisions, scheduler, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId,
     // Each needs the other: an operation begins a stop, and the end of that carries the operation out. No stop ends before both are there.
@@ -398,8 +416,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
     runtimeOf: (owner, cause, fail) => makeRuntime(owner.registration, owner.running, fail, leasesIn(owner.registration.realm), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })
-  const children: Children = makeChildren({ registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
-  const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, lending: lendingHere })
+  const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
+  const children: Children = makeChildren({ link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
+  const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
     install: (ask, { realm }, def, options, scope) => installs(ask, { id: realm, realm: realmNamed(realm) }, def, options, scope)

@@ -1,6 +1,7 @@
 // What a host shows of itself (references/core behaviours 04 and 13): identifiers, states and messages, never a value, a
 // key or a cause. Everything here is a Schema, so that a tool can decode what another process printed.
 import { Schema } from "effect"
+import { LazyTrigger, PluginManifest } from "./internal/manifest.js"
 
 const Strings = Schema.Array(Schema.String)
 const Id = { id: Schema.String, realm: Schema.String }
@@ -11,7 +12,7 @@ export type PluginId = typeof PluginId.Type
 /** A bare string means the plugin of that id in the "default" realm. */
 export type PluginRef = string | PluginId
 
-export const PluginState = Schema.Literals(["waiting", "starting", "active", "stopping", "failed", "disabled"])
+export const PluginState = Schema.Literals(["dormant", "waiting", "starting", "active", "stopping", "failed", "disabled"])
 export type PluginState = typeof PluginState.Type
 
 /** A plugin and the activation that was captured, or a service of the application. */
@@ -29,10 +30,10 @@ const trail = <const Counts extends Schema.Struct.Fields>(counts: Counts) =>
 export const Causes = Schema.Array(Schema.Struct({ message: Schema.String }))
 /** The plugin does not run, and holds nothing. */
 const PluginFailure = Schema.Struct({
-  /** "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. */
-  phase: Schema.Literals(["build", "activation", "runtime"]),
+  /** "load": the code of a lazy plugin did not come, or is not what its manifest says. "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. */
+  phase: Schema.Literals(["load", "build", "activation", "runtime"]),
   /** What went wrong, for programs; `message` is for people and its text may change. */
-  code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "InterceptionFailed", "NotProvided", "RuntimeFailed"]),
+  code: Schema.Literals(["LoadFailed", "InvalidDefinition", "ManifestMismatch", "BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "InterceptionFailed", "NotProvided", "RuntimeFailed"]),
   message: Schema.String
 })
 export type PluginFailure = typeof PluginFailure.Type
@@ -51,6 +52,8 @@ const Common = {
   scope: Schema.optionalKey(Schema.String),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,
+  /** Of a plugin that was installed by its manifest: whether its code is there now. */
+  lazy: Schema.optionalKey(Schema.Struct({ loaded: Schema.Boolean })),
   meta: Schema.optionalKey(Schema.Struct({ version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), description: Schema.optionalKey(Schema.String) }))
 }
 const Running = { activation: Schema.Natural, providerIds: Schema.Array(ProviderId) }
@@ -61,11 +64,11 @@ export type Operation = typeof Operation.Type
 /** Everything a caller can ask the host to change. */
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
-/** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, or the end of the host. */
-export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "shutdown"])
+/** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, that nothing has needed it for long, or the end of the host. */
+export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "shutdown"])
 export type StopReason = typeof StopReason.Type
 /** Where the plugin goes once it has stopped, as things are now. */
-export const StopNext = Schema.Literals(["waiting", "starting", "failed", "disabled", "gone"])
+export const StopNext = Schema.Literals(["dormant", "waiting", "starting", "failed", "disabled", "gone"])
 export type StopNext = typeof StopNext.Type
 
 /** "unknown": no check is declared, or none has ended yet. "degraded": the latest failed, but not yet `failureThreshold` in a row. */
@@ -74,11 +77,16 @@ export type Health = typeof Health.Type
 
 /** Each state carries only the fields that mean something in it. */
 export const PluginSnapshot = Schema.Union([
+  /** Its code is not loaded. It holds the services that it would provide, and any of `triggers` starts it. */
+  Schema.Struct({ ...Common, state: Schema.Literal("dormant"), triggers: Schema.Array(LazyTrigger) }),
   Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings,
     /** Its builds keep failing while its providers come and go; see `staleFailureLimit`. */
     flapping: Schema.optionalKey(Schema.Struct({ discardedFailures: Schema.Natural }))
   }),
-  Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running }),
+  Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running,
+    /** Its build has begun, and still waits for its code. */
+    loading: Schema.Boolean
+  }),
   Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running, health: Health }),
   Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: StopNext,
     /** A call ran out of time: the plugin stays like this until the call is repeated, a provider of it is removed or the host closes. */
@@ -174,6 +182,8 @@ export const PluginInspection = Schema.Struct({
     requires: Schema.Array(Schema.Struct({ serviceId: Schema.String, range: Schema.String, bound: Schema.optionalKey(Schema.String) })),
     provides: Schema.Array(ContractDescriptor)
   }),
+  /** The object that its definition has, whatever the state. */
+  manifest: Schema.optionalKey(PluginManifest),
   /** The operation in flight on it, also while parked. */
   pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
   /** How long its latest finished build took, successful or not. */

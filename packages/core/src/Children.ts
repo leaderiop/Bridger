@@ -6,6 +6,7 @@ import { heldHere } from "./CodeContext.js"
 import { ownOf } from "./Configuration.js"
 import { HostClosed, UnknownPlugin, UnknownRealm, WouldDeadlock, type Conflict, type InstallError } from "./Errors.js"
 import type { ChildHandle, PluginHandle } from "./Handle.js"
+import type { HostLink } from "./HostLink.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
@@ -24,7 +25,7 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
-export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register } }: {
+export const makeChildren = ({ builds, handleOf, link, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -34,6 +35,7 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
   readonly nextId: Effect.Effect<string>
   /** Nothing when nobody records. */
   readonly nextRecordId: Effect.Effect<string | undefined>
+  readonly link: HostLink
   readonly handleOf: (r: Registration) => PluginHandle
 }): Children => {
   const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id } = {}) => Effect.uninterruptible(Effect.gen(function* () {
@@ -48,13 +50,15 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
       if (isOver(owner)) {
         // One that is gone keeps the status of its last stop.
         const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
-        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why))
+        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" ? "activation-over" : why))
       }
       const realm = registry.realms.get(into)
       if (!realm) return Effect.fail(new UnknownRealm({ id: into }))
-      const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, { realm, parent: owner }, named, disabled)
+      const invalid = checkDefinition(def)
+      if (invalid) return Effect.fail(invalid)
+      const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkInstall(registry, { realm, parent: owner }, named, disabled)
       if (error) return Effect.fail(error)
-      const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
+      const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
       note(w, "system-start", r, cause, {}, mounted.recordId)
       child = r
       register(w, r)

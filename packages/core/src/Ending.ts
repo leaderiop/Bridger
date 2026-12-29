@@ -92,13 +92,13 @@ export interface EndOfRun {
   /** What it ends under by now: that may have been taken over since the end began. */
   readonly origin: Origin
   /** What is written down of it. Nothing for a build that was discarded, or whose failure somebody else is told. */
-  readonly record: { readonly operation: "system-stop" | "system-start"; readonly failure: Failure | undefined } | undefined
+  readonly record: { readonly operation: "system-stop" | "system-start" | "lazy-idle"; readonly failure: Failure | undefined } | undefined
   readonly next: AfterRun
 }
 const recordOf = (r: Registration, remains: Remains, fate: Fate): EndOfRun["record"] => {
   const failure = remains.state === "failed" ? remains.failure : undefined, leak = hasLeaked(remains) ? remains.failure : undefined
   // A close reports leaks, not what a plugin had failed with before.
-  if (stopOf(r)) return { operation: "system-stop", failure: fate.kind === "host-closes" ? leak : failure }
+  if (stopOf(r)) return remains.state === "dormant" && fate.kind === "stays" ? { operation: "lazy-idle", failure } : { operation: "system-stop", failure: fate.kind === "host-closes" ? leak : failure }
   return leak || (failure && !pendingOf(r) && fate.kind === "stays") ? { operation: "system-start", failure } : undefined
 }
 /** For one that stays installed: as what the activation has left, or as the operation wants it that waited for this. */

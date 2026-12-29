@@ -11,7 +11,7 @@ import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
 import { ask, drive, origin, stop, unlocked, world } from "./world.js"
 
 const ours = { scope: "default" }
-const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
+const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
 /** `becomes` is what follows from an operation, by its name; `mayGoOn` is asked before each and after the last. */
 const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unknown, OperationError> = () => Effect.void, mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable> = Effect.void) => {
   const calls: Array<string> = [], given: Array<unknown> = []

@@ -2,22 +2,24 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Duration, Effect, Exit, Fiber, HashSet, identity, Option, Schema } from "effect"
 import { CurrentTransition, HeldPlugins, ReplaceRolledBack } from "../src/index.js"
+import type { Builds } from "../src/Builds.js"
 import { makeConfigurations } from "../src/Configuration.js"
 import { makeOperations, type Operations } from "../src/Operations.js"
 import type { Ask } from "../src/Oversight.js"
-import type { Registration, Status } from "../src/Registration.js"
+import { define, type Registration, type Status } from "../src/Registration.js"
 import { find } from "../src/Resolver.js"
 import { atOnce } from "../src/Scheduler.js"
 import { A, id, service, settle } from "./support.js"
 import { it } from "./watched.js"
 import { limits, wired } from "./wired.js"
-import { origin } from "./world.js"
+import { origin, unlocked } from "./world.js"
 
 const made = (config: Effect.Effect<unknown>) => Effect.gen(function* () {
   const { add, log, registry, revisions, stops, transitions } = yield* wired({ fulfil: (_transitions, _log, ...end) => operations.fulfil(...end) })
   const ask: Ask = (_operation, _subject, change) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
+  const queue: Builds["land"] = (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", activation: 2 }, { trigger }) }
   const operations: Operations = makeOperations({
-    registry, revisions, scheduler: atOnce, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", activation: 2 }, { trigger }) },
+    registry, revisions, scheduler: atOnce, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: queue, enter: queue,
     undoing: () => (operation, subject, change) => { log.push(`undoing by ${operation}`); return ask(operation, subject, change) },
     configurations: makeConfigurations({ source: () => config, buildTimeout: limits.buildTimeout, fingerprinter: undefined, fingerprintTimeout: Duration.seconds(5) })
   })
@@ -28,7 +30,7 @@ const made = (config: Effect.Effect<unknown>) => Effect.gen(function* () {
 
 it.effect("BEH-BR-072: a later call waits until an earlier one has read its configuration, then meets what that began", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<string>(), { add, ask, log, operations, registry } = yield* made(Deferred.await(gate)), a = add("a", A), there = () => find(registry, id("a"))
-  a.def = { ...a.def, config: Schema.String }
+  define(unlocked, a, { ...a.def, config: Schema.String })
   const first = yield* Effect.forkScoped(operations.operate(ask, { operation: "reconfigure", config: { override: undefined } }, there, id("a")))
   yield* settle
   const second = yield* Effect.forkScoped(operations.operate(ask, { operation: "restart" }, there, id("a")))
@@ -71,7 +73,7 @@ it.effect("BEH-BR-049: a replace whose definition fails puts its fallback in pla
 
 it.effect("BEH-BR-072: a call that ends while it reads its configuration lets the next one go on, whether it is interrupted or refused", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<unknown>(), { add, ask, log, operations, registry } = yield* made(Deferred.await(gate)), a = add("a", A), there = () => find(registry, id("a"))
-  a.def = { ...a.def, config: Schema.String }
+  define(unlocked, a, { ...a.def, config: Schema.String })
   const reconfigure = operations.operate(ask, { operation: "reconfigure", config: { override: undefined } }, there, id("a"))
   const left = yield* Effect.forkScoped(reconfigure)
   yield* settle

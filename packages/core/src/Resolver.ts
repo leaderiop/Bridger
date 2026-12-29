@@ -2,12 +2,13 @@
 import { Deferred, Effect, HashSet, type Context } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type InstallError, type UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, type UnknownRealm } from "./Errors.js"
+import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
-import type * as Plugin from "./Plugin.js"
+import { isLazy, type Declared, type Installable } from "./Plugin.js"
 import { DEFAULT, keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { present } from "./internal/present.js"
-import { driveOf, incoming, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { codeOf, driveOf, incoming, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Status, type Stopping } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
@@ -45,7 +46,8 @@ export const resolve = (registry: Registry, realm: Realm, serviceId: string): Pr
   for (const registration of registry.plugins.values()) {
     const { status } = registration
     if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue
-    const key = registration.def.provides.find((k) => k.key === serviceId)
+    // By the key object of the code, for whoever asks with that very one (`isSameKey`).
+    const key = present(codeOf(registration), "the code of an active plugin").provides.find((k) => k.key === serviceId)
     if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.built.services }
   }
   return undefined
@@ -62,24 +64,40 @@ export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<un
   return provider && accepts(key, provider.key) ? provider : undefined
 }
 
-export const missing = (registry: Registry, realm: Realm, def: Plugin.Any): ReadonlyArray<string> =>
+export const missing = (registry: Registry, realm: Realm, def: Declared): ReadonlyArray<string> =>
   def.requires.map((key) => key.key).filter((id) => resolve(registry, realm, id) === undefined)
 /** The services that a plugin of `realm` can use now, sorted. */
 export const availableIn = (registry: Registry, realm: Realm): ReadonlyArray<string> => [
   ...[...registry.base.mapUnsafe.keys()].filter((id) => isBase(registry, realm, id)),
   ...Array.from(registry.plugins.values()).flatMap((r) => r.status.state === "active" ? r.def.provides.map(({ key }) => key).filter((id) => sharesSlot(r.realm, realm, id)) : [])
 ].sort()
+/** Whether a plugin in this state needs what it requires. */
+const needsProviders = (status: Status): boolean => {
+  switch (status.state) {
+    case "waiting": case "starting": case "active": case "stopping": case "failed": return true
+    case "dormant": case "disabled": return false
+  }
+}
+/** The first plugin that needs `provider` to be active, for the first of the services that it requires of it. */
+export const neededBy = ({ plugins }: Registry, provider: Registration): { readonly by: Registration; readonly serviceId: string } | undefined => {
+  for (const by of plugins.values()) {
+    const serviceId = needsProviders(by.status) ? requiredOf(provider, by) : undefined
+    if (serviceId !== undefined) return { by, serviceId }
+  }
+  return undefined
+}
 /** A plugin by what its definition declares, installed or not. */
-export type Defined = Pick<Registration, "def" | "realm">
-/** Whether `consumer` requires a service that means `provider` to it, once that is active. */
-export const isRequiredBy = (provider: Defined, consumer: Defined): boolean =>
-  consumer.def.requires.some(({ key }) => sharesSlot(provider.realm, consumer.realm, key) && provider.def.provides.some((k) => k.key === key))
+export type Defined = Pick<Registration, "realm"> & { readonly def: Declared }
+/** The first service that `consumer` requires and that means `provider` to it, once that is active. */
+const requiredOf = (provider: Defined, consumer: Defined): string | undefined =>
+  consumer.def.requires.find(({ key }) => sharesSlot(provider.realm, consumer.realm, key) && provider.def.provides.some((k) => k.key === key))?.key
+export const isRequiredBy = (provider: Defined, consumer: Defined): boolean => requiredOf(provider, consumer) !== undefined
 
 /**
  * What a plugin holds the services and dependencies of. Any state but `disabled` counts, so that timing never decides who
  * provides a service (BEH-BR-019), and a `replace` holds those of every definition it may still put in place (BEH-BR-050).
  */
-const held = (r: Registration): ReadonlyArray<Plugin.Any> => r.status.state === "disabled" ? [] : [r.def, incoming(r)?.def, incoming(r)?.fallback?.def, r.fallback?.asked.def].filter((def) => def !== undefined)
+const held = (r: Registration): ReadonlyArray<Declared> => r.status.state === "disabled" ? [] : [r.def, incoming(r)?.def, incoming(r)?.fallback?.def, r.fallback?.asked.def].filter((def) => def !== undefined)
 
 /** Where a definition is or will be: its realm, and for a child the plugin that mounts it. */
 export type Site = Pick<Registration, "realm"> & { readonly parent?: Pick<Owner, "registration"> }
@@ -90,9 +108,9 @@ const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string, except
 }
 
 /** The plugins along a cycle that `def` would close, as a child also depends on its parent. The registered plugins have none, so every new cycle passes through `def`. */
-const cycleThrough = (registry: Registry, site: Site, def: Plugin.Any): ReadonlyArray<PluginId> | undefined => {
+const cycleThrough = (registry: Registry, site: Site, def: Declared): ReadonlyArray<PluginId> | undefined => {
   const own = nameOf({ def, realm: site.realm }), name = keyOf(own), seen = new Set<string>()
-  const visit = (at: ReadonlyArray<Plugin.Any>, { parent, realm }: Site, path: ReadonlyArray<PluginId>): ReadonlyArray<PluginId> | undefined => {
+  const visit = (at: ReadonlyArray<Declared>, { parent, realm }: Site, path: ReadonlyArray<PluginId>): ReadonlyArray<PluginId> | undefined => {
     const required = at.flatMap(({ requires }) => requires)
     if ((parent && keyOf(nameOf(parent.registration)) === name) || required.some(({ key }) => sharesSlot(realm, site.realm, key) && def.provides.some((k) => k.key === key))) return path
     for (const next of [...required.map(({ key }) => holderOf(registry, realm, key, name)), parent?.registration]) {
@@ -110,7 +128,7 @@ const cycleThrough = (registry: Registry, site: Site, def: Plugin.Any): Readonly
  * The first pair of `def` with another plugin, or with the base, whose versions do not fit: as the one that requires, in its order,
  * then as the one that provides, by who requires it. All that a plugin may still put in place counts, so no `replace` in flight can end in a bad pair.
  */
-const badPair = (registry: Registry, { realm }: Site, def: Plugin.Any): IncompatibleContract | undefined => {
+const badPair = (registry: Registry, { realm }: Site, def: Declared): IncompatibleContract | undefined => {
   const own = nameOf({ def, realm }), pair = (dependent: PluginId, required: Required, provider: PluginId | "base", offered: Context.Key<unknown, unknown> | undefined) => {
     const mismatch = mismatchOf(required, offered && providedBy(offered))
     return mismatch && new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
@@ -123,7 +141,7 @@ const badPair = (registry: Registry, { realm }: Site, def: Plugin.Any): Incompat
       : isBase(registry, realm, key.key) ? pair(own, required, "base", registry.baseContracts.get(key.key)) : undefined
     if (bad) return bad
   }
-  const others = Array.from(registry.plugins.values()).filter((r) => keyOf(nameOf(r)) !== keyOf(own)).sort((a, b) => inCodeUnits(a.def.id, b.def.id) || inCodeUnits(a.realm.id, b.realm.id))
+  const others = Array.from(registry.plugins.values()).filter((r) => keyOf(nameOf(r)) !== keyOf(own)).sort((a, b) => byCodeUnit(a.def.id, b.def.id) || byCodeUnit(a.realm.id, b.realm.id))
   for (const r of others) for (const { requires } of held(r)) for (const key of requires) {
     const required = requiredBy(key), offered = def.provides.find((k) => k.key === key.key && sharesSlot(realm, r.realm, k.key))
     const bad = required && offered && pair(nameOf(r), required, own, offered)
@@ -131,15 +149,16 @@ const badPair = (registry: Registry, { realm }: Site, def: Plugin.Any): Incompat
   }
   return undefined
 }
-const inCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 /** Whether the service, as a plugin of `realm` means it, may ever have a provider. */
 const mayExist = ({ base, shared }: Registry, realm: Realm, serviceId: string) =>
   scopeOf(realm, serviceId) !== DEFAULT || shared === "anything" || shared.has(serviceId) || base.mapUnsafe.has(serviceId)
 /** What is wrong with the definition itself, or with having it in this realm. */
-const checkIn = (registry: Registry, realm: Realm, def: Plugin.Any): InvalidDefinition | undefined => {
-  const invalid = checkDefinition(def)
+const checkIn = (registry: Registry, { parent, realm }: Site, def: Installable): InvalidDefinition | IncompatibleEngine | undefined => {
+  const invalid = checkDefinition(def, parent && nameOf(parent.registration).id)
   if (invalid) return invalid
+  // Its parent runs already, and mounts what it needs.
+  if (parent && isLazy(def)) return new InvalidDefinition({ id: def.id, reason: "a child cannot be lazy" })
   const forAll = realm.provideNonIsolated === "refuse" ? def.provides.find(({ key }) => !realm.isolated.has(key)) : undefined
   if (forAll) return new InvalidDefinition({ id: def.id, reason: `non-isolated-provide-in-realm: ${forAll.key}` })
   // Not the optional ones: that they are missing is no mistake.
@@ -147,16 +166,16 @@ const checkIn = (registry: Registry, realm: Realm, def: Plugin.Any): InvalidDefi
   return stray && new InvalidDefinition({ id: def.id, reason: `not-shared: ${stray.key}` })
 }
 /** The first failing check, in the order of BEH-BR-018, once its realm is known. A disabled plugin holds no service, so the last three wait for `enable`. */
-export const checkInstall = (registry: Registry, site: Site, def: Plugin.Any, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
-  const invalid = checkIn(registry, site.realm, def)
+export const checkInstall = (registry: Registry, site: Site, def: Installable, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
+  const invalid = checkIn(registry, site, def)
   if (invalid) return invalid
   const name = nameOf({ def, realm: site.realm })
   if (registry.plugins.has(keyOf(name))) return new DuplicatePlugin(name)
   return checkAgain(registry, site, def, disabled)
 }
 /** For a plugin that is installed: the checks that do not concern its name, against all other plugins (BEH-BR-050, 062). */
-export const checkAgain = (registry: Registry, site: Site, def: Plugin.Any, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
-  const invalid = checkIn(registry, site.realm, def)
+export const checkAgain = (registry: Registry, site: Site, def: Installable, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
+  const invalid = checkIn(registry, site, def)
   if (invalid || disabled) return invalid
   for (const { key: serviceId } of def.provides) {
     if (isBase(registry, site.realm, serviceId)) return new DuplicateProvider({ serviceId, provider: "base" })
@@ -210,7 +229,7 @@ export const verdictOnSignal = (registry: Registry, { registration: r, running }
     case "active": return { kind: "breaks down" }
     case "stopping": return { kind: "is kept" }
     // Without a run.
-    case "waiting": case "failed": case "disabled": return { kind: "ignored" }
+    case "dormant": case "waiting": case "failed": case "disabled": return { kind: "ignored" }
   }
 }
 
