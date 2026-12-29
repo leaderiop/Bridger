@@ -1,7 +1,7 @@
 // One definition once per tenant: which provider a service means where (references/core behaviour 17, BEH-BR-145 to 150).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect"
-import { Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, OperationRejected, Plugin, ServiceUnavailable, UnknownRealm } from "../src/index.js"
+import { GateRefused, Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, Plugin, ServiceUnavailable, UnknownRealm } from "../src/index.js"
 import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing } from "./support.js"
 import { it } from "./watched.js"
 
@@ -176,10 +176,10 @@ it.effect("BEH-BR-121, 147: a child goes into the realm of its parent, or into t
 }))
 
 it.effect("BEH-BR-188, 196, 210: the definition of a realm is approved and recorded like any change", () => Effect.gen(function* () {
-  const store = audit(), port = gate((r) => r.target?.id === "blocked" ? Effect.fail(new OperationRejected({ operation: r.operation, reason: "no" })) : Effect.void)
+  const store = audit(), port = gate((r) => r.target?.id === "blocked" ? Effect.fail(new GateRefused({ reason: "no" })) : Effect.void)
   const scope = yield* Scope.make(), host = yield* port.guarded(store.wired(Scope.provide(Bridger.make(), scope)))
   yield* host.defineRealm("tenant", { isolate: [A] }, by("one"))
-  expect(failureOf(yield* Effect.exit(host.defineRealm("blocked", { isolate: [] }, by("two"))))).toMatchObject({ _tag: "OperationRejected", target: { id: "blocked", realm: "blocked" }, reason: "no" })
+  expect(failureOf(yield* Effect.exit(host.defineRealm("blocked", { isolate: [] }, by("two"))))).toMatchObject({ _tag: "OperationRejected", target: { id: "blocked", realm: "blocked" }, refusal: { by: "gate", reason: "no" } })
   // Refused before anybody is asked.
   yield* Effect.exit(host.defineRealm("tenant", { isolate: [] }, by("three")))
   yield* settle

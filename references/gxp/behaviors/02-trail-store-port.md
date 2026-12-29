@@ -390,7 +390,7 @@ REQUIREMENT: `firstSeq`, `lastSeq`, `count` and `collisions` MUST be the
 does not prove there is no gap, and the checks read the entries rather than
 compare numbers. The extent is there so that a checker or an export can be
 planned — which hosts, which ranges — and so that the high-water comparison
-of [BEH-GX-044](./06-high-water-marks-and-anchors.md#beh-gx-044-at-close-the-mark-comes-from-hostcontrols-after-the-flush-never-from-closereportauditlastseq-alone) can be answered without reading a whole trail.
+of [BEH-GX-044](./06-high-water-marks-and-anchors.md#beh-gx-044-at-close-the-mark-comes-from-hostcontrols-after-the-flush-never-from-closereportauditlastwritten-alone) can be answered without reading a whole trail.
 
 ## BEH-GX-016: Every adapter publishes a manifest of its commit semantics and limits
 

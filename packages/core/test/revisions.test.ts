@@ -15,7 +15,7 @@ const made = (complete: (w: Writer) => Effect.Effect<void> = () => Effect.void) 
   const revisions: Revisions = yield* makeRevisions({
     hostId: "h", eventBuffer: 16, complete,
     audit: { add: (make) => Effect.sync(() => { log.push(`record ${make().target?.id}`); return undefined }) },
-    snapshotAt: (revision): HostSnapshot => { log.push(`snapshot ${revision}`); return { hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: "wired", auditDegraded: false, auditDropped: 0 } },
+    snapshotAt: (revision): HostSnapshot => { log.push(`snapshot ${revision}`); return { hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "recording", dropped: 0 } } },
     observe: (event) => Effect.sync(() => { log.push(`event ${event.seq} ${event.type} in ${event.revision}`) })
   })
   log.length = 0

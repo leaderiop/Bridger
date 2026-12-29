@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
+import { GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
 import { it } from "./watched.js"
 
@@ -24,7 +24,7 @@ it.effect("BEH-BR-041, 043, 044: dependents close first and may use their provid
   const stops = seen.filter((e) => e.type === "state-changed" && e.to === "stopping")
   expect(stops.map(brief)).toEqual(["active>stopping a operator", "active>stopping b dependency-loss", "active>stopping d dependency-loss", "active>stopping c dependency-loss"])
   expect(new Set(stops.map((e) => e.revision)).size).toBe(1)
-  expect(stops.map((e) => e.type === "state-changed" ? [e.reason, e.causeSeq] : [])).toEqual([["remove", undefined], ["dependency-loss", the(stops[0]).seq], ["dependency-loss", the(stops[1]).seq], ["dependency-loss", the(stops[0]).seq]])
+  expect(stops.map((e) => [e.reason, e.causeSeq])).toEqual([["remove", undefined], ["dependency-loss", the(stops[0]).seq], ["dependency-loss", the(stops[1]).seq], ["dependency-loss", the(stops[0]).seq]])
   expect(brief(the(seen.at(-1)))).toBe("plugin-removed a")
   yield* host.install(service("a2", A, []))
   expect(states(yield* host.awaitIdle())).toEqual({ a2: "active", b: "active", c: "active", d: "active" })
@@ -743,8 +743,8 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     let busy = false
     const { records, wired } = audit(() => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => pick(12) === 0 ? Effect.fail(new AuditWriteFailed({ message: "busy" })) : Effect.void)))
     // Every third has a gate that takes its time, refuses, fails or never answers.
-    const { asked, guarded } = gate(({ operation }) => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => [
-      () => Effect.fail(new OperationRejected({ operation, reason: "no" })), () => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.void)))
+    const { asked, guarded } = gate(() => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => [
+      () => Effect.fail(new GateRefused({ reason: "no" })), () => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.void)))
     const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000, auditTimeout: "1 minute", gateTimeout: 500, fingerprintTimeout: 500, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), kept = seed % 2 === 0 ? wired(made) : made, asking = seed % 3 === 0 ? guarded(kept) : kept
     // Every fifth has a fingerprinter that takes its time, fails or never answers.
     const { stamped } = fingerprints(({ entries }) => Effect.andThen(pause, Effect.suspend(() => [() => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.succeed(entries.map(({ path, value }) => ({ path, fingerprint: stamp(value) }))))))
@@ -827,7 +827,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
       }
       if (owed.size > 0) wrong.push(`no outcome of ${[...owed.values()].join()}`)
       if (Object.values(open).includes("active")) wrong.push("never stopped on record")
-      expect([seed, tail, verifyAuditSequence(records), records.at(-1)?.operation]).toEqual([seed, { auditDegraded: false, lastNumbered: records.length, lastWritten: records.length }, { gaps: [], duplicates: [], outOfOrder: [] }, "shutdown"])
+      expect([seed, tail, verifyAuditSequence(records), records.at(-1)?.operation]).toEqual([seed, { state: "recording", lastNumbered: records.length, lastWritten: records.length }, { gaps: [], duplicates: [], outOfOrder: [] }, "shutdown"])
     }
     expect({ seed, wrong, open, users, folded }).toEqual({ seed, wrong: [], open: keys.map(() => 0), users: keys.map(() => 0), folded: states({ ...yield* host.snapshot, plugins: left }) })
   }

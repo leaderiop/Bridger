@@ -55,9 +55,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `replace` with `onFailure: { rollback }` (BEH-BR-049)
 
-- **Cause.** The new build failed and the rollback `replace` ran; the error carries `id`, `phase`, `message`, `rollback` (whether the previous definition is running again) and `rollbackMessage` when the rollback itself failed.
+- **Cause.** The new build failed and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
 - **Example.** `host.replace(broken, { onFailure: { rollback: working } })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
-- **Fix.** Fix the new definition's build; read `rollback` to know whether the old one is serving.
+- **Fix.** Fix the new definition's build; read `rollback.state` to know whether the old one is serving.
 
 ### SettleTimeout
 
@@ -191,7 +191,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `PluginHandle.awaitActive`
 
-- **Cause.** The plugin ended `failed` (`phase`, `message`).
+- **Cause.** The plugin ended `failed` (`failure`: `phase`, `code`, `message`).
 - **Example.** `(yield* host.install(p)).awaitActive` for a plugin whose build fails.
 - **Fix.** Read `message`; fix and `retry`.
 
@@ -279,8 +279,16 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: every mutating operation except `shutdown` (per entry for `reconcile`)
 
-- **Cause.** The `OperationGate` refused (`reason`).
+- **Cause.** `refusal` tells who refused, and why: the `gate`; the `host`, when the gate gave no usable answer ("gate-timeout", "gate-defect") or its approval was for another definition; or the `refusal-list`.
 - **Example.** `host.replace(newBatchModule)` without the approval the gate checks for.
+- **Fix.** By the gate: obtain the approval it requires. By the host: look at the gate, then ask again.
+
+### GateRefused
+
+*port-error* · origin: core · raised by: `OperationGate.authorize`
+
+- **Cause.** The gate refused (`reason`); a caller gets it as `OperationRejected`.
+- **Example.** A gate that finds no signed ticket: `new GateRefused({ reason: "CC-7 is not signed" })`.
 - **Fix.** Obtain the approval the gate requires.
 
 ### ConfigFingerprintUnavailable

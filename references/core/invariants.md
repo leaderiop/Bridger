@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.46                                                         |
+> | Revision       | 0.47                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -957,7 +957,7 @@ matched by the pair (`id`, `realm`), which every `CloseReport` entry carries
 **Source**: `packages/core/src/Host.ts` — `shutdown` collects the
 outcome of every plugin's stop into `CloseReport.failed` (with `cause`
 "cleanup" or "drain") and `CloseReport.forced`, and sets
-`CloseReport.auditDegraded` from the latch; the scope-close path builds the
+`CloseReport.audit` from the latch; the scope-close path builds the
 same report, passes it to `BridgerOptions.onClose` and logs each failure at
 error level. `packages/core/src/Lifecycle.ts` never abandons a
 running finalizer to meet the limit.
@@ -1219,10 +1219,10 @@ follows, so it leaves none either; an overflow drop is signalled by the latch
 and the error log, a numbered record unwritten at close by the error log and
 `HostControls.closed` (`CloseTail.lastWritten` below `lastNumbered`), a
 terminal, `rejected` or system record unwritten at close, numbered or not,
-also by the latch carried as `CloseTail.auditDegraded`, as is `shutdown`'s
+also by the latch carried as `CloseTail.state`, as is `shutdown`'s
 own `requested` record unwritten at close (BEH-BR-110), any other
 `requested` record never numbered by the error log only, never by
-`CloseReport.auditDegraded`, which is produced before the close flush
+`CloseReport.audit`, which is produced before the close flush
 (BEH-BR-205, BEH-BR-213; CCR-BR-036, CCR-BR-037, CCR-BR-038, CCR-BR-039).
 `verifyAuditSequence` detects gaps, duplicates and disorder only — it is not
 tamper evidence, and records altered, renumbered consistently or removed from
@@ -1389,8 +1389,8 @@ CCR-BR-020, CCR-BR-022).
 `Bridger.make`. With no sink, `packages/core/src/Oversight.ts` creates
 no record, `auditTimeout` has no effect and the latch is never set; with no
 gate, `packages/core/src/Oversight.ts` skips step 5.
-`HostSnapshot.audit` is fixed at "wired" or "unwired" for the host's
-lifetime. Core exports no gate implementation, not even an allow-all one.
+`HostSnapshot.audit.state` is "unwired" for the host's whole lifetime, or
+never. Core exports no gate implementation, not even an allow-all one.
 
 **Implication**: the GxP hooks cost a deployment that does not use them
 nothing, so they need no feature flag and cannot regress the lifecycle core.
@@ -1539,7 +1539,7 @@ written, when
 a record is dropped for writer overflow, and when a running `reconcile`'s
 parent terminal record is lost because shutdown's wait for it ended without
 it (BEH-BR-108; CCR-BR-036); setting it publishes
-`HostSnapshot.auditDegraded: true` (`packages/core/src/Snapshot.ts`
+`HostSnapshot.audit.state` "degraded" (`packages/core/src/Snapshot.ts`
 ) and emits one `audit-degraded` event
 (`packages/core/src/Events.ts`), except during shutdown once
 the final snapshot is published, when it publishes and emits nothing and is
@@ -1569,7 +1569,7 @@ event, `AuditUnavailable` for every operator mutation, success for
 `acknowledgeAuditDegraded` failing while the sink is still down and clearing
 the latch once its `requested` record is written; a close flush that ends with
 a terminal, `rejected` or system record unwritten, numbered or not, asserting
-`CloseTail.auditDegraded` (check 57); a property test that the
+`CloseTail.state` (check 57); a property test that the
 latch never clears without a successful acknowledgement.
 
 **Related**: [BEH-BR-110](behaviors/12-shutdown-and-hosting.md), [BEH-BR-205](behaviors/23-audit-sink-and-record.md), [BEH-BR-206](behaviors/23-audit-sink-and-record.md), [BEH-BR-220](behaviors/25-operation-gate.md), [ADR-BR-031](decisions/031-audit-failure-policy.md).

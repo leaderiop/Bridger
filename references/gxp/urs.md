@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-URS                                               |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | User Requirements Specification                              |
-> | Change History | 0.3 (2026-11-11): NFR-GX-006 seal verification and sealed export bounded by `maxEntries`, the streaming paths by page size and open-request limit (PL4) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.2 (2026-11-09): URS-GX-001 (no record refused for a condition the store could keep), URS-GX-003 (marked and colliding entries), URS-GX-005 (one sealing mechanism, possibly a sibling package), NFR-GX-002 (`@bridger/audit-chain` optional peer); §6 rows for files 21 and 22, INV-GX-013 withdrawn, INV-GX-016; gaps GX-G10 and GX-G11 (F-01, F-02, C-09) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-GX-052)<br>0.3 (2026-11-11): NFR-GX-006 seal verification and sealed export bounded by `maxEntries`, the streaming paths by page size and open-request limit (PL4) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.2 (2026-11-09): URS-GX-001 (no record refused for a condition the store could keep), URS-GX-003 (marked and colliding entries), URS-GX-005 (one sealing mechanism, possibly a sibling package), NFR-GX-002 (`@bridger/audit-chain` optional peer); §6 rows for files 21 and 22, INV-GX-013 withdrawn, INV-GX-016; gaps GX-G10 and GX-G11 (F-01, F-02, C-09) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -35,7 +35,7 @@ records what remains open.
 
 | Allocation | What |
 | ---------- | ---- |
-| **Core** (`@bridger/core`) | Attribution, the audit record and its sequence, the single audit writer and latch, the `OperationGate` call, step 4a and the `ConfigFingerprinter` call, `Host.controls`, `CloseReport.auditLastSeq`, `TestHost` |
+| **Core** (`@bridger/core`) | Attribution, the audit record and its sequence, the single audit writer and latch, the `OperationGate` call, step 4a and the `ConfigFingerprinter` call, `Host.controls`, `CloseReport.audit.lastWritten`, `TestHost` |
 | **Companion** (`@bridger/gxp`, this specification) | Trail-store contract, `AuditSink` and conformance suite; checks on read; high-water marks and optional sealing; approval policy, tickets, signature capture port, linking and the `OperationGate`; HMAC fingerprints and key handling; installation checks, OQ evidence, evidence pack, export and archive reading |
 | **Consumer** (the regulated user's system) | The trail, anchor and ticket store adapters and their storage, backup and retention; authentication, identity binding and re-authentication behind the signature port; key management behind the key provider; anchor custody; clock synchronisation; review of the trail; PQ and system validation |
 | **Out of scope** | A review or search tool for the trail; a production store of any kind; a user directory; legal signature equivalence; any claim that a system is compliant |

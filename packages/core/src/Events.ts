@@ -13,6 +13,14 @@ const Common = {
 }
 const OfPlugin = { ...Common, plugin: PluginId, activation: Schema.optionalKey(Schema.Natural) }
 
+const Change = {
+  ...OfPlugin, type: Schema.Literal("state-changed"), from: PluginState,
+  /** "system": a build or a stop of the host itself ended. "provider-return": the last missing service appeared. */
+  trigger: Schema.Literals(["operator", "system", "provider-return", "dependency-loss", "runtime-failure", "shutdown"]),
+  /** The `seq` of the event that caused this one. */
+  causeSeq: Schema.optionalKey(Schema.Natural)
+}
+
 export const HostEvent = Schema.Union([
   /** `state` is the first state; every later one is a `state-changed`. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-installed"), state: PluginState }),
@@ -31,17 +39,9 @@ export const HostEvent = Schema.Union([
   }),
   /** `staleFailureLimit` builds in a row failed and were discarded: the plugin itself is likely broken. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-flapping"), discardedFailures: Schema.Natural }),
-  Schema.Struct({
-    ...OfPlugin, type: Schema.Literal("state-changed"), from: PluginState, to: PluginState,
-    /** "system": a build or a stop of the host itself ended. "provider-return": the last missing service appeared. */
-    trigger: Schema.Literals(["operator", "system", "provider-return", "dependency-loss", "runtime-failure", "shutdown"]),
-    /** The `seq` of the event that caused this one. */
-    causeSeq: Schema.optionalKey(Schema.Natural),
-    /** Exactly when `to` is "stopping". */
-    reason: Schema.optionalKey(StopReason),
-    /** Exactly when `to` is "failed". */
-    failure: Schema.optionalKey(Failure)
-  }),
+  Schema.Struct({ ...Change, to: Schema.Literals(["waiting", "starting", "active", "disabled"]) }),
+  Schema.Struct({ ...Change, to: Schema.Literal("stopping"), reason: StopReason }),
+  Schema.Struct({ ...Change, to: Schema.Literal("failed"), failure: Failure }),
   /** The plugin broke: its background work or health check failed, or it said so. Once per activation; one that already stops goes where it was going. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("runtime-failure"), message: Schema.String }),
   /** Once for each time the plugin waits longer than `stallWarning`. */

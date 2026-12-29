@@ -14,7 +14,7 @@ it.effect("BEH-BR-009: make and layer give the same host, under its exact key", 
   const made = yield* snapshotOf({ base: Context.make(Db, "x") }).pipe(Effect.provide(counter()))
   const layered = yield* Effect.flatMap(Bridger.Host, (host) => host.snapshot).pipe(
     Effect.provide(Bridger.layer({ base: Context.make(Db, "x") }).pipe(Layer.provide(counter()))))
-  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"], realms: [{ id: "default", isolatedServiceIds: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"] }], audit: "unwired", auditDegraded: false, auditDropped: 0 })
+  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"], realms: [{ id: "default", isolatedServiceIds: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"] }], audit: { state: "unwired" } })
   expect(layered).toEqual(made)
 }))
 
@@ -63,7 +63,7 @@ it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls s
   for (let i = 0; i < 20; i++) yield* Effect.yieldNow
   expect(log).toEqual([])
   yield* Scope.close(scope, Exit.void)
-  const tail = { auditDegraded: false, lastNumbered: 0, lastWritten: 0 }
+  const tail = { state: "unwired" }
   expect(yield* Fiber.join(waiting)).toEqual(tail)
   expect(log).toEqual(["plugin closed", "base released", "closed"])
   expect(yield* (yield* host.controls).closed).toEqual(tail)

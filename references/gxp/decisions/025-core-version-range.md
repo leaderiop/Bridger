@@ -5,20 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-ADR-025                                           |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-10): Decision: `@bridger/audit-chain` is an optional peer with its own one-minor-line range in the matrix's audit-chain column, checked by IQ-24, as BEH-GX-001 states since CCR-GX-006 (PL7) (CCR-GX-007)<br>0.2 (2026-11-09): An unsupported `schemaVersion` is stored and marked, not refused; operator changes are refused by `trailGate` (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-GX-052)<br>0.3 (2026-11-10): Decision: `@bridger/audit-chain` is an optional peer with its own one-minor-line range in the matrix's audit-chain column, checked by IQ-24, as BEH-GX-001 states since CCR-GX-006 (PL7) (CCR-GX-007)<br>0.2 (2026-11-09): An unsupported `schemaVersion` is stored and marked, not refused; operator changes are refused by `trailGate` (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
 ## Context
 
-The companion relies on specific core behaviour: the `AuditRecord` fields and `schemaVersion` ([BEH-BR-195](../../core/behaviors/23-audit-sink-and-record.md)), the writer's retry and latch ([BEH-BR-202](../../core/behaviors/23-audit-sink-and-record.md), [BEH-BR-205](../../core/behaviors/23-audit-sink-and-record.md)), the gate's request and timeout ([BEH-BR-219](../../core/behaviors/25-operation-gate.md), [BEH-BR-221](../../core/behaviors/25-operation-gate.md)), step 4a and the fingerprinter's checks ([ADR-BR-039](../../core/decisions/039-config-fingerprint-port.md)), `Host.controls` and `CloseReport.auditLastSeq`, and the test host ([BEH-BR-177](../../core/behaviors/21-testing-host.md)). A caret range (`^1.2.0`) would admit a core minor release that changes any of these in a way core considers compatible but the companion's evidence does not cover (RSK-GX-019). A regulated user also needs to know which pairs of versions were tested together.
+The companion relies on specific core behaviour: the `AuditRecord` fields and `schemaVersion` ([BEH-BR-195](../../core/behaviors/23-audit-sink-and-record.md)), the writer's retry and latch ([BEH-BR-202](../../core/behaviors/23-audit-sink-and-record.md), [BEH-BR-205](../../core/behaviors/23-audit-sink-and-record.md)), the gate's request and timeout ([BEH-BR-219](../../core/behaviors/25-operation-gate.md), [BEH-BR-221](../../core/behaviors/25-operation-gate.md)), step 4a and the fingerprinter's checks ([ADR-BR-039](../../core/decisions/039-config-fingerprint-port.md)), `Host.controls` and `CloseReport.audit.lastWritten`, and the test host ([BEH-BR-177](../../core/behaviors/21-testing-host.md)). A caret range (`^1.2.0`) would admit a core minor release that changes any of these in a way core considers compatible but the companion's evidence does not cover (RSK-GX-019). A regulated user also needs to know which pairs of versions were tested together.
 
 ## Decision
 

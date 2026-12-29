@@ -99,6 +99,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)
 - 0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)
 - 0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)
 - 0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)
@@ -146,6 +147,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.37 (2026-12-28): CCR-BR-047 row (CCR-BR-047)
+- 0.36 (2026-12-27): CCR-BR-046 row (CCR-BR-046)
+- 0.35 (2026-12-27): CCR-BR-045 row (CCR-BR-045)
 - 0.34 (2026-12-27): `packages/core` scaffold; CCR-BR-044 row (CCR-BR-044)
 - 0.33 (2026-12-27): CCR-BR-043 row (CCR-BR-043)
 - 0.32 (2026-12-27): CCR-BR-042 row (CCR-BR-042)
@@ -321,6 +325,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/04-states-and-snapshots.md`
 
+- 0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)
 - 0.16 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing while `starting` (C6) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.15 (2026-11-11): BEH-BR-027 `parked`: a sub-scope close or `unmount` resumes a stop parked outside the parent's stop only before the parent's stop has begun (C1); a taken-over outside stop of any origin, the child's own system stop included, keeps its `reason` and `next` until the removal run once its operation has settled (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): BEH-BR-027 `PluginCommon.scope`, the owning reconcile scope, absent when unowned (L4); a draining outside stop taken over by a sub-scope close or unmount keeps its `reason` and `next` (C4) (SPEC-AUDIT-07) (CCR-BR-039)
@@ -483,6 +488,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.22 (2026-11-22): `PluginInspection.listeners` carries `dropped`, the cumulative invocations a listener dropped at its bound (16, BEH-BR-141) (improvement report 04, R4)
 - 0.21 (2026-11-22): `listener-failed` carries `listenerId` and the owning `pluginId`; a registered listener has an `id` that `inspect` lists under `listeners` (16, BEH-BR-141) (improvement report 04, R6)
 - 0.20 (2026-11-22): `listener-overflow` host event (16, BEH-BR-141) (improvement report 04, R4)
 - 0.19 (2026-11-22): BEH-BR-119 `report` kind `resource`, `Plugin.Runtime.acquire`, `PluginInspection.resources`, `error.resources` of the leak record (improvement report 03, R3, R4)
@@ -642,6 +648,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)
 - 0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.18 (2026-11-11): BEH-BR-199 `unmount-requested` each time an unmount begins or takes over a child's removal, never for a refused or joining unmount (C5); the `lease-revoked` no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked (C4); BEH-BR-199 `handoff` also once per handoff skipped or abandoned by a `cold: true` call (CL5); BEH-BR-208 `shutdown`'s own `requested` record lost in the close flush sets `CloseTail.auditDegraded`, the error log alone covering any other never-numbered `requested` record (CL1) (SPEC-AUDIT-07) (CCR-BR-039)
@@ -681,6 +688,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/25-operation-gate.md`
 
+- 0.7 (2026-11-08): BEH-BR-219 `allowChildren` and `mandatoryInterceptions` on the request of plugin-addressed operations (G41), revocation paragraph points to the `RefusalList`; BEH-BR-218 and BEH-BR-220 the refusal list at step 4b, before the gate; BEH-BR-223 "start-refused" among system transitions, and the list consulted on system starts without gating them (CCR-BR-026); `OperationRequest.undo` (CCR-BR-025)
 - 0.6 (2026-11-08): BEH-BR-219: what a gate can and cannot do with the installed digest (revocation) (CCR-BR-022)
 - 0.5 (2026-11-08): BEH-BR-219 `definition.manifest` and `previousManifest`, a manifest is allowed (CCR-BR-017); `onBehalfOf` and gate-flow `annotations`, BEH-BR-221 bound by `Annotation.Deadline` (CCR-BR-018); BEH-BR-217 adapters `OperationGate.fromGate`/`asGate` are not implementations (CCR-BR-019); `_Next` to 26 (CCR-BR-017)
 - 0.4 (2026-10-03): BEH-BR-219 `configChange: ConfigChange` with optional `fingerprints` from the consumer's `ConfigFingerprinter`, equal to the records'; a fingerprint is not a configuration value; Settled (3) (CCR-BR-014)
@@ -754,6 +762,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.8 (2026-11-10): BEH-BR-319 `expect` also compares each entry's `incoming` version and digest and its `consentDiff`, and configuration values are stated to be outside a plan (H2); BEH-BR-324 `notUndone` is never empty, an apply stopped before any action completed fails with `ApplyRolledBack` (audit round 2, Low); BEH-BR-325 `children` counts the actions that wrote a record of their own (audit round 2, Low); REQ-BR-083 extended (H2); BEH-BR-326 and REQ-BR-100: a latch or shutdown before any forward action completed yields `ApplyRolledBack`, as BEH-BR-324 (review of CCR-BR-034) (CCR-BR-034)
 - 0.7 (2026-11-09): BEH-BR-318 a plan rejection's `_tag` is the concrete tag of the error, an `InstallError` member's own tag, never the union's name (C-07) (CCR-BR-033)
 - 0.6 (2026-11-08): BEH-BR-318 and BEH-BR-319 `expect` compares `pruneDrain` and `pruneForce` only when `prune` or `atomic` is true (host-core prototype finding G-P23), BEH-BR-326 aligned; BEH-BR-323 a two-action undo step that stops halfway is one `notUndone` entry (G-P24); checks REQ-BR-083 and REQ-BR-099 amended (CCR-BR-030)
 - 0.5 (2026-11-08): BEH-BR-317 `plan` and atomic validation consult the `RefusalList`; BEH-BR-318 `rejected` may carry a refusal, `registeredAt` tracks the operator's flag; BEH-BR-322 a step-4b refusal stops an atomic apply; BEH-BR-323 undo of `replace` restores the entry's previous override, expected revision moves with the undo, the "refused-digest" reason is not restored; BEH-BR-326 undo removals use the prune options whatever `prune` is (agent review R1-01, R1-02, R1-07, R1-11, R1-12) (CCR-BR-029)
@@ -793,6 +802,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.30 (2026-12-27): BEH-BR-235, 236, ADR-BR-055 and REQ-BR-118 rows; the missing rows of checks 115–117; §5 range to check 118 (CCR-BR-042)
 - 0.29 (2026-11-22): §7 Controls cells regenerated from the risk entries and the behaviours' own Risk fields; BEH-BR-337, 248, 323 to 326 and INV-BR-031 dropped where no source names the risk (improvement report 07, R6)
 - 0.28 (2026-11-22): section 2 gains the generated Prototype evidence column (improvement report 07, R8)
 - 0.27 (2026-11-11): REQ-BR-005, 048, 085, 088, 089 rows follow checks 5, 48, 85, 88 and 89; RSK-BR-009, 011, 023, 034, 044, 053 rows cite the controls gxp/03 now names (R1, CL3, CL4); second pass (cleanest design): REQ-BR-085 and REQ-BR-089 name the system acknowledgement and its `leak-acknowledged` record, RSK-BR-009 row adds BEH-BR-155 and BEH-BR-199 (SPEC-AUDIT-09) (CCR-BR-041)
@@ -838,4 +848,12 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 `core/decisions/016-reentrancy-detection.md`
 
 - 0.2 (2026-10-02): The carried reference extended to builds and activation-scope finalizers; check run before any wait and again at the intent; second pass: which forked fibers carry a build's or finalizer's plugin, `retry` and `enable` covered (CCR-BR-008)
+- 0.1 (2026-10-02): Initial draft (CCR-BR-001)
+
+## BRIDGER-BEH-03
+
+`core/behaviors/03-installation.md`
+
+- 0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)
+- 0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)

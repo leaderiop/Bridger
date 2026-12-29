@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-12                                            |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.5 (2026-12-28): `controls` is a value (CCR-GX-019)<br>0.4 (2026-11-10): BEH-GX-094 `precededBy` counts the consumer's `gatePieces` (M5); BEH-GX-096 the gate holds no rule for `reconcile` (M4); BEH-GX-096 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>0.3 (2026-11-10): BEH-GX-089 option and status `precededBy`; BEH-GX-094 the deadline is set below `gateTimeout` less the timeouts of the pieces composed before the approval gate (P18) (CCR-GX-005)<br>0.2 (2026-11-09): BEH-GX-089–096: the approval gate is the last piece of the companion's composed host gate, and a recorded refusal reason carries the prefix "approval: " (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.6 (2026-12-29): BEH-GX-090: refuses with core `GateRefused` (CCR-GX-052)<br>0.5 (2026-12-28): `controls` is a value (CCR-GX-019)<br>0.4 (2026-11-10): BEH-GX-094 `precededBy` counts the consumer's `gatePieces` (M5); BEH-GX-096 the gate holds no rule for `reconcile` (M4); BEH-GX-096 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>0.3 (2026-11-10): BEH-GX-089 option and status `precededBy`; BEH-GX-094 the deadline is set below `gateTimeout` less the timeouts of the pieces composed before the approval gate (P18) (CCR-GX-005)<br>0.2 (2026-11-09): BEH-GX-089–096: the approval gate is the last piece of the companion's composed host gate, and a recorded refusal reason carries the prefix "approval: " (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -170,8 +170,7 @@ REQUIREMENT: At step 3 the gate MUST count only the signatures that pass
 
 ```
 REQUIREMENT: Every refusal MUST fail `authorize` with core's
-             `OperationRejected`, with `operation` and `target` copied from
-             the request and `reason` equal to the refusal reason's code
+             `GateRefused`, `reason` equal to the refusal reason's code
              alone. When the gate is composed into the companion's host gate
              (BEH-GX-178), core writes that code prefixed with the piece name,
              "approval: <code>", to the `rejected` record (BEH-BR-220,

@@ -12,7 +12,7 @@ import { copied } from "./internal/copied.js"
 import { limitOf } from "./internal/duration.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { AuditRecord, ConfigChange, SystemTransition } from "./Audit.js"
-import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
+import { trailOf, type AuditWriter, type RecordDraft } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
 import { failingAs } from "./internal/operationErrors.js"
 import { present } from "./internal/present.js"
@@ -147,7 +147,7 @@ export interface Host {
    */
   readonly shutdown: (options?: ShutdownOptions) => Effect.Effect<CloseReport, WouldDeadlock | Exclude<Refusal, AuditUnavailable | OperationRejected>>
   /**
-   * Allows changes again after records may have gone missing (`HostSnapshot.auditDegraded`). It says that a person has
+   * Allows changes again after records may have gone missing (`HostSnapshot.audit`). It says that a person has
    * looked, so it always needs an actor and a reason; it brings no lost record back. Fails while the audit sink still does
    * not take what waits for it. Does nothing when nothing is missing, or without a sink.
    */
@@ -204,7 +204,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   let activations = 0
   const { audit, fingerprinter } = options, closeBegun = Deferred.makeUnsafe<void>()
   /** The audit state as the latest snapshot shows it. */
-  let shownDegraded = false, shownDropped = 0
+  let shownAudit: HostSnapshot["audit"] = audit ? { state: "recording", dropped: 0 } : { state: "unwired" }
   /** What the report of the close needs and the last snapshot does not show. */
   const stopped: Array<PluginId> = [], overran = new Map<Registration, number>(), forced = new Set<Registration>()
 
@@ -213,7 +213,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     hostId: options.hostId, revision, plugins: Array.from(plugins.values(), (r) => snapshotOf(registry, r, options.staleFailureLimit)),
     availableServiceIds: availableIn(registry, present(realms.get(DEFAULT), "the default realm")),
     realms: Array.from(realms.values(), (realm) => ({ id: realm.id, isolatedServiceIds: [...realm.isolated].sort(), availableServiceIds: availableIn(registry, realm) })),
-    audit: audit ? "wired" : "unwired", auditDegraded: shownDegraded, auditDropped: shownDropped
+    audit: shownAudit
   })
 
   // ---- records: of what the host does as a consequence, written down like the events, in the same order
@@ -237,6 +237,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const failed = (failure: Failure | undefined) => only("error", failure && redacted(failure.phase === "cleanup" ? "CleanupError" : "ActivationFailed", failure.message))
   const concerns = (change: ConfigChange | undefined) => only("configChange", change)
   const about = (r: Registration, activation = activationOf(r.status)) => ({ plugin: nameOf(r), ...(activation !== undefined && { activation }) })
+  /** The state it goes to, with what an event tells of that one. */
+  const entering = (r: Registration, next: Next) => {
+    switch (next.state) {
+      case "waiting": case "starting": case "active": case "disabled": return { to: next.state }
+      case "stopping": return { to: next.state, reason: reasonOf(registry, r, next) }
+      case "failed": return { to: next.state, failure: next.failure }
+    }
+  }
   /**
    * The only place where a registered plugin changes state, as a snapshot shows it, and where what goes with a state begins and
    * ends. A new `phase` within a state is written where it begins.
@@ -244,8 +252,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const move = (w: Writer, r: Registration, next: Next, why: Pick<StateChange, "trigger" | "causeSeq">) => {
     const from = r.status
     const seq = w.event({
-      type: "state-changed", ...about(r, activationOf(next) ?? activationOf(from)), from: from.state, to: next.state, ...why,
-      ...(next.state === "stopping" && { reason: reasonOf(registry, r, next) }), ...(next.state === "failed" && { failure: next.failure })
+      type: "state-changed", ...about(r, activationOf(next) ?? activationOf(from)), from: from.state, ...why, ...entering(r, next)
     })
     const status: Status = next.state === "stopping" ? { ...next, seq } : next
     become(w, r, status)
@@ -292,10 +299,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Tells of what the audit trail lacks, if the snapshot does not show it yet. */
   const showAudit = (w: Writer) => {
     if (!audit) return
-    const { degraded, dropped } = audit
-    shownDropped = dropped
-    if (shownDegraded !== (degraded !== undefined)) w.event(degraded !== undefined ? { type: "audit-degraded", message: degraded } : { type: "audit-acknowledged" })
-    shownDegraded = degraded !== undefined
+    const state = trailOf(audit)
+    if (state !== shownAudit.state) w.event(audit.degraded === undefined ? { type: "audit-acknowledged" } : { type: "audit-degraded", message: audit.degraded })
+    shownAudit = { state, dropped: audit.dropped }
   }
   /** What every change brings about at once: builds that can begin, and the end of a host in which nothing runs any more. */
   const complete = (w: Writer) => Effect.andThen(startReady(w), Effect.sync(() => {
@@ -1017,7 +1023,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       const r = find()
       if (r === undefined) return notThere(asking, asked)
-      if (call.approved && call.approved.def !== r.def) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), reason: "definition-changed" }))
+      if (call.approved && call.approved.def !== r.def) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason: "definition-changed" } }))
       if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(call.waits(Deferred.await(r.configuring)), attempt))
       const verdict = verdictOn(registry, r, operation, config)
       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))
@@ -1093,8 +1099,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (Option.isNone(error)) return "defect"
       return error.value._tag === "UnknownPlugin" ? "another call changed the plugin first" : error.value._tag
     }
-    const rollbackMessage = problem()
-    return yield* new ReplaceRolledBack({ ...nameOf(r), phase: failure.phase, message: failure.message, ...(rollbackMessage === undefined ? { rollback: "restored" } : { rollback: "failed", rollbackMessage }) })
+    const message = problem()
+    return yield* new ReplaceRolledBack({ ...nameOf(r), failure, rollback: message === undefined ? { state: "restored" } : { state: "failed", message } })
   })
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   const abort = (ref: PluginRef, options?: OperationOptions) => oversight.byCaller(options)("abort", {
@@ -1103,7 +1109,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (isClosing(registry)) return Effect.fail(new HostClosed())
     const r = find(registry, parse(ref))
     if (r === undefined) return Effect.fail(new UnknownPlugin(parse(ref)))
-    if (approved && approved.def !== r.def) return Effect.fail(new OperationRejected({ operation: "abort", target: nameOf(r), reason: "definition-changed" }))
+    if (approved && approved.def !== r.def) return Effect.fail(new OperationRejected({ operation: "abort", target: nameOf(r), refusal: { by: "host", reason: "definition-changed" } }))
     const verdict = verdictOnAbort(registry, r)
     if (verdict.kind === "refused") return Effect.fail(conflict(r, verdict.pending))
     for (const [x, stopped] of verdict.back) {
@@ -1154,7 +1160,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         // Only a leak outlives the close.
         ...Array.from(plugins.values()).flatMap((r) => r.status.state === "failed" ? [{ ...nameOf(r), cause: "cleanup" as const, message: r.status.failure.message }] : [])
       ],
-      forced: Array.from(forced, nameOf), durationMs: wholeMillis(yield* passed), auditDegraded: audit?.degraded !== undefined, ...(audit && { auditLastSeq: audit.lastWritten })
+      forced: Array.from(forced, nameOf), durationMs: wholeMillis(yield* passed), audit: audit ? { state: trailOf(audit), lastWritten: audit.lastWritten } : { state: "unwired" }
     }
     return report
   })
@@ -1344,6 +1350,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.andThen(begun, Effect.andThen(Effect.suspend(() => Deferred.await(present(end, "the close").over)), oversight.settledUp))
   }))
   // The snapshot after the last would have to be another.
-  if (audit) audit.changed = onItsOwn(revisions.locked(({ commit }) => registry.life.state === "closed" || (shownDegraded === (audit.degraded !== undefined) && shownDropped === audit.dropped) ? Effect.void : commit(nothing)))
+  if (audit) audit.changed = onItsOwn(revisions.locked(({ commit }) => registry.life.state === "closed" || Equal.equals(shownAudit, { state: trailOf(audit), dropped: audit.dropped }) ? Effect.void : commit(nothing)))
   return host
 })

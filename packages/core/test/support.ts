@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Predicate, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, OperationGate, type OperationRejected, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
+import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
 import { closeAfter } from "./watched.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
@@ -98,7 +98,7 @@ export const audit = (take: (record: AuditRecord) => Effect.Effect<void, AuditWr
   return { records, wired: Effect.provideService(AuditSink, { record: (r) => Effect.andThen(Effect.suspend(() => take(r)), Effect.sync(() => { records.push(r) })) }) }
 }
 /** Keeps what it is asked, and answers with `decide`. */
-export const gate = (decide: (request: OperationRequest) => Effect.Effect<void, OperationRejected> = () => Effect.void) => {
+export const gate = (decide: (request: OperationRequest) => Effect.Effect<void, GateRefused> = () => Effect.void) => {
   const asked: Array<OperationRequest> = []
   return { asked, guarded: Effect.provideService(OperationGate, { authorize: (r) => Effect.suspend(() => { asked.push(r); return decide(r) }) }) }
 }

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-04                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)<br>0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)<br>0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
+> | Change History | 0.37 (2026-12-29): BEH-BR-028: `audit` is one state with its counts (CCR-BR-081)<br>0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)<br>0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
 
 ---
 
@@ -33,7 +33,7 @@ a plugin is doing), `packages/core/src/Observation.ts` (a snapshot of it) and
 Six of the seven states exist (`dormant` does not), and a snapshot carries only the
 fields that the implemented behaviours give a meaning. The reasons
 "idle" and "refused-digest" of a stop, and its destination "dormant", do not
-exist yet. `audit`, `auditDegraded`, `auditDropped`, `parentId`, `scope` and `realms` do.
+exist yet. `audit`, `parentId`, `scope` and `realms` do.
 
 ## BEH-BR-025: A registered plugin is in exactly one of seven states
 
@@ -424,9 +424,10 @@ interface HostSnapshot {
     readonly isolatedServiceIds: readonly ServiceId[]
     readonly availableServiceIds: readonly ServiceId[]
   }[]
-  readonly auditDegraded: boolean                      // the audit latch (23)
-  readonly auditDropped: number                        // records dropped for writer-queue overflow (23, BEH-BR-202)
-  readonly audit: "wired" | "unwired"                  // whether an AuditSink is wired (02, 23)
+  readonly audit:                                      // the trail of changes (02, 23)
+    | { readonly state: "unwired" }                    // no AuditSink
+    | { readonly state: "recording" | "degraded"       // "degraded": the audit latch is set
+        readonly dropped: number }                     // records dropped for writer-queue overflow, ever (BEH-BR-202)
 }
 ```
 
@@ -445,9 +446,12 @@ REQUIREMENT: A snapshot MUST hold identifiers, states, counts and messages
 ```
 
 ```
-REQUIREMENT: `auditDegraded` MUST be true exactly while the audit latch of
-             23 — Audit Sink and Record is set, and `audit` MUST report the
-             wiring fixed at construction (BEH-BR-015).
+REQUIREMENT: `audit.state` MUST be "unwired" exactly when the host was
+             constructed without an `AuditSink` (BEH-BR-015), and otherwise
+             "degraded" exactly while the audit latch of 23 — Audit Sink and
+             Record is set. "recording" MUST NOT be described as a complete
+             trail: records that were dropped stay in `dropped` after an
+             acknowledgement (CCR-BR-081).
 ```
 
 ```
@@ -466,7 +470,7 @@ looking it up; they never need the key object from the host. Keeping causes
 and values out of the snapshot is what lets the snapshot be logged, sent to a
 browser or rendered on an admin screen without a redaction step anyone could
 forget ([INV-BR-013](../invariants.md#inv-br-013-configuration-values-are-never-observable)).
-`auditDegraded` is in the snapshot because an operator whose changes are being
+The state of the trail is in the snapshot because an operator whose changes are being
 refused must be able to see why without reading logs.
 
 ## BEH-BR-029: Snapshot revisions never regress
@@ -504,7 +508,7 @@ a cache key or a version in a UI.
 **Settled here.** SPEC.md said the revision "increases on every state change".
 It increases on every change to any snapshot field — including
 `missingServiceIds`, `health`, `next`, `meta`, the realms list and
-`auditDegraded` — because a field that changes without a new revision would
+`audit` — because a field that changes without a new revision would
 be invisible to any consumer that compares revisions.
 
 ## BEH-BR-030: changes is a gap-free, latest-wins state feed; snapshot reads the same value

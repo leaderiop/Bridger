@@ -1,7 +1,7 @@
 // Making the plugins of a host match a list (references/core behaviour 18).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect"
-import { Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, OperationRejected, Plugin, type ReconcileReport } from "../src/index.js"
+import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, type ReconcileReport } from "../src/index.js"
 import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the, including } from "./support.js"
 import { it } from "./watched.js"
 
@@ -315,7 +315,7 @@ it.effect("BEH-BR-157: a plugin whose cleanup fails is reported, and the next ru
 }))
 
 it.effect("BEH-BR-157, 158, 201: the gate decides about each change; the records of all belong to that of the list", () => Effect.gen(function* () {
-  const { records, wired } = audit(), guard = gate(({ operation, target }) => target?.id === "b" ? Effect.fail(new OperationRejected({ operation, reason: "not b" })) : Effect.void)
+  const { records, wired } = audit(), guard = gate(({ target }) => target?.id === "b" ? Effect.fail(new GateRefused({ reason: "not b" })) : Effect.void)
   const { host } = yield* wired(guard.guarded(closable()))
   expect(shown(yield* host.reconcile([listing(a), listing(b), listing({ ...c, id: "x", requires: [C] })], by("r-1", "monthly")))).toEqual({ installed: ["a"], rejected: ["x InvalidDefinition", "b OperationRejected"] })
   yield* host.awaitIdle()
@@ -415,7 +415,7 @@ it.effect("BEH-BR-108: an outcome that comes after the close is lost, said to be
   const closing = yield* fork(Effect.provide(host.shutdown(), layer))
   yield* pass("5 seconds")
   const report = yield* Fiber.join(closing)
-  expect(report).toMatchObject({ _tag: "Success", value: { auditDegraded: true } })
+  expect(report).toMatchObject({ _tag: "Success", value: { audit: { state: "degraded" } } })
   expect(lines.filter((x) => x.includes("reconcile late is lost"))).toHaveLength(1)
   yield* Deferred.succeed(stuck, undefined)
   expect(failureOf(yield* Fiber.join(call))).toEqual(new HostClosed())

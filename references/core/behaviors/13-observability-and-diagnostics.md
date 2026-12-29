@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-13                                               |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)<br>0.23 (2026-12-28): Source: the events `audit-degraded` and `audit-acknowledged` exist (CCR-BR-057)<br>0.22 (2026-12-28): Source: `pending` of an inspection carries its `correlationId` (CCR-BR-056)<br>0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)<br>0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)<br>0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)<br>0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)<br>0.17 (2026-12-28): The events of leases and parked stops exist (CCR-BR-049)<br>0.16 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.15 (2026-12-28): Events name their plugin by `plugin`, replay to a late subscriber and say why a plugin failed; `plugin-installed` carries the first state; `PluginInspection.revision`; source exists in part (CCR-BR-047)<br>0.22 (2026-11-22): `PluginInspection.listeners` carries `dropped`, the cumulative invocations a listener dropped at its bound (16, BEH-BR-141) (improvement report 04, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
+> | Change History | 0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)<br>0.23 (2026-12-28): Source: the events `audit-degraded` and `audit-acknowledged` exist (CCR-BR-057)<br>0.22 (2026-12-28): Source: `pending` of an inspection carries its `correlationId` (CCR-BR-056)<br>0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)<br>0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)<br>0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)<br>0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)<br>0.17 (2026-12-28): The events of leases and parked stops exist (CCR-BR-049)<br>0.16 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.15 (2026-12-28): Events name their plugin by `plugin`, replay to a late subscriber and say why a plugin failed; `plugin-installed` carries the first state; `PluginInspection.revision`; source exists in part (CCR-BR-047)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
 
 ---
 
@@ -110,10 +110,12 @@ type HostEvent = HostEventCommon & (
   | { readonly type: "plugin-removed" }
   | { readonly type: "build-started" }
   | { readonly type: "build-finished"; readonly durationMs: number; readonly outcome: "success" | "failure" | "interrupted"; readonly stale?: true; readonly discardedFailures?: number }
-  | { readonly type: "state-changed"; readonly from: PluginState; readonly to: PluginState
-      readonly reason?: StopReason             // exactly when `to` is "stopping"
-      readonly failure?: Failure               // exactly when `to` is "failed": the snapshot's `failure` (04, BEH-BR-027)
+  | { readonly type: "state-changed"; readonly from: PluginState
       readonly trigger: "operator" | "system" | "provider-return" | "dependency-loss" | "runtime-failure" | "shutdown" }
+    & (
+      | { readonly to: "stopping"; readonly reason: StopReason }
+      | { readonly to: "failed"; readonly failure: Failure }   // the snapshot's `failure` (04, BEH-BR-027)
+      | { readonly to: "waiting" | "starting" | "active" | "disabled" })   // CCR-BR-081
   | { readonly type: "runtime-failure"; readonly message: string }
   | { readonly type: "lease-timeout"; readonly serviceId: ServiceId }
   | { readonly type: "lease-revoked"; readonly leases: number }

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-01                                               |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.8 (2026-12-29): Item 87 follows CCR-BR-080 (CCR-BR-080)<br>0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.9 (2026-12-29): Items 22, 43, 47, 48, 63 follow CCR-BR-081 (CCR-BR-081)<br>0.8 (2026-12-29): Item 87 follows CCR-BR-080 (CCR-BR-080)<br>0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -59,7 +59,7 @@ not whether anything meets them.
 | Runtime failure and health | [10](../behaviors/10-runtime-failure-and-health.md); [15](../behaviors/15-optional-and-reactive.md); [14](../behaviors/14-children-and-groups.md); [ADR-BR-017](../decisions/017-runtime-failure-one-transition.md); [ADR-BR-005](../decisions/005-failure-is-sticky.md) | BEH-BR-089–096, BEH-BR-129–134, BEH-BR-121; ADR-BR-017, ADR-BR-005 | Split. `Plugin.Runtime`, `background`, `reportFailure`, health checks, the transition and host revocation → BEH-BR-089–096. The `optional`/`useOptional`/`whenAvailable` members → 15; the `install` member → BEH-BR-121. Exit list now includes `disable` (see §2). |
 | Concurrency and scheduling | [05](../behaviors/05-activation.md); [06](../behaviors/06-removal.md); [08](../behaviors/08-operation-legality.md); [ADR-BR-012](../decisions/012-intent-and-linearization.md); [ADR-BR-038](../decisions/038-cross-plugin-stop-ordering.md) | BEH-BR-034, BEH-BR-040, BEH-BR-043, BEH-BR-073, BEH-BR-074, BEH-BR-078–080; ADR-BR-012, ADR-BR-038 | Split. Ready set and FIFO → BEH-BR-034 (tie-break added); stops in reverse dependency order → BEH-BR-043; build timeout, idle, `awaitIdle` and fairness → BEH-BR-040 (a parked stop does not count as a running transition). The per-plugin order was widened (CCR-BR-006–008): operations on different plugins never wait for each other, a cascade waits for a dependent's transition step under its own drain limit, and parked stops, system stops and their resumption are ruled → BEH-BR-073, BEH-BR-074, BEH-BR-078–080, ADR-BR-038. |
 | Configuration and metadata | [11](../behaviors/11-configuration.md); [07](../behaviors/07-replacement-and-reactivation.md); [18](../behaviors/18-reconciliation-and-confluence.md); [ADR-BR-018](../decisions/018-configuration-decoded-before-build.md); [ADR-BR-033](../decisions/033-no-config-values-in-audit.md) | BEH-BR-097–104, BEH-BR-054, BEH-BR-154; ADR-BR-018, ADR-BR-033 | Converted. Decode before build → BEH-BR-097; `ConfigSource` → BEH-BR-098; read at every activation and override → BEH-BR-099; `reconfigure` → BEH-BR-101; values never observable → BEH-BR-103 (stricter, see §2); `meta` → BEH-BR-104. Override dropped by `replace` → BEH-BR-054; `meta` comparison by `reconcile` → BEH-BR-154. |
-| Shutdown | [12](../behaviors/12-shutdown-and-hosting.md); [ADR-BR-031](../decisions/031-audit-failure-policy.md) | BEH-BR-105–110; ADR-BR-031 | Converted. Reverse-order bounded stop → BEH-BR-105; `CloseReport` → BEH-BR-106 (`phase` renamed `cause`, `auditDegraded` added); force after the overall limit → BEH-BR-107; scope-close path and `onClose` → BEH-BR-108; `HostClosed` → BEH-BR-109; shutdown under the audit latch → BEH-BR-110 (new). |
+| Shutdown | [12](../behaviors/12-shutdown-and-hosting.md); [ADR-BR-031](../decisions/031-audit-failure-policy.md) | BEH-BR-105–110; ADR-BR-031 | Converted. Reverse-order bounded stop → BEH-BR-105; `CloseReport` → BEH-BR-106 (`phase` renamed `cause`, `audit` added); force after the overall limit → BEH-BR-107; scope-close path and `onClose` → BEH-BR-108; `HostClosed` → BEH-BR-109; shutdown under the audit latch → BEH-BR-110 (new). |
 | Observability | [13](../behaviors/13-observability-and-diagnostics.md); [23](../behaviors/23-audit-sink-and-record.md); [ADR-BR-007](../decisions/007-observation-primitives.md); [ADR-BR-030](../decisions/030-audit-sink-port.md); [ADR-BR-037](../decisions/037-audit-sequence-separate-from-event-seq.md) | BEH-BR-113–117, BEH-BR-207; ADR-BR-007, ADR-BR-030, ADR-BR-037 | Converted. Events as a diagnostic feed → BEH-BR-113; event catalogue → BEH-BR-114 (adds `audit-degraded`, `audit-acknowledged`); `seq` and sliding PubSub → BEH-BR-115; spans and logs → BEH-BR-116; metrics → BEH-BR-117. That the event feed is not an audit trail is now a requirement (BEH-BR-207). The prototype-time caveat on sliding-PubSub lag → ADR-BR-001 smoke test. |
 | Testing the core | [21](../behaviors/21-testing-host.md); [ADR-BR-026](../decisions/026-deterministic-test-host.md); [ADR-BR-025](../decisions/025-deterministic-time-and-ids.md); [ADR-BR-035](../decisions/035-evidence-from-executed-tests.md) | BEH-BR-177–184; ADR-BR-025, ADR-BR-026, ADR-BR-035 | Converted. Deterministic host, steppable reconciler, `TestClock`, `Fault.*` → BEH-BR-177–180. The bulleted required behaviours → numbered acceptance checks in BEH-BR-183 (lifecycle core) and BEH-BR-184 (extensions and GxP hooks). Audit-sink and gate fixtures are new (BEH-BR-181, BEH-BR-182). |
 | Revertibility and shared state | [19](../behaviors/19-contribution-registry.md); [ADR-BR-024](../decisions/024-shared-state-helpers.md) | BEH-BR-161–168; ADR-BR-024 | Converted. What revertibility covers → BEH-BR-161; registry as base service → BEH-BR-162; registration, ordering, removal and leased use → BEH-BR-163–167; generic extension point → BEH-BR-168. |
@@ -199,7 +199,7 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     `Effect<CloseReport>` and cannot fail → `shutdown` skips the latch and is
     not gated; its `requested` record is attempted, and if that write fails
     shutdown proceeds, sets the latch and reports
-    `CloseReport.auditDegraded: true`. Its error union is
+    `CloseReport.audit.state` "degraded". Its error union is
     `Unattributed | ReasonRequired | WouldDeadlock` (attribution policy
     still applies to an explicit call; `WouldDeadlock` only from a build,
     `load` or finalizer fiber, BEH-BR-105) — *BEH-BR-106, BEH-BR-110, ADR-BR-031*.
@@ -304,7 +304,7 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     made and fails with `AuditUnavailable` — *BEH-BR-203, BEH-BR-204,
     ADR-BR-031*.
 43. **The audit latch.** New → an unwritten terminal, `rejected` or system
-    record sets `auditDegraded` and emits `audit-degraded`; operator
+    record sets the latch and emits `audit-degraded`; operator
     mutations other than `shutdown` and `acknowledgeAuditDegraded` then fail
     with `AuditUnavailable` until `Host.acknowledgeAuditDegraded` (attributed,
     reason always required, audited) clears it and emits
@@ -328,10 +328,10 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     handed to the sink; `verifyAuditSequence` reports gaps, duplicates and
     disorder only — *BEH-BR-212–215, ADR-BR-037*.
 47. **`HostSnapshot` audit fields.** SPEC.md's `HostSnapshot` had none →
-    `audit: "wired" | "unwired"`, `auditDegraded: boolean` and
-    `auditDropped: number` — *BEH-BR-028, BEH-BR-015, BEH-BR-194,
+    `audit`: "unwired", or "recording" or "degraded" with `dropped`
+    (CCR-BR-081) — *BEH-BR-028, BEH-BR-015, BEH-BR-194,
     BEH-BR-202*.
-48. **`CloseReport.auditDegraded`.** New → the report states whether the
+48. **`CloseReport.audit`.** New → the report states whether the
     latch was set when it was produced — *BEH-BR-106, BEH-BR-110*.
 49. **System transitions are audited.** New → `system-start`,
     `system-stop`, `runtime-failure`, `lease-revoked`, `health-degraded`
@@ -388,7 +388,7 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     failure — *BEH-BR-026*.
 63. **Revision increments.** SPEC.md: "increases on every state change" →
     on every change to any snapshot field (including `missingServiceIds`,
-    `health`, `next`, `meta`, realms and `auditDegraded`) — *BEH-BR-029*.
+    `health`, `next`, `meta`, realms and `audit`) — *BEH-BR-029*.
 64. **FIFO tie-break.** SPEC.md: "FIFO order of becoming ready" → ties are
     broken by registration order — *BEH-BR-034*.
 65. **Failed activation phases.** SPEC.md: an omitted provided service "is an

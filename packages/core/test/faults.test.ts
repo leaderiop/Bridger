@@ -147,7 +147,7 @@ it.effect("BEH-BR-218: an approval given while nothing was installed holds for n
   decide = Effect.void
   yield* host.install(tunable("2"), { disabled: true })
   yield* Deferred.succeed(open, undefined)
-  expect(failureOf(yield* Fiber.join(calling))).toMatchObject({ _tag: "OperationRejected", reason: "definition-changed" })
+  expect(failureOf(yield* Fiber.join(calling))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "host", reason: "definition-changed" } })
 }))
 
 // ---- what a build or a cleanup came to

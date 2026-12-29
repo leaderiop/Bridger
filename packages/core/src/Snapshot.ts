@@ -18,20 +18,20 @@ export type PluginState = typeof PluginState.Type
 export const ProviderId = Schema.Union([Schema.Struct({ ...Id, activation: Schema.Natural }), Schema.Literal("base")])
 export type ProviderId = typeof ProviderId.Type
 
+/**
+ * What becomes of the records of changes. "unwired": there is no audit sink, and never will be. "degraded": records may be
+ * missing, and every change is refused until `acknowledgeAuditDegraded`. "recording": nothing is missing that was not acknowledged.
+ */
+const trail = <const Counts extends Schema.Struct.Fields>(counts: Counts) =>
+  Schema.Union([Schema.Struct({ state: Schema.Literal("unwired") }), Schema.Struct({ state: Schema.Literals(["recording", "degraded"]), ...counts })])
+
 /** One per finalizer that failed, in the order they ran. */
 export const Causes = Schema.Array(Schema.Struct({ message: Schema.String }))
-export const FailureFields = {
-  /** "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. "cleanup": closing it failed, and something may have leaked. */
-  phase: Schema.Literals(["build", "activation", "runtime", "cleanup"]),
-  /** What went wrong, for programs; `message` is for people and its text may change. */
-  code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "InterceptionFailed", "NotProvided", "RuntimeFailed", "CleanupFailed"]),
-  message: Schema.String,
-  /** Exactly when `phase` is "cleanup". */
-  causes: Schema.optionalKey(Causes)
-}
 /** The plugin does not run, and holds nothing. */
 const PluginFailure = Schema.Struct({
+  /** "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. */
   phase: Schema.Literals(["build", "activation", "runtime"]),
+  /** What went wrong, for programs; `message` is for people and its text may change. */
   code: Schema.Literals(["BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "InterceptionFailed", "NotProvided", "RuntimeFailed"]),
   message: Schema.String
 })
@@ -105,12 +105,8 @@ export const HostSnapshot = Schema.Struct({
     /** Those that a plugin in it can use now. */
     availableServiceIds: Strings
   })),
-  /** Whether changes are handed to an audit sink at all; it never changes. */
-  audit: Schema.Literals(["wired", "unwired"]),
-  /** Records may be missing: every change is refused until `acknowledgeAuditDegraded`. */
-  auditDegraded: Schema.Boolean,
-  /** Records lost because too many waited for the sink. */
-  auditDropped: Schema.Natural
+  /** `dropped`: the records lost, ever, because too many waited for the sink; an acknowledgement does not bring them back. */
+  audit: trail({ dropped: Schema.Natural })
 })
 export type HostSnapshot = typeof HostSnapshot.Type
 
@@ -127,10 +123,8 @@ export const CloseReport = Schema.Struct({
   /** Those whose callers the host interrupted when the time was up. */
   forced: Schema.Array(PluginId),
   durationMs: Schema.Natural,
-  /** Changes may be missing from the audit trail, as far as was known when this was made. Without an audit sink: false. */
-  auditDegraded: Schema.Boolean,
-  /** The last record the sink had taken by then; that of the close itself comes later (`HostControls.closed`). Only with an audit sink. */
-  auditLastSeq: Schema.optionalKey(Schema.Natural)
+  /** As far as was known when this was made. `lastWritten`: the last record the sink had taken by then; that of the close itself comes later (`HostControls.closed`). */
+  audit: trail({ lastWritten: Schema.Natural })
 })
 export type CloseReport = typeof CloseReport.Type
 

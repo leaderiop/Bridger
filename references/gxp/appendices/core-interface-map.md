@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-APP-01                                            |
-> | Revision       | 0.60                                                         |
+> | Revision       | 0.61                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Appendix                                                     |
-> | Change History | 0.60 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-080 (CCR-GX-051)<br>0.59 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-079 (CCR-GX-050)<br>0.58 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-078 (CCR-GX-049)<br>0.57 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-077 (CCR-GX-048)<br>0.56 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-076 (CCR-GX-047)<br>0.55 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-075 (CCR-GX-046)<br>0.54 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-074 (CCR-GX-045)<br>0.53 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-073 (CCR-GX-044)<br>0.52 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-072 (CCR-GX-043)<br>0.51 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-071 (CCR-GX-042)<br>0.50 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-070 (CCR-GX-041)<br>0.49 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-069 (CCR-GX-040)<br>0.48 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-068 (CCR-GX-039)<br>0.47 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-067 (CCR-GX-038)<br>0.46 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-066 (CCR-GX-037)<br>0.45 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-065 (CCR-GX-036)<br>0.44 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-064 (CCR-GX-035)<br>0.43 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-063 (CCR-GX-034)<br>0.42 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-062 (CCR-GX-033)<br>0.41 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-061 (CCR-GX-032)<br>0.40 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-060 (CCR-GX-031)<br>0.39 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-059 (CCR-GX-030)<br>0.38 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-058 (CCR-GX-029)<br>0.37 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-057 (CCR-GX-028)<br>0.36 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-056 (CCR-GX-027)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
+> | Change History | 0.61 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-081 (CCR-GX-052)<br>0.60 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-080 (CCR-GX-051)<br>0.59 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-079 (CCR-GX-050)<br>0.58 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-078 (CCR-GX-049)<br>0.57 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-077 (CCR-GX-048)<br>0.56 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-076 (CCR-GX-047)<br>0.55 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-075 (CCR-GX-046)<br>0.54 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-074 (CCR-GX-045)<br>0.53 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-073 (CCR-GX-044)<br>0.52 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-072 (CCR-GX-043)<br>0.51 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-071 (CCR-GX-042)<br>0.50 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-070 (CCR-GX-041)<br>0.49 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-069 (CCR-GX-040)<br>0.48 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-068 (CCR-GX-039)<br>0.47 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-067 (CCR-GX-038)<br>0.46 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-066 (CCR-GX-037)<br>0.45 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-065 (CCR-GX-036)<br>0.44 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-064 (CCR-GX-035)<br>0.43 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-063 (CCR-GX-034)<br>0.42 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-062 (CCR-GX-033)<br>0.41 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-061 (CCR-GX-032)<br>0.40 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-060 (CCR-GX-031)<br>0.39 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-059 (CCR-GX-030)<br>0.38 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-058 (CCR-GX-029)<br>0.37 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-057 (CCR-GX-028)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
 
 ---
 
@@ -40,7 +40,7 @@ documents that rely on the identifier; it is a guide, not a complete index.
 | [BEH-BR-015](../../core/behaviors/02-host-construction.md) | Optional GxP ports are resolved once, at construction | The ports the companion provides are read once when the host is built, so `GxpLayer.make` is provided to `Bridger.layer` and never per operation | 01, 15 |
 | [BEH-BR-016](../../core/behaviors/02-host-construction.md) | Each host has a distinct hostId | `hostId` keys trail entries, collision entries, audit-chain links, anchors and high-water marks; two hosts never share a sequence; its uniqueness across hosts sharing the trail store follows from BEH-BR-210 | 02, 06, 15, 21 |
 | [BEH-BR-103](../../core/behaviors/11-configuration.md) | Configuration values are never observable | Values reach the companion only through the `ConfigFingerprinter` port, never through records, requests, events or errors | 13, 14 |
-| [BEH-BR-106](../../core/behaviors/12-shutdown-and-hosting.md) | CloseReport reports every failure | `CloseReport.auditLastSeq` (CCR-BR-014) is the highest number the sink had accepted when the report was produced, before the shutdown's own terminal record (finding G34); it is only a lower bound for the close mark, which is taken from `HostControls.closed` (`CloseTail.lastWritten`) once the final flush has ended (CCR-BR-037) | 06 |
+| [BEH-BR-106](../../core/behaviors/12-shutdown-and-hosting.md) | CloseReport reports every failure | `CloseReport.audit.lastWritten` (CCR-BR-014) is the highest number the sink had accepted when the report was produced, before the shutdown's own terminal record (finding G34); it is only a lower bound for the close mark, which is taken from `HostControls.closed` (`CloseTail.lastWritten`) once the final flush has ended (CCR-BR-037) | 06 |
 | [BEH-BR-177](../../core/behaviors/21-testing-host.md) | TestHost is a Host with deterministic scheduling | Conformance and acceptance runs drive the production host path through `TestHost`, never a mock of core | 04, 19, 20 |
 | [BEH-BR-178](../../core/behaviors/21-testing-host.md) | The reconciler is steppable | Conformance cases order steps and settle with `awaitIdle` deterministically | 04 |
 | [BEH-BR-179](../../core/behaviors/21-testing-host.md) | Time comes from TestClock and identifiers from a counter | Deterministic record ids, timestamps and ticket windows in conformance runs and test vectors | 04, 09, 19 |
@@ -72,7 +72,7 @@ documents that rely on the identifier; it is a guide, not a complete index.
 | [BEH-BR-208](../../core/behaviors/23-audit-sink-and-record.md) | Core keeps no copy; storage, retention, durability and review are the consumer's | Storage belongs to the trail store adapter; review stays out of scope for both packages | 02, 18 |
 | [BEH-BR-209](../../core/behaviors/24-time-ids-and-sequence.md) | Every timestamp comes from Clock | `signedAt`, ticket events and window checks use the same `Clock` service | 09, 10 |
 | [BEH-BR-210](../../core/behaviors/24-time-ids-and-sequence.md) | Every identifier comes from IdGenerator | `recordId` is the idempotency key of `append`; every value is unique within the host and across hosts sharing the trail store, which IQ-22 and IQ-U10 package as core's installation check 8; a repeat that still occurs is stored as a collision, never over the primary (BEH-GX-012) | 02, 15 |
-| [BEH-BR-212](../../core/behaviors/24-time-ids-and-sequence.md) | auditSeq starts at 1 per host and is contiguous | Uniqueness per (hostId, auditSeq); the high-water mark compares against it; `HostControls.closed` and `CloseTail { auditDegraded, lastNumbered, lastWritten }` (CCR-BR-037), from which `recordClose` takes the close mark and detects a close-flush loss; `HostControlsData`, the JSON encoding of `HostControls` without `closed` (CCR-BR-038), durations as milliseconds and "forever" as the string (CCR-BR-039), which `IqReport.controls` embeds | 02, 05, 06, 15 |
+| [BEH-BR-212](../../core/behaviors/24-time-ids-and-sequence.md) | auditSeq starts at 1 per host and is contiguous | Uniqueness per (hostId, auditSeq); the high-water mark compares against it; `HostControls.closed` and `CloseTail`, with a sink `{ state, lastNumbered, lastWritten }` (CCR-BR-037, CCR-BR-081), from which `recordClose` takes the close mark and detects a close-flush loss; `HostControlsData`, the JSON encoding of `HostControls` without `closed` (CCR-BR-038), durations as milliseconds and "forever" as the string (CCR-BR-039), which `IqReport.controls` embeds | 02, 05, 06, 15 |
 | [BEH-BR-213](../../core/behaviors/24-time-ids-and-sequence.md) | A failed write does not consume its number | A retried record keeps its number, so a repeat append is the same entry | 02, 03 |
 | [BEH-BR-215](../../core/behaviors/24-time-ids-and-sequence.md) | verifyAuditSequence detects gaps, duplicates and disorder — and nothing more | The checks on read are built over it and add their own finding kinds | 05 |
 | [BEH-BR-216](../../core/behaviors/24-time-ids-and-sequence.md) | Clock accuracy is the consumer's responsibility | Ticket windows are only as accurate as the consumer's clock synchronisation | 09, 12 |
@@ -157,9 +157,9 @@ documents that rely on the identifier; it is a guide, not a complete index.
 ## 6. Core and audit-chain document revisions relied on
 
 The companion is specified against these revisions of core documents and of
-the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-080
+the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-081
 assessed in §8; audit-chain through CCR-AC-011, assessed in §8 by
-CCR-GX-005 to CCR-GX-051). Every core document this map
+CCR-GX-005 to CCR-GX-052). Every core document this map
 links is pinned. A later revision of any of them is assessed under the
 coupling rule ([change control](../process/change-control.md) §7) before it is
 re-pinned; checker check 18 fails while a pin differs from the document's
@@ -167,46 +167,46 @@ current Document Control.
 
 | Document | Document ID | Revision |
 | -------- | ----------- | -------- |
-| `core/README.md` | BRIDGER-00 | 0.75 |
-| `core/behaviors/02-host-construction.md` | BRIDGER-BEH-02 | 0.31 |
+| `core/README.md` | BRIDGER-00 | 0.76 |
+| `core/behaviors/02-host-construction.md` | BRIDGER-BEH-02 | 0.32 |
 | `core/behaviors/11-configuration.md` | BRIDGER-BEH-11 | 0.18 |
-| `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.27 |
-| `core/behaviors/21-testing-host.md` | BRIDGER-BEH-21 | 0.34 |
-| `core/behaviors/22-attributable-operations.md` | BRIDGER-BEH-22 | 0.30 |
-| `core/behaviors/23-audit-sink-and-record.md` | BRIDGER-BEH-23 | 0.35 |
-| `core/behaviors/24-time-ids-and-sequence.md` | BRIDGER-BEH-24 | 0.19 |
-| `core/behaviors/25-operation-gate.md` | BRIDGER-BEH-25 | 0.18 |
+| `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.28 |
+| `core/behaviors/21-testing-host.md` | BRIDGER-BEH-21 | 0.35 |
+| `core/behaviors/22-attributable-operations.md` | BRIDGER-BEH-22 | 0.31 |
+| `core/behaviors/23-audit-sink-and-record.md` | BRIDGER-BEH-23 | 0.36 |
+| `core/behaviors/24-time-ids-and-sequence.md` | BRIDGER-BEH-24 | 0.20 |
+| `core/behaviors/25-operation-gate.md` | BRIDGER-BEH-25 | 0.19 |
 | `core/behaviors/27-manifest-and-lazy-activation.md` | BRIDGER-BEH-27 | 0.19 |
-| `core/behaviors/28-plugin-principal-and-mandatory-policy.md` | BRIDGER-BEH-28 | 0.19 |
+| `core/behaviors/28-plugin-principal-and-mandatory-policy.md` | BRIDGER-BEH-28 | 0.20 |
 | `core/behaviors/30-operation-context-annotations.md` | BRIDGER-BEH-30 | 0.12 |
-| `core/behaviors/32-generic-gate-and-plan.md` | BRIDGER-BEH-32 | 0.15 |
-| `core/invariants.md` | BRIDGER-INV | 0.46 |
-| `core/urs.md` | BRIDGER-URS | 0.29 |
-| `core/traceability.md` | BRIDGER-TRACE | 0.54 |
+| `core/behaviors/32-generic-gate-and-plan.md` | BRIDGER-BEH-32 | 0.16 |
+| `core/invariants.md` | BRIDGER-INV | 0.47 |
+| `core/urs.md` | BRIDGER-URS | 0.30 |
+| `core/traceability.md` | BRIDGER-TRACE | 0.55 |
 | `core/gxp/01-regulatory-scope.md` | BRIDGER-GXP-01 | 0.5 |
-| `core/gxp/02-compliance-matrix.md` | BRIDGER-GXP-02 | 0.16 |
-| `core/gxp/03-risk-assessment.md` | BRIDGER-GXP-03 | 0.36 |
-| `core/gxp/04-validation-plan.md` | BRIDGER-GXP-04 | 0.12 |
-| `core/decisions/008-error-taxonomy.md` | BRIDGER-ADR-008 | 0.22 |
+| `core/gxp/02-compliance-matrix.md` | BRIDGER-GXP-02 | 0.17 |
+| `core/gxp/03-risk-assessment.md` | BRIDGER-GXP-03 | 0.37 |
+| `core/gxp/04-validation-plan.md` | BRIDGER-GXP-04 | 0.13 |
+| `core/decisions/008-error-taxonomy.md` | BRIDGER-ADR-008 | 0.23 |
 | `core/decisions/023-desired-state-reconcile.md` | BRIDGER-ADR-023 | 0.6 |
 | `core/decisions/025-deterministic-time-and-ids.md` | BRIDGER-ADR-025 | 0.4 |
 | `core/decisions/026-deterministic-test-host.md` | BRIDGER-ADR-026 | 0.3 |
 | `core/decisions/028-gxp-scope.md` | BRIDGER-ADR-028 | 0.2 |
 | `core/decisions/029-attributable-mutations.md` | BRIDGER-ADR-029 | 0.8 |
-| `core/decisions/030-audit-sink-port.md` | BRIDGER-ADR-030 | 0.9 |
-| `core/decisions/031-audit-failure-policy.md` | BRIDGER-ADR-031 | 0.6 |
-| `core/decisions/032-operation-gate.md` | BRIDGER-ADR-032 | 0.6 |
+| `core/decisions/030-audit-sink-port.md` | BRIDGER-ADR-030 | 0.10 |
+| `core/decisions/031-audit-failure-policy.md` | BRIDGER-ADR-031 | 0.7 |
+| `core/decisions/032-operation-gate.md` | BRIDGER-ADR-032 | 0.7 |
 | `core/decisions/033-no-config-values-in-audit.md` | BRIDGER-ADR-033 | 0.4 |
 | `core/decisions/034-gxp-companion-scope.md` | BRIDGER-ADR-034 | 0.7 |
 | `core/decisions/035-evidence-from-executed-tests.md` | BRIDGER-ADR-035 | 0.3 |
 | `core/decisions/036-prospective-specification.md` | BRIDGER-ADR-036 | 0.3 |
 | `core/decisions/037-audit-sequence-separate-from-event-seq.md` | BRIDGER-ADR-037 | 0.2 |
 | `core/decisions/039-config-fingerprint-port.md` | BRIDGER-ADR-039 | 0.5 |
-| `core/decisions/047-generic-gate-and-plan.md` | BRIDGER-ADR-047 | 0.2 |
-| `audit-chain/README.md` | BRIDGER-AC-00 | 0.12 |
+| `core/decisions/047-generic-gate-and-plan.md` | BRIDGER-ADR-047 | 0.3 |
+| `audit-chain/README.md` | BRIDGER-AC-00 | 0.13 |
 | `audit-chain/behaviors/01-hash-chain-sink.md` | BRIDGER-AC-BEH-01 | 0.8 |
-| `audit-chain/behaviors/02-anchoring.md` | BRIDGER-AC-BEH-02 | 0.7 |
-| `audit-chain/behaviors/03-verification.md` | BRIDGER-AC-BEH-03 | 0.9 |
+| `audit-chain/behaviors/02-anchoring.md` | BRIDGER-AC-BEH-02 | 0.8 |
+| `audit-chain/behaviors/03-verification.md` | BRIDGER-AC-BEH-03 | 0.10 |
 | `audit-chain/behaviors/04-generic-chain.md` | BRIDGER-AC-BEH-04 | 0.7 |
 | `audit-chain/behaviors/05-verification-bundle.md` | BRIDGER-AC-BEH-05 | 0.7 |
 | `audit-chain/decisions/004-separate-from-gxp-companion.md` | BRIDGER-AC-ADR-004 | 0.3 |
@@ -228,7 +228,7 @@ prospective row.
 
 | `@bridger/gxp` | `@bridger/core` | `@bridger/audit-chain` (optional peer) | Audit `schemaVersion` | Core changes required | Status |
 | -------------- | --------------- | -------------------------------------- | --------------------- | --------------------- | ------ |
-| 0.1.x (unreleased) | one minor line (`>=X.Y.Z <X.(Y+1).0`) starting at the first release that includes CCR-BR-041 (`packageSelf`) | one minor line (`>=A.B.C <A.(B+1).0`) starting at the first release that includes CCR-AC-008 and CCR-AC-011 (`packageSelf`) | 1 | CCR-BR-014: `ConfigFingerprinter`, `Host.controls`, `CloseReport.auditLastSeq`, `AuditRecord.definition`; CCR-BR-015–041 as assessed in §8, `PackageSelf` and `packageSelf` (CCR-BR-041), among them `Gate<Req>` and `Gate.all` (32) and the record fields of the pre-release rule | Prospective — neither package exists |
+| 0.1.x (unreleased) | one minor line (`>=X.Y.Z <X.(Y+1).0`) starting at the first release that includes CCR-BR-041 (`packageSelf`) | one minor line (`>=A.B.C <A.(B+1).0`) starting at the first release that includes CCR-AC-008 and CCR-AC-011 (`packageSelf`) | 1 | CCR-BR-014: `ConfigFingerprinter`, `Host.controls`, `CloseReport.audit.lastWritten`, `AuditRecord.definition`; CCR-BR-015–041 as assessed in §8, `PackageSelf` and `packageSelf` (CCR-BR-041), among them `Gate<Req>` and `Gate.all` (32) and the record fields of the pre-release rule | Prospective — neither package exists |
 
 ```
 REQUIREMENT: Each released version of `@bridger/gxp` MUST have exactly one
@@ -332,6 +332,7 @@ way the companion relies on.
 | CCR-BR-078 | A parent unmounts a child by its handle | CCR-GX-049: the records of an unmount do not change. Re-pinned the core documents it touched (§6) |
 | CCR-BR-079 | An entry of a desired list has the id of its plugin | CCR-GX-050: what `reconcile` asks, does and records does not change. Re-pinned the core documents it touched (§6) |
 | CCR-BR-080 | An optional service is reached through `Plugin.Optional`, and one that is not declared does not compile | CCR-GX-051: no record or request changes. Re-pinned the core documents it touched (§6) |
+| CCR-BR-081 | What goes with a state is part of that state: the audit trail, a state change, a failure, who refused | CCR-GX-052: no record or request changes; BEH-GX-044 and BEH-GX-090 follow the names. Re-pinned the core documents it touched (§6) |
 
 Finding C-08 (a `superseded` record's `causationId` names the superseding
 call's `requested` record, not its own, so the companion's pairing on read

@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Option, Redacted, Schema, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { Actor, Annotation, AnnotationEntry, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, OperationRejected, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
+import { GateRefused, Actor, Annotation, AnnotationEntry, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
 import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next, the, field, including } from "./support.js"
 import { it } from "./watched.js"
 
@@ -98,7 +98,7 @@ it.effect("BEH-BR-292: the gate runs with the labels it is shown", () => Effect.
 
 it.effect("BEH-BR-293: every record of a call has the same labels, those for the trail alone, by id; what follows from it has none", () => Effect.gen(function* () {
   let allow = true
-  const sink = audit(), { guarded } = gate(() => allow ? Effect.void : Effect.fail(new OperationRejected({ operation: "remove", reason: "no" })))
+  const sink = audit(), { guarded } = gate(() => allow ? Effect.void : Effect.fail(new GateRefused({ reason: "no" })))
   const { host } = yield* guarded(sink.wired(installed([service("a", A, []), service("b", B, [A])])))
   yield* next(sink.records)
   const around = <X, E>(call: Effect.Effect<X, E>) => call.pipe(taint("web"), Annotation.add(Annotation.Provenance, [{ source: "mail", ref: "7" }]), Annotation.add(Annotation.Deadline, { at: 1e6 }), Annotation.add(Ticket, "T-1"), Annotation.add(Site, "s1"))
@@ -223,10 +223,10 @@ it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shorte
     yield* pass("999 millis")
     expect([asked.length, fiber.pollUnsafe()]).toEqual([n + 1, undefined])
     yield* pass("1 millis")
-    expect(failureOf(yield* Fiber.join(fiber))).toMatchObject({ _tag: "OperationRejected", reason: "gate-timeout" })
+    expect(failureOf(yield* Fiber.join(fiber))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "host", reason: "gate-timeout" } })
   }
   answer = Effect.void
-  expect(yield* Effect.flip(host.restart("a").pipe(until(now)))).toMatchObject({ reason: "gate-timeout" })
+  expect(yield* Effect.flip(host.restart("a").pipe(until(now)))).toMatchObject({ refusal: { by: "host", reason: "gate-timeout" } })
   expect(asked).toHaveLength(2)
 }))
 
@@ -243,7 +243,7 @@ it.effect("BEH-BR-291: a deadline ends neither a drain, nor the wait for the tra
   expect(call.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(held, undefined)
   yield* pass("1 minute")
-  expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: "restored" })
+  expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
   expect(asked.map((r) => [r.undo, shown(r.annotations)["acme/ticket"]])).toEqual([[undefined, "T-1"], [true, "T-1"]])
   expect(slow.records.filter((r) => r.operation === "replace").map((r) => [r.undoes !== undefined, r.annotations?.map(({ key }) => key)])).toEqual([false, true, true, false].map((undoes) => [undoes, ["acme/ticket", "bridger:taint"]]))
 }))

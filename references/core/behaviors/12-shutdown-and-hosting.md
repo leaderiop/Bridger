@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-12                                               |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)<br>0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)<br>0.19 (2026-12-28): `shutdownTimeout` bounds the close (CCR-BR-049)<br>0.18 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)<br>0.16 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)<br>0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
+> | Change History | 0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)<br>0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)<br>0.19 (2026-12-28): `shutdownTimeout` bounds the close (CCR-BR-049)<br>0.18 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)<br>0.16 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)<br>0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
 
 ---
 
@@ -289,8 +289,10 @@ interface CloseReport {
   }[]
   readonly forced: readonly { readonly id: string; readonly realm: string }[]    // plugins whose leases were interrupted
   readonly durationMs: number                         // measured with the Clock service
-  readonly auditDegraded: boolean                     // the audit latch was set when the report was produced (BEH-BR-110)
-  readonly auditLastSeq?: number                      // highest auditSeq written when the report was produced; with a sink only (24)
+  readonly audit:                                     // when the report was produced
+    | { readonly state: "unwired" }                   // no AuditSink
+    | { readonly state: "recording" | "degraded"      // "degraded": the audit latch was set (BEH-BR-110)
+        readonly lastWritten: number }                // highest auditSeq written by then (24)
 }
 ```
 
@@ -335,16 +337,15 @@ REQUIREMENT: `durationMs`, and what is left of `shutdownTimeout`, MUST be
 ```
 
 ```
-REQUIREMENT: `auditDegraded` MUST be true when the host's audit latch is set
-             at the moment the report is produced — whether it was set
-             before shutdown began or by an audit write that failed during
-             it — and false otherwise, including when no `AuditSink` is
-             wired.
+REQUIREMENT: `audit.state` MUST be "unwired" when no `AuditSink` is wired;
+             otherwise "degraded" when the host's audit latch is set at the
+             moment the report is produced — whether it was set before
+             shutdown began or by an audit write that failed during it — and
+             "recording" when it is not (CCR-BR-081).
 ```
 
 ```
-REQUIREMENT: `auditLastSeq` MUST be present exactly when an `AuditSink` is
-             wired, and MUST be the highest `auditSeq` the sink had accepted
+REQUIREMENT: With an `AuditSink` wired, `audit.lastWritten` MUST be the highest `auditSeq` the sink had accepted
              when the report was produced — the audit position
              `lastWritten` at that moment (24 — Time, Identifiers and
              Sequence, BEH-BR-212), 0 when none had been accepted. It MUST
@@ -367,7 +368,7 @@ A plugin is in `stopped` or in `failed` with cause "cleanup", never both.
 Listing a drain shortfall as a failure, even when force then succeeded,
 keeps an overrun visible instead of folding it into success.
 
-`auditLastSeq` (CCR-BR-014) lets an `onClose` handler or the caller of
+`audit.lastWritten` (CCR-BR-014) lets an `onClose` handler or the caller of
 `shutdown` compare the host's audit position with its store at the moment
 the host closes. The prototype showed that the report is produced before the
 shutdown's terminal record is written (finding G34), so the field is defined
@@ -468,11 +469,11 @@ REQUIREMENT: When an `AuditSink` is wired, the scope-close path MUST hand
              passes MUST be logged at error level as lost; since the
              `CloseReport` is produced before this flush, that loss MUST be
              signalled by the error log and by `HostControls.closed`,
-             not by `CloseReport.auditDegraded`: a lost record that was
+             not by `CloseReport.audit`: a lost record that was
              numbered leaves `CloseTail.lastWritten` below
              `CloseTail.lastNumbered`, and a terminal, `rejected` or system
              record still unwritten when the flush ends, whether numbered or
-             not, sets the latch, carried as `CloseTail.auditDegraded`; a
+             not, sets the latch, carried as `CloseTail.state`; a
              lost `requested` record never numbered, other than
              `shutdown`'s (BEH-BR-110), is signalled by the error log only
              (24 — Time, Identifiers and Sequence, BEH-BR-212, BEH-BR-213;
@@ -496,7 +497,7 @@ REQUIREMENT: When an `AuditSink` is wired and a `reconcile` is running when
              set the audit-degraded latch (23 — Audit Sink and Record,
              BEH-BR-205) without publishing a snapshot or emitting an
              event, since the final snapshot has been published, so that
-             the report and `CloseTail` carry `auditDegraded: true`.
+             the report and `CloseTail` say "degraded".
 ```
 
 ```
@@ -613,7 +614,7 @@ REQUIREMENT: The final snapshot MUST be the last revision the host
              name a service provided by a plugin. The audit latch set after
              it (BEH-BR-108, BEH-BR-110) publishes no revision and emits no
              event (23 — Audit Sink and Record, BEH-BR-205); it is reported
-             by `CloseReport.auditDegraded` when set before the report is
+             by `CloseReport.audit` when set before the report is
              produced, and always by `HostControls.closed`.
 ```
 
@@ -644,7 +645,7 @@ record of the shutdown that ran.
 
 ```
 REQUIREMENT: `shutdown` MUST skip the audit latch check: it MUST NOT be
-             refused because `auditDegraded` is set.
+             refused because the latch is set.
 ```
 
 ```
@@ -660,12 +661,12 @@ REQUIREMENT: When an `AuditSink` is wired, `shutdown` MUST attempt its
              `audit-degraded`, unless the final snapshot has been published:
              then without a snapshot or an event, BEH-BR-109) and be logged
              at error level. A failure known when the report is produced
-             MUST be reported as `CloseReport.auditDegraded: true`; the
+             MUST be reported as `CloseReport.audit.state` "degraded"; the
              terminal record, and any record lost in the close flush, are
              written after the report is produced, and their loss MUST be
              signalled as BEH-BR-108 states, never by the report: by the
              error log; by `HostControls.closed` with
-             `CloseTail.auditDegraded` set for a terminal, `rejected` or
+             `CloseTail.state` "degraded" for a terminal, `rejected` or
              system record, or this shutdown's `requested` record, numbered
              or not; with `lastWritten` below `lastNumbered` for a numbered
              record; and by the error log alone for any other `requested`
@@ -690,7 +691,7 @@ rather than turned into a refusal.
 
 Stopping is the safe direction; refusing to stop is not. A gate that could
 refuse `shutdown` would add nothing either, since closing the scope stops
-the host regardless. `auditDegraded` in the report puts the one fact a
+the host regardless. `audit` in the report puts the one fact a
 reviewer of the shutdown most needs — that its audit trail may be
 incomplete — in the value the caller already receives.
 

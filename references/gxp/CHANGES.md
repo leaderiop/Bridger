@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.32 (2026-12-28): CCR-GX-032 registered (coupling answer to core CCR-BR-061) (CCR-BR-061)
 - 0.31 (2026-12-28): CCR-GX-031 registered (coupling answer to core CCR-BR-060) (CCR-GX-031)
 - 0.30 (2026-12-28): CCR-GX-030 registered (coupling answer to core CCR-BR-059) (CCR-GX-030)
 - 0.29 (2026-12-28): CCR-GX-029 registered (coupling answer to core CCR-BR-058) (CCR-GX-029)
@@ -59,6 +60,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.36 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-056 (CCR-GX-027)
 - 0.35 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-055 (CCR-GX-026)
 - 0.34 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-054 (CCR-GX-025)
 - 0.33 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-053 (CCR-GX-024)
@@ -134,6 +136,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/behaviors/20-required-acceptance-checks.md`
 
+- 0.8 (2026-11-11): Check 11 the keyed-hash-failed path: `AuditWriteFailed` with its message, no `store.append`, one "keyed-hash-failed" count (PL5); check 28 heads only from the inspector's `expectedHeads` (G2), an archive above `auditSeq` 1 maps breaks inside the range and lists `chainUnanchoredTail` as not checked, a window starting below the range is unconfirmed (G3); checks 15 and 46 a bound and rendered `cold` (core CCR-BR-038 coupling) (SPEC-AUDIT-06) (CCR-GX-009)
 - 0.7 (2026-11-11): Check 10 the close mark from `HostControls.closed` (G4); check 11 `chainLinkUnchecked` for a link whose key is unavailable, and no consistency statement while one is reported (PL23); check 28 `readArchive` with receipt verifiers, pinned trust roots and expected heads from the archive's marks, and the two named exceptions of INV-GX-009 (H10, G7); check 39 a fixed heap bound for the streaming paths only, the paths that take the chain whole tested against `maxEntries`, withdrawn BEH-GX-052 no longer cited (G6); check 40 cites BEH-GX-172 and BEH-GX-173 in place of withdrawn BEH-GX-054 and BEH-GX-055 (PL24) (CCR-GX-008)
 - 0.6 (2026-11-10): Check 29 `@bridger/audit-chain` is an optional peer with the compatibility row's audit-chain range, imported only by the sealing entry (PL7); check 44 the consumer's `gatePieces` through `GxpTestHost.make`: order, refusal, a `Defer` refused as "<name>: deferred" without consuming a binding, and validation (PL4, G5) (CCR-GX-007)
 - 0.5 (2026-11-10): Check 11 a window whose entries were removed with its receipt kept is reported "window-not-in-entries" (H6); check 12 five vectors (H7); check 15 the rendered `onBehalfOf`, `undo` and `requestOnly` fields (M1); check 26 IQ-01 to IQ-24 (M3); check 34 a rule naming `reconcile` (M4) (CCR-GX-006)

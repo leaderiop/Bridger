@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-24                                               |
-> | Revision       | 0.19                                                         |
+> | Revision       | 0.20                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-212 `HostControlsData`, `HostControls` without `closed`, the data-only projection a serialized report embeds (for the GxP companion's and the kit's reports, G1); BEH-BR-212 and BEH-BR-213 a terminal, `rejected` or system record lost in the close flush, numbered or not, sets `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
+> | Change History | 0.20 (2026-12-29): BEH-BR-212: `CloseTail` is one state with its numbers (CCR-BR-081)<br>0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-212 `HostControlsData`, `HostControls` without `closed`, the data-only projection a serialized report embeds (for the GxP companion's and the kit's reports, G1); BEH-BR-212 and BEH-BR-213 a terminal, `rejected` or system record lost in the close flush, numbered or not, sets `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
 
 ---
 
@@ -316,11 +316,11 @@ interface HostControlsData {
   readonly callLog: { readonly failed: number; readonly dropped: number; readonly refused: number;
                       readonly onFailure: "drop" | "refuse"; readonly queue: number }
 }
-interface CloseTail {
-  readonly auditDegraded: boolean                      // the audit latch was set when the final flush ended
-  readonly lastNumbered: number                        // auditPosition.lastNumbered then; 0 with no AuditSink
-  readonly lastWritten: number                         // auditPosition.lastWritten then; 0 with no AuditSink
-}
+type CloseTail =
+  | { readonly state: "unwired" }                      // no AuditSink
+  | { readonly state: "recording" | "degraded"         // "degraded": the audit latch was set when the final flush ended
+      readonly lastNumbered: number                    // auditPosition.lastNumbered then
+      readonly lastWritten: number }                   // auditPosition.lastWritten then
 // readonly controls: Effect.Effect<HostControls>  (02 — Host Construction, BEH-BR-013)
 ```
 
@@ -366,8 +366,8 @@ REQUIREMENT: `closed` MUST resolve exactly once, never fail, and resolve
              whether set before shutdown, during it or by the flush (23 —
              Audit Sink and Record, BEH-BR-205), and `lastNumbered` and
              `lastWritten` as `auditPosition` then reports them; with no
-             `AuditSink` wired, `auditDegraded` MUST be false and both
-             numbers 0. Every later read of `closed` MUST return the same
+             `AuditSink` wired it MUST say "unwired" and carry neither
+             (CCR-BR-081). Every later read of `closed` MUST return the same
              value. Before the host closes `closed` MUST wait; core
              documentation MUST state that a fiber the host's close waits
              for — a build, a finalizer, `onClose` — that awaits `closed`
@@ -390,7 +390,7 @@ BEH-BR-215 cannot see, because a missing tail leaves no gap. `lastNumbered`
 above `lastWritten` once `closed` has resolved means the host numbered records
 the sink never accepted: they were lost in the close flush; a lost terminal,
 `rejected` or system record, numbered or not, or `shutdown`'s own `requested`
-record, also leaves `CloseTail.auditDegraded` true (23 — Audit Sink and
+record, also leaves `CloseTail.state` "degraded" (23 — Audit Sink and
 Record, BEH-BR-205; 12 — Shutdown and Hosting, BEH-BR-110).
 `Host.controls`
 is also what makes the wiring and the limits of a host checkable from the
@@ -400,7 +400,7 @@ host itself, rather than from its construction code.
 position moves on every write, and a snapshot carrying it would take one
 revision per record. (2) `Host.controls` stays readable after close because
 the `CloseReport` is produced before the shutdown's own terminal record is
-written, so the report's `auditLastSeq` cannot include it (prototype finding
+written, so the report's `audit.lastWritten` cannot include it (prototype finding
 G34); the final high-water mark is read from `Host.controls` once the writer
 has flushed, which `closed` signals with the facts that arise after the
 report (CCR-BR-037). `closed` is a member rather than a field of the report
@@ -453,13 +453,13 @@ REQUIREMENT: Core documentation MUST state the limits of that guarantee: a
              process ended holds its number, which no later record follows,
              so it too leaves no gap among the numbers the
              sink accepted. An overflow drop is signalled by the latch, the
-             error log, `HostSnapshot.auditDropped` and `droppedSinceAck`
+             error log, `HostSnapshot.audit.dropped` and `droppedSinceAck`
              (23 — Audit Sink and Record, BEH-BR-196); a numbered record
              unwritten when the close flush ends, by the error log and by
              `HostControls.closed`, whose `CloseTail.lastWritten` stays
              below `lastNumbered` (CCR-BR-037); a terminal, `rejected` or
              system record unwritten when the close flush ends, numbered or
-             not, also by `CloseTail.auditDegraded` (BEH-BR-205;
+             not, also by `CloseTail.state` (BEH-BR-205;
              CCR-BR-038), as is `shutdown`'s own `requested` record
              unwritten then (12 — Shutdown and Hosting, BEH-BR-110;
              CCR-BR-039); any other `requested` record still queued, never
