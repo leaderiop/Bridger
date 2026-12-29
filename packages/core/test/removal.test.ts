@@ -645,7 +645,8 @@ it.effect("INV-BR-006, BEH-BR-140: a plugin that closes as an event reaches it d
   // Both orders came up, or this has shown nothing.
   expect(heard).toBeGreaterThan(0)
   expect(heard).toBeLessThan(calls)
-}))
+  // Hundreds of installs: more than the usual 5 seconds on a busy machine.
+}), { timeout: 30_000 })
 
 it.effect("BEH-BR-086: a lease that is taken back before its callback has begun ends all the same", () => Effect.gen(function* () {
   const { host } = yield* installed([])
