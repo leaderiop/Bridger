@@ -9,6 +9,8 @@ import type { PluginId } from "./Snapshot.js"
 
 /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
 export const CurrentTransition = Context.Reference<Option.Option<PluginId>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
+/** The plugins that the calling fiber keeps from stopping. */
+export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, (step, held) => Option.match(step, { onNone: () => held, onSome: (name) => HashSet.add(held, name) }))
 
 /** One kind of run of a plugin's code. */
 export type Run =

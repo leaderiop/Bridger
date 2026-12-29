@@ -42,6 +42,7 @@ export interface Call extends Found {
 /** One that is refused may as well just fail: there is nothing more to tell. */
 export type Changing<A, E> = (call: Call) => Effect.Effect<Outcome<A, E>, E>
 export const done = <A>(value: A): Outcome<A, never> => ({ exit: Exit.succeed(value) })
+export const DONE = done(undefined), NOOP: Outcome<void, never> = { ...DONE, how: { as: "noop" } }
 
 /** What a call is about: nothing when it is the whole host. */
 export interface Subject<E> {
