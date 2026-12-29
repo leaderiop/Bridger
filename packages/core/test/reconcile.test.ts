@@ -1,7 +1,7 @@
 // Making the plugins of a host match a list (references/core behaviour 18).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect"
-import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, type ReconcileReport } from "../src/index.js"
+import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, type ReconcileReport, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the, including } from "./support.js"
 import { it } from "./watched.js"
 
@@ -434,6 +434,17 @@ it.effect("BEH-BR-157, 158, 201: the gate decides about each change; the records
   yield* host.reconcile([listing(a)], by("r-2"))
   yield* settle
   expect(records.map((r) => [r.phase, r.children, r.noop])).toEqual([["requested", undefined, undefined], ["completed", 0, true]])
+}))
+
+it.effect("BEH-BR-201: each record of a list names the realm and the scope of that list, and no other record does", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable()), tenant = yield* host.defineRealm("t", { isolate: [A] })
+  yield* tenant.reconcile([listing(a)], { scope: "billing" })
+  yield* host.reconcile([], by("r-2"))
+  yield* host.awaitIdle()
+  yield* settle
+  expect(records.filter((r) => r.operation === "reconcile").map((r) => [r.phase, r.list])).toEqual([{ realm: "t", scope: "billing" }, { realm: "default", scope: "default" }].flatMap((list) => [["requested", list], ["completed", list]]))
+  expect(records.filter((r) => r.operation !== "reconcile" && "list" in r)).toEqual([])
+  expect(verifyAuditSequence(records)).toEqual({ gaps: [], duplicates: [], outOfOrder: [] })
 }))
 
 it.effect("BEH-BR-158: a reason required for a change is required of the list that brings it about, before anything is recorded", () => Effect.gen(function* () {

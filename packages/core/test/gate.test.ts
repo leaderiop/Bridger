@@ -27,7 +27,7 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
   yield* host.replace(digested("2"), "source", by("1", "upgrade"))
   expect(shown).toEqual([{ a: "active", b: "active" }, 0])
   const [request] = yield* next(asked), requested = the(records[0])
-  expect(request).toEqual({ operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "1", definition: { version: "2", digest: "sha-2" } })
+  expect(request).toEqual({ operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "1", configFrom: { before: "none", after: "none" }, definition: { version: "2", digest: "sha-2" } })
   const { annotations: _, ...rest } = the(request)
   expect(requested).toMatchObject({ ...rest, phase: "requested" })
   expect(Object.isFrozen(request) && Object.isFrozen(the(request).actor)).toBe(true)
@@ -51,7 +51,7 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
 it.effect("BEH-BR-219: a request names the fields that would change, never their values", () => Effect.gen(function* () {
   const { asked, host } = yield* guardedHost([tunable()], () => Effect.void, { options: { config: () => Effect.succeed({ n: 1 }) } })
   yield* host.reconfigure("a", { config: { n: 2, secret: "hunter2" } }, by("1"))
-  expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, annotations: Annotations.empty, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] } }])
+  expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, annotations: Annotations.empty, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] }, configFrom: { before: "source", after: "caller" } }])
 }))
 
 it.effect.each([true, false])("BEH-BR-218, 220, INV-BR-027: a refused change changes nothing, and is on record (sink: %o)", (sink) => Effect.gen(function* () {
@@ -240,6 +240,7 @@ it.effect.each<readonly [string, Slow, Parameters<typeof raced>[1], ((host: Brid
   ["a clear", clears, fast, (host) => host.reconfigure("a", { config: { x: 0, y: 7 } })],
   ["a clear, with no override before", clears, fast],
   ["a replace that brings a value", (host, options) => host.replace(tuned("2"), { config: { x: 0, y: 5 } }, options), fast],
+  ["a replace that leaves it to the source", (host, options) => host.replace(tuned("2"), "source", options), fast],
   ["a value, when a restart has read another source", sets({ x: 0, y: 5 }), (host, source) => { source.x = 3; return host.restart("a", by("fast")) }],
   ["a value, of a plugin that does not run", sets({ x: 0, y: 5 }), fast, (host) => host.disable("a")]
 ])("BEH-BR-218: an approval holds for the configuration that the change was described against (%s)", ([, slow, meanwhile, before]) => Effect.gen(function* () {
@@ -267,8 +268,8 @@ it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace
   const swap = () => host.replace(digested("2", Effect.fail("no luck")), "source", { ...by("up", "upgrade"), rollback: digested("1") })
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
   expect(yield* next(asked)).toEqual([
-    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "2", digest: "sha-2" } },
-    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "1", digest: "sha-1" }, undo: true }])
+    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", configFrom: { before: "none", after: "none" }, definition: { version: "2", digest: "sha-2" } },
+    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", configFrom: { before: "none", after: "none" }, definition: { version: "1", digest: "sha-1" }, undo: true }])
   allow = false
   yield* next(records)
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "failed", message: "replace of plugin a: refused by the gate: not that one" } })

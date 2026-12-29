@@ -1,7 +1,7 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
 import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Origin } from "./Attribution.js"
-import type { ConfigChange } from "./Audit.js"
+import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { CleanupError, Conflict, type Leased, type OperationError } from "./Errors.js"
 import type { OnDrainTimeout } from "./Handle.js"
 import type { Interception, Interceptions } from "./Interception.js"
@@ -87,6 +87,7 @@ export interface Outcome<A, E> {
   readonly how?: { readonly as: "noop" } | { readonly as: "joined" | "overtaken"; readonly by: Origin }
   /** That of the parked request it carries on, when it brings none itself. */
   readonly configChange?: ConfigChange | undefined
+  readonly configFrom?: ConfigMove | undefined
   /** The record of the parked request that it carries on. */
   readonly resumes?: string | undefined
 }

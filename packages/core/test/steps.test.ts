@@ -18,7 +18,7 @@ const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unk
   const call = (name: string, what: unknown) => Effect.suspend(() => { calls.push(name); given.push(what); return becomes(name) })
   const hosting: Hosting = {
     registry, between: (read) => read(0),
-    byList: (_, __, change) => Effect.flatMap(change({ origin, waits: identity, ask: () => Effect.die("asked by the list itself"), mayGoOn, reasonFor: () => Effect.void }), ({ exit }) => exit),
+    byList: (_, __, ___, change) => Effect.flatMap(change({ origin, waits: identity, ask: () => Effect.die("asked by the list itself"), mayGoOn, reasonFor: () => Effect.void }), ({ exit }) => exit),
     install: (_, { scope }, def, options) => call(`install ${def.id}`, { ...options, scope }),
     operate: (_, request, find, target, options) => Effect.suspend(() => find() ? call(`${request.operation} ${target.id}`, { request, options }) : Effect.fail(new UnknownPlugin(target)))
   }
