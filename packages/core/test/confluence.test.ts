@@ -27,7 +27,7 @@ const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly realm: str
 
 it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives", [Start, History], ([start, steps]) => Effect.gen(function* () {
   const { close, host } = yield* closable({ concurrency: 1 }), enabled = new Map<string, { readonly at: keyof typeof defs; readonly realm: string; readonly on: boolean }>()
-  yield* host.defineRealm("tenant", { isolate })
+  yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
     const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? host.install(defs[at], { realm }) : host[op]({ id: at, realm }))
@@ -50,7 +50,7 @@ const Lists = Arbitrary.array(Arbitrary.array(Arbitrary.schema(Wanted), { maxLen
 
 it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last one says, and that one again changes nothing", [Lists, Arbitrary.schema(Schema.Boolean)], ([lists, wait]) => Effect.gen(function* () {
   const { close, host } = yield* closable({ concurrency: 1 })
-  yield* host.defineRealm("tenant", { isolate })
+  yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
   // One entry for each plugin: which of two providers of one service would win depends on who came first.
   const entries = lists.map((list) => [...new Map(list.map((x) => [x.at, x])).values()].map(({ at, disabled, realm, version }) => ({ id: at, realm, disabled, version })))
   // The generated name stays beside the entry: that of a plugin is any string.

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-019                                              |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.6 (2026-12-29): amendment: a realm refuses by default what it does not isolate (CCR-BR-085)<br>0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -62,6 +62,10 @@ The same mechanism invites a dangerous reading. A word like "realm" or "isolate"
 **Amendments (2026-11-09, CCR-BR-032)**:
 
 - The rule that a plugin may not provide a base key applies only where the key resolves in the default realm's scope; a realm that isolates a base key may hold its own provider of it ([02 — Host construction](../behaviors/02-host-construction.md), BEH-BR-012), as the resolution rule above already implied. The host and its event bus cannot be isolated: `defineRealm` refuses such a realm with `InvalidRealm` ([17 — Realms and interception](../behaviors/17-realms-and-interception.md), BEH-BR-145), so a realm can never hold a second host or bus.
+
+**Amendments (2026-12-29, CCR-BR-085)**:
+
+- `provideNonIsolated` is `"refuse"` unless the realm says `"allow"`: a plugin that provides a key its realm does not isolate cannot be installed there. A key forgotten in `isolate` used to be published to every realm without a word. The publication rule above holds for a realm that says `"allow"`, and for the default realm ([17 — Realms and interception](../behaviors/17-realms-and-interception.md), BEH-BR-146).
 
 ## References
 

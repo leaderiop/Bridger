@@ -84,8 +84,12 @@ const cycleThrough = (registry: Registry, site: Site, def: Plugin.Any): Readonly
 }
 
 /** What is wrong with the definition itself, or with having it in this realm. */
-const checkIn = (realm: Realm, def: Plugin.Any): InvalidDefinition | undefined => checkDefinition(def)
-  ?? (realm.provideNonIsolated === "refuse" && def.provides.some(({ key }) => !realm.isolated.has(key)) ? new InvalidDefinition({ id: def.id, reason: "non-isolated-provide-in-realm" }) : undefined)
+const checkIn = (realm: Realm, def: Plugin.Any): InvalidDefinition | undefined => {
+  const invalid = checkDefinition(def)
+  if (invalid || realm.provideNonIsolated === "allow") return invalid
+  const shared = def.provides.find(({ key }) => !realm.isolated.has(key))
+  return shared && new InvalidDefinition({ id: def.id, reason: `non-isolated-provide-in-realm: ${shared.key}` })
+}
 /** The first failing check, in the order of BEH-BR-018, once its realm is known. A disabled plugin holds no service, so the last two wait for `enable`. */
 export const checkInstall = (registry: Registry, site: Site, def: Plugin.Any, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
   const invalid = checkIn(site.realm, def)

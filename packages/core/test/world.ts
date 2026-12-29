@@ -2,13 +2,13 @@
 import { Context, Deferred, Effect, Scope } from "effect"
 import type { Plugin } from "../src/index.js"
 import { keeping } from "../src/Lifecycle.js"
-import { DEFAULT, keyOf, realmOf, type Realm } from "../src/Realm.js"
+import { DEFAULT, defaultRealm, keyOf, type Realm } from "../src/Realm.js"
 import { become, type Activation, type Drive, type Flight, type Registration, type Request, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
 import type { Locked } from "../src/Revisions.js"
 import { service, the } from "./support.js"
 
-export const origin = { correlationId: "x", recordId: undefined }, everywhere = realmOf(DEFAULT, { isolate: [] })
+export const origin = { correlationId: "x", recordId: undefined }, everywhere = defaultRealm
 export const drive = (): Drive => ({ expiry: Effect.never, force: false, over: Deferred.makeUnsafe(), origin, settled: false })
 export const flight = (target: Registration, request: Request, of: Drive): Flight => ({ ...of, target, request, outcome: Deferred.makeUnsafe() })
 
