@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -427,7 +427,7 @@ testing entry point, which a review of production imports will show.
 TestHost.scriptedGate(
   decide: (request: OperationRequest, index: number) =>
     | "allow"
-    | { readonly refuse: string }   // fail with OperationRejected and this reason
+    | { readonly refuse: string }   // fail with GateRefused and this reason
     | "die"
     | "hang"
 ): Effect.Effect<{
@@ -842,15 +842,15 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  closes; `closed` resolves only after the host scope has
                  closed and the final flush has ended, with a `CloseTail`
                  whose `lastWritten` is below `lastNumbered` when a numbered
-                 record was lost in the flush and whose `auditDegraded` is
-                 true when a terminal record failed after the final
+                 record was lost in the flush and whose `state` is
+                 "degraded" when a terminal record failed after the final
                  snapshot, which then published no revision and emitted no
                  event, and when a terminal, `rejected` or system record,
                  or the shutdown's `requested` record, is still unwritten
                  when the flush ends, numbered or not, while another
                  never-numbered `requested` record is reported by the
                  error log alone (BEH-BR-205, BEH-BR-208); and the
-                 `CloseReport` carries `auditLastSeq`, the highest `auditSeq`
+                 `CloseReport` carries `audit.lastWritten`, the highest `auditSeq`
                  written when the report is produced (12 — Shutdown and
                  Hosting, BEH-BR-106; 24 — Time, Identifiers and Sequence,
                  BEH-BR-212).

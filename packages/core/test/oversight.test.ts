@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Deferred, Duration, Effect, Exit, Fiber } from "effect"
 import { makeAuditWriter } from "../src/AuditWriter.js"
-import { Conflict, OperationRejected, Superseded, type AuditRecord } from "../src/index.js"
+import { GateRefused, Conflict, Superseded, type AuditRecord } from "../src/index.js"
 import type { OperationGate } from "../src/OperationGate.js"
 import { done, makeOversight } from "../src/Oversight.js"
 import type { Outcome } from "../src/Registration.js"
@@ -60,8 +60,8 @@ it.effect("BEH-BR-198: a change that fails or dies outright is on record too", (
 }))
 
 it.effect("BEH-BR-221: what the gate refuses is not changed, and is on record as rejected", () => Effect.gen(function* () {
-  const { change, oversight, records, steps } = yield* make({ authorize: () => Effect.fail(new OperationRejected({ operation: "remove", reason: "no" })) })
-  expect(yield* Effect.flip(oversight.byCaller(by("c-1"))("remove", { target: id("a") }, change()))).toMatchObject({ _tag: "OperationRejected", target: id("a"), reason: "no" })
+  const { change, oversight, records, steps } = yield* make({ authorize: () => Effect.fail(new GateRefused({ reason: "no" })) })
+  expect(yield* Effect.flip(oversight.byCaller(by("c-1"))("remove", { target: id("a") }, change()))).toMatchObject({ _tag: "OperationRejected", target: id("a"), refusal: { by: "gate", reason: "no" } })
   yield* settle
   expect(steps).toEqual(["gate", "rejected"])
   expect(records).toMatchObject([{ error: { message: "no" } }])
@@ -107,15 +107,15 @@ it.effect("BEH-BR-188: the outcome of a shutdown comes after those of all calls;
 }))
 
 it.effect("BEH-BR-049, 221: the host's own undo is asked about and names what it takes back", () => Effect.gen(function* () {
-  const { change, oversight, records } = yield* make({ authorize: ({ undo }) => undo ? Effect.fail(new OperationRejected({ operation: "replace", reason: "not back" })) : Effect.void })
+  const { change, oversight, records } = yield* make({ authorize: ({ undo }) => undo ? Effect.fail(new GateRefused({ reason: "not back" })) : Effect.void })
   const exit = yield* Effect.exit(oversight.byCaller(by("c-1"))("replace", {}, (call) => Effect.map(Effect.exit(oversight.undoing(call)("replace", {}, change())), (exit) => ({ exit }))))
   yield* settle
-  expect(failureOf(exit)).toMatchObject({ reason: "not back" })
+  expect(failureOf(exit)).toMatchObject({ refusal: { by: "gate", reason: "not back" } })
   expect(records).toMatchObject([{ phase: "requested" }, { phase: "rejected", undoes: the(records[0]).recordId, causationId: the(records[0]).recordId }, { phase: "failed" }])
 }))
 
 it.effect("BEH-BR-201: each change of a reconcile follows from it and is counted; one without any is a noop", () => Effect.gen(function* () {
-  const { change, oversight, records, steps } = yield* make({ authorize: ({ operation }) => operation === "remove" ? Effect.fail(new OperationRejected({ operation, reason: "no" })) : Effect.void })
+  const { change, oversight, records, steps } = yield* make({ authorize: ({ operation }) => operation === "remove" ? Effect.fail(new GateRefused({ reason: "no" })) : Effect.void })
   yield* oversight.byList(by("c-1"), () => [], ({ ask }) => Effect.gen(function* () {
     yield* ask("restart", { target: id("a") }, change())
     yield* Effect.exit(ask("remove", { target: id("b") }, change()))

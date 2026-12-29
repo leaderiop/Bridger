@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GLOSSARY                                             |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.25                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Glossary                          |
-> | Change History | 0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.18 (2026-11-11): Cascade: a sub-scope close or unmount takes over any outside stop, the child's own system stop included, waiting for the owning operation's stop step and build, before the parent's stop has begun, which counts from the parent becoming `stopping` or shutdown beginning (CL7, H1, C2); Parked and Ended intent: a sub-scope close or unmount resumes only before the parent's stop has begun (C1); Attributed unmount: `unmount-requested` only when the unmount begins or takes over a removal (CL7); Lease: `unmount` also refuses on `CurrentTransition`, and a scoped lease names its providers in `HeldPlugins` (CL5, C5) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
+> | Change History | 0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.18 (2026-11-11): Cascade: a sub-scope close or unmount takes over any outside stop, the child's own system stop included, waiting for the owning operation's stop step and build, before the parent's stop has begun, which counts from the parent becoming `stopping` or shutdown beginning (CL7, H1, C2); Parked and Ended intent: a sub-scope close or unmount resumes only before the parent's stop has begun (C1); Attributed unmount: `unmount-requested` only when the unmount begins or takes over a removal (CL7); Lease: `unmount` also refuses on `CurrentTransition`, and a scoped lease names its providers in `HeldPlugins` (CL5, C5) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
 
 ---
 
@@ -567,7 +567,7 @@ highest `auditSeq` the writer has assigned. `HostControls.closed` resolves,
 once the host scope has closed and the final flush has ended, with a
 `CloseTail` carrying both numbers and the audit latch then; `lastWritten`
 below `lastNumbered` there means records lost in the close flush.
-`CloseReport.auditLastSeq` is `lastWritten` at the moment the report is
+`CloseReport.audit.lastWritten` is the same at the moment the report is
 produced (BEH-BR-106).
 
 ### Hash chain, anchor, inclusion proof

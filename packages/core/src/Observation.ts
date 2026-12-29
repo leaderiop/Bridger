@@ -64,7 +64,7 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
 /** What there is to tell whoever waits for it. A group is up when all its members are, and fails with the first that does. */
 export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up" | ActivationFailed | PluginRemoved => {
   if (!isInstalled(registry, r)) return new PluginRemoved(nameOf(r))
-  if (r.status.state === "failed") return new ActivationFailed({ ...nameOf(r), ...r.status.failure })
+  if (r.status.state === "failed") return new ActivationFailed({ ...nameOf(r), failure: r.status.failure })
   if (r.status.state !== "active") return "pending"
   if (!r.def.group) return "up"
   const members = childrenOf(registry, r).map((member) => outcomeOf(registry, member))

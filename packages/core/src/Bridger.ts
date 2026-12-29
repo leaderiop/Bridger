@@ -4,7 +4,7 @@ import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
 import { ConfigFingerprinter } from "./ConfigFingerprinter.js"
-import { makeAuditWriter, type AuditWriter } from "./AuditWriter.js"
+import { makeAuditWriter, trailOf, type AuditWriter } from "./AuditWriter.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
@@ -106,7 +106,8 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   // Added before all else, so they run last: once the plugins have stopped and the base is released, the sink gets what is left.
   const closed = yield* Deferred.make<CloseTail>()
   let audit: AuditWriter | undefined
-  yield* Effect.addFinalizer(() => Deferred.succeed(closed, { auditDegraded: audit?.degraded !== undefined, lastNumbered: audit?.lastNumbered ?? 0, lastWritten: audit?.lastWritten ?? 0 }))
+  const tail = (): CloseTail => audit ? { state: trailOf(audit), lastNumbered: audit.lastNumbered, lastWritten: audit.lastWritten } : { state: "unwired" }
+  yield* Effect.addFinalizer(() => Deferred.succeed(closed, tail()))
   if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: sink.value, hostId, nextId, timeout: Duration.toMillis(auditTimeout) })
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")

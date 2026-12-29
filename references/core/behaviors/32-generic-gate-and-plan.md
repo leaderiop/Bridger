@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)<br>0.8 (2026-11-10): BEH-BR-319 `expect` also compares each entry's `incoming` version and digest and its `consentDiff`, and configuration values are stated to be outside a plan (H2); BEH-BR-324 `notUndone` is never empty, an apply stopped before any action completed fails with `ApplyRolledBack` (audit round 2, Low); BEH-BR-325 `children` counts the actions that wrote a record of their own (audit round 2, Low); REQ-BR-083 extended (H2); BEH-BR-326 and REQ-BR-100: a latch or shutdown before any forward action completed yields `ApplyRolledBack`, as BEH-BR-324 (review of CCR-BR-034) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -172,8 +172,8 @@ REQUIREMENT: The host MUST keep reading the `OperationGate` port with the
 
 ```
 REQUIREMENT: `OperationGate.fromGate(gate)` MUST map `Allow` to success,
-             `Refuse { reason }` to `OperationRejected { reason }`, and
-             `Defer { draft }` to `OperationRejected { reason }` where
+             `Refuse { reason }` to `GateRefused { reason }`, and
+             `Defer { draft }` to `GateRefused { reason }` where
              `reason` is `deferReason(draft)`. A deferred host operation
              MUST therefore change nothing and leave exactly the one
              `rejected` record of BEH-BR-220.
@@ -188,7 +188,7 @@ REQUIREMENT: The host MUST NOT hold a host lifecycle operation open while a
 
 ```
 REQUIREMENT: `OperationGate.asGate(port)` MUST map success to `Allow` and
-             `OperationRejected { reason }` to `Refuse { reason }`; it MUST
+             `GateRefused { reason }` to `Refuse { reason }`; it MUST
              NOT yield `Defer`.
 ```
 

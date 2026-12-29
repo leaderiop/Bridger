@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-04                                            |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.3 (2026-11-22): S71: conformance suites for the ticket and anchor stores (improvement report 06)<br>0.2 (2026-11-09): BEH-GX-028, 029: cases 8, 9 and 11 expect collision entries kept beside the primary ("stored-collision") instead of a "conflict" failure (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-GX-052)<br>0.3 (2026-11-22): S71: conformance suites for the ticket and anchor stores (improvement report 06)<br>0.2 (2026-11-09): BEH-GX-028, 029: cases 8, 9 and 11 expect collision entries kept beside the primary ("stored-collision") instead of a "conflict" failure (F-02) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -252,7 +252,7 @@ trail with a `requested` record and no terminal one.
 
 ```
 REQUIREMENT: Cases 4 to 7 and 14 MUST also check the host's side: the
-             operation's result, `HostSnapshot.auditDegraded`, and the records
+             operation's result, `HostSnapshot.audit`, and the records
              of the call. Case 4 MUST find the latch not set once the late
              records are written; cases 5 to 7 MUST find the operation's
              normal result and the latch not set.

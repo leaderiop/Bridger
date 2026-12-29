@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-BEH-02                                            |
-> | Revision       | 0.12                                                          |
+> | Revision       | 0.13                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-27): BEH-EN-016 limit narrowed: core decides a declared veto of an inactive plugin (CCR-EN-011)<br>0.11 (2026-11-22): BEH-EN-009: a child plugin's mount is a grant, evaluated through a mount-time hook (improvement report 06, S24)<br>0.10 (2026-11-22): BEH-EN-016 `guard`: `options.essential` selects among the application's essential labels and adds none (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-014: `EntitlementInspection.narrowed` entries carry `realm` beside `pluginId` (core BEH-BR-147) (PL15) (CCR-EN-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-EN-014: `NotEntitled` gains `realm` beside `pluginId`; `inspect`'s `refusals` are keyed by the canonical key `JSON.stringify([realm, id])` (core BEH-BR-147) (PL15) (CCR-EN-008)<br>0.7 (2026-11-10): BEH-EN-014: `Entitlement.guard` takes the activation's `Plugin.Runtime` as `options.runtime`, decides only on its `entitled` and names the plugin from its `principal`, never the fiber's (E1); its essential labels are the application's list from `Entitlement.layer`, to which `options.essential` may only add (E2); `checkTimeout` (default 4 seconds) bounds the wait for the first state, after which it fails `NotEntitled` with mode "unknown" (E3); `noPrincipal` removed; BEH-EN-013: the derived `watch` may serve "unknown"; BEH-EN-016: a hook point using `Entitlement.contributionPolicy` is made by application code (E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-02) |
+> | Change History | 0.13 (2026-12-29): BEH-EN-008 and 009: refuses with core `GateRefused` (CCR-EN-012)<br>0.12 (2026-12-27): BEH-EN-016 limit narrowed: core decides a declared veto of an inactive plugin (CCR-EN-011)<br>0.11 (2026-11-22): BEH-EN-009: a child plugin's mount is a grant, evaluated through a mount-time hook (improvement report 06, S24)<br>0.10 (2026-11-22): BEH-EN-016 `guard`: `options.essential` selects among the application's essential labels and adds none (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-014: `EntitlementInspection.narrowed` entries carry `realm` beside `pluginId` (core BEH-BR-147) (PL15) (CCR-EN-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-EN-014: `NotEntitled` gains `realm` beside `pluginId`; `inspect`'s `refusals` are keyed by the canonical key `JSON.stringify([realm, id])` (core BEH-BR-147) (PL15) (CCR-EN-008)<br>0.7 (2026-11-10): BEH-EN-014: `Entitlement.guard` takes the activation's `Plugin.Runtime` as `options.runtime`, decides only on its `entitled` and names the plugin from its `principal`, never the fiber's (E1); its essential labels are the application's list from `Entitlement.layer`, to which `options.essential` may only add (E2); `checkTimeout` (default 4 seconds) bounds the wait for the first state, after which it fails `NotEntitled` with mode "unknown" (E3); `noPrincipal` removed; BEH-EN-013: the derived `watch` may serve "unknown"; BEH-EN-016: a hook point using `Entitlement.contributionPolicy` is made by application code (E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-02) |
 
 ---
 
@@ -66,7 +66,7 @@ declare const EntitlementGate: {
     Layer.Layer<OperationGate, EntitlementConfigError, Entitlement>
   // the piece's decision, for an application's own authorize (below)
   readonly check: (request: OperationRequest, options: EntitlementGateOptions) =>
-    Effect.Effect<void, OperationRejected, Entitlement>
+    Effect.Effect<void, GateRefused, Entitlement>
 }
 interface EntitlementGateOptions {
   readonly onReplace: "consult" | "allow"   // required, no default (BEH-EN-009)
@@ -118,7 +118,7 @@ REQUIREMENT: The gate MUST NOT return Defer. Where the generic gate of
              32 — Generic gate and plan is not available, the
              piece MUST be usable from an application's own `authorize`
              through `EntitlementGate.check(request, options)`, which fails
-             with `OperationRejected` exactly when the piece built with the
+             with `GateRefused` exactly when the piece built with the
              same options would refuse.
 ```
 
@@ -153,7 +153,7 @@ REQUIREMENT: The subject MUST be built from the request: `pluginId` and
 ```
 
 ```
-REQUIREMENT: The gate MUST refuse with `OperationRejected` when the effective
+REQUIREMENT: The gate MUST refuse with `GateRefused` when the effective
              mode (01, BEH-EN-004) is `none`, with reason
              "not-entitled: <adapter reason>"; and, when `refuseReadOnly` is
              true, when it is `read-only`, with reason "read-only". In every

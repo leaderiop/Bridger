@@ -1,9 +1,9 @@
 // The port that may refuse a change before it happens (references/core behaviour 25).
-import { Context, Effect, Exit, Option, type Duration } from "effect"
+import { Context, Effect, Exit, Option, Schema, type Duration } from "effect"
 import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.js"
 import type { Actor } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
-import { OperationRejected } from "./Errors.js"
+import type { Refused } from "./Errors.js"
 import { detached } from "./internal/detached.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
@@ -25,41 +25,42 @@ export interface OperationRequest {
   readonly undo?: true
 }
 
+/** The answer of a gate that does not approve. `reason` is for the caller and the audit trail. */
+export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused", { reason: Schema.String }) {}
+
 /**
  * Approves or refuses every operation that changes something, except `shutdown`, each time and before anything is changed.
  * Of a `reconcile` it is asked about each change, never about the list.
  * Optional, and there is no default. What the host does as a consequence is not asked about.
  *
- * To refuse, fail with `OperationRejected`; the host fills in its `target`. A gate that dies, or needs longer than
+ * To refuse, fail with `GateRefused`; the caller gets it as `OperationRejected`, which names the operation. A gate that dies, or needs longer than
  * `gateTimeout`, or than the caller's `Annotation.Deadline` leaves, refuses. It must not call operations of the host that change something: they would be asked about in turn.
  *
  * It guards one host. Another host, code that acts without the host and what a plugin's own code does are out of its reach.
  * Approvals and electronic signatures connect here: storing them, and proving who gave them, is the application's part.
  */
-export class OperationGate extends Context.Service<OperationGate, { readonly authorize: (request: OperationRequest) => Effect.Effect<void, OperationRejected> }>()("@bridger/core/OperationGate") {}
+export class OperationGate extends Context.Service<OperationGate, { readonly authorize: (request: OperationRequest) => Effect.Effect<void, GateRefused> }>()("@bridger/core/OperationGate") {}
 
-/** Who refused, and why: a gate's own text can read like one of the host's. */
-export interface Refused { readonly by: "gate" | "host"; readonly reason: string }
-const host = (reason: "gate-timeout" | "host-closed" | "caller-interrupted" | "gate-defect"): Refused => ({ by: "host", reason })
+const host = (reason: Extract<Refused, { readonly by: "host" }>["reason"]): Refused => ({ by: "host", reason })
 /**
- * Asks once; yields who refused, or nothing for an approval. `waits` surrounds the wait, in which the caller can be interrupted;
+ * Asks once; yields who refused, "host-closed" when the host closes first, or nothing for an approval. `waits` surrounds the wait, in which the caller can be interrupted;
  * `closing` ends it.
  */
 export const ask = (gate: OperationGate["Service"], request: OperationRequest, { closing, timeout, waits }: {
   readonly closing: Effect.Effect<void>
   readonly timeout: Duration.Duration | "forever"
   readonly waits: <A>(wait: Effect.Effect<A>) => Effect.Effect<A>
-}): Effect.Effect<Refused | undefined> => Effect.gen(function* () {
+}): Effect.Effect<Refused | "host-closed" | undefined> => Effect.gen(function* () {
   // Nobody's deadline keeps the host from taking back what it began.
   const limit = yield* withinDeadline(request.undo ? Annotations.empty : request.annotations, timeout)
   if (limit === "past") return host("gate-timeout")
-  const decided = Effect.raceFirst(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations), Effect.as(closing, host("host-closed")))
+  const decided = Effect.raceFirst(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations), Effect.as(closing, "host-closed" as const))
   const answer = yield* Effect.exit(waits(Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed(host("gate-timeout")) })))
   if (Exit.isFailure(answer)) return host("caller-interrupted")
   if (!Exit.isExit(answer.value)) return answer.value
   if (Exit.isSuccess(answer.value)) return undefined
   const refusal = Option.getOrUndefined(Exit.findErrorOption(answer.value))
-  if (refusal instanceof OperationRejected) return { by: "gate", reason: refusal.reason }
+  if (refusal instanceof GateRefused) return { by: "gate", reason: refusal.reason }
   yield* Effect.logError(`Bridger: the operation gate failed, so ${request.operation}${request.target ? ` ${request.target.id}` : ""} is refused`, answer.value.cause)
   return host("gate-defect")
 })

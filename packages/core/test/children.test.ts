@@ -1006,12 +1006,12 @@ it.effect("BEH-BR-127, 128: a group is one name for its members, and is up when 
 it.effect("BEH-BR-127: the first member that fails is named", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const handle = yield* host.install(Plugin.group("suite", [slow("never", yield* Deferred.make<void>()), Plugin.group("inner", [broken("bad", "no disk")])]))
-  expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite/inner/bad"), phase: "build", message: "no disk" })
+  expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite/inner/bad"), failure: { phase: "build", message: "no disk" } })
 }))
 
 it.effect("BEH-BR-128: a member that is refused fails the group, and leaves no other behind", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const handle = yield* host.install(Plugin.group("suite", [service("one", A, []), service("one", B, [])]))
-  expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite"), phase: "build" })
+  expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite"), failure: { phase: "build" } })
   expect(states(yield* host.awaitIdle())).toEqual({ suite: "failed" })
 }))

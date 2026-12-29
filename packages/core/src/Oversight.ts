@@ -110,7 +110,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     if (Cause.hasInterruptsOnly(cause)) return { _tag: "Interrupted", message: "caller interrupted before its intent was recorded" }
     const error = Cause.squash(cause)
     if (error instanceof CleanupError || error instanceof ReplaceRolledBack) return redacted(error._tag, error.message)
-    if (error instanceof OperationRejected) return { _tag: error._tag, message: error.reason }
+    if (error instanceof OperationRejected) return { _tag: error._tag, message: error.refusal.reason }
     const text = (name: string) => Predicate.hasProperty(error, name) && typeof error[name] === "string" ? error[name] : undefined
     const _tag = text("_tag") ?? "Defect", fields = Predicate.isObjectOrArray(error) ? Object.entries(error) : []
     return { _tag, message: text("message") || fields.flatMap(([name, value]) => ["_tag", "message", "id", "realm"].includes(name) ? [] : [`${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`]).join(", ") || _tag }
@@ -145,9 +145,9 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     if (!gate || operation === "shutdown" || operation === "reconcile") return
     const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), annotations: Annotations.filter(o.labels, "gate") }), { closing: closeBegun, timeout: controls.gateTimeout, waits })
     if (!refused) return
-    const { by, reason } = refused
+    const reason = refused === "host-closed" ? refused : refused.reason
     if (audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "rejected", error: { _tag: "OperationRejected", message: reason } })))) counted(o)
-    return yield* by === "host" && reason === "host-closed" ? new HostClosed() : new OperationRejected({ operation, ...only("target", target), reason })
+    return yield* refused === "host-closed" ? new HostClosed() : new OperationRejected({ operation, ...only("target", target), refusal: refused })
   })
   /** Until the request is written. A shutdown goes on without its record; nothing else does. */
   const onRecord = ({ closes, operation }: Overseeing, requested: Requested, waits: Call["waits"]) => Effect.gen(function* () {

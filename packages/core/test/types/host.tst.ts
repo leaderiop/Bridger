@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -20,9 +20,27 @@ test("a handle is not a reference: only its name can be given to an operation of
   expect(handle.plugin).type.toBe<PluginId>()
 })
 
+test("what goes with a state is there once that state is known, and only then", () => {
+  type Changed<To extends string> = Extract<HostEvent, { readonly type: "state-changed"; readonly to: To }>
+  expect<Changed<"stopping">["reason"]>().type.not.toBeAssignableFrom<undefined>()
+  expect<Changed<"failed">["failure"]>().type.toBe<ActivationFailed["failure"]>()
+  expect<Extract<HostEvent, { readonly type: "state-changed" }>>().type.not.toBeAssignableFrom<Omit<Changed<"stopping">, "reason">>()
+  expect<Extract<ActivationFailed["failure"], { readonly phase: "cleanup" }>["causes"]>().type.toBe<ReadonlyArray<{ readonly message: string }>>()
+  type Trail = HostSnapshot["audit"]
+  expect<Trail>().type.toBeAssignableFrom<{ readonly state: "unwired" }>()
+  expect<Trail>().type.not.toBeAssignableFrom<{ readonly state: "degraded" }>()
+})
+
+test("a gate answers with its own error, and who refused is told by the type", () => {
+  const port = (answer: Effect.Effect<void, GateRefused>) => OperationGate.of({ authorize: () => answer })
+  expect(port).type.toBeCallableWith(new GateRefused({ reason: "no" }))
+  expect(port).type.not.toBeCallableWith(new OperationRejected({ operation: "remove", refusal: { by: "gate", reason: "no" } }))
+  expect<Extract<OperationRejected["refusal"], { readonly by: "host" }>["reason"]>().type.toBe<"gate-timeout" | "gate-defect" | "caller-interrupted" | "definition-changed">()
+})
+
 test("the phase and code of a failure are closed lists", () => {
-  expect<ActivationFailed["phase"]>().type.toBe<"build" | "activation" | "runtime" | "cleanup">()
-  expect<ActivationFailed["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
+  expect<ActivationFailed["failure"]["phase"]>().type.toBe<"build" | "activation" | "runtime" | "cleanup">()
+  expect<ActivationFailed["failure"]["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
 })
 
 class Db extends Context.Service<Db, { readonly query: () => number }>()("types/Db") {}

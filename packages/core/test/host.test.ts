@@ -127,7 +127,7 @@ it.effect("BEH-BR-037: a failed build closes what it opened, publishes nothing, 
   expect(s.plugins).toMatchObject([{ state: "failed", failure: { phase: "build", message: "no connection" }, missingServiceIds: [] }, { state: "waiting", missingServiceIds: ["test/A"] }])
   expect(s.availableServiceIds).toEqual(["@bridger/core/Events", "@bridger/core/Host"])
   expect(log).toEqual(["p began", "p closed"])
-  expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", id: "p", realm: "default", phase: "build", code: "BuildFailed", message: "no connection" })
+  expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", id: "p", realm: "default", failure: { phase: "build", code: "BuildFailed", message: "no connection" }, message: "no connection" })
 }))
 
 it.effect("BEH-BR-037: failure messages come from the error, one line, or from its tag", () => Effect.gen(function* () {

@@ -1,6 +1,6 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 import { Schema } from "effect"
-import { Causes, FailureFields, HostSnapshot, Mutation, Operation, PluginId } from "./Snapshot.js"
+import { Causes, Failure, HostSnapshot, Mutation, Operation, PluginId } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -11,14 +11,21 @@ export class Unattributed extends Schema.TaggedError<Unattributed>()("Unattribut
 export class ReasonRequired extends Schema.TaggedError<ReasonRequired>()("ReasonRequired", { operation: Mutation }) {}
 /**
  * The audit sink did not take the record of this request in time, or earlier records may be missing and nobody has
- * acknowledged that yet (`HostSnapshot.auditDegraded`). Nothing changed. Only with an audit sink.
+ * acknowledged that yet (`HostSnapshot.audit`). Nothing changed. Only with an audit sink.
  */
 export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("AuditUnavailable", { operation: Mutation, message: Schema.String }) {}
 /**
- * The operation gate refused, for `reason`. The host's own reasons: "gate-timeout"; "gate-defect" (the gate failed, see the
- * log); "definition-changed" (what was approved for one definition of the plugin met another). Nothing changed.
+ * Who refused, and why. The gate gives its reason in its own words. The host refuses when the gate gave no usable answer:
+ * "gate-timeout"; "gate-defect" (it failed, see the log); "caller-interrupted" (nobody waited for it any more). And for
+ * "definition-changed": what was approved for one definition of the plugin met another.
  */
-export class OperationRejected extends Schema.TaggedError<OperationRejected>()("OperationRejected", { operation: Mutation, target: Schema.optionalKey(PluginId), reason: Schema.String }) {}
+const Refused = Schema.Union([
+  Schema.Struct({ by: Schema.Literal("gate"), reason: Schema.String }),
+  Schema.Struct({ by: Schema.Literal("host"), reason: Schema.Literals(["gate-timeout", "gate-defect", "caller-interrupted", "definition-changed"]) })
+])
+export type Refused = typeof Refused.Type
+/** The operation was not approved. Nothing changed. */
+export class OperationRejected extends Schema.TaggedError<OperationRejected>()("OperationRejected", { operation: Mutation, target: Schema.optionalKey(PluginId), refusal: Refused }) {}
 /** Of every call that changes something, except that neither a missing record nor a gate keeps a host from closing. */
 export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 
@@ -48,12 +55,13 @@ export type InstallError = UnknownRealm | InvalidDefinition | DuplicatePlugin | 
 export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
   ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle])
 }) {}
-/** The new definition failed with `phase` and `message`, and the one to fall back to was put in its place. "failed": that did not work either. */
+/** The new definition failed, and the one to fall back to was put in its place. "failed": that did not work either, and `message` says why. */
 export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("ReplaceRolledBack", {
-  ...Plugin, phase: FailureFields.phase, message: Schema.String, rollback: Schema.Literals(["restored", "failed"]),
-  /** Exactly when `rollback` is "failed". */
-  rollbackMessage: Schema.optionalKey(Schema.String)
-}) {}
+  ...Plugin, failure: Failure,
+  rollback: Schema.Union([Schema.Struct({ state: Schema.Literal("restored") }), Schema.Struct({ state: Schema.Literal("failed"), message: Schema.String })])
+}) {
+  override get message() { return this.failure.message }
+}
 /** The configuration does not fit the plugin's schema, or could not be read. `message` names paths and what they expect, never a value. */
 export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, message: Schema.String }) {}
 /**
@@ -86,7 +94,9 @@ export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevok
 export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { serviceId: Schema.optionalKey(Schema.String), timeout: Schema.Finite }) {}
 
 export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {}
-export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, ...FailureFields }) {}
+export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, failure: Failure }) {
+  override get message() { return this.failure.message }
+}
 export class PluginRemoved extends Schema.TaggedError<PluginRemoved>()("PluginRemoved", Plugin) {}
 /** `timeout` in milliseconds. */
 export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Finite }) {}

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.35                                                         |
+> | Revision       | 0.36                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)<br>0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)<br>0.25 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)<br>0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)<br>0.25 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)<br>0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)<br>0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -137,8 +137,7 @@ refusing is what makes the defect visible instead of silent (CCR-BR-033).
 ```ts
 interface HostSnapshot {
   // ...
-  readonly audit: "wired" | "unwired"
-  readonly auditDegraded: boolean
+  readonly audit: { readonly state: "unwired" } | { readonly state: "recording" | "degraded"; readonly dropped: number }
 }
 ```
 
@@ -146,14 +145,14 @@ interface HostSnapshot {
 REQUIREMENT: A host with no `AuditSink` MUST behave exactly as specified in
              files 02–21 and 26–34: no record is created, nothing waits on a write,
              `auditTimeout` has no effect, the latch is never set,
-             `audit-degraded` is never emitted, and `auditDegraded` is always
-             `false`.
+             `audit-degraded` is never emitted, and `HostSnapshot.audit`,
+             `CloseReport.audit` and `CloseTail` say "unwired".
 ```
 
 ```
-REQUIREMENT: `HostSnapshot.audit` MUST be "wired" when the host was
-             constructed with an `AuditSink` and "unwired" otherwise. It MUST
-             NOT change during the life of the host.
+REQUIREMENT: `HostSnapshot.audit.state` MUST be "unwired" when the host was
+             constructed without an `AuditSink`, and then never change;
+             otherwise it MUST never be "unwired".
 ```
 
 ```
@@ -364,7 +363,7 @@ REQUIREMENT: `droppedSinceAck` MUST be present on the `requested` and
 
 ```
 REQUIREMENT: `auditDropped` MUST be present on every record. Its value MUST
-             be `HostSnapshot.auditDropped` — the number of records dropped
+             be `HostSnapshot.audit.dropped` — the number of records dropped
              for writer-queue overflow since the host started — at the
              moment the writer assigns the record's `auditSeq` (BEH-BR-202;
              24 — Time, Identifiers and Sequence, BEH-BR-212). It is 0 when
@@ -1057,7 +1056,7 @@ REQUIREMENT: When the dropped record is a call's `requested` record, the
 
 ```
 REQUIREMENT: The host MUST count records dropped for overflow, expose the
-             count as `HostSnapshot.auditDropped`, carry the count since
+             count as `HostSnapshot.audit.dropped`, carry the count since
              the previous acknowledgement as `droppedSinceAck` on the
              `acknowledgeAuditDegraded` records (BEH-BR-196), and stamp the
              count as `auditDropped` on each record when the writer assigns
@@ -1095,7 +1094,7 @@ that a number is never reused by a different record. (2) The retry spacing
 and the queue capacity (1024) are fixed here. (3) A record dropped for
 overflow is never numbered, so its loss is **not** visible as a gap in
 `auditSeq`; it is visible through the error log, the latch, the
-`HostSnapshot.auditDropped` counter, the `auditDropped` value of the next
+`HostSnapshot.audit.dropped` counter, the `auditDropped` value of the next
 record numbered (CCR-BR-026), and the `droppedSinceAck` count carried by the
 `acknowledgeAuditDegraded` records that must follow. This is the one
 path on which core loses a record while the host runs, and it is stated
@@ -1233,14 +1232,14 @@ REQUIREMENT: The change being recorded MUST NOT be undone: a `completed` call
 ```
 
 ```
-REQUIREMENT: Setting the latch MUST publish a snapshot with
-             `auditDegraded: true` and emit one `audit-degraded` event —
+REQUIREMENT: Setting the latch MUST publish a snapshot whose `audit.state`
+             is "degraded" and emit one `audit-degraded` event —
              except during shutdown once the final snapshot has been
              published (12 — Shutdown and Hosting, BEH-BR-109): the latch
              is then set without publishing a snapshot or emitting an
-             event, and is reported by `CloseReport.auditDegraded` when set
+             event, and is reported by `CloseReport.audit` when set
              before the report is produced, and always by
-             `HostControls.closed` as `CloseTail.auditDegraded` (24 —
+             `HostControls.closed` as `CloseTail.state` (24 —
              Time, Identifiers and Sequence, BEH-BR-212; CCR-BR-037). While
              the latch is set, every mutating call except `shutdown` and
              `acknowledgeAuditDegraded` MUST fail at step 3 with
@@ -1293,8 +1292,8 @@ REQUIREMENT: Its `requested` record is queued behind every record still
 ```
 
 ```
-REQUIREMENT: Clearing the latch MUST publish a snapshot with
-             `auditDegraded: false` and emit one `audit-acknowledged` event,
+REQUIREMENT: Clearing the latch MUST publish a snapshot whose `audit.state`
+             is "recording" and emit one `audit-acknowledged` event,
              before the terminal `completed` record is written.
 ```
 
@@ -1382,11 +1381,11 @@ REQUIREMENT: When the host closes, the writer MUST be given at most
              BEH-BR-108), that loss MUST be signalled by the error log and by
              `HostControls.closed`, whose `CloseTail.lastWritten` stays
              below `lastNumbered` when a lost record was numbered, and
-             whose `CloseTail.auditDegraded` is set when a lost record is a
+             whose `CloseTail.state` is "degraded" when a lost record is a
              terminal, `rejected` or system record, numbered or not
              (BEH-BR-205), or is `shutdown`'s own `requested` record
              (12 — Shutdown and Hosting, BEH-BR-110), and not by
-             `CloseReport.auditDegraded`; any other `requested` record
+             `CloseReport.audit`; any other `requested` record
              still queued and never numbered is signalled by the error log
              only (24 — Time, Identifiers and Sequence, BEH-BR-212,
              BEH-BR-213; CCR-BR-037, CCR-BR-038, CCR-BR-039).

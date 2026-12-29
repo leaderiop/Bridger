@@ -24,12 +24,10 @@ export const HostControlsData = Schema.Struct({
 })
 export type HostControlsData = typeof HostControlsData.Encoded
 
-/** How the audit trail ended, which no snapshot shows. `lastWritten` below `lastNumbered`: the sink never took the last record. Without a sink: false, 0 and 0. */
-export interface CloseTail {
-  readonly auditDegraded: boolean
-  readonly lastNumbered: number
-  readonly lastWritten: number
-}
+/** How the audit trail ended, which no snapshot shows. `lastWritten` below `lastNumbered`: the sink never took the last record. */
+export type CloseTail =
+  | { readonly state: "unwired" }
+  | { readonly state: "recording" | "degraded"; readonly lastNumbered: number; readonly lastWritten: number }
 
 /** The wiring of the policy ports arrives with them. */
 export type HostControls = typeof HostControlsData.Type & {

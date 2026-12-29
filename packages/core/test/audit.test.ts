@@ -18,13 +18,13 @@ const down = () => new AuditWriteFailed({ message: "store is down" })
 
 it.effect("INV-BR-026, BEH-BR-194: without a sink nothing is recorded, nothing claims to be, and there is nothing to acknowledge", () => Effect.gen(function* () {
   const { host } = yield* installed(chain())
-  expect(yield* host.snapshot).toMatchObject({ audit: "unwired", auditDegraded: false, auditDropped: 0 })
+  expect(yield* host.snapshot).toMatchObject({ audit: { state: "unwired" } })
   expect(yield* host.controls).toMatchObject({ wired: { audit: false } })
   expect(yield* host.controls).not.toHaveProperty("auditPosition")
   const before = yield* host.snapshot
   yield* host.acknowledgeAuditDegraded(by("1", "checked"))
   expect(yield* host.snapshot).toBe(before)
-  expect(yield* host.shutdown()).not.toHaveProperty("auditLastSeq")
+  expect((yield* host.shutdown()).audit).toEqual({ state: "unwired" })
   expect(yield* Effect.flip(host.acknowledgeAuditDegraded(by("1", "checked")))).toMatchObject({ _tag: "HostClosed" })
 }))
 
@@ -44,7 +44,7 @@ it.effect("BEH-BR-195, 196, 198, 199: a removal is its request, a record for eac
   expect(completed).toEqual({ ...common, recordId: the(completed).recordId, auditSeq: 10, actor: ann, reason: "retired", operation: "remove", target: id("a"), phase: "completed" })
   for (const r of [requested, stopB, stopA, completed]) expect(yield* Schema.decodeUnknownEffect(AuditRecord)(JSON.parse(JSON.stringify(r)))).toEqual(r)
   expect(Object.isFrozen(requested) && Object.isFrozen(the(requested).actor)).toBe(true)
-  expect(yield* host.snapshot).toMatchObject({ audit: "wired", auditDegraded: false })
+  expect(yield* host.snapshot).toMatchObject({ audit: { state: "recording" } })
   expect(yield* host.controls).toMatchObject({ wired: { audit: true }, auditPosition: { lastNumbered: 10, lastWritten: 10 } })
 }))
 
@@ -294,9 +294,9 @@ it.effect("INV-BR-029, BEH-BR-205, 206: once an outcome is not written every cha
   yield* Deferred.succeed(blocked, undefined)
   // Its change was made, so it succeeds.
   yield* Fiber.join(call)
-  expect((yield* host.snapshot).auditDegraded).toBe(false)
+  expect((yield* host.snapshot).audit.state).toBe("recording")
   yield* pass("1 second")
-  expect(yield* host.snapshot).toMatchObject({ auditDegraded: true, audit: "wired" })
+  expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded" } })
   expect(seen.filter((e) => e.type === "audit-degraded")).toMatchObject([{ message: "the system record of system-stop b was not written in 1000 ms", revision: (yield* host.snapshot).revision }])
   // Of all that were late by then, the first.
   expect(yield* Effect.flip(host.remove("a"))).toMatchObject({ _tag: "AuditUnavailable", operation: "remove", message: "records may be missing from the audit trail: the system record of system-stop b was not written in 1000 ms" })
@@ -311,10 +311,10 @@ it.effect("INV-BR-029, BEH-BR-205, 206: once an outcome is not written every cha
   broken = false
   yield* pass("2 seconds")
   // The store is back, but nobody has looked.
-  expect((yield* host.snapshot).auditDegraded).toBe(true)
+  expect((yield* host.snapshot).audit.state).toBe("degraded")
   expect((yield* next(records)).map(told)).toEqual(["remove b requested", "system-stop b", "remove b completed", "acknowledgeAuditDegraded requested", "acknowledgeAuditDegraded failed AuditUnavailable"])
   yield* host.acknowledgeAuditDegraded(by("ack", "store restored"))
-  expect((yield* host.snapshot).auditDegraded).toBe(false)
+  expect((yield* host.snapshot).audit.state).toBe("recording")
   yield* host.acknowledgeAuditDegraded(by("ack", "store restored"))
   const acknowledged = yield* next(records)
   expect(acknowledged.map((r) => [told(r), r.droppedSinceAck])).toEqual([["acknowledgeAuditDegraded requested", 0], ["acknowledgeAuditDegraded completed", 0], ["acknowledgeAuditDegraded requested", 0], ["acknowledgeAuditDegraded completed noop", 0]])
@@ -331,13 +331,13 @@ it.effect("BEH-BR-202: with 1024 records waiting the next is lost, counted and t
     wait = true
     const calls = yield* Effect.forEach(Array.from({ length: 1025 }), () => Effect.forkChild(Effect.exit(host.retry("a"))))
     yield* settle
-    expect((yield* host.snapshot).auditDropped).toBe(0)
+    expect((yield* host.snapshot).audit).toEqual({ state: "recording", dropped: 0 })
     expect(yield* Effect.flip(host.retry("a"))).toMatchObject({ _tag: "AuditUnavailable", message: "too many records wait for the audit sink" })
     yield* settle
-    expect(yield* host.snapshot).toMatchObject({ auditDropped: 1, auditDegraded: true })
+    expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded", dropped: 1 } })
     yield* Effect.flip(host.acknowledgeAuditDegraded(by("ack", "looked")))
     yield* settle
-    expect(yield* host.snapshot).toMatchObject({ auditDropped: 2, auditDegraded: true })
+    expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded", dropped: 2 } })
     wait = false
     yield* Deferred.succeed(open, undefined)
     yield* Effect.forEach(calls, Fiber.await)
@@ -424,13 +424,13 @@ it.effect("BEH-BR-106, 108, 109: the trail ends with the outcome of the close, a
     ["remove a requested", "cut", undefined], ["shutdown requested", "first", undefined], ["remove a failed HostClosed", "cut", undefined], ["shutdown requested", "second", undefined],
     ["system-stop b", "first", requested("first")], ["system-stop a", "first", requested("first")], ["shutdown joined", "first", "second"], ["shutdown completed", "first", undefined]
   ])
-  expect(report).toMatchObject({ auditDegraded: false, auditLastSeq: the(seen.at(-4)).auditSeq })
+  expect(report).toMatchObject({ audit: { state: "recording", lastWritten: the(seen.at(-4)).auditSeq } })
   // Over is over: no record of a call that only fetches the report, nor of the scope's end.
   expect(yield* host.shutdown()).toBe(report)
   yield* close
   expect(records).toEqual([])
   const { auditPosition, closed } = yield* host.controls
-  expect(yield* closed).toEqual({ auditDegraded: false, ...auditPosition })
+  expect(yield* closed).toEqual({ state: "recording", ...auditPosition })
   expect(auditPosition).toEqual({ lastNumbered: the(seen.at(-1)).auditSeq, lastWritten: the(seen.at(-1)).auditSeq })
 }))
 
@@ -460,12 +460,12 @@ it.effect("BEH-BR-108, 110, 208, 213: a dead sink does not keep the host from cl
     expect(states(yield* host.snapshot)).toEqual({ a: "active" })
     yield* pass("1 second")
     const report = yield* Fiber.join(call)
-    expect(report).toMatchObject({ stopped: [id("a")], auditDegraded: true, auditLastSeq: 3 })
+    expect(report).toMatchObject({ stopped: [id("a")], audit: { state: "degraded", lastWritten: 3 } })
     const last = yield* host.snapshot
     const closing = yield* Effect.forkChild(close)
     yield* pass("1 second")
     yield* Fiber.join(closing)
-    expect(yield* (yield* host.controls).closed).toEqual({ auditDegraded: true, lastNumbered: 4, lastWritten: 3 })
+    expect(yield* (yield* host.controls).closed).toEqual({ state: "degraded", lastNumbered: 4, lastWritten: 3 })
     expect(yield* host.snapshot).toBe(last)
     expect(the(seen.at(-1)).type).toBe("closed")
     tries = 0
@@ -485,13 +485,13 @@ it.effect("BEH-BR-108, 205: what fails only after the last snapshot is told by t
     yield* pass(phase === "completed" ? "1 second" : "500 millis")
     if (phase === "completed") {
       yield* Fiber.join(closing)
-      expect(yield* host.shutdown()).toMatchObject({ auditDegraded: false })
-      expect(yield* (yield* host.controls).closed).toEqual({ auditDegraded: true, lastNumbered: 6, lastWritten: 5 })
-      expect((yield* host.snapshot).auditDegraded).toBe(false)
+      expect(yield* host.shutdown()).toMatchObject({ audit: { state: "recording" } })
+      expect(yield* (yield* host.controls).closed).toEqual({ state: "degraded", lastNumbered: 6, lastWritten: 5 })
+      expect((yield* host.snapshot).audit.state).toBe("recording")
     } else {
       yield* pass("5 seconds")
       yield* Fiber.join(closing)
-      expect(yield* (yield* host.controls).closed).toMatchObject({ auditDegraded: true, lastNumbered: 4, lastWritten: 3 })
+      expect(yield* (yield* host.controls).closed).toMatchObject({ state: "degraded", lastNumbered: 4, lastWritten: 3 })
     }
   }
 }))
@@ -522,7 +522,7 @@ it.effect("BEH-BR-108: a scope that ends during a shutdown waits for the last re
   yield* Fiber.join(call)
   yield* Fiber.join(closing)
   expect(records.map(told)).toEqual(["shutdown requested", "retry a requested", "system-stop a", "retry a failed HostClosed", "shutdown completed"])
-  expect(yield* (yield* host.controls).closed).toMatchObject({ auditDegraded: false })
+  expect(yield* (yield* host.controls).closed).toMatchObject({ state: "recording" })
 }))
 
 it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; nothing changes its last snapshot", () => Effect.gen(function* () {
@@ -537,7 +537,7 @@ it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; not
   expect(yield* Effect.flip(host.retry("a"))).toMatchObject({ _tag: "AuditUnavailable" })
   broken = false
   yield* pass("1 minute")
-  expect(yield* host.shutdown()).toMatchObject({ stopped: [id("a")], auditDegraded: true })
+  expect(yield* host.shutdown()).toMatchObject({ stopped: [id("a")], audit: { state: "degraded" } })
   yield* Effect.forkChild(close)
   yield* pass("1 minute")
   // Here it is only the outcome of the shutdown that comes too late, while the base is still being released.
@@ -548,7 +548,7 @@ it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; not
   yield* pass("2 seconds")
   expect(yield* other.host.snapshot).toBe(last)
   yield* pass("2 minutes")
-  expect(yield* (yield* other.host.controls).closed).toMatchObject({ auditDegraded: true })
+  expect(yield* (yield* other.host.controls).closed).toMatchObject({ state: "degraded" })
 }))
 
 it.effect("BEH-BR-190, 199: a stop names what drives it, not what waits for it, and a build nobody waits for leaves no start", () => Effect.gen(function* () {

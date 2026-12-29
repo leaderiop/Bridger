@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-25                                               |
-> | Revision       | 0.18                                                         |
+> | Revision       | 0.19                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-12-29): BEH-BR-219: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.17 (2026-12-28): Source: `Oversight.ts` (CCR-BR-070)<br>0.16 (2026-12-28): Source: BEH-BR-222 the gate is asked about each action of a `reconcile` (CCR-BR-069)<br>0.15 (2026-12-28): BEH-BR-218 an approval given while nothing was installed (CCR-BR-064)<br>0.14 (2026-12-28): Source: `annotations` exists (CCR-BR-060)<br>0.13 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.12 (2026-12-28): Source: the port, the request and the refusals exist; BEH-BR-218 an approval holds for the definition the request named; BEH-BR-219 `undo` marks the fallback of a `replace` too; BEH-BR-221 a host that closes while the gate decides (CCR-BR-058)<br>0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>0.10 (2026-11-11): BEH-BR-219 `OperationRequest.cold`, present on a call that passes `cold: true` and on the actions a cold `reconcile` issues (core 34, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-10): BEH-BR-222 a refused entry stops an atomic `reconcile` (C1); BEH-BR-217 unwired equivalence covers files 02–21 and 26–34 (audit round 2, Low); the GxP companion is cited as a Draft (C20) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-223 lists every `SystemTransition`, `lazy-idle` and `unmount-requested` included (agent review R1-15) (CCR-BR-029)<br>0.7 (2026-11-08): BEH-BR-219 `allowChildren` and `mandatoryInterceptions` on the request of plugin-addressed operations (G41), revocation paragraph points to the `RefusalList`; BEH-BR-218 and BEH-BR-220 the refusal list at step 4b, before the gate; BEH-BR-223 "start-refused" among system transitions, and the list consulted on system starts without gating them (CCR-BR-026); `OperationRequest.undo` (CCR-BR-025)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
+> | Change History | 0.19 (2026-12-29): BEH-BR-217, 220, 221: a gate refuses with `GateRefused`; `OperationRejected.refusal` tells who refused (CCR-BR-081)<br>0.18 (2026-12-29): BEH-BR-219: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.17 (2026-12-28): Source: `Oversight.ts` (CCR-BR-070)<br>0.16 (2026-12-28): Source: BEH-BR-222 the gate is asked about each action of a `reconcile` (CCR-BR-069)<br>0.15 (2026-12-28): BEH-BR-218 an approval given while nothing was installed (CCR-BR-064)<br>0.14 (2026-12-28): Source: `annotations` exists (CCR-BR-060)<br>0.13 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.12 (2026-12-28): Source: the port, the request and the refusals exist; BEH-BR-218 an approval holds for the definition the request named; BEH-BR-219 `undo` marks the fallback of a `replace` too; BEH-BR-221 a host that closes while the gate decides (CCR-BR-058)<br>0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>0.10 (2026-11-11): BEH-BR-219 `OperationRequest.cold`, present on a call that passes `cold: true` and on the actions a cold `reconcile` issues (core 34, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-10): BEH-BR-222 a refused entry stops an atomic `reconcile` (C1); BEH-BR-217 unwired equivalence covers files 02–21 and 26–34 (audit round 2, Low); the GxP companion is cited as a Draft (C20) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-223 lists every `SystemTransition`, `lazy-idle` and `unmount-requested` included (agent review R1-15) (CCR-BR-029)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
 
 ---
 
@@ -61,16 +61,42 @@ order is [BEH-BR-188](./22-attributable-operations.md) in
 ```ts
 // illustrative — not type-checked
 interface OperationGateShape {
-  readonly authorize: (request: OperationRequest) => Effect.Effect<void, OperationRejected>
+  readonly authorize: (request: OperationRequest) => Effect.Effect<void, GateRefused>
 }
 class OperationGate extends Context.Service<OperationGate, OperationGateShape>()("@bridger/core/OperationGate") {}
 
+// the port's own error: how a gate refuses
+class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused", { reason: Schema.String }) {}
+
+// what the caller of the host gets
 class OperationRejected extends Schema.TaggedError<OperationRejected>()("OperationRejected", {
   operation: Schema.String,
   target: Schema.optional(Schema.Struct({ id: Schema.String, realm: Schema.String })),  // same shape as OperationRequest.target
-  reason: Schema.String
+  refusal: Schema.Union([
+    Schema.Struct({ by: Schema.Literal("gate"), reason: Schema.String }),   // the gate's own words
+    Schema.Struct({ by: Schema.Literal("host"), reason: Schema.Literals(["gate-timeout", "gate-defect", "caller-interrupted", "definition-changed"]) }),
+    Schema.Struct({ by: Schema.Literal("refusal-list"), reason: Schema.String })   // 28, BEH-BR-267
+  ])
 }) {}
 ```
+
+```
+REQUIREMENT: A gate MUST refuse by failing with `GateRefused`, which carries a
+             reason and nothing else. `OperationRejected` is the host's: it
+             names the operation and the target from the request, and
+             `refusal` MUST tell who refused — "gate", with the reason of
+             the gate; "host", with one of a closed list of reasons, when the
+             gate gave no usable answer or its approval was for another
+             definition (BEH-BR-218, 221); or "refusal-list" (BEH-BR-220).
+             In that error, what a gate writes MUST NOT be able to pass for a
+             reason of the host; the record of BEH-BR-220 keeps the reason
+             alone, and does not tell who refused (CCR-BR-081).
+```
+
+**Settled here (CCR-BR-081).** A gate used to answer with `OperationRejected`
+itself, so it had to repeat the operation it was asked about, which the host
+then ignored, and a gate that wrote "gate-timeout" could not be told from one
+that had not answered.
 
 ```
 REQUIREMENT: The host MUST read `OperationGate` with `Effect.serviceOption`
@@ -308,9 +334,9 @@ claims nothing about what they prove; that depends on the consumer's port
 > **Regulatory:** supports 21 CFR 11.10(e), 11.10(g); EU GMP Annex 11 §9
 
 ```
-REQUIREMENT: When `authorize` fails with `OperationRejected`, the call MUST
-             fail with that error, MUST record no intent and MUST change
-             nothing.
+REQUIREMENT: When `authorize` fails with `GateRefused`, the call MUST fail
+             with `OperationRejected`, `refusal` `{ by: "gate", reason }`,
+             MUST record no intent and MUST change nothing.
 ```
 
 ```
@@ -331,8 +357,9 @@ REQUIREMENT: A `rejected` record is a terminal record. When it cannot be
 REQUIREMENT: A call refused by the `RefusalList` at step 4b of BEH-BR-188
              (28 — Plugin Principal and Mandatory Policy, BEH-BR-267) MUST
              be failed and recorded as this behaviour states for a gate
-             refusal, with `OperationRejected.reason` and the record's
-             `error.message` "refused-digest: <reason>".
+             refusal, with `refusal` `{ by: "refusal-list", reason }`, whose
+             `reason`, like the record's `error.message`, is
+             "refused-digest: <reason>".
 ```
 
 A refused request is itself an event a reviewer may need: someone tried to
@@ -358,7 +385,8 @@ interface BridgerOptions {
 ```
 REQUIREMENT: A gate that dies, or is interrupted by anything other than the
              caller, MUST be treated as a refusal: the call MUST fail with
-             `OperationRejected` with reason "gate-defect".
+             `OperationRejected`, `refusal` `{ by: "host", reason:
+             "gate-defect" }`.
 ```
 
 ```
@@ -394,7 +422,7 @@ REQUIREMENT: No call, and no shutdown, MUST wait for a gate that was
 ```
 REQUIREMENT: In every case the refusal MUST be recorded as BEH-BR-220
              specifies. Of a gate that failed otherwise than with
-             `OperationRejected`, the cause MUST be logged at error level;
+             `GateRefused`, the cause MUST be logged at error level;
              the error of the call and the record carry only "gate-defect".
 ```
 

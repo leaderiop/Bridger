@@ -26,6 +26,9 @@ export interface AuditWriter {
   changed: Effect.Effect<void>
 }
 
+/** In the words of a snapshot and a report: are records missing that nobody has acknowledged? */
+export const trailOf = ({ degraded }: AuditWriter) => degraded === undefined ? "recording" : "degraded"
+
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout`. */
 export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {
   const queue = yield* Queue.unbounded<Pending>(), unwritten = new Set<Pending>(), watching = yield* Scope.make()

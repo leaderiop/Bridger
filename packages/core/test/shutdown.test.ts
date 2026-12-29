@@ -12,7 +12,7 @@ it.effect("BEH-BR-105, 106, 109: shutdown stops everything and reports it; a lat
   const { close, host } = yield* installed([...chain(log), service("waits", C, [D])])
   yield* host.install(service("off", D, []), { disabled: true })
   const report = yield* host.shutdown()
-  expect(report).toEqual({ stopped: [id("b"), id("a")], failed: [], forced: [], durationMs: 0, auditDegraded: false })
+  expect(report).toEqual({ stopped: [id("b"), id("a")], failed: [], forced: [], durationMs: 0, audit: { state: "unwired" } })
   expect(yield* Schema.decodeUnknownEffect(CloseReport)(JSON.parse(JSON.stringify(report)))).toEqual(report)
   expect(log).toEqual(["b closed before a", "a closed"])
   expect((yield* host.snapshot).plugins).toEqual([])
@@ -41,7 +41,7 @@ it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers 
   expect(failureOf(yield* Fiber.join(the(using[0])))).toMatchObject({ _tag: "LeaseRevoked" })
   const report = yield* Fiber.join(closing), late = "1 still in use after 5000 ms"
   expect(report).toEqual({
-    stopped: [id("slow"), id("a")], forced: [id("a")], durationMs: 20_000, auditDegraded: false,
+    stopped: [id("slow"), id("a")], forced: [id("a")], durationMs: 20_000, audit: { state: "unwired" },
     failed: [{ ...id("a"), cause: "drain", message: late }, { ...id("slow"), cause: "drain", message: late }, { ...id("leaks"), cause: "cleanup", message: "busy" }, { ...id("old"), cause: "cleanup", message: "stuck" }]
   })
   // The last snapshot shows exactly the leaks.
@@ -78,7 +78,7 @@ it.effect("BEH-BR-106: the report is about the close alone, and waiting for a bu
   yield* settle
   yield* pass("2 seconds")
   yield* Deferred.succeed(built, undefined)
-  expect(yield* Fiber.join(closing)).toEqual({ stopped: [id("c"), id("b"), id("a")], failed: [], forced: [], durationMs: 2000, auditDegraded: false })
+  expect(yield* Fiber.join(closing)).toEqual({ stopped: [id("c"), id("b"), id("a")], failed: [], forced: [], durationMs: 2000, audit: { state: "unwired" } })
 }))
 
 it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke, and with it the limit", () => Effect.gen(function* () {

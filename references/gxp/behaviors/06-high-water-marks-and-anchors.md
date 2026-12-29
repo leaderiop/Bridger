@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-06                                            |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.5 (2026-11-11): BEH-GX-043 and BEH-GX-044 `recordClose` works after the recorder's scope, the host's, has closed, using only the host handle and the anchor store; the pattern shown: host and recorder in an inner scope, the report handed out of `onClose` through a `Deferred` (G4) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-11): BEH-GX-044 `recordClose` waits for `HostControls.closed` (core CCR-BR-037) and takes the close mark from `CloseTail.lastWritten`, since core writes the terminal record and flushes after the report; a close-flush loss (`lastWritten` below `lastNumbered`) and `CloseTail.auditDegraded` are logged and still marked (G4) (CCR-GX-008)<br>0.3 (2026-11-10): BEH-GX-041: `AnchorWriteFailed`, `AnchorReadFailed` declared as `Schema.TaggedError`, raised but never declared before (CCR-GX-005)<br>0.2 (2026-11-09): BEH-GX-042, 048: `HighWaterMark.seal` withdrawn; the anchor store holds high-water marks only; marks become audit-chain's expected heads (C-09) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.6 (2026-12-29): BEH-GX-044: `CloseReport.audit` and `CloseTail` are one state each (CCR-GX-052)<br>0.5 (2026-11-11): BEH-GX-043 and BEH-GX-044 `recordClose` works after the recorder's scope, the host's, has closed, using only the host handle and the anchor store; the pattern shown: host and recorder in an inner scope, the report handed out of `onClose` through a `Deferred` (G4) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-11): BEH-GX-044 `recordClose` waits for `HostControls.closed` (core CCR-BR-037) and takes the close mark from `CloseTail.lastWritten`, since core writes the terminal record and flushes after the report; a close-flush loss (`lastWritten` below `lastNumbered`) and `CloseTail.auditDegraded` are logged and still marked (G4) (CCR-GX-008)<br>0.3 (2026-11-10): BEH-GX-041: `AnchorWriteFailed`, `AnchorReadFailed` declared as `Schema.TaggedError`, raised but never declared before (CCR-GX-005)<br>0.2 (2026-11-09): BEH-GX-042, 048: `HighWaterMark.seal` withdrawn; the anchor store holds high-water marks only; marks become audit-chain's expected heads (C-09) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -38,7 +38,7 @@ the two findings the comparison gives: `tailLoss` and `unanchoredTail`
 Planned source: `packages/gxp/src/AnchorStore.ts`,
 `packages/gxp/src/recordHighWater.ts` and
 `packages/gxp/src/checks/checkHighWater.ts` *(Planned)*. Core supplies the
-position through `Host.controls`, and `CloseReport.auditLastSeq` as a lower
+position through `Host.controls`, and `CloseReport.audit.lastWritten` as a lower
 bound at close (core CCR-BR-014; [BEH-BR-013](../../core/behaviors/02-host-construction.md), [BEH-BR-106](../../core/behaviors/12-shutdown-and-hosting.md)).
 
 ## BEH-GX-041: The AnchorStore port is append-only and has no default
@@ -206,7 +206,7 @@ availability, and that cost shows up where it belongs — as an
 `unanchoredTail` finding that grows until marks are written again
 ([BEH-GX-046](#beh-gx-046-unanchoredtail-is-reported-for-entries-no-mark-covers)).
 
-## BEH-GX-044: At close the mark comes from Host.controls after the flush, never from CloseReport.auditLastSeq alone
+## BEH-GX-044: At close the mark comes from Host.controls after the flush, never from CloseReport.audit.lastWritten alone
 
 > **See:** [ADR-GX-008](../decisions/008-high-water-anchors.md)
 > **Satisfies:** [URS-GX-004](../urs.md#urs-gx-004-detect-loss-of-the-newest-records)
@@ -243,23 +243,22 @@ yield* recorder.recordClose(yield* Deferred.await(report))   // outside the host
 ```
 
 ```
-REQUIREMENT: `recordClose` MUST NOT use `report.auditLastSeq`, or
+REQUIREMENT: `recordClose` MUST NOT use `report.audit.lastWritten`, or
              `auditPosition` read before `closed` has yielded, as the close
              mark: core produces the report before the shutdown's own
              terminal record is written and flushes after it (BEH-BR-106,
              BEH-BR-208), so either can be lower than the last record
              written and would hide the loss of the records written after it
              (core prototype finding G34). When `CloseTail.lastWritten` is
-             lower than `report.auditLastSeq`, `recordClose` MUST put the
-             mark with `report.auditLastSeq` and log the discrepancy at
+             lower than `report.audit.lastWritten`, `recordClose` MUST put the
+             mark with `report.audit.lastWritten` and log the discrepancy at
              error level.
 ```
 
 ```
 REQUIREMENT: The close mark MUST be put even when the position did not move
              since the last periodic mark, so that a clean close is marked as
-             such. When `report.auditDegraded` or `CloseTail.auditDegraded`
-             is true, or `CloseTail.lastWritten` is below
+             such. When `report.audit` or `CloseTail` says "degraded", or `CloseTail.lastWritten` is below
              `CloseTail.lastNumbered` (records numbered but lost in the close
              flush, BEH-BR-213), the mark MUST still be put with
              `lastWritten`, and in the last case `recordClose` MUST log both
