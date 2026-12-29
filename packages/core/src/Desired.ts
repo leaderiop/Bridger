@@ -2,17 +2,17 @@
 import { emptyLike, isRecord } from "./internal/copied.js"
 import type * as Plugin from "./Plugin.js"
 
-interface DesiredFields {
+interface DesiredFields<Raw = unknown> {
   /** What `reconfigure` would be given. Without it the plugin has no configuration of its own, whatever it had before. */
-  readonly config?: unknown
+  readonly config?: Raw
   /** Installed, but not running. */
   readonly disabled?: boolean
   /** A list is that of one realm: hand the entries of each to `reconcile` of its `RealmHandle`. */
   readonly realm?: never
 }
-/** An entry has the id of its plugin. One kept elsewhere, as in a row of a table, is for the reader of that table to compare. */
-export interface DesiredPlugin extends DesiredFields {
-  readonly plugin: Plugin.Any
+/** `Raw` is the encoded form of the plugin's configuration. An entry has the id of its plugin. One kept elsewhere, as in a row of a table, is for the reader of that table to compare. */
+export interface DesiredPlugin<Raw = unknown> extends DesiredFields<NoInfer<Raw>> {
+  readonly plugin: Plugin.Configured<Raw>
   readonly id?: never
 }
 /** Changes the entry of that name, whatever its plugin. */

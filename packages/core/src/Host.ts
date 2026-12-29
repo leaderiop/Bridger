@@ -134,7 +134,7 @@ export interface RealmOperations<Ref, E> {
    * Calls for one realm run one after another. Interrupting the caller does not stop one that has begun. So do not call it from a build or
    * a finalizer of a plugin that a list may stop: the two would wait for each other until `buildTimeout` or `closeTimeout`.
    */
-  readonly reconcile: (desired: ReadonlyArray<DesiredPlugin>, options?: ReconcileOptions & OperationOptions) => Effect.Effect<ReconcileReport, ReconcileError | E>
+  readonly reconcile: <const Raws extends ReadonlyArray<unknown>>(desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions & OperationOptions) => Effect.Effect<ReconcileReport, ReconcileError | E>
   /**
    * What became of these plugins, or of those that the lists of a `scope` have installed here, once none of them changes by
    * itself any more: each is up, has failed, is off or parked, or waits for a service that nobody is about to bring. So it answers

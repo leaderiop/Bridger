@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -159,6 +159,21 @@ test("a configuration has the encoded form of the plugin's own schema; where onl
   expect(host.replace).type.not.toBeCallableWith(tuned, { config: { prot: "1" } })
   expect(host.replace).type.not.toBeCallableWith(plain, { config: {} })
   expect(host.replace).type.toBeCallableWith(loaded, { config: 1 })
+})
+
+test("each entry of a list has the configuration of its own plugin; one that is held apart from it can have any", () => {
+  const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
+  const text = Plugin.define({ id: "text", requires: [], provides: [], config: Schema.String, build: Layer.empty }), plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
+  expect(host.reconcile).type.toBeCallableWith([{ plugin: tuned, config: { port: 1 } }, { plugin: text, config: "x", realm: "tenant" }, { plugin: plain, disabled: true }, { plugin: tuned }, { plugin: loaded, config: 1 }])
+  // The entry before it does not make up for it.
+  expect(host.reconcile).type.not.toBeCallableWith([{ plugin: text, config: "x" }, { plugin: tuned, config: { port: "1" } }])
+  expect(host.reconcile).type.not.toBeCallableWith([{ plugin: tuned, config: { port: 1, hots: "db" } }])
+  expect(host.reconcile).type.not.toBeCallableWith([{ plugin: tuned, cofnig: { port: 1 } }])
+  expect(host.reconcile).type.not.toBeCallableWith([{ plugin: plain, config: {} }])
+  const kept: ReadonlyArray<DesiredPlugin> = [{ plugin: tuned, config: { port: 1 } }]
+  expect(host.reconcile).type.toBeCallableWith(kept)
+  expect(host.reconcile).type.toBeCallableWith([...kept, { plugin: tuned }])
+  expect(host.reconcile).type.toBeCallableWith([tuned, text].map((plugin) => ({ plugin })), { scope: "mine" })
 })
 
 test("a replace says what the new version gets, as the old one's own configuration goes with it; one without a schema gets none", () => {
