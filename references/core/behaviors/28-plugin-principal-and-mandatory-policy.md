@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-28                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)<br>0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)<br>0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-267 the loader's kill switch stops a revoked running plugin with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-263 `ChildNotAllowed.parentId`/`childId` and `child-refused.childId` are `{ id, realm }` records, the `child` access request gains `childRealm` (C5); BEH-BR-267 step 4b keys its cell on an operator operation in flight (BEH-BR-072, whatever the state), then a system stop (BEH-BR-073), then the state (BEH-BR-071) (C6) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
+> | Change History | 0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)<br>0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)<br>0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-267 the loader's kill switch stops a revoked running plugin with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-263 `ChildNotAllowed.parentId`/`childId` and `child-refused.childId` are `{ id, realm }` records, the `child` access request gains `childRealm` (C5); BEH-BR-267 step 4b keys its cell on an operator operation in flight (BEH-BR-072, whatever the state), then a system stop (BEH-BR-073), then the state (BEH-BR-071) (C6) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
 
 ---
 
@@ -60,9 +60,14 @@ reserved.
 > runs out of process behind a local proxy plugin, where a boundary exists
 > ([`references/remote/`](../../remote/README.md), companion `@bridger/remote`).
 
-Planned source: `packages/core/src/Principal.ts` and
-`packages/core/src/AccessPolicy.ts` *(Planned)*; the interception changes in
-`packages/core/src/Resolver.ts`. Grants and the call log that
+Source: `packages/core/src/Principal.ts` (what a principal is, who has one and
+who may act under it), `packages/core/src/Interception.ts` and
+`packages/core/src/Wrapping.ts` (the interceptions and their one order),
+`packages/core/src/Policy.ts` (what an installation imposes),
+`packages/core/src/AccessPolicy.ts`, `packages/core/src/RefusalList.ts`, and
+`packages/core/src/Children.ts` for the checks of a mount. Not implemented:
+the layers 6 and 7 of BEH-BR-261 and what `Host.controls` says of the ports
+of 29, and the entries of `Host.plan` (32). Grants and the call log that
 compose with mandatory interceptions are in
 [29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.md).
 
@@ -138,7 +143,11 @@ REQUIREMENT: The host MUST mark a principal retired when the activation
              or `Plugin.Runtime.asSelf` (BEH-BR-258) made under a retired
              principal MUST die with `PrincipalRetired`. `CurrentPlugin.get`
              MUST still return a retired principal, so diagnostics can name
-             their plugin.
+             their plugin. A finalizer that failed and runs again
+             (`Host.retryCleanup`, 06 — Removal, BEH-BR-047) is part of the
+             stop step: the principal is live again for as long as it runs.
+             One that still runs when `closeTimeout` has given it up finds
+             its principal retired (CCR-BR-107).
 ```
 
 ```
@@ -158,8 +167,7 @@ REQUIREMENT: The activation revision of a principal MUST be the
 ```
 REQUIREMENT: `PluginPrincipal` MUST NOT be used as an `Actor`, and MUST NOT
              replace or derive the `Actor` of any call (22 — Attributable
-             Operations, BEH-BR-190, BEH-BR-191). `ActivePlugin` keeps its
-             diagnostic role and MUST NOT be read as a principal.
+             Operations, BEH-BR-190, BEH-BR-191). `ActivePlugin` keeps its diagnostic role and MUST NOT be read as a principal.
 ```
 
 A principal that is forged is treated as an attack or a defect, never as
@@ -373,15 +381,16 @@ about which kind of identity it carries.
 ```ts
 // illustrative — not type-checked
 type Consumer =
-  | { readonly kind: "plugin"; readonly pluginId: string; readonly realm: string; readonly principal: PrincipalRef }
+    | { readonly kind: "plugin"; readonly principal: PrincipalRef }   // the principal names the plugin and its realm (CCR-BR-107)
   | { readonly kind: "application"; readonly realm: string }
 
 interface MandatoryInterception<S> {
   readonly id?: string                       // names it in `inspect` (13, BEH-BR-118)
   readonly key: Context.Key<any, S>
   readonly wrap: (service: S, consumer: Consumer) => S
-  readonly appliesTo?: "plugins" | "all"          // default "all": also Host.use from application code (BEH-BR-262)
-}
+    readonly appliesTo?: "plugins" | "all"          // default "all": also Host.use from application code (BEH-BR-262)
+}   // branded in the types only: `Interception.mandatory` is the one way to have one
+interface NamedInterception<S> extends MandatoryInterception<S> { readonly id: string }   // for `mandatoryCatalog` (18)
 
 interface BridgerOptions { /* ... */ readonly mandatory?: readonly MandatoryInterception<any>[] }
 interface RealmOptions   { /* ... */ readonly mandatory?: readonly MandatoryInterception<any>[] }
@@ -565,7 +574,7 @@ REQUIREMENT: For a plugin consumer, the installation-mandatory
              outside the registration realm's, in step 4 of BEH-BR-261),
              and `BridgerOptions.mandatory` MUST apply. Resolution uses the
              call's realm (17 — Realms and Interception);
-             `Consumer.realm` and the principal carry the registration's
+             the principal carries the registration's
              realm. For an application consumer, the
              `RealmOptions.mandatory` of the call's realm and
              `BridgerOptions.mandatory` MUST apply, and `Consumer.realm` is
@@ -618,7 +627,7 @@ interface InstallOptions { /* ... */ readonly allowChildren?: boolean }   // def
 class ChildNotAllowed extends Schema.TaggedError<ChildNotAllowed>()("ChildNotAllowed", {
   parentId: Schema.Struct({ id: Schema.String, realm: Schema.String }),
   childId: Schema.Struct({ id: Schema.String, realm: Schema.String }),   // the prefixed id and realm the child would have had (CCR-BR-038)
-  reason: Schema.String        // "allowChildren: false" or the AccessPolicy's reason
+  reason: Schema.String        // "allowChildren: false", "undeclared child", the AccessPolicy's reason or "refused-digest: <reason>"
 }) {}
 
 // Plugin.Runtime.install(child, options) — error union gains ChildNotAllowed
@@ -653,7 +662,8 @@ REQUIREMENT: When `allowChildren` permits the mount and an `AccessPolicy`
 
 ```
 REQUIREMENT: A refused mount MUST be logged at warning level naming the
-             parent and the child id, and MUST publish a `child-refused` host event (13,
+             parent and the child id, without the reason, which is the
+             caller's to see (BEH-BR-264), and MUST publish a `child-refused` host event (13,
              BEH-BR-114; `childId` a `{ id, realm }` record). A mount refused by `allowChildren`
              or the `AccessPolicy` writes no audit record: nothing changed.
              A mount refused by the `RefusalList` writes the one
@@ -667,8 +677,9 @@ REQUIREMENT: The checks on a mount MUST run in this order, the first
              definition (`InvalidDefinition`, 14 — Children and Groups),
              the definition checks of `Host.install` — the other
              `InstallError` members (03 — Installation, BEH-BR-018) and the
-             cycle check with the mount edge (14) — then `allowChildren`, a
-             wired `AccessPolicy`, a wired `RefusalList`, as an operator
+             cycle check with the mount edge (14) — then `allowChildren`, the
+             parent's `mounts` when it has a manifest ("undeclared child"),
+             a wired `AccessPolicy`, a wired `RefusalList`, as an operator
              call validates (step 4) before its `RefusalList` (step 4b)
              (CCR-BR-035).
 ```
@@ -723,7 +734,8 @@ class AccessPolicy extends Context.Service<AccessPolicy, {
   readonly decide: (request: AccessRequest) => AccessDecision     // synchronous and pure
 }>()("@bridger/core/AccessPolicy") {}
 
-// defect: AccessDenied { kind, subject, principal?: string, reason }
+// defect: AccessDenied { kind: "listen" | "emit" | "contribute", subject, principal?: string, reason }
+//         a refused child is a ChildNotAllowed (BEH-BR-263)
 ```
 
 ```
@@ -812,13 +824,13 @@ documentation must say.
 
 ```ts
 // HostControls (24, BEH-BR-212), added — illustrative
-readonly policy: {
-  readonly access: "wired" | "unwired"
-  readonly refusal: "wired" | "unwired"             // RefusalList (BEH-BR-267)
-  readonly capability: "wired" | "unwired"          // 29
-  readonly callLog: "wired" | "unwired"             // 29
-  readonly mandatory: readonly { readonly scope: "host" | `realm:${string}`; readonly serviceIds: readonly ServiceId[] }[]
+readonly wired: {                                   // beside `audit`, `gate` and `fingerprinter`
+  readonly accessPolicy: boolean
+  readonly refusalList: boolean                     // BEH-BR-267
+  readonly capabilityPolicy: boolean                // 29
+  readonly callLog: boolean                         // 29
 }
+readonly mandatory: readonly { readonly realm?: string; readonly serviceIds: readonly ServiceId[] }[]   // without `realm`: of the host
 // RegistryInspection / PluginInspection.contributions[]: policed: boolean
 ```
 
@@ -837,6 +849,10 @@ REQUIREMENT: `Host.controls` MUST report whether `AccessPolicy`,
 REQUIREMENT: Each contribution `inspect` reports MUST state whether its
              registry was made with an `AccessPolicy`.
 ```
+
+All ports are reported in one place, `wired`, in one form: the struct `policy`
+that this file had before said "wired" or "unwired" where `wired` says true or
+false (CCR-BR-107).
 
 A policy that is not wired must be visible as not wired, for the same
 reason an unwired audit sink must be (BEH-BR-194): the dangerous state is
@@ -1163,9 +1179,8 @@ REQUIREMENT: When an `AccessPolicy` is wired, core MUST set `declared` on
              `child` request carries the parent's `mounts` with each id
              prefixed by the parent's id, as the child is registered);
              and MUST leave it absent when the request has no principal or
-             the registration has no manifest. The value MUST be fixed when
-             the principal is minted and MUST be the same for every request
-             of that activation.
+             the registration has no manifest. The value MUST be the same for every request of that
+             activation.
 ```
 
 ```
@@ -1214,6 +1229,10 @@ events come from the `OnEvent` triggers and from the manifest field
 `listens` of 27 — Manifest and Lazy Activation; a manifest that declares
 neither declares no events, and every listener of its plugin is denied.
 This closes URS gap G38 for deployments that wire the combinator.
+(5) Core itself holds a parent with a manifest to its `mounts` (the last
+requirement of this file), wired policy or not: so "undeclared mount" of the
+combinator is only ever the answer to who asks the combinator directly
+(CCR-BR-107).
 
 ## BEH-BR-269: AccessPolicy.ask — companion buses consult the same policy
 

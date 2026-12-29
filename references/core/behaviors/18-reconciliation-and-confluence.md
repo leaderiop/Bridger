@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.25                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -28,9 +28,7 @@ Source: `packages/core/src/Desired.ts` (the entries and `Desired.overlay`),
 `packages/core/src/Reconcile.ts` (the whole call: its turn, the diff with its
 order and its validation, the steps and the report), `packages/core/src/Host.ts` (`install`) and
 `packages/core/src/Operations.ts` (the other operations that the steps are). Not implemented: the options
-`pruneAcknowledgeLeaks`, `expect`, `atomic` and `settle` (32), `cold` (34), and
-`mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and
-`PolicyMismatch` (28). Without
+`pruneAcknowledgeLeaks`, `expect`, `atomic` and `settle` (32), and `cold` (34). Without
 `pruneAcknowledgeLeaks`, a plugin whose cleanup failed in a prune stays
 `failed` and the next run lets it go. The individual operations
 `reconcile` issues are specified in [03 — Installation](./03-installation.md),

@@ -5,14 +5,16 @@ import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { CleanupError, Conflict, type OperationError } from "./Errors.js"
 import type { HostLink } from "./HostLink.js"
-import type { Interception, Interceptions } from "./Interception.js"
+import type { Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { LazyTrigger } from "./internal/manifest.js"
+import type { PluginPrincipal } from "./internal/principal.js"
 import type { Placed } from "./Places.js"
 import * as Plugin from "./Plugin.js"
+import type { Policy } from "./Policy.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
-import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot.js"
+import type { CleanupFailure, Health, PluginFailure, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
@@ -122,6 +124,7 @@ export interface Background {
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation extends Held {
   readonly number: number
+  readonly principal: PluginPrincipal
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
   readonly scope: Scope.Closeable
@@ -133,7 +136,7 @@ export interface Activation extends Held {
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** What it has added to registries, until that is removed. */
-  readonly contributions: Set<{ readonly registry: string; readonly id: string }>
+  readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean }>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */
@@ -142,6 +145,8 @@ export interface Activation extends Held {
   reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
+  /** What the refusal list has said when work of the plugin was to run again: it stops for that as soon as it is active. */
+  refused?: string
 }
 
 /** The latest decoded configuration of a run. */
@@ -163,8 +168,10 @@ export type Course =
   | { readonly kind: "broken"; readonly failure: PluginFailure }
   /** Nobody has used or required it for so long that it becomes `dormant` again (BEH-BR-252). `woken`: what starts it anew once it is. */
   | { readonly kind: "idle"; readonly woken?: Woken }
+  /** The refusal list did not let its own work run again. */
+  | { readonly kind: "refused"; readonly reason: string }
 /** Why a dormant plugin starts, and the change that this follows from: one without a record for a root. */
-export interface Woken { readonly trigger: LazyTrigger; readonly cause: Origin }
+export interface Woken { readonly trigger: LazyTrigger; readonly cause: Origin; /** Of a root: for which plugin somebody asked. */ readonly onBehalfOf?: PrincipalRef }
 
 export interface Stopping {
   readonly state: "stopping"
@@ -190,8 +197,8 @@ export interface Stopping {
   readonly awaitedBy?: Flight | undefined
 }
 
-/** `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
-export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; madeReadyIn?: Context.Context<never> }
+/** `revision` is that of the first snapshot that shows it. `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
+export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; readonly revision: number; madeReadyIn?: Context.Context<never> }
 export interface Building extends Placed {
   readonly state: "starting"
   readonly phase: "building"
@@ -225,8 +232,12 @@ export interface Active {
 
 /** It did not start, or broke while it ran. It holds nothing. */
 export interface Broken { readonly state: "failed"; readonly phase: "broken"; readonly failure: PluginFailure }
-/** Its cleanup failed: `leaks` is what it may still hold, never empty. */
-export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
+/** Its cleanup failed: `leaks` is what the run `of` it may still hold, never empty. */
+export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly of: Activation; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
+
+/** It does not start until a call says so. `reason` is what the refusal list has said. */
+export type TurnedOff = { readonly state: "disabled"; readonly by: "operator" } | { readonly state: "disabled"; readonly by: "refusal-list"; readonly reason: string }
+export const OFF: TurnedOff = { state: "disabled", by: "operator" }
 
 /** `state` is what a snapshot shows, `phase` what the host has to tell apart within it. */
 export type Status =
@@ -242,8 +253,8 @@ export type Status =
   | Broken
   | Leaked
   /** What failed in its cleanup runs again. `over` tells only that this has ended; every other operation waits for it. */
-  | { readonly state: "failed"; readonly phase: "cleaning"; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
-  | { readonly state: "disabled" }
+  | { readonly state: "failed"; readonly phase: "cleaning"; readonly of: Activation; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
+  | TurnedOff
 
 /** Whether a child lives as long as the run that mounted it, or the host removes it before. */
 export type Bond =
@@ -272,6 +283,8 @@ export interface Registration {
   readonly parent?: Owner & { readonly mounted: Origin; bond: Bond }
   /** Given with its own installation, or with that of the plugin that mounted it. */
   readonly intercept: { readonly source: "install" | "inherited"; readonly list: Interceptions }
+  /** Given with its installation, and with those of the plugins that it is a part of. */
+  readonly policy: Policy
   /** Of one that a `reconcile` installed: the scope of that. */
   readonly scope?: string
   override?: Override
@@ -317,6 +330,14 @@ export const awaitBuild = (lock: Locked, build: { awaitedBy?: Flight | undefined
   build.awaitedBy = flight
 }
 
+/** Who has turned the plugin off, if it is. A call that turns off, replaces or lists a plugin treats one that only the refusal list keeps off like one that is on. */
+export const turnedOffBy = (status: Status): TurnedOff["by"] | undefined => {
+  switch (status.state) {
+    case "disabled": return status.by
+    case "dormant": case "waiting": case "starting": case "active": case "stopping": case "failed": return undefined
+  }
+}
+
 /** One run of one plugin. */
 export interface Owner { readonly registration: Registration; readonly running: Activation }
 /** Whose code the fiber runs: for whatever registers something in the name of a plugin. It proves nothing about who asks. */
@@ -332,6 +353,8 @@ export const isOver = ({ registration: { status }, running }: Owner): boolean =>
 }
 /** Active in this very run: what fails now is no part of a build or of a stop. */
 export const isUp = ({ registration: { status }, running }: Owner) => status.state === "active" && status.running === running
+/** Code may still run for it: it is not over before its scope has closed, and what failed of that may run again. */
+export const mayAct = ({ registration: { status }, running }: Owner) => !Deferred.isDoneUnsafe(running.ended) || (status.state === "failed" && status.phase === "cleaning" && status.of === running)
 /** The build of this very run, while it lasts. */
 export const buildOf = ({ registration: { status }, running }: Owner): Building | undefined => {
   switch (status.state) {
@@ -481,16 +504,6 @@ export const incoming = (r: Registration): Replacing | undefined => {
   const request = pendingOf(r)?.request
   return request?.operation !== "replace" || isHostStop(r) ? undefined : request
 }
-
-/** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
-export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [
-  ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })),
-  ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
-]
-const isFor = <S>(interception: Interception<unknown>, { key }: Context.Key<unknown, S>): interception is Interception<S> => interception.key.key === key
-/** The service as `r` gets it. Throws what a `wrap` throws. */
-export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, service: S): S => interceptionsOf(r).reduce((inner, { interception }) =>
-  isFor(interception, key) ? interception.wrap(inner, { pluginId: r.def.id, realm: r.realm.id }) : inner, service)
 
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */

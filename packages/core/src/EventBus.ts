@@ -1,5 +1,6 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
 import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, HashSet, Option, Scope, type Duration, type Types } from "effect"
+import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
@@ -155,7 +156,8 @@ type Told = Extract<HostEvent, { readonly type: "listener-failed" | "listener-ov
 export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "hostId" | "seq" | "timestamp" | "revision"> : never : never) => Effect.Effect<void>
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, scope, tell }: {
+export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, policy, scope, tell }: {
+  readonly policy: AccessPolicyShape | undefined
   readonly link: HostLink
   /** Told of every dispatch, for the plugins that it wakes. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
@@ -198,6 +200,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "serial"] : ["waterfall"])
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
+    yield* permitted(policy, { kind: "listen", event: key.id, style: used })
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
     const listener = make({
       id: String(n), event: key.id, owner, priority, rank: prepend ? -n : n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
@@ -230,6 +233,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
     const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
     claim(key, `\`${mode}\``, [mode])
+    yield* permitted(policy, { kind: "emit", event: key.id, mode })
     const dispatch: Dispatch = { mode, chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
     const listeners = of(key.id)
     yield* dispatched({ id: key.id, args, annotations: dispatch.annotations, correlationId: dispatch.correlationId })

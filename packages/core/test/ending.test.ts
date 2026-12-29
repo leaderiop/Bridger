@@ -22,7 +22,8 @@ const given = (standing: Standing, fate: Fate["kind"]) => {
   }
   return { registry, app, kid, going }
 }
-const left = leakedWith(undefined, [{ message: "still stuck" }]), clean = remainsOf({ kind: "asked" }, []), broke = remainsOf({ kind: "broken", failure: { phase: "runtime", code: "RuntimeFailed", message: "no route" } }, [])
+const of = the(runOf(world().add("gone", A)))
+const left = leakedWith(of, undefined, [{ message: "still stuck" }]), clean = remainsOf(of, { kind: "asked" }, []), broke = remainsOf(of, { kind: "broken", failure: { phase: "runtime", code: "RuntimeFailed", message: "no route" } }, [])
 
 describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
   const mine = { correlationId: "mine", recordId: undefined }, theirs = { correlationId: "theirs", recordId: undefined }
@@ -129,6 +130,10 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "meets", left, flight: pending, verdict: whenLeaked })
     }
   })
+  it("a plugin that the refusal list has stopped is met as one that is off", () => {
+    const { kid, pending, registry } = asked("closing", "stays", restart), off = { state: "disabled", by: "refusal-list", reason: "bad" } as const
+    expect(verdictOnEnd(registry, kid, off).next).toEqual({ kind: "meets", left: off, flight: pending, verdict: { kind: "refused", pending: "disabled" } })
+  })
   it("goes when it has to, on record under the stop that is that of the removal", () => {
     for (const fate of ["removed", "parent-ends"] as const) {
       const { going, kid, registry } = given("closing", fate), then = (onRecord: boolean, own?: Flight) => ({ kind: "goes", onRecord, drive: going, flight: own })
@@ -179,7 +184,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
 describe("BEH-BR-105, 106: a close of the host", () => {
   const EXPECTED: Readonly<Record<Standing, AtClose["kind"]>> = {
     dormant: "forgets", waiting: "forgets", queued: "forgets", building: "lets end", clearing: "lets end", active: "stops", draining: "takes over", parked: "resumes", closing: "lets close",
-    broken: "forgets", leaked: "keeps", cleaning: "lets end", disabled: "forgets"
+    broken: "forgets", leaked: "keeps", cleaning: "lets end", disabled: "forgets", refused: "forgets"
   }
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} a plugin that is ${standing}`, () => {
     const kind = EXPECTED[standing], { status } = given(standing, "stays").kid, brings = kind === "stops" || kind === "takes over" || kind === "resumes" || kind === "lets close"
@@ -190,7 +195,7 @@ describe("BEH-BR-105, 106: a close of the host", () => {
 describe("BEH-BR-121: the removal of a child", () => {
   const EXPECTED: Readonly<Record<Standing, AtRemoval["kind"]>> = {
     dormant: "forgets", waiting: "forgets", queued: "forgets", building: "waits", clearing: "waits", active: "stops", draining: "waits", parked: "waits", closing: "waits",
-    broken: "forgets", leaked: "forgets", cleaning: "lets end", disabled: "forgets"
+    broken: "forgets", leaked: "forgets", cleaning: "lets end", disabled: "forgets", refused: "forgets"
   }
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} one that is ${standing}`, () => {
     const kind = EXPECTED[standing], { kid } = given(standing, "stays"), { status } = kid
@@ -232,7 +237,7 @@ describe("BEH-BR-102: a configuration that fits", () => {
 describe("BEH-BR-091: a run that reports itself broken", () => {
   const EXPECTED: Readonly<Record<Standing, AfterSignal["kind"]>> = {
     dormant: "ignored", waiting: "ignored", queued: "ignored", building: "fails the build", clearing: "fails the build", active: "breaks down", draining: "is kept", parked: "is kept", closing: "is kept",
-    broken: "ignored", leaked: "ignored", cleaning: "ignored", disabled: "ignored"
+    broken: "ignored", leaked: "ignored", cleaning: "ignored", disabled: "ignored", refused: "ignored"
   }
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} when the plugin is ${standing}, and never for another run, a second time or once it is gone`, () => {
     const { kid, registry } = given("active", "stays"), running = the(runOf(kid)), kind = () => verdictOnSignal(registry, { registration: kid, running }).kind

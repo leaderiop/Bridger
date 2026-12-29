@@ -1,10 +1,13 @@
 // Values that many plugins add to one place, each for as long as a scope of its own lasts (references/core behaviour 19).
 import { type Context, type Duration, Effect, Option, type Scope, Stream } from "effect"
+import { AccessPolicy, permitted } from "./AccessPolicy.js"
 import { descriptorAt, isLocal, mismatchOf, providedBy, rangeProblem, satisfies, type Contract, type ContractProvision, type ContractRange, type ContractVersion } from "./Contract.js"
 import { AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
+import { contributors } from "./internal/contributors.js"
 import { checkLimits, limitOf } from "./internal/duration.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
+import { callingOwner } from "./Principal.js"
 import { ActivePlugin, nameOf, type Held, type Registration } from "./Registration.js"
 import type { ContractDescriptor, PluginId } from "./Snapshot.js"
 
@@ -131,7 +134,7 @@ export function make<A>({ contract, drainTimeout = "30 seconds", name = "registr
   const range = given ?? (contract && `^${contract.version}`), isForProposals = contract?.descriptor.proposal === true
   if (range !== undefined) checkRange(range)
   if (withheld && !isForProposals) throw new Error(`registry ${name}: withheld is only for a proposal contract`)
-  const kept = new Set(withheld?.map(({ key }) => key))
+  const policy = Option.getOrUndefined(yield* Effect.serviceOption(AccessPolicy)), kept = new Set(withheld?.map(({ key }) => key))
   const contributions = new Map<string, Contribution<A>>()
   const views = yield* makeLatest<RegistryView<A>>({ revision: 0, entries: [] }), notices = yield* makeNotices<Omit<HoldRevoked, keyof Numbered>>()
   yield* Effect.addFinalizer(() => Effect.andThen(views.end, notices.end))
@@ -197,7 +200,8 @@ export function make<A>({ contract, drainTimeout = "30 seconds", name = "registr
       if (!Number.isFinite(priority)) throw new Error(`registry ${name}: the priority of ${id} must be a finite number`)
       if (claim !== undefined && !contract) throw new Error(`registry ${name}: it has no contract that ${id} could implement`)
       if (typeof claim === "object" && claim.methods.length === 0) throw new Error(`registry ${name}: ${id} implements no method`)
-      const plugin = Option.getOrUndefined(yield* ActivePlugin), owner = plugin && nameOf(plugin.registration)
+      const adder = yield* callingOwner, plugin = Option.getOrUndefined(yield* ActivePlugin), owner = plugin && nameOf(plugin.registration)
+      yield* permitted(policy, { kind: "contribute", registry: name, id })
       const barred = plugin && isForProposals ? [...new Set(forbidden(plugin.registration, kept))] : []
       if (barred.length > 0) return yield* Effect.die(new AccessDenied({ kind: "contribute", subject: `${name}/${id}`, reason: `whoever proposes must not declare ${barred.join(", ")}` }))
       const incompatible = checkClaim(claim, owner)
@@ -205,8 +209,9 @@ export function make<A>({ contract, drainTimeout = "30 seconds", name = "registr
       const what = contract && claim !== undefined && claimed(contract.descriptor, claim)
       if (contributions.has(id)) return yield* Effect.fail(new DuplicateContribution({ id }))
       const contribution: Contribution<A> = { entry: { id, priority, value, ...(owner && { owner }), ...(what && { version: what.version, methods: what.methods }) }, state: "there", leases: new Set() }
-      const listed = { registry: name, id }
+      const listed = { registry: name, id, policed: policy !== undefined }
       contributions.set(id, contribution)
+      if (adder) contributors.set(contribution.entry, adder)
       plugin?.running.contributions.add(listed)
       yield* show
       yield* Effect.addFinalizer(() => Effect.andThen(withdraw(contribution), Effect.sync(() => { plugin?.running.contributions.delete(listed) })))

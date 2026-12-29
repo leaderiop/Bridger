@@ -11,9 +11,10 @@ import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
 import { isSameKey } from "./Contract.js"
-import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Registration, type Woken, wrappedFor } from "./Registration.js"
+import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
+import type { Deliver } from "./Wrapping.js"
 
 const messageOf = (thrown: unknown): string => {
   const told = [Predicate.hasProperty(thrown, "message") && thrown.message, Predicate.hasProperty(thrown, "_tag") && thrown._tag, thrown]
@@ -34,21 +35,22 @@ const closeLimit = (r: Registration, host: Duration.Duration) => {
   return own === undefined ? host : limitOf(own)
 }
 
-/** What an activation leaves behind: a plugin that may run again, one that nobody needs, one that has failed, or one that may still hold something. */
-export type Remains = { readonly state: "waiting" } | { readonly state: "dormant"; readonly woken?: Woken } | Broken | Leaked
+/** What an activation leaves behind: a plugin that may run again, one that nobody needs, one that may not start, one that has failed, or one that may still hold something. */
+export type Remains = { readonly state: "waiting" } | { readonly state: "dormant"; readonly woken?: Woken } | TurnedOff | Broken | Leaked
 /** What a snapshot and an error say when a step of the host has died; the log has the cause. */
 export const HOST_DIED = "a step of the host died"
-export const leakedWith = (failure: PluginFailure | undefined, leaks: readonly [Leak, ...ReadonlyArray<Leak>]): Leaked => ({ state: "failed", phase: "leaked", leaks, failure: {
+export const leakedWith = (of: Activation, failure: PluginFailure | undefined, leaks: readonly [Leak, ...ReadonlyArray<Leak>]): Leaked => ({ state: "failed", phase: "leaked", of, leaks, failure: {
   phase: "cleanup", code: "CleanupFailed", causes: leaks.map(({ message }) => ({ message })), message: failure ? `${failure.message}; then its cleanup failed: ${leaks[0].message}` : leaks[0].message
 } })
 /** Of a run that was active, or was to be: where its stop leads if nothing leaks. */
-export const remainsOf = (course: Course, leaks: ReadonlyArray<Leak>): Remains => {
+export const remainsOf = (of: Activation, course: Course, leaks: ReadonlyArray<Leak>): Remains => {
   const [first, ...others] = leaks
-  if (first) return leakedWith(course.kind === "broken" ? course.failure : undefined, [first, ...others])
+  if (first) return leakedWith(of, course.kind === "broken" ? course.failure : undefined, [first, ...others])
   switch (course.kind) {
     case "asked": return { state: "waiting" }
     case "broken": return { state: "failed", phase: "broken", failure: course.failure }
     case "idle": return { state: "dormant", ...only("woken", course.woken) }
+    case "refused": return { state: "disabled", by: "refusal-list", reason: course.reason }
   }
 }
 
@@ -95,7 +97,7 @@ const loadedOf = (def: Plugin.Lazy, limit: Duration.Duration, fail: (code: Plugi
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void> }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly deliver: Deliver }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -111,7 +113,7 @@ export const build = (
     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
     if (provider.key !== undefined && !isSameKey(key, provider.key))
       return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
-    const given = yield* Effect.exit(Effect.sync(() => Context.make(key, wrappedFor(registration, key, Context.getUnsafe(provider.services, key)))))
+    const given = yield* Effect.exit(Effect.sync(() => Context.make(key, options.deliver(key, Context.getUnsafe(provider.services, key)))))
     if (Exit.isFailure(given)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(given.cause))}`, given.cause)
     wrapped.push(given.value)
   }
@@ -159,23 +161,23 @@ export const build = (
 }).pipe(runAs({ kind: "build", owner: { registration, running: building.running } }), identified(nameOf(registration)), traced("build", nameOf(registration), building.running.number), Effect.exit, partOfChange(registration))
 
 /** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */
-const finalize = (r: Registration, finalizers: Effect.Effect<void>, limit: Duration.Duration) => Effect.gen(function* () {
-  const end = yield* awaitWithin(yield* Effect.forkDetach(runAs({ kind: "finalizers", of: r })(finalizers)), limit)
+const finalize = (owner: Owner, finalizers: Effect.Effect<void>, limit: Duration.Duration) => Effect.gen(function* () {
+  const end = yield* awaitWithin(yield* Effect.forkDetach(runAs({ kind: "finalizers", owner })(finalizers)), limit)
   if (Option.isNone(end)) return undefined
-  if (Exit.isFailure(end.value)) yield* Effect.logError(`Bridger: plugin ${r.def.id}: a finalizer failed`, end.value.cause)
+  if (Exit.isFailure(end.value)) yield* Effect.logError(`Bridger: plugin ${owner.registration.def.id}: a finalizer failed`, end.value.cause)
   return messagesOf(end.value)
-}).pipe(identified(nameOf(r)))
+}).pipe(identified(nameOf(owner.registration)))
 /** Closes the activation's scope; returns one leak for each finalizer that failed, in the order they ran. */
 export const close = (r: Registration, running: Activation, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.suspend(() => {
   const limit = closeLimit(r, hostTimeout)
   running.finalizers.watch()
-  return Effect.map(finalize(r, Scope.close(running.scope, Exit.void), limit), (messages) => leaksOf(messages ?? [stillRunning(limit)], running))
+  return Effect.map(finalize({ registration: r, running }, Scope.close(running.scope, Exit.void), limit), (messages) => leaksOf(messages ?? [stillRunning(limit)], running))
 }))
 /** The same for a build that has failed, once what is left of it has ended; `clear` as in `BuildFailure`. */
 export const closeFailed = (r: Registration, running: Activation, { end }: BuildFailure, clear: Effect.Effect<void>, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> =>
   Effect.zipWith(partOfChange(r)(end(clear)), close(r, running, hostTimeout), (early, late) => [...early, ...late])
 /** Runs the kept finalizers again, each under its own limit; returns what is left. */
-export const closeAgain = (r: Registration, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.gen(function* () {
+export const closeAgain = (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.gen(function* () {
   const limit = closeLimit(r, hostTimeout), left: Array<Leak> = [], tried = new Set<Effect.Effect<void>>()
   for (const leak of leaks) {
     const { again } = leak
@@ -183,7 +185,7 @@ export const closeAgain = (r: Registration, leaks: ReadonlyArray<Leak>, hostTime
     // One finalizer can fail for several reasons.
     if (tried.has(again)) continue
     tried.add(again)
-    const messages = yield* finalize(r, again, limit)
+    const messages = yield* finalize({ registration: r, running }, again, limit)
     left.push(...messages ? messages.map((message) => ({ message, again })) : [{ message: stillRunning(limit) }])
   }
   return left

@@ -10,6 +10,7 @@ import { nameOf, type Activation, type Held, type Lease } from "./Registration.j
 import { isClosing, resolveKey, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
+import type { Deliver } from "./Wrapping.js"
 
 /**
  * The plugins that the fiber, or one it was forked from, holds a lease on: a wait for one of them to stop would never end.
@@ -180,9 +181,10 @@ export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>,
   return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked(named(end.serviceId)))
 })
 
+/** `deliver` puts a service in the form that whoever gets it is to have. */
 export const makeLeases = (
   registry: Registry, link: HostLink, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
-): ((realm: Realm) => Leases) => (realm) => {
+): ((realm: Realm, deliver: Deliver) => Leases) => (realm, deliver) => {
   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
   const admit = (keys: Plugin.Keys) => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
@@ -197,7 +199,7 @@ export const makeLeases = (
       const { registration, running } = provider.owner
       if (!on.has(running)) on.set(running, { serviceId, plugin: nameOf(registration) })
     }
-    const get: Get = (key) => Context.getUnsafe(present(found.get(key.key), `the provider of ${key.key}`), key)
+    const get: Get = (key) => deliver(key, Context.getUnsafe(present(found.get(key.key), `the provider of ${key.key}`), key))
     return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, get, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
   }
 

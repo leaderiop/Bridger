@@ -9,6 +9,9 @@ const Id = { id: Schema.String, realm: Schema.String }
 /** Names a plugin, everywhere. Compares by value with `Equal`. */
 export const PluginId = Schema.Struct(Id)
 export type PluginId = typeof PluginId.Type
+/** On whose behalf something was done: a plugin, as it was installed then. `revision` is that of the snapshot which first showed this run of it `starting`. */
+export const PrincipalRef = Schema.Struct({ ...Id, version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), revision: Schema.Natural })
+export type PrincipalRef = typeof PrincipalRef.Type
 /** A bare string means the plugin of that id in the "default" realm. */
 export type PluginRef = string | PluginId
 
@@ -52,6 +55,10 @@ const Common = {
   scope: Schema.optionalKey(Schema.String),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,
+  /** Whether it may mount others. */
+  allowChildren: Schema.Boolean,
+  /** The services whose use by it, and by all that it mounts, its installation or that of a parent puts something around. */
+  mandatoryServiceIds: Strings,
   /** Of a plugin that was installed by its manifest: whether its code is there now. */
   lazy: Schema.optionalKey(Schema.Struct({ loaded: Schema.Boolean })),
   meta: Schema.optionalKey(Schema.Struct({ version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), description: Schema.optionalKey(Schema.String) }))
@@ -65,7 +72,7 @@ export type Operation = typeof Operation.Type
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, that nothing has needed it for long, or the end of the host. */
-export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "shutdown"])
+export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "refused-digest", "shutdown"])
 export type StopReason = typeof StopReason.Type
 /** Where the plugin goes once it has stopped, as things are now. */
 export const StopNext = Schema.Literals(["dormant", "waiting", "starting", "failed", "disabled", "gone"])
@@ -93,7 +100,8 @@ export const PluginSnapshot = Schema.Union([
     parked: Schema.Boolean
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("failed"), failure: Failure, missingServiceIds: Strings }),
-  Schema.Struct({ ...Common, state: Schema.Literal("disabled") })
+  /** `reason`: the refusal list has kept it from starting. Without, a call turned it off. */
+  Schema.Struct({ ...Common, state: Schema.Literal("disabled"), reason: Schema.optionalKey(Schema.Literal("refused-digest")) })
 ])
 export type PluginSnapshot = typeof PluginSnapshot.Type
 
@@ -169,14 +177,15 @@ export const PluginInspection = Schema.Struct({
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Natural, running: Schema.Boolean })),
   /** What it does while services of `optional` are there; `running` is false while one of `keys` is missing. */
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
-  /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with its realm, its own installation or that of a parent. */
-  interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["realm", "install", "inherited"]), id: Schema.optionalKey(Schema.String) })),
+  /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with its realm, its own installation or that of a parent; "mandatory" for those that nothing can leave away. */
+  interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["realm", "install", "inherited", "mandatory"]), id: Schema.optionalKey(Schema.String) })),
   /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
   listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Finite, dropped: Schema.Natural })),
   /** What it has added to registries of the application, by the name of each, while it is there or being removed. */
-  contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String })),
+  /** `policed`: whether its registry was made with an `AccessPolicy`. */
+  contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String, policed: Schema.Boolean })),
   /** Of its keys that have a version. `bound`: the version it got, while it runs. */
   contracts: Schema.Struct({
     requires: Schema.Array(Schema.Struct({ serviceId: Schema.String, range: Schema.String, bound: Schema.optionalKey(Schema.String) })),

@@ -11,7 +11,7 @@ import { noLeases, revoke } from "./Lease.js"
 import { reasonOf } from "./Observation.js"
 import type { AtRest } from "./Legality.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type Remains } from "./Lifecycle.js"
-import { awaitBuild, become, cleanupError, configOf, define, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
+import { awaitBuild, become, cleanupError, configOf, define, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, OFF, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
 import type { Scheduler, StepOwner } from "./Scheduler.js"
@@ -57,7 +57,7 @@ export interface Stops {
    */
   readonly endUnborn: (r: Registration, running: Activation, how: Unborn) => Effect.Effect<void>
   /** Runs what failed in a cleanup again, in a fiber of the host. */
-  readonly cleanAgain: (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.Effect<void>
+  readonly cleanAgain: (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.Effect<void>
   /** What the report of the close needs and the last snapshot does not show. `overran`: with the leases that were still in use. */
   readonly told: { readonly stopped: ReadonlyArray<PluginId>; readonly overran: ReadonlyMap<Registration, number>; readonly forced: ReadonlySet<Registration> }
 }
@@ -137,7 +137,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
    * any longer. Only by the step that was to end the run.
    */
   const giveUpOn = (r: Registration, running: Activation): Effect.Effect<void> => {
-    const remains = () => leakedWith(undefined, [{ message: HOST_DIED }, ...running.failed.splice(0)])
+    const remains = () => leakedWith(running, undefined, [{ message: HOST_DIED }, ...running.failed.splice(0)])
     // Else the change itself was made, and only the news of it lost.
     const unfinished = () => isInstalled(registry, r) && runOf(r) === running
     const orderly = Effect.suspend(() => unfinished() && driveOf(r) ? ended(r, running, remains()) : revisions.commit((w) => Effect.sync(() => {
@@ -156,7 +156,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     })))
   }
   const cleaned = (w: Writer, r: Registration, remains: Remains) => {
-    const verdict = verdictOnCleanup(registry, r, remains), rests = () => move(w, r, { state: "disabled" }, { trigger: "operator" })
+    const verdict = verdictOnCleanup(registry, r, remains), rests = () => move(w, r, OFF, { trigger: "operator" })
     switch (verdict.kind) {
       case "leaks": return become(w, r, verdict.left)
       case "leaks, then goes":
@@ -171,16 +171,16 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
         return drop(w, r, verdict.drive.origin)
     }
   }
-  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit((w) => Effect.sync(() => {
+  const cleanAgain = (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, running, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit((w) => Effect.sync(() => {
     // Which of them have run again is not known, so none is kept to be tried once more.
-    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
+    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(running, undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
   }))), Effect.suspend(() =>
     Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: answerAfterCleanup(registry, r) })))))
-  const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
+  const cleanOnce = (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
     yield* scheduler.begins("stop", nameOf(r), "retryCleanup")
-    const left = yield* closeAgain(r, leaks, closeTimeout)
+    const left = yield* closeAgain(r, running, leaks, closeTimeout)
     const exit = yield* revisions.commit((w) => Effect.sync(() => {
-      cleaned(w, r, remainsOf(ASKED, left))
+      cleaned(w, r, remainsOf(running, ASKED, left))
       return answerAfterCleanup(registry, r)
     }))
     yield* Deferred.succeed(over, undefined)
@@ -334,7 +334,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     leaks.length > 0 ? Effect.annotateCurrentSpan("leaks", leaks.length) : Effect.void)
   /** Outside the stop's span: what the host starts next is not part of the stop. */
   const stopEnded = (r: Registration, running: Activation) => (leaks: ReadonlyArray<Leak>) => {
-    return ended(r, running, remainsOf(stopOf(r)?.course ?? ASKED, leaks))
+    return ended(r, running, remainsOf(running, stopOf(r)?.course ?? ASKED, leaks))
   }
   const endUnborn: Stops["endUnborn"] = (r, running, how) => {
     switch (how.kind) {
@@ -343,7 +343,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
       case "failed": {
         const { broken, drive, unwanted } = how
         return following(drive.origin)(Effect.flatMap(closeFailed(r, running, broken, clear(r, drive), closeTimeout), (leaks) =>
-          ended(r, running, remainsOf(unwanted && leaks.length === 0 ? ASKED : { kind: "broken", failure: broken.failure }, leaks), unwanted?.why)))
+          ended(r, running, remainsOf(running, unwanted && leaks.length === 0 ? ASKED : { kind: "broken", failure: broken.failure }, leaks), unwanted?.why)))
       }
       case "died": return giveUpOn(r, running)
     }

@@ -6,7 +6,9 @@ import { Mutation } from "./Snapshot.js"
 export const HostControlsData = Schema.Struct({
   hostId: Schema.String,
   /** The ports that were there when the host was made. */
-  wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean, fingerprinter: Schema.Boolean }),
+  wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean, fingerprinter: Schema.Boolean, accessPolicy: Schema.Boolean, refusalList: Schema.Boolean }),
+  /** What is mandatory for every service of the host, without `realm`, and for the services of a realm. An installation can add to it: `PluginSnapshot.mandatoryServiceIds`. */
+  mandatory: Schema.Array(Schema.Struct({ realm: Schema.optionalKey(Schema.String), serviceIds: Schema.Array(Schema.String) })),
   attribution: Schema.Struct({ require: Schema.Boolean, requireReason: Schema.Array(Mutation) }),
   auditTimeout: Schema.DurationFromMillis,
   fingerprintTimeout: Schema.DurationFromMillis,
@@ -29,7 +31,6 @@ export type CloseTail =
   | { readonly state: "unwired" }
   | { readonly state: "recording" | "degraded"; readonly lastNumbered: number; readonly lastWritten: number }
 
-/** The wiring of the policy ports arrives with them. */
 export type HostControls = typeof HostControlsData.Type & {
   /**
    * Resolves once the host has closed, its base layer is released and the audit sink has taken what was left, or not in time. A fiber that the close waits for, such as a build

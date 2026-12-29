@@ -109,7 +109,8 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(host.reconcile).type.not.toBeCallableWith([row])
   expect(Desired.overlay).type.toBeCallableWith([{ plugin: row.plugin }], [{ plugin: row.plugin }, { id: "a", disabled: true }])
   expect(Desired.overlay).type.not.toBeCallableWith([{ plugin: row.plugin }], [row])
-  expect(effectOf(host.shutdown()).e).type.toBe<Exclude<Refusal, AuditUnavailable | OperationRejected> | WouldDeadlock>()
+  // The gate is asked only about one that a plugin asks for.
+  expect(effectOf(host.shutdown()).e).type.toBe<Exclude<Refusal, AuditUnavailable> | WouldDeadlock>()
   expect<Effect.Error<ReturnType<typeof host.acknowledgeAuditDegraded>>>().type.toBe<Refusal | HostClosed>()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith({})

@@ -22,6 +22,8 @@ export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("Au
  */
 const Refused = Schema.Union([
   Schema.Struct({ by: Schema.Literal("gate"), reason: Schema.String }),
+  /** "refused-digest: " and what the list says. */
+  Schema.Struct({ by: Schema.Literal("refusal-list"), reason: Schema.String }),
   Schema.Struct({ by: Schema.Literal("host"), reason: Schema.Literals(["gate-timeout", "gate-defect", "caller-interrupted", "definition-changed", "config-changed"]) })
 ])
 export type Refused = typeof Refused.Type
@@ -56,6 +58,10 @@ export class IncompatibleContract extends Schema.TaggedError<IncompatibleContrac
   required: Schema.String, provided: Schema.optionalKey(Schema.String),
   missingMethods: Schema.Array(Schema.String), mismatchedMethods: Schema.Array(Schema.String)
 }) {}
+/** The plugin `parentId` may not mount the plugin that would have been `childId`; `reason` says who says so. Nothing was registered. */
+export class ChildNotAllowed extends Schema.TaggedError<ChildNotAllowed>()("ChildNotAllowed", { parentId: PluginId, childId: PluginId, reason: Schema.String }) {}
+/** The list wants something else for a plugin than it was installed with, in what nothing can change while it is installed. Nothing was done to it: remove it first. */
+export class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatch", { ...Plugin, fields: Schema.Array(Schema.Literals(["mandatoryInterceptions", "allowChildren"])) }) {}
 /** No plugin of that name is installed. */
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {}
 /** No realm of that name is defined. */
@@ -132,8 +138,22 @@ export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
 
-/** A defect: the plugin may not do this. `subject` is "<registry>/<id>" for what it wanted to add. */
-export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literal("contribute"), subject: Schema.String, reason: Schema.String }) {
+/** The code does not run for a plugin. */
+export class NoPluginPrincipal extends Schema.TaggedError<NoPluginPrincipal>()("NoPluginPrincipal", {}) {}
+/** A defect: the code claims to run for the plugin `id`, and no host has said so. */
+export class PrincipalForged extends Schema.TaggedError<PrincipalForged>()("PrincipalForged", { id: Schema.String }) {
+  override get message() { return `code claims to run for plugin ${this.id}, which no host has said` }
+}
+/** A defect: the code still acts for a run of the plugin `id` that is over. */
+export class PrincipalRetired extends Schema.TaggedError<PrincipalRetired>()("PrincipalRetired", { id: Schema.String }) {
+  override get message() { return `code acts for a run of plugin ${this.id} that is over` }
+}
+/** A defect: the caller may not do this. `subject` is the event, or "<registry>/<id>" for what it wanted to add; `principal` the plugin that it runs for. */
+export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literals(["listen", "emit", "contribute"]), subject: Schema.String, principal: Schema.optionalKey(Schema.String), reason: Schema.String }) {
+  override get message() { return `${this.subject}: ${this.reason}` }
+}
+/** What a companion fails with that asked `AccessPolicy.ask` and was denied. */
+export class AccessRefused extends Schema.TaggedError<AccessRefused>()("AccessRefused", { kind: Schema.Literals(["listen", "emit"]), subject: Schema.String, reason: Schema.String }) {
   override get message() { return `${this.subject}: ${this.reason}` }
 }
 

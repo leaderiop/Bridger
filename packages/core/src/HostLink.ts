@@ -26,7 +26,7 @@ export interface DeclaredContribution extends Declared {
    * "waking": it waits or starts. "idling": it stops because nothing needed it, and is `dormant` next. "inactive": it is disabled,
    * has failed after its code was loaded, or stops for any other reason.
    */
-  readonly status: "dormant" | "waking" | "load-failed" | "idling" | "inactive"
+  readonly status: "dormant" | "waking" | "load-failed" | "idling" | "refused" | "inactive"
 }
 
 export interface HostLink {

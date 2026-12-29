@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.9 (2026-11-10): Register row CCR-KT-007 (round 4 findings of the specification audit of 2026-11-10: L3, A1, CL2, PL3, PL13; catalog aligned) (CCR-KT-007)
 - 0.8 (2026-11-10): Register row CCR-KT-006 (audit round 3: catalog rows aligned with the round's fixes; guides) (CCR-KT-006)
 - 0.7 (2026-11-10): Register row CCR-KT-005 (audit round 2: error catalog completed, H11; catalog rows aligned with the round's fixes); follow-ups added to its row; `GuestTransportError` follow-up added (CCR-KT-005)
 - 0.6 (2026-11-09): Register row CCR-KT-004 (audit of 2026-11-09: F-06, F-07, C-16, C-19, M-03, U-12 catalog row); CCR-KT-004 row extended with the catalog follow-ups (core CCR-BR-032, CCR-BR-033 and the data-plane records) and local contracts (BEH-KT-017, 020, 033); Promise SDK bullet and ADR-KT-004 title: never evaluated in the host's runtime (independent review); CCR-KT-004 row: resolutions of the independent review (guest and first-party wording, `CommandRefused` reasons) (CCR-KT-004)

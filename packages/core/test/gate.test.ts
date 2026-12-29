@@ -5,6 +5,8 @@ import { GateRefused, Annotations, AuditWriteFailed, OperationGate, Plugin, type
 import { A, B, audit, chain, closable, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, fork, pass, digested, next, the, errorOf, field, because } from "./support.js"
 import { it, plants } from "./watched.js"
 
+/** What nothing came with. */
+const unbound = { allowChildren: true, mandatoryInterceptions: [] }
 const no = (reason: string) => Effect.fail(new GateRefused({ reason }))
 const tunable = () => Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number, secret: Schema.optionalKey(Schema.String) }), build: Layer.succeed(A, "a") })
 /** A host whose gate decides from the end of the installation on, with or without a sink. */
@@ -27,8 +29,8 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
   yield* host.replace(digested("2"), by("1", "upgrade"))
   expect(shown).toEqual([{ a: "active", b: "active" }, 0])
   const [request] = yield* next(asked), requested = the(records[0])
-  expect(request).toEqual({ operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "1", definition: { version: "2", digest: "sha-2" } })
-  const { annotations: _, ...rest } = the(request)
+  expect(request).toEqual({ operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "1", definition: { version: "2", digest: "sha-2" }, ...unbound })
+  const { allowChildren: _, annotations: _labels, mandatoryInterceptions: _wraps, ...rest } = the(request)
   expect(requested).toMatchObject({ ...rest, phase: "requested" })
   expect(Object.isFrozen(request) && Object.isFrozen(the(request).actor)).toBe(true)
   look = Effect.void
@@ -51,7 +53,7 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
 it.effect("BEH-BR-219: a request names the fields that would change, never their values", () => Effect.gen(function* () {
   const { asked, host } = yield* guardedHost([tunable()], () => Effect.void, { options: { config: () => Effect.succeed({ n: 1 }) } })
   yield* host.reconfigure("a", { config: { n: 2, secret: "hunter2" } }, by("1"))
-  expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, annotations: Annotations.empty, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] } }])
+  expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, annotations: Annotations.empty, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] }, ...unbound }])
 }))
 
 it.effect.each([true, false])("BEH-BR-218, 220, INV-BR-027: a refused change changes nothing, and is on record (sink: %o)", (sink) => Effect.gen(function* () {
@@ -267,8 +269,8 @@ it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace
   const swap = () => host.replace(digested("2", Effect.fail("no luck")), { ...by("up", "upgrade"), onFailure: { rollback: digested("1") } })
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
   expect(yield* next(asked)).toEqual([
-    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "2", digest: "sha-2" } },
-    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "1", digest: "sha-1" }, undo: true }])
+    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "2", digest: "sha-2" }, ...unbound },
+    { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "1", digest: "sha-1" }, ...unbound, undo: true }])
   allow = false
   yield* next(records)
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "failed", message: "OperationRejected" } })

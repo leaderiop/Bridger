@@ -5,9 +5,10 @@ import { ActivationFailed, PluginRemoved } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, incoming, interceptionsOf, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { codeOf, incoming, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { childrenOf, fateOf, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Registry } from "./Resolver.js"
 import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
 
 const declared = ({ requires, optional = [], provides }: Plugin.Declared) =>
   ({ requires: requires.map((k) => k.key), optional: optional.map((k) => k.key), provides: provides.map((k) => k.key) })
@@ -31,6 +32,7 @@ export const reasonOf = (registry: Registry, r: Registration, stopping: Omit<Sto
     case "asked": return pendingIn(r, stopping)?.request.operation ?? "dependency-loss"
     case "broken": return "runtime-failure"
     case "idle": return "idle"
+    case "refused": return "refused-digest"
   }
 }
 const nextOf = (registry: Registry, r: Registration, { course, drive, system }: Stopping): StopNext => {
@@ -44,6 +46,7 @@ const nextOf = (registry: Registry, r: Registration, { course, drive, system }: 
   switch (course.kind) {
     case "broken": return "failed"
     case "idle": return "dormant"
+    case "refused": return "disabled"
     case "asked": break
   }
   const pending = system ? undefined : pendingOf(r)?.request.operation
@@ -57,7 +60,7 @@ const nextOf = (registry: Registry, r: Registration, { course, drive, system }: 
 export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimit: number): PluginSnapshot => {
   const { def, status, discardedFailures } = r
   const { version, digest, description } = def.meta ?? {}
-  const common = { ...nameOf(r), ...(r.parent && { parentId: nameOf(r.parent.registration) }), ...(r.scope !== undefined && { scope: r.scope }), ...declared(def), ...(Plugin.isLazy(def) && { lazy: { loaded: codeOf(r) !== undefined } }), ...(def.meta && { meta: { ...(version !== undefined && { version }), ...(digest !== undefined && { digest }), ...(description !== undefined && { description }) } }) }
+  const common = { ...nameOf(r), ...(r.parent && { parentId: nameOf(r.parent.registration) }), ...(r.scope !== undefined && { scope: r.scope }), allowChildren: r.policy.allowChildren, mandatoryServiceIds: serviceIdsOf(r.policy.mandatory), ...declared(def), ...(Plugin.isLazy(def) && { lazy: { loaded: codeOf(r) !== undefined } }), ...(def.meta && { meta: { ...(version !== undefined && { version }), ...(digest !== undefined && { digest }), ...(description !== undefined && { description }) } }) }
   switch (status.state) {
     case "dormant": return { ...common, state: "dormant", triggers: def.manifest ? triggersOf(def.manifest) : [] }
     case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(registry, r.realm, def), ...(discardedFailures >= staleFailureLimit && { flapping: { discardedFailures } }) }
@@ -65,7 +68,7 @@ export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimi
     case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(registry, r, status.running.providers), health: status.running.health }
     case "stopping": return { ...common, state: "stopping", reason: reasonOf(registry, r, status), next: nextOf(registry, r, status), parked: status.phase === "parked" }
     case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, r.realm, def) }
-    case "disabled": return { ...common, state: "disabled" }
+    case "disabled": return { ...common, state: "disabled", ...(status.by === "refusal-list" && { reason: "refused-digest" }) }
   }
 }
 /** What the code says of its contracts, once it is there: a manifest knows no more than their versions and methods. */
@@ -81,7 +84,7 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
   const { status } = r, pending = pendingOf(r), running = runOf(r), used = new Set([...r.def.requires, ...r.def.optional ?? []].map(({ key }) => key))
   return { ...nameOf(r), revision, state: status.state, ...declared(r.def), contracts: contractsOf(r, running?.providers), leases: running?.leases.size ?? 0,
     parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
-    interceptions: interceptionsOf(r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
+    interceptions: interceptionsOf(registry, r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
     listeners: Array.from(running?.listeners ?? [], ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], (x) => ({ ...x })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
 }

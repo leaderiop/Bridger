@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Stream } from "effect"
 import type { RecordDraft } from "../src/AuditWriter.js"
 import type { HostSnapshot } from "../src/index.js"
-import { become } from "../src/Registration.js"
+import { become, OFF } from "../src/Registration.js"
 import { makeRevisions, type Locked, type Revisions, type Writer } from "../src/Revisions.js"
 import { A, failureOf, id, settle, changed } from "./support.js"
 import { world } from "./world.js"
@@ -95,14 +95,14 @@ it.effect("what `locked` gives is of use only to the fiber that has the lock", (
 
 it.effect("the state of a plugin changes only in the fiber that has the lock, and only while it has it", () => Effect.gen(function* () {
   const { revisions } = yield* made(), { add } = world(), r = add("a", A), before = r.status
-  const put = (lock: Locked) => Effect.sync(() => become(lock, r, { state: "disabled" })), refused = (exit: Exit.Exit<void>) => expect(String(failureOf(exit))).toContain("does not have the lock")
+  const put = (lock: Locked) => Effect.sync(() => become(lock, r, OFF)), refused = (exit: Exit.Exit<void>) => expect(String(failureOf(exit))).toContain("does not have the lock")
   const kept = [yield* revisions.locked(Effect.succeed), yield* revisions.commit(Effect.succeed)]
   for (const lock of kept) refused(yield* Effect.exit(put(lock)))
   // The lock is held, but by another fiber.
   refused(yield* revisions.locked((lock) => Effect.flatMap(Effect.forkChild(put(lock)), Fiber.await)))
   expect(r.status).toBe(before)
   yield* revisions.locked(put)
-  expect(r.status).toEqual({ state: "disabled" })
+  expect(r.status).toEqual(OFF)
 }))
 
 it.effect("changes are made one at a time, and one decision can make two of them", () => Effect.gen(function* () {

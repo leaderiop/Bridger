@@ -2,7 +2,7 @@
 import { Context, Schema, type Effect } from "effect"
 import { AnnotationEntry } from "./Annotations.js"
 import { LazyTrigger } from "./internal/manifest.js"
-import { Mutation, PluginId, PluginState } from "./Snapshot.js"
+import { Mutation, PluginId, PluginState, PrincipalRef } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
 const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
@@ -11,7 +11,7 @@ const Version = { version: Text, digest: Text }
 const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Natural })
 
 /** What the host does as a consequence, not because a call asked for that very thing. */
-export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle"])
+export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle", "start-refused"])
 export type SystemTransition = typeof SystemTransition.Type
 
 /** Which fields of the configuration a change concerns, as "db.pool.max", and what a `ConfigFingerprinter` gave for some of them. Never a value. */
@@ -63,7 +63,7 @@ export const AuditRecord = Schema.Struct({
     _tag: Schema.String,
     message: Schema.String,
     /** Of "OperationRejected", always: whose words `message` are. A gate can write what the host would. */
-    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host"]))
+    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host", "refusal-list"]))
   })),
   /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
   droppedSinceAck: Schema.optionalKey(Schema.Natural),
@@ -77,6 +77,8 @@ export const AuditRecord = Schema.Struct({
   resumes: Text,
   /** Of "unmount-requested": for whom the parent removes its child. */
   requestedBy: Schema.optionalKey(Schema.Struct({ actor: ActorRef, reason: Text })),
+  /** The plugin on whose behalf the code ran that made the call, or that woke the plugin of a "lazy-triggered". The host says so; it is no actor. */
+  onBehalfOf: Schema.optionalKey(PrincipalRef),
   /** Of "lazy-triggered": what started the plugin. */
   trigger: Schema.optionalKey(LazyTrigger),
   /** How many records had been lost to a full queue when this one got its number. */
