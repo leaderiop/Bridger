@@ -1,0 +1,116 @@
+// The plugins that a plugin mounts: how a child comes, and how it goes before its parent does (references/core behaviour 14). `fateOf` says whether it has to go, and `Stops` stops it.
+import { Effect, Scope, Stream } from "effect"
+import { correlated, correlation, following, type OperationContext, type Origin } from "./Attribution.js"
+import type { Builds } from "./Builds.js"
+import { heldHere } from "./CodeContext.js"
+import { ownOf } from "./Configuration.js"
+import { HostClosed, UnknownPlugin, UnknownRealm, WouldDeadlock, type Conflict, type InstallError } from "./Errors.js"
+import type { ChildHandle, PluginHandle } from "./Handle.js"
+import { checkDefinition } from "./internal/definition.js"
+import { only } from "./internal/only.js"
+import { present } from "./internal/present.js"
+import { onItsOwn } from "./internal/rescued.js"
+import { reasonOf } from "./Observation.js"
+import type * as Plugin from "./Plugin.js"
+import { conflict, isBusy, isOver, leakOf, nameOf, type Activation, type Owner, type Registration } from "./Registration.js"
+import { checkInstall, fateOf, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
+import type { Revisions, Writer } from "./Revisions.js"
+import type { Stops } from "./Stops.js"
+import { identified } from "./Telemetry.js"
+import type { Transitions } from "./Transitions.js"
+
+export interface Children {
+  /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
+  readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
+}
+export const makeChildren = ({ builds, nextId, nextRecordId, register, registry, revisions, stops: { alone, awaitGone, beginStop }, transitions: { drop, note } }: {
+  readonly registry: Registry
+  readonly revisions: Revisions
+  readonly transitions: Transitions
+  readonly stops: Stops
+  readonly builds: Pick<Builds, "firstStatus" | "lend" | "leave">
+  readonly nextId: Effect.Effect<string>
+  /** Nothing when nobody records. */
+  readonly nextRecordId: Effect.Effect<string | undefined>
+  /** Puts it among the plugins of the host. */
+  readonly register: (w: Writer, r: Registration) => PluginHandle
+}): Children => {
+  const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id } = {}) => Effect.uninterruptible(Effect.gen(function* () {
+    const { registration: parent, running } = owner, { override } = ownOf(config)
+    const wraps: Registration["intercept"] = intercept ? { source: "install", list: [...intercept] } : { source: "inherited", list: parent.intercept.list }
+    const mounted: Origin = { correlationId: cause.correlationId, recordId: yield* nextRecordId }
+    // Before it is there: it has to go also when the news of its mount is lost.
+    let child: Registration | undefined
+    yield* Scope.addFinalizer(yield* Effect.scope, Effect.suspend(() => child ? unmounted(child) : Effect.void))
+    const { handle, r } = yield* following(mounted)(revisions.commit((w): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, InstallError | Conflict | HostClosed> => {
+      if (isClosing(registry)) return Effect.fail(new HostClosed())
+      if (isOver(owner)) {
+        // One that is gone keeps the status of its last stop.
+        const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
+        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why))
+      }
+      const realm = registry.realms.get(into)
+      if (!realm) return Effect.fail(new UnknownRealm({ id: into }))
+      const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, { realm, parent: owner }, named, disabled)
+      if (error) return Effect.fail(error)
+      const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
+      note(w, "system-start", r, cause, {}, mounted.recordId)
+      child = r
+      return Effect.succeed({ handle: register(w, r), r })
+    }))
+    return { ...handle, awaitActive: (options) => builds.leave(owner)(handle.awaitActive(options)), unmount: unmount(r) }
+  }))
+  /** The scope that a child was mounted in has closed. */
+  const unmounted = (r: Registration) => Effect.gen(function* () {
+    if (!isInstalled(registry, r)) return
+    if (!waitsFor(registry, yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
+    yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(nameOf(r)))
+    yield* Effect.forkDetach(onItsOwn(dismiss(r, "sub-scope")), { startImmediately: true })
+  })
+  const unmount = (r: Registration): ChildHandle["unmount"] => ({ context }) => Effect.gen(function* () {
+    const name = nameOf(r)
+    // While the host closes it waits like the end of a scope does.
+    if (registry.life.state === "closed") return yield* new HostClosed()
+    if (!isInstalled(registry, r)) return yield* new UnknownPlugin(name)
+    if (waitsFor(registry, yield* heldHere)(r)) return yield* new WouldDeadlock(name)
+    yield* correlated(context.correlationId, nextId)(dismiss(r, "unmount", context))
+    const leak = leakOf(r)
+    if (leak) return yield* leak
+  })
+  /** Removes a child before its parent stops, and waits until it has gone. Once the parent's stop has begun it only waits, unless that is taken back (BEH-BR-121). */
+  const dismiss = (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.Effect<void> => Effect.gen(function* () {
+    const stays = () => isInstalled(registry, r) && fateOf(registry, r).kind === "stays"
+    /** It is gone; or the closing host is through with it, leaked as it may be; or it stays after all, as its parent's stop was taken back. */
+    const isDecided = () => {
+      if (!isInstalled(registry, r)) return true
+      switch (fateOf(registry, r).kind) {
+        case "host-closes": return !isBusy(r.status)
+        case "stays": return true
+        case "removed": case "parent-ends": return false
+      }
+    }
+    const parent = present(r.parent, "the parent of a child"), { mounted } = parent, from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted
+    yield* following(from)(revisions.locked(({ commit }) => stays() ? commit((w) => Effect.sync(() => {
+      const { status } = r, drive = alone(from)
+      if (asked) {
+        const { actor: { display, id, kind }, reason } = asked
+        note(w, "unmount-requested", r, { ...from, recordId: mounted.recordId }, { requestedBy: { actor: { id, kind, ...only("display", display) }, ...only("reason", reason) } }, from.recordId)
+      }
+      parent.bond = { state: "leaving", by, drive }
+      const waitFor = (running: Activation) => { w.after(awaitGone(r, running, drive)) }
+      switch (status.state) {
+        case "waiting": case "disabled": return drop(w, r, from)
+        case "active": return beginStop(w, r, status, drive, true, { trigger: "system" })
+        // A build is left to end, and a stop that somebody else began too.
+        case "starting": return status.phase === "queued" ? drop(w, r, from) : waitFor(status.running)
+        case "stopping": return waitFor(status.running)
+        // `cleanAgain` drops it when it is through.
+        case "failed": return status.phase === "cleaning" ? undefined : drop(w, r, from)
+      }
+    })) : Effect.void))
+    // A removal waits for no place, so neither does what follows it.
+    yield* builds.lend(parent)(Stream.runDrain(Stream.takeUntil(revisions.changes, isDecided)))
+    if (stays()) yield* dismiss(r, by, asked)
+  })
+  return { mount }
+}

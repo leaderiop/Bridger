@@ -108,6 +108,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)
 - 0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)
 - 0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)
 - 0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)
@@ -163,6 +164,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.51 (2026-12-28): CCR-BR-061 row (CCR-BR-061)
+- 0.50 (2026-12-28): CCR-BR-060 row (CCR-BR-060)
+- 0.49 (2026-12-28): CCR-BR-059 row (CCR-BR-059)
 - 0.48 (2026-12-28): CCR-BR-058 row (CCR-BR-058)
 - 0.47 (2026-12-28): CCR-BR-057 row (CCR-BR-057)
 - 0.46 (2026-12-28): CCR-BR-056 row (CCR-BR-056)
