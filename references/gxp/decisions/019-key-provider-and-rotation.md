@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-ADR-019                                           |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.2 (2026-12-29): The key is read once for a change (CCR-GX-059)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -34,7 +34,7 @@ Fingerprints are HMACs ([ADR-GX-017](../decisions/017-hmac-through-the-core-port
   ```
 
   `key` is a Web Crypto `CryptoKey` for `HMAC` with `SHA-256`. The companion asks for no other usage and never calls `exportKey`; a provider may and should create keys as non-extractable.
-- **Current for new fingerprints, `byId` for comparison.** `hmacFingerprinter` reads `current` once per `fingerprint` call and uses that key for every entry of the call, so one call never mixes keys. `matchesFingerprint({ fingerprint, scope, pluginId, path, form, value }, { keys, eligibility })` parses the key id from the string and uses `byId`.
+- **Current for new fingerprints, `byId` for comparison.** `hmacFingerprinter` reads `current` once for each change of which it selects a path (CCR-GX-059) and uses that key for every path of the call, so one call never mixes keys. `matchesFingerprint({ fingerprint, scope, pluginId, path, form, value }, { keys, eligibility })` parses the key id from the string and uses `byId`.
 - **Retired keys stay available.** A key that is no longer current must still be returned by `byId` for as long as records or tickets fingerprinted with it are retained; the provider's retention is the user's procedure. `byId` returning `None` makes `matchesFingerprint` answer `"key-retired-unavailable"`, never `"match"` and never `"no-match"`.
 - **Rotation makes tickets stale.** After rotation, a request carries fingerprints under the new key id, so its recomputed binding digest no longer equals a binding signed before rotation. The gate refuses it with `stale-fingerprint-key`; the ticket must be re-issued and re-signed. The companion offers no translation of a signed binding to a new key, because the signer did not sign the new strings.
 - **No key material in any output.** No key bytes, MAC input or key-derived value other than the fingerprint itself appears in a return value, error, log line, evidence pack or archive ([INV-GX-005](../invariants.md#inv-gx-005-no-configuration-value-or-key-material-appears-in-any-companion-output)). `FingerprintKeyUnavailable` carries at most the key id, a fixed reason tag and a fixed message, never the provider's text.

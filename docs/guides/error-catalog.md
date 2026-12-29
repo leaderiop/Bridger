@@ -301,7 +301,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### ConfigFingerprintFailed
 
-*port-error* · origin: core · raised by: `ConfigFingerprinter.fingerprint`
+*port-error* · origin: core · raised by: `ConfigFingerprinter.forChange` and what it gives
 
 - **Cause.** The port's own failure; never reaches a caller.
 - **Example.** The fingerprinter cannot reach its key store; seen only by the host.

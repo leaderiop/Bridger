@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -614,20 +614,17 @@ BEH-BR-197; 25 — Operation Gate, BEH-BR-219).
 
 ```ts
 // illustrative — not type-checked
-interface Fingerprint { readonly path: string; readonly fingerprint: string }
 interface FingerprintQuery {
   readonly operation: "install" | "replace" | "reconfigure"
   readonly target: { readonly id: string; readonly realm: string }
+  readonly form: "raw" | "decoded"
 }
+/** Makes the fingerprint of one field from its value. */
+type MakeFingerprint = (value: unknown) => Effect.Effect<string, ConfigFingerprintFailed>
 class ConfigFingerprinter extends Context.Service<ConfigFingerprinter, {
-  readonly select: (q: FingerprintQuery & {
-      readonly paths: ReadonlyArray<string>
-      readonly form: "raw" | "decoded"                       // the form fingerprint will receive (CCR-BR-037)
-    }) => Effect.Effect<ReadonlyArray<string>, ConfigFingerprintFailed>
-  readonly fingerprint: (q: FingerprintQuery & {
-      readonly form: "raw" | "decoded"
-      readonly entries: ReadonlyArray<{ readonly path: string; readonly value: unknown }>
-    }) => Effect.Effect<ReadonlyArray<Fingerprint>, ConfigFingerprintFailed>
+  // what it answers with is asked for the path of each changed field; undefined: its value stays in the host
+  readonly forChange: (q: FingerprintQuery) =>
+    Effect.Effect<(path: string) => MakeFingerprint | undefined, ConfigFingerprintFailed>
 }>()("@bridger/core/ConfigFingerprinter") {}
 
 // ConfigFingerprintFailed { message }                — the port's error; never reaches a caller
@@ -668,51 +665,47 @@ REQUIREMENT: Core MUST NOT call the `ConfigFingerprinter` for a
 ```
 
 ```
-REQUIREMENT: Core MUST call `select` first, with the operation, the target,
-             the candidate paths and the form that `fingerprint` will
-             receive for this call (the rule above), and with no value. Its answer MUST be
-             a subset of the candidate paths with no duplicates; any other
-             answer MUST fail step 4a with "selection outside the changed
-             paths". When the selection is empty, core MUST NOT call
-             `fingerprint`, and `configChange` MUST carry no
-             `fingerprints`.
+REQUIREMENT: Core MUST call `forChange` once for the change, with the
+             operation, the target and the form (the rule above), and with
+             no value. It MUST then ask the function it answers with for
+             each candidate path, once, before it hands over any value.
+             A path for which that gives a function is selected; one for
+             which it gives `undefined` is not. When no path is selected,
+             `configChange` MUST carry no `fingerprints` (CCR-BR-088).
 ```
 
 ```
-REQUIREMENT: Core MUST then call `fingerprint` once, with the operation, the
-             target, the form, and one entry `{ path, value }` for each
-             selected path, in the order of `configChange.paths` (the
-             changed paths), whatever order `select` answered in. It MUST
-             NOT hand the port the value of a path that was not selected,
-             and MUST NOT hand a value to anything other than the port
-             (INV-BR-013).
+REQUIREMENT: Core MUST then call the function of each selected path once,
+             with the value of that field and nothing else. It MUST start
+             them all without waiting for one another, and MUST interrupt
+             the others when one fails. It MUST NOT hand the port the value
+             of a path that was not selected, and MUST NOT hand a value to
+             anything other than the function of its own path (INV-BR-013).
 ```
 
 ```
 REQUIREMENT: Core MUST NOT pass the actor, the reason, the correlationId or
-             any other part of the call's attribution to `select` or to
-             `fingerprint` (BEH-BR-192).
+             any other part of the call's attribution to the port
+             (BEH-BR-192).
 ```
 
 ```
-REQUIREMENT: The answer of `fingerprint` MUST name exactly the selected
-             paths, each once, each with a fingerprint matching
-             `^[A-Za-z0-9._:-]{1,200}$`; any other answer MUST fail step 4a
-             with "malformed answer". Core MUST order the accepted
-             fingerprints by the order of `configChange.paths` (the changed
-             paths), whatever order the port answers in, and MUST NOT alter
-             them.
+REQUIREMENT: Each fingerprint MUST match `^[A-Za-z0-9._:-]{1,200}$`; any
+             other answer MUST fail step 4a with "malformed answer". Core
+             MUST order the accepted fingerprints by the order of
+             `configChange.paths` (the changed paths), whatever order they
+             are ready in, and MUST NOT alter them.
 ```
 
 ```
-REQUIREMENT: `select` and `fingerprint` together MUST be bounded by
+REQUIREMENT: All that the port does for one change MUST be bounded by
              `fingerprintTimeout` (02 — Host Construction, BEH-BR-011;
              default 5 seconds). When it passes, the port's call MUST be
              interrupted and step 4a MUST fail with "timeout".
 ```
 
 ```
-REQUIREMENT: When `select` or `fingerprint` fails or dies, when
+REQUIREMENT: When the port fails or dies at any of these steps, when
              `fingerprintTimeout` passes, or when an answer is refused as
              above, the call MUST fail with
              `ConfigFingerprintUnavailable { operation, message }`, MUST
@@ -724,8 +717,7 @@ REQUIREMENT: When `select` or `fingerprint` fails or dies, when
 ```
 REQUIREMENT: Core MUST write the message of `ConfigFingerprintUnavailable`
              itself, as "configuration fingerprints unavailable: <why>",
-             where <why> is "selection outside the changed paths",
-             "ambiguous paths", "malformed answer", "timeout",
+             where <why> is "ambiguous paths", "malformed answer", "timeout",
              "definition changed", "ConfigFingerprintFailed" when the port
              failed with that error, or "defect" for any other failure,
              whose `_tag` is as much the port's own text as its message
@@ -737,7 +729,7 @@ REQUIREMENT: Core MUST write the message of `ConfigFingerprintUnavailable`
 
 ```
 REQUIREMENT: A field whose name contains a dot can have the path of a nested
-             one ("a.b"). When `select` chooses a path that stands for more
+             one ("a.b"). When the port selects a path that stands for more
              than one changed field, step 4a MUST fail with "ambiguous
              paths", as a fingerprint could stand for either
              (CCR-BR-059).
@@ -778,9 +770,14 @@ REQUIREMENT: The fingerprints accepted at step 4a MUST be stored with the
 ```
 
 The port is asked in two steps so that values leave core only once a path
-has been chosen: `select` sees paths, never values, and `fingerprint` sees
-only the values of the paths `select` chose. A consumer that fingerprints
-only non-secret fields never receives a secret at all. Core writes the
+has been chosen: it answers a path with a function or with nothing, and a value
+reaches only the function given for its own path. A consumer that fingerprints
+only non-secret fields never receives a secret at all. Since the port names no
+path in its answers, it cannot answer for a field it was not asked about, twice
+for one, or for fewer than it selected, and core has no lists to match.
+`forChange` is where a port reads what one change needs once, such as its key;
+the fields are done at the same time so that a remote signer costs one wait,
+and can be sent them in one request (CCR-BR-088). Core writes the
 failure message itself because the port's own text could quote the value it
 was given, and an error message reaches callers, logs and — for a refusal
 recorded later — the trail. A port that cannot answer fails the call before

@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Predicate, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type Fingerprint, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
+import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
 import { closeAfter } from "./watched.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
@@ -104,14 +104,25 @@ export const gate = (decide: (request: OperationRequest) => Effect.Effect<void, 
   const asked: Array<OperationRequest> = []
   return { asked, guarded: Effect.provideService(OperationGate, { authorize: (r) => Effect.suspend(() => { asked.push(r); return decide(r) }) }) }
 }
-type Asked = FingerprintQuery & { readonly entries: ReadonlyArray<{ readonly path: string; readonly value: unknown }> }
+interface Field { readonly path: string; readonly value: unknown }
 export const stamp = (value: unknown) => `fp:${String(JSON.stringify(value)).replace(/[^A-Za-z0-9._:-]/g, "_")}`
 /** Stamps all but `secret`, and keeps what it is asked; `answer` can say something else. */
-export const fingerprints = (answer: (asked: Asked) => Effect.Effect<ReadonlyArray<Fingerprint>, ConfigFingerprintFailed> = ({ entries }) => Effect.succeed(entries.map(({ path, value }) => ({ path, fingerprint: stamp(value) })))) => {
-  const selected: Array<FingerprintQuery & { readonly paths: ReadonlyArray<string> }> = [], asked: Array<Asked> = []
+export const fingerprints = (answer: (field: Field) => Effect.Effect<string, ConfigFingerprintFailed> = ({ value }) => Effect.succeed(stamp(value))) => {
+  const selected: Array<FingerprintQuery & { readonly paths: ReadonlyArray<string> }> = [], asked: Array<FingerprintQuery & { readonly entries: ReadonlyArray<Field> }> = []
   return { selected, asked, stamped: Effect.provideService(ConfigFingerprinter, {
-    select: (q) => Effect.sync(() => { selected.push(q); return q.paths.filter((path) => path !== "secret") }),
-    fingerprint: (q) => Effect.suspend(() => { asked.push(q); return answer(q) })
+    forChange: (query) => Effect.sync(() => {
+      const paths: Array<string> = [], entries: Array<Field> = []
+      selected.push({ ...query, paths })
+      return (path) => {
+        // Once it has seen a value, it is asked about no other field.
+        expect(entries).toEqual([])
+        paths.push(path)
+        return path === "secret" ? undefined : (value) => Effect.suspend(() => {
+          if (entries.push({ path, value }) === 1) asked.push({ ...query, entries })
+          return answer({ path, value })
+        })
+      }
+    })
   }) }
 }
 /** "remove b completed", and what sets it apart. */
