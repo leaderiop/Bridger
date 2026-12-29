@@ -17,11 +17,12 @@ export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("Au
 /**
  * Who refused, and why. The gate gives its reason in its own words. The host refuses when the gate gave no usable answer:
  * "gate-timeout"; "gate-defect" (it failed, see the log); "caller-interrupted" (nobody waited for it any more). And for
- * "definition-changed": what was approved for one definition of the plugin met another.
+ * "definition-changed": what was approved for one definition of the plugin met another. "config-changed": what was approved for
+ * one configuration of the plugin met another, so it would change other fields than the gate was told of.
  */
 const Refused = Schema.Union([
   Schema.Struct({ by: Schema.Literal("gate"), reason: Schema.String }),
-  Schema.Struct({ by: Schema.Literal("host"), reason: Schema.Literals(["gate-timeout", "gate-defect", "caller-interrupted", "definition-changed"]) })
+  Schema.Struct({ by: Schema.Literal("host"), reason: Schema.Literals(["gate-timeout", "gate-defect", "caller-interrupted", "definition-changed", "config-changed"]) })
 ])
 export type Refused = typeof Refused.Type
 /** The operation was not approved. Nothing changed. */

@@ -279,7 +279,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: every mutating operation except `shutdown` (per entry for `reconcile`)
 
-- **Cause.** `refusal` tells who refused, and why: the `gate`; the `host`, when the gate gave no usable answer ("gate-timeout", "gate-defect") or its approval was for another definition; or the `refusal-list`.
+- **Cause.** `refusal` tells who refused, and why: the `gate`; the `host`, when the gate gave no usable answer ("gate-timeout", "gate-defect") or its approval was for another definition or configuration; or the `refusal-list`.
 - **Example.** `host.replace(newBatchModule)` without the approval the gate checks for.
 - **Fix.** By the gate: obtain the approval it requires. By the host: look at the gate, then ask again.
 

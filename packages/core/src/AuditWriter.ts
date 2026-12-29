@@ -1,10 +1,11 @@
 // Hands the records of one host to its sink, one at a time and in order (references/core behaviours 23 and 24).
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
+import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 
-/** A record before it has an identity and a number. */
-export type RecordDraft = Omit<AuditRecord, "schemaVersion" | "recordId" | "hostId" | "auditSeq" | "timestamp" | "auditDropped" | "sanitized">
+/** A record before it has an identity and a number. The writer adds what only it knows. */
+export type RecordDraft = Omit<AuditRecord, "schemaVersion" | "recordId" | "hostId" | "auditSeq" | "timestamp" | "auditDropped" | "droppedSinceAck" | "sanitized">
 /** What waits behind a sink that does not answer. */
 const CAPACITY = 1024
 
@@ -15,44 +16,65 @@ interface Pending {
 export interface AuditWriter {
   /** `make` runs when the record asks for its place in the order. Undefined when there was no room: the record is lost. */
   readonly add: (make: () => RecordDraft, recordId?: string) => Effect.Effect<{ readonly recordId: string; /** False once `auditTimeout` has passed. */ readonly written: Effect.Effect<boolean> } | undefined>
-  /** The latch, with what set it: records may be missing. */
-  degraded: string | undefined
-  /** For lack of room, ever and since the last acknowledgement. */
-  dropped: number
-  sinceAck: number
-  lastNumbered: number
-  lastWritten: number
-  /** Shows the latch and the count; set by the host. */
-  changed: Effect.Effect<void>
+  /** A record is lost that never came here: records may be missing from now on. Says nothing to the log. */
+  readonly lose: (why: string) => Effect.Effect<void>
+  /**
+   * Somebody has looked, and says so. Only once the request for that is written, and with it all that came before; the record
+   * that it is done then settles the count of the lost. What went wrong after the request had its place nobody has looked at,
+   * so the latch stays set for that (BEH-BR-206).
+   */
+  readonly acknowledge: () => void
+  readonly trail: () => Trail
+  /** Runs `tell` each time that records may be missing. Nothing is added before the host runs, so it misses none if it is set by then. */
+  readonly onLoss: (tell: Effect.Effect<void>) => void
 }
-
-/** In the words of a snapshot and a report: are records missing that nobody has acknowledged? */
-export const trailOf = ({ degraded }: AuditWriter) => degraded === undefined ? "recording" : "degraded"
+/** Are records missing that nobody has acknowledged? `why`: the first thing that went wrong since. */
+type Latch = { readonly state: "recording" } | { readonly state: "degraded"; readonly why: string }
+export type Trail = Latch & {
+  /** For lack of room, ever. */
+  readonly dropped: number
+  readonly lastNumbered: number
+  readonly lastWritten: number
+}
 
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout`. */
 export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {
   const queue = yield* Queue.unbounded<Pending>(), unwritten = new Set<Pending>(), watching = yield* Scope.make()
-  let last: Deferred.Deferred<void> | undefined
+  let last: Deferred.Deferred<void> | undefined, latch: Latch = { state: "recording" }, sinceRequest: Latch = latch, told = Effect.void
+  let dropped = 0, droppedSinceAck = 0, lastNumbered = 0, lastWritten = 0
 
   const nameOf = ({ content: { operation, phase, target } }: Pending) => `the ${phase} record of ${operation}${target ? ` ${target.id}` : ""}`
   // A change whose request was not written is not made; a shutdown is.
   const matters = ({ content: { operation, phase } }: Pending) => phase !== "requested" || operation === "shutdown"
+  const doubt = (why: string) => {
+    const degraded: Latch = { state: "degraded", why }
+    if (latch.state === "recording") latch = degraded
+    if (sinceRequest.state === "recording") sinceRequest = degraded
+  }
+  const tell = Effect.suspend(() => Effect.forkDetach(told))
   const degrade = (why: string) => Effect.suspend(() => {
-    writer.degraded ??= why
-    return Effect.andThen(Effect.logError(`Bridger: records may be missing from the audit trail: ${why}`), Effect.forkDetach(writer.changed))
+    doubt(why)
+    return Effect.andThen(Effect.logError(`Bridger: records may be missing from the audit trail: ${why}`), tell)
   })
   const writer: AuditWriter = {
-    degraded: undefined, dropped: 0, sinceAck: 0, lastNumbered: 0, lastWritten: 0, changed: Effect.void,
+    trail: () => ({ ...latch, dropped, lastNumbered, lastWritten }),
+    lose: (why) => Effect.suspend(() => { doubt(why); return Effect.asVoid(tell) }),
+    acknowledge: () => { latch = sinceRequest },
+    onLoss: (work) => { told = work },
     add: (make, given) => Effect.gen(function* () {
       const recordId = given ?? (yield* options.nextId), timestamp = new Date(yield* Clock.currentTimeMillis).toISOString()
-      const raw = { schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...make() }, content = frozen(raw)
+      const draft = make(), acknowledges = draft.operation === "acknowledgeAuditDegraded"
+      const raw = { schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...draft, ...only("droppedSinceAck", acknowledges ? droppedSinceAck : undefined) }, content = frozen(raw)
       const pending: Pending = { content: JSON.stringify(content) === JSON.stringify(raw) ? content : Object.freeze({ ...content, sanitized: true as const }), written: Deferred.makeUnsafe() }
       if (unwritten.size > CAPACITY) {
-        writer.dropped++
-        writer.sinceAck++
+        dropped++
+        droppedSinceAck++
         yield* degrade(`${nameOf(pending)} was dropped, as ${CAPACITY} others wait for the sink`)
         return undefined
       }
+      // Told by this very record. One that found no room has told nobody.
+      if (acknowledges && draft.phase === "completed") droppedSinceAck = 0
+      if (acknowledges && draft.phase === "requested") sinceRequest = { state: "recording" }
       unwritten.add(pending)
       last = pending.written
       Queue.offerUnsafe(queue, pending)
@@ -65,7 +87,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
 
   const write = (pending: Pending) => Effect.gen(function* () {
     // Numbered here and only once: a number never belongs to two records, and none is skipped.
-    let record: AuditRecord = Object.freeze({ ...pending.content, auditSeq: ++writer.lastNumbered, auditDropped: writer.dropped }), stub = false
+    let record: AuditRecord = Object.freeze({ ...pending.content, auditSeq: ++lastNumbered, auditDropped: dropped }), stub = false
     for (let delay = 100, tries = 1; ; tries++) {
       const exit = yield* Effect.exit(Effect.timeoutOrElse(Effect.suspend(() => options.sink.record(record)), { duration: options.timeout, orElse: () => Effect.fail(new AuditWriteFailed({ message: `no answer in ${options.timeout} ms` })) }))
       if (Exit.isSuccess(exit)) break
@@ -80,7 +102,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
       yield* Effect.sleep(Math.min(delay, options.timeout))
       delay *= 2
     }
-    writer.lastWritten = record.auditSeq
+    lastWritten = record.auditSeq
     unwritten.delete(pending)
     Deferred.doneUnsafe(pending.written, Exit.void)
   })
@@ -91,7 +113,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     // Not awaited: a sink that cannot be interrupted would hold up the close.
     loop.interruptUnsafe()
     yield* Scope.close(watching, Exit.void)
-    if (unwritten.size > 0) writer.degraded ??= "records were lost as the host closed"
+    if (unwritten.size > 0) doubt("records were lost as the host closed")
     for (const pending of unwritten) yield* Effect.logError(`Bridger: ${nameOf(pending)} is lost: the host closed before the audit sink took it`)
   }))
   return writer

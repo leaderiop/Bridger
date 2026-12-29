@@ -1,14 +1,20 @@
-// What a host has to do to match a list of plugins, and in which order (references/core behaviour 18). Reads the registrations; changes nothing.
-import type { Duration } from "effect"
+// Making the plugins of a host match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
+import { Cause, Effect, Exit, Option, Semaphore, type Duration } from "effect"
+import type { OperationOptions } from "./Attribution.js"
 import { targetOf, type DesiredPlugin } from "./Desired.js"
-import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, type AuditUnavailable, type HostClosed, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
+import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
+import type { InstallOptions, RemoveOptions } from "./Handle.js"
+import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
+import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
-import { isLeaving } from "./Legality.js"
+import { isLeaving, type Asked } from "./Legality.js"
+import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { keyOf, scopeOf, type Realm } from "./Realm.js"
-import { configOf, isSameConfig, nameOf, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, type Registry } from "./Resolver.js"
+import { keyOf, type Realm } from "./Realm.js"
+import { configOf, isSameConfig, nameOf, pendingOf, type Override, type Registration } from "./Registration.js"
+import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
+import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
 export interface ReconcileOptions {
@@ -36,21 +42,21 @@ export interface ReconcileReport {
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
 }
 
-export type Action =
+type Action =
   | { readonly do: "install"; readonly def: Plugin.Any; readonly config: unknown; readonly disabled: boolean }
   | { readonly do: "replace"; readonly def: Plugin.Any; readonly config: unknown }
   /** Without a value the plugin gives up the one it has. */
   | { readonly do: "reconfigure"; readonly config: unknown }
   | { readonly do: "disable" | "enable" | "remove" }
 /** All that one plugin needs, in this order. */
-export interface Step {
+interface Step {
   readonly target: PluginId
   readonly realm: Realm
   readonly actions: ReadonlyArray<Action>
   /** What is there afterwards. */
   readonly leaves: "nothing" | { readonly def: Plugin.Any; readonly disabled: boolean }
 }
-export interface Diff {
+interface Diff {
   readonly steps: ReadonlyArray<Step>
   readonly unchanged: ReadonlyArray<PluginId>
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
@@ -60,11 +66,15 @@ export interface Diff {
 const isSame = (a: Plugin.Any, b: Plugin.Any) => a === b
   || (a.meta?.version !== undefined && a.meta.digest !== undefined && a.meta.version === b.meta?.version && a.meta.digest === b.meta.digest)
 
+/** What an entry gives the plugin for its own; without a value the source counts. */
+const overrideOf = (config: unknown): Override | undefined => config === undefined ? undefined : { raw: config }
 /** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
-const changeFor = ({ def, override, pending }: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
+const changeFor = (r: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
+  const { def, override } = r, pending = pendingOf(r)
   // One in flight refuses a `reconfigure`, and may wait for good: only another `replace` completes it or puts it right.
+  // So also while a stop of the host's own delays it, when `incoming` does not count it: that asks what is reserved, this what is still to come.
   if (!isSame(def, plugin) || pending?.request.operation === "replace") return { do: "replace", def: plugin, config }
-  const listed = config === undefined ? undefined : { raw: config }, coming = pending && configOf(pending.request)
+  const listed = overrideOf(config), coming = pending && configOf(pending.request)
   const isKept = isSameConfig(override, listed) && (!coming || isSameConfig(coming.override, listed))
   return isKept ? undefined : { do: "reconfigure", config }
 }
@@ -72,16 +82,11 @@ const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action
   const change = changeFor(r, entry), changes = change ? [change] : [], isOff = r.status.state === "disabled"
   // Off first and on last, so that nothing is built that would stop again at once.
   if (entry.disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
-  return isOff || r.pending?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
+  return isOff || pendingOf(r)?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
 }
 
-type Defined = Pick<Registration, "def" | "realm">
 /** By what the definitions declare: the ones that provide what `x` requires, as it means it in its realm. */
-const providersAmong = <X extends Defined>(all: ReadonlyArray<X>) => {
-  const slot = (realm: Realm, serviceId: string) => keyOf({ id: serviceId, realm: scopeOf(realm, serviceId) }), bySlot = new Map<string, Array<X>>()
-  for (const x of all) for (const { key } of x.def.provides) bySlot.set(slot(x.realm, key), [...bySlot.get(slot(x.realm, key)) ?? [], x])
-  return (x: Defined): ReadonlyArray<X> => x.def.requires.flatMap(({ key }) => bySlot.get(slot(x.realm, key)) ?? [])
-}
+const providersAmong = <X extends Defined>(all: ReadonlyArray<X>) => (x: Defined): ReadonlyArray<X> => all.filter((provider) => isRequiredBy(provider, x))
 /** All that `next` leads to from there, however far. */
 const reachable = <X>(from: X, next: (x: X) => ReadonlyArray<X>): ReadonlySet<X> => {
   const found = new Set(next(from))
@@ -130,7 +135,7 @@ type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
 const inCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 /** A function of the list and the registrations alone, so that the same two always give the same steps. */
-export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: string, prune: boolean): Diff => {
+const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: string, prune: boolean): Diff => {
   const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = []
   for (const entry of desired) listed.set(keyOf(targetOf(entry)), (listed.get(keyOf(targetOf(entry))) ?? 0) + 1)
   const refusalOf = ({ plugin }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
@@ -165,4 +170,66 @@ export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, 
     return !reason
   })
   return { steps, unchanged, rejected }
+}
+
+/** What it needs of the host. Each operation has its own approval and records, by `ask`. */
+export interface Hosting {
+  /** Asked for at each call: the host makes it after this. */
+  readonly registry: () => Registry
+  readonly between: Revisions["between"]
+  readonly byList: Oversight["byList"]
+  /** Installs it as one of the plugins of `scope`. */
+  readonly install: (ask: Ask, target: PluginId, def: Plugin.Any, options: InstallOptions, scope: string) => Effect.Effect<unknown, OperationError>
+  /** `find` is asked again until the operation is decided. */
+  readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions) => Effect.Effect<unknown, OperationError>
+}
+const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfigured", enable: "enabled", disable: "disabled", remove: "removed" } as const satisfies Record<Action["do"], keyof ReconcileReport>
+
+/** `Host.reconcile`, but for the place of a build that calls it. */
+export const makeReconcile = ({ between, byList, install, operate, registry }: Hosting) => {
+  /** One list at a time: two would each act on what the other is changing. */
+  const turn = Semaphore.makeUnsafe(1)
+  /** The operation that a caller would use for it. */
+  const perform = (ask: Ask, target: PluginId, action: Action, scope: string, pruning: RemoveOptions): Effect.Effect<unknown, OperationError> => {
+    // By now somebody else may have installed another one under that name, which is not the list's to change.
+    const own = () => { const r = find(registry(), target); return r?.scope === scope ? r : undefined }
+    switch (action.do) {
+      case "install": return install(ask, target, action.def, { config: action.config, disabled: action.disabled }, scope)
+      case "replace": return operate(ask, { operation: "replace", def: action.def, config: { override: overrideOf(action.config) } }, own, target)
+      case "reconfigure": return operate(ask, { operation: "reconfigure", config: { override: overrideOf(action.config) } }, own, target)
+      case "disable": case "enable": return operate(ask, { operation: action.do }, own, target)
+      case "remove": return operate(ask, { operation: "remove" }, own, target, pruning)
+    }
+  }
+  const carryOut = ({ ask, mayGoOn }: ListCall, { rejected, steps, unchanged }: Diff, scope: string, pruning: RemoveOptions) => Effect.gen(function* () {
+    const report: { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [...unchanged], rejected: [...rejected] }
+    for (const { actions, target } of steps) for (const action of actions) {
+      yield* mayGoOn
+      const exit = yield* Effect.exit(perform(ask, target, action, scope, pruning))
+      if (Exit.isSuccess(exit)) { report[LISTS[action.do]].push(target); continue }
+      const error = Exit.findErrorOption(exit)
+      if (Option.isNone(error)) return yield* Effect.failCause(Cause.fromReasons<never>(exit.cause.reasons.filter((x) => !Cause.isFailReason(x))))
+      const { value: reason } = error
+      switch (reason._tag) {
+        // They concern the whole list.
+        case "HostClosed": case "AuditUnavailable": case "Unattributed": case "ReasonRequired": return yield* reason
+        // Only a `replace` with something to fall back to, which a list never asks for.
+        case "ReplaceRolledBack": return yield* Effect.die(reason)
+        default: report.rejected.push({ ...target, reason: reason._tag === "ReplaceError" ? reason.cause : reason })
+      }
+      break
+    }
+    yield* mayGoOn
+    return report
+  })
+  return (given: ReadonlyArray<DesiredPlugin>, { prune = true, pruneDrain, pruneForce, scope = "default", ...options }: ReconcileOptions & OperationOptions = {}): Effect.Effect<ReconcileReport, ReconcileError> => {
+    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), pruning: RemoveOptions = { ...only("drain", pruneDrain), ...only("force", pruneForce) }
+    const now = () => diff(registry(), desired, scope, prune), operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
+    return byList<ReconcileReport, ReconcileError>(options, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
+      if (isClosing(registry())) return yield* new HostClosed()
+      const found = yield* between(() => Effect.sync(now))
+      yield* list.reasonFor(operations(found))
+      return done(yield* carryOut(list, found, scope, pruning))
+    }), () => Semaphore.release(turn, 1))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself
+  }
 }

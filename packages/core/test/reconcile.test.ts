@@ -264,6 +264,27 @@ it.effect("BEH-BR-154: a replace in flight by the listed definition counts too, 
   expect(log).toEqual(["a 1 1", "a 1 1"])
 }))
 
+it.effect("BEH-BR-154: a replace that took up a stop of the host's own is answered with another too, which then takes its place", () => Effect.gen(function* () {
+  const { host } = yield* closable(), until = yield* Deferred.make<void>(), log: Array<string> = []
+  const of = (version: string) => { const plugin = versioned("b", version, log); return { ...plugin, requires: [A], provides: [B], build: Layer.merge(plugin.build, Layer.succeed(B, "b")) } }
+  const first = of("1"), second = of("2")
+  yield* host.reconcile([listing(a), listing(first)])
+  yield* host.awaitIdle()
+  yield* holding(host, B, until)
+  yield* settle
+  // The provider's stop runs out of time, so that of `b` is parked, and nobody asked for it.
+  const removing = yield* fork(host.remove("a", { drain: "1 second" }))
+  yield* pass("1 second")
+  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout" })
+  const replacing = yield* fork(host.replace(second))
+  const listed = yield* fork(host.reconcile([listing(second, { config: { port: 1 } })], { prune: false }))
+  yield* Deferred.succeed(until, undefined)
+  yield* settle
+  expect(failureOf(yield* Fiber.join(replacing))).toMatchObject({ _tag: "Superseded" })
+  expect(shown(yield* yield* Fiber.join(listed))).toEqual({ replaced: ["b"] })
+  expect(shown(yield* host.reconcile([listing(second, { config: { port: 1 } })], { prune: false }))).toEqual({ unchanged: ["b"] })
+}))
+
 for (const port of [1, 2]) it.effect(`BEH-BR-154: the same list again completes a replace by the same definition that waits for good, to port ${port}`, () => Effect.gen(function* () {
   const { host } = yield* closable(), until = yield* Deferred.make<void>(), log: Array<string> = []
   const plugin = versioned("a", "1", log), a = { ...plugin, provides: [A], build: Layer.merge(plugin.build, Layer.succeed(A, "a")) }, list = [listing(a, { config: { port } })]

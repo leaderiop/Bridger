@@ -1044,3 +1044,10 @@ it.effect("BEH-BR-128: a member that is refused fails the group, and leaves no o
   expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite"), failure: { phase: "build" } })
   expect(states(yield* host.awaitIdle())).toEqual({ suite: "failed" })
 }))
+
+it.effect.each(["remove", "disable", "restart"] as const)("BEH-BR-125: to code of a run that has ended by %s, a mount says that the activation is over", (operation) => Effect.gen(function* () {
+  const { host, runtime } = yield* running()
+  yield* host[operation]("app")
+  yield* settle
+  expect(yield* Effect.flip(Effect.scoped(runtime.install(service("kid", B, []))))).toMatchObject({ _tag: "Conflict", ...id("app"), pending: "activation-over" })
+}))

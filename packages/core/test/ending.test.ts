@@ -3,10 +3,10 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Struct, SubscriptionRef } from "effect"
 import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
 import { leakedWith, remainsOf, verdictOnConfig } from "../src/Lifecycle.js"
-import { become, driveOf, runOf, verdictOnClose, type AtClose, type Request } from "../src/Registration.js"
+import { become, driveOf, runOf, verdictOnClose, type AtClose, type Flight, type Request } from "../src/Registration.js"
 import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
-import { drive, flight, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
+import { ask, drive, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
 
 const FATES = ["stays", "host-closes", "removed", "parent-ends"] as const satisfies ReadonlyArray<Fate["kind"]>
 /** The child `kid`, in a state and with a fate; `going` is what it goes under, should it have to. */
@@ -53,7 +53,7 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
     ] as const) {
       const { kid, verdict } = building(fate)
       expect(verdict()).toMatchObject({ kind: "discarded", unwanted: alone })
-      kid.pending = flight(kid, { operation: "disable" }, drive())
+      ask(kid, { operation: "disable" })
       expect(verdict()).toMatchObject({ kind: "discarded", unwanted: whenAsked ?? alone })
     }
   })
@@ -94,7 +94,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
   /** The same with an operation that waits for it. */
   const asked = (standing: Standing, fate: Fate["kind"], request: Request) => {
     const g = given(standing, fate)
-    return { ...g, pending: g.kid.pending = flight(g.kid, request, drive()) }
+    return { ...g, pending: ask(g.kid, request) }
   }
   const [disable, remove, restart] = [{ operation: "disable" }, { operation: "remove" }, { operation: "restart" }] as const
 
@@ -113,9 +113,8 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
     }
   })
   it("a stop of the operation's own carries that out, unless it leaked", () => {
-    const { kid, pending, registry } = asked("clearing", "stays", restart)
     for (const standing of ["clearing", "closing"] as const) {
-      become(unlocked, kid, PUT[standing](given("active", "stays").kid))
+      const { kid, pending, registry } = asked(standing, "stays", restart)
       if (kid.status.state === "stopping") become(unlocked, kid, { ...kid.status, system: false })
       for (const remains of [clean, broke]) expect(verdictOnEnd(registry, kid, remains).next).toEqual({ kind: "carries out", flight: pending, verdict: { kind: "starts" } })
       expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "fails the operation", left, flight: pending })
@@ -131,15 +130,15 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
   })
   it("goes when it has to, on record under the stop that is that of the removal", () => {
     for (const fate of ["removed", "parent-ends"] as const) {
-      const { going, kid, registry } = given("closing", fate), then = (onRecord: boolean) => ({ kind: "goes", onRecord, drive: going, flight: kid.pending })
+      const { going, kid, registry } = given("closing", fate), then = (onRecord: boolean, own?: Flight) => ({ kind: "goes", onRecord, drive: going, flight: own })
       // `PUT` stops it under a drive of its own, with an origin that all share.
       expect(verdictOnEnd(registry, kid, clean).next).toEqual(then(true))
       stop(kid, { ...drive(), origin: { ...origin } })
       expect(verdictOnEnd(registry, kid, clean).next).toEqual(then(false))
       for (const request of [remove, disable]) {
-        kid.pending = flight(kid, request, drive())
-        expect(verdictOnEnd(registry, kid, clean).next).toEqual(then(request === remove))
-        expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "leaks, then goes", left, flight: kid.pending })
+        const own = ask(kid, request, { ...drive(), origin: { ...origin } })
+        expect(verdictOnEnd(registry, kid, clean).next).toEqual(then(request === remove, own))
+        expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "leaks, then goes", left, flight: own })
       }
       // No stop, so no record of one.
       become(unlocked, kid, PUT.clearing(given("active", "stays").kid))
@@ -160,7 +159,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       expect(verdictOnEnd(registry, kid, clean).record).toBeUndefined()
       expect(verdictOnEnd(registry, kid, left).record).toEqual(on(left))
       expect(verdictOnEnd(registry, kid, broke).record).toEqual(fate === "stays" ? on(broke) : undefined)
-      kid.pending = flight(kid, restart, drive())
+      ask(kid, restart)
       expect(verdictOnEnd(registry, kid, left).record).toEqual(on(left))
       expect(verdictOnEnd(registry, kid, broke).record).toBeUndefined()
     }

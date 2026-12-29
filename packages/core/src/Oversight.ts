@@ -10,7 +10,7 @@ import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
-import type { Outcome, Own } from "./Registration.js"
+import { isConfiguredAs, type Configured, type Outcome, type Own, type Registration } from "./Registration.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
@@ -21,16 +21,31 @@ export interface Found {
   readonly configChange?: ConfigChange | undefined
   /** As it was decoded then. */
   readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
+  /** What the plugin had when `configChange` was worked out; absent when the call does not touch it. */
+  readonly against?: Configured
   /** With what a record says of it; that of the operation counts when nobody records or approves it. */
   readonly config?: Own
+}
+/** What the gate was told of, so that its approval holds for nothing else (BEH-BR-218). */
+export interface Approval {
+  /** Of a call that brings its own definition, that one; else the one that was installed, if there was one. */
+  readonly def: { readonly from: "call" } | { readonly from: "plugin"; readonly installed: Plugin.Any | undefined }
+  /** Absent when the call does not touch the configuration. */
+  readonly against: Configured | undefined
+}
+/** Why the approval of a call does not cover the plugin as it is now; nothing when it does, or when no gate was asked. */
+export const outdated = ({ approved }: Call, r: Registration): "definition-changed" | "config-changed" | undefined => {
+  if (!approved) return undefined
+  if (approved.def.from === "plugin" && approved.def.installed !== r.def) return "definition-changed"
+  return approved.against && !isConfiguredAs(r, approved.against) ? "config-changed" : undefined
 }
 /** One call that changes something, as the change sees it. */
 export interface Call extends Found {
   readonly origin: Origin
   /** When its change is recorded or approved. */
   readonly who?: Who
-  /** Absent when no gate was asked, or when the call brings its own definition. `def` is the one the gate was told of, if one was installed: the approval holds for no other. */
-  readonly approved?: { readonly def: Plugin.Any | undefined } | undefined
+  /** Absent when no gate was asked. */
+  readonly approved?: Approval | undefined
   /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
   readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
@@ -133,12 +148,15 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
   const owing = new Map<Deferred.Deferred<void>, Overseeing>()
   const settledUp = (but?: Deferred.Deferred<void>) => Effect.suspend(() => Effect.timeoutOption(Effect.forEach([...owing.keys()].filter((over) => over !== but), Deferred.await, { discard: true }), controls.auditTimeout))
   /** Nothing is missing from the trail. */
-  const intact = (operation: Mutation) => Effect.suspend(() => audit?.degraded === undefined ? Effect.void : Effect.fail(new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${audit.degraded}` })))
+  const intact = (operation: Mutation) => Effect.suspend(() => {
+    const trail = audit?.trail()
+    return trail?.state === "degraded" ? Effect.fail(new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${trail.why}` })) : Effect.void
+  })
   /** What it brings, in the words of the request for the gate and of the first record. */
   const presenting = ({ def, installed, operation, target }: Overseeing, { configChange }: Found) => ({ ...only("configChange", configChange), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
   type Presented = ReturnType<typeof presenting>
-  const asRequested = ({ acknowledges, common, installed }: Overseeing, presented: Presented) =>
-    ({ ...common, ...presented, ...only("before", installed()?.shown), ...only("droppedSinceAck", acknowledges ? audit?.sinceAck : undefined) })
+  const asRequested = ({ common, installed }: Overseeing, presented: Presented) =>
+    ({ ...common, ...presented, ...only("before", installed()?.shown) })
   /** It has a record of its own, which the `reconcile` that it is part of counts. */
   const counted = ({ role }: Overseeing) => { if (role.as === "entry") role.tally.children++ }
   /** Asks the gate, if there is one. A refusal is on record before the caller hears of it. */
@@ -159,7 +177,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     if (!inTime && !closes) return yield* new AuditUnavailable({ operation, message: requested ? "the audit sink did not take the record of the request in time" : "too many records wait for the audit sink" })
   })
   /** The one record of how a call ended. */
-  const recordOutcome = (audit: AuditWriter, { acknowledges, common, installed, role }: Overseeing, { configChange, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
+  const recordOutcome = (audit: AuditWriter, { common, installed, role }: Overseeing, { configChange, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
     const error = Exit.isFailure(exit) ? errorOf(exit.cause) : undefined, children = role.as === "list" ? role.tally.children : undefined
     const ending = (): Pick<RecordDraft, "phase" | "noop" | "causationId"> & { readonly correlationId?: string } => {
       switch (how?.as) {
@@ -169,13 +187,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
         case "noop": case undefined: return error ? { phase: "failed" } : { phase: "completed", ...only("noop", how || children === 0 ? true : undefined) }
       }
     }
-    let told = 0
-    const added = yield* audit.add(() => {
-      told = audit.sinceAck
-      return { ...common, ...ending(), ...only("after", installed()?.shown), ...only("configChange", configChange), ...only("error", error), ...only("resumes", resumes), ...only("children", children), ...only("droppedSinceAck", acknowledges ? told : undefined) }
-    })
-    // Those that were lost since, this very record among them, are still to be told of.
-    if (acknowledges && !error && added) audit.sinceAck -= told
+    yield* audit.add(() => ({ ...common, ...ending(), ...only("after", installed()?.shown), ...only("configChange", configChange), ...only("error", error), ...only("resumes", resumes), ...only("children", children) }))
   })
   /**
    * No change before it is approved and its request is written, and one record of how it ended, whatever becomes of the caller
@@ -185,8 +197,8 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     const o = overseeing(operation, who, subject, yield* correlation, role), { check = Effect.void } = subject
     if (!o.closes && !o.acknowledges && role.as !== "undo") yield* intact(operation)
     const answered = (found: Found, over: Deferred.Deferred<void>, waits: Call["waits"]) => Effect.gen(function* () {
-      // The gate is told of the definition installed now, so an approval holds for that one.
-      const approved = gate && !o.def ? { def: o.installed()?.def } : undefined, presented = presenting(o, found)
+      // As the gate is told of it: the definition that is installed now, the configuration as it was at the check.
+      const approved: Approval | undefined = gate && { def: o.def ? { from: "call" } : { from: "plugin", installed: o.installed()?.def }, against: found.against }, presented = presenting(o, found)
       yield* approval(o, presented, waits)
       const requested = audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "requested" })))
       if (requested) counted(o)
@@ -239,7 +251,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
       yield* Effect.timeoutOption(Effect.forEach(lists(), ([over]) => Deferred.await(over), { discard: true }), limit)
       for (const [over, { mine }] of lists()) {
         owing.delete(over)
-        audit.degraded ??= "the host closed before a reconcile had ended"
+        yield* audit.lose("the host closed before a reconcile had ended")
         yield* Effect.logError(`Bridger: the outcome of the reconcile ${mine} is lost: it had not ended when the host closed`)
       }
     }),

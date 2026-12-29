@@ -1,6 +1,6 @@
 // What becomes of an operation on an installed plugin (references/core behaviour 08): by the operation in flight on it (BEH-BR-072), else by what it does (BEH-BR-071, 073, 074). Reads the registry; the host carries out what this says.
 import type { Conflict } from "./Errors.js"
-import { configOf, isParked, isQueued, isSameConfig, joinedBy, type Active, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
+import { configOf, isParked, isQueued, isSameConfig, joinedBy, pendingOf, type Active, type Building, type Clearing, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { isBereft, isParkedForGood, leavingProvider, returnsWith, type Registry } from "./Resolver.js"
 import type { Operation } from "./Snapshot.js"
 
@@ -36,7 +36,7 @@ export type Verdict =
   | { readonly kind: "waits"; readonly status: Stopping | Extract<Status, { readonly phase: "cleaning" }> }
   | { readonly kind: "stops"; readonly request: Request; readonly status: Active }
   /** The build is left to end, and is then discarded. */
-  | { readonly kind: "awaits build"; readonly request: Request }
+  | { readonly kind: "awaits build"; readonly request: Request; readonly status: Building | Clearing }
   /** `request` is what the operation in flight then has to do. */
   | { readonly kind: "joins"; readonly request: Request; readonly flight: Flight }
   | { readonly kind: "overtakes"; readonly request: Request; readonly flight: Flight }
@@ -96,14 +96,14 @@ const verdictInFlight = (status: Status, flight: Flight, asked: Asked): Verdict 
 }
 
 export const verdictOn = (registry: Registry, r: Registration, asked: Asked): Verdict => {
-  const { pending, status } = r
+  const { status } = r, pending = pendingOf(r)
   if (asked.operation !== "remove" && isParkedForGood(registry, r)) return { kind: "going" }
   if (pending) return verdictInFlight(status, pending, asked)
   switch (status.state) {
     case "waiting": return by(UNBUILT, asked)
     case "disabled": return by(DISABLED, asked)
     // To what stops nothing, a build or a run is as good as a start to come.
-    case "starting": return isStop(asked) && !isQueued(status) ? { kind: "awaits build", request: asked } : by(UNBUILT, asked)
+    case "starting": return isStop(asked) && !isQueued(status) ? { kind: "awaits build", request: asked, status } : by(UNBUILT, asked)
     case "active": return isStop(asked) ? { kind: "stops", request: asked, status } : by(UNBUILT, asked)
     case "stopping":
       if (!isParked(status)) return { kind: "waits", status }
@@ -128,7 +128,7 @@ export const verdictAfter = (request: Request, status: Status): AtRest => {
 
 /** Whether `abort` can take a parked stop back, and which others come back with it (BEH-BR-074). */
 export const verdictOnAbort = (registry: Registry, r: Registration): Refused | { readonly kind: "returns"; readonly back: ReadonlyMap<Registration, Stopping> } => {
-  const { pending, status } = r
+  const { status } = r, pending = pendingOf(r)
   if (isParkedForGood(registry, r)) return refused("remove")
   if (pending && !isParked(status)) return refused(pending.request.operation)
   if (status.state !== "stopping") return refused("not-parked")

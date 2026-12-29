@@ -6,7 +6,7 @@ import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
 import { DEFAULT, keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { present } from "./internal/present.js"
-import { driveOf, incoming, isOver, isParked, nameOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { driveOf, incoming, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `origin` is the shutdown's. */
@@ -50,8 +50,10 @@ export const availableIn = (registry: Registry, realm: Realm): ReadonlyArray<str
   ...[...registry.base.mapUnsafe.keys()].filter((id) => isBase(registry, realm, id)),
   ...Array.from(registry.plugins.values()).flatMap((r) => r.status.state === "active" ? r.def.provides.map(({ key }) => key).filter((id) => sharesSlot(r.realm, realm, id)) : [])
 ].sort()
+/** A plugin by what its definition declares, installed or not. */
+export type Defined = Pick<Registration, "def" | "realm">
 /** Whether `consumer` requires a service that means `provider` to it, once that is active. */
-export const isRequiredBy = (provider: Registration, consumer: Registration): boolean =>
+export const isRequiredBy = (provider: Defined, consumer: Defined): boolean =>
   consumer.def.requires.some(({ key }) => sharesSlot(provider.realm, consumer.realm, key) && provider.def.provides.some((k) => k.key === key))
 
 /**
@@ -192,8 +194,8 @@ export const returnsWith = (registry: Registry, r: Registration, status: Stoppin
   const isBack = (x: Registration) => x.status.state === "active" || back.has(x)
   // Grows as it goes: one that also uses another provider which stops is asked again when that one is back.
   for (const x of back.keys()) for (const { d, running } of dependentsOf(registry, x)) {
-    const { parent, pending, status } = d
-    if (!isParked(status) || pending || parent?.bond.state === "leaving") continue
+    const { parent, status } = d
+    if (!isParked(status) || pendingOf(d) || parent?.bond.state === "leaving") continue
     const needs = [...Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration]), ...(parent ? [parent.registration] : [])]
     if (needs.every(isBack)) back.set(d, status)
   }

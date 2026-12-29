@@ -3,10 +3,10 @@ import { expect, it } from "@effect/vitest"
 import { HashSet } from "effect"
 import { snapshotOf } from "../src/Observation.js"
 import { realmOf } from "../src/Realm.js"
-import { become, type Registration } from "../src/Registration.js"
+import { become, pendingOf, type Registration } from "../src/Registration.js"
 import { availableIn, dependentsOf, fateOf, isBereft, isRequiredBy, leavingProvider, missing, returnsWith, waitsFor } from "../src/Resolver.js"
 import { A, B, C, D, id, the } from "./support.js"
-import { drive, everywhere, flight, origin, stop, unlocked, world } from "./world.js"
+import { ask, drive, everywhere, flight, origin, stop, unlocked, world } from "./world.js"
 
 const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
 const diamond = () => {
@@ -38,7 +38,7 @@ it("BEH-BR-027: a stop says what it is for and what follows, whoever drives it n
   const { a, b, registry } = diamond(), own = drive()
   stop(a, own)
   for (const [operation, next] of [["remove", "gone"], ["disable", "disabled"], ["restart", "starting"]] as const) {
-    a.pending = flight(a, { operation }, own)
+    ask(a, { operation }, own)
     expect(snapshotOf(registry, a, 3)).toMatchObject({ reason: operation, next })
   }
   stop(b, own, { system: true })
@@ -79,4 +79,24 @@ it("a realm sees a service only while the provider that it means is active", () 
   become(unlocked, user, { state: "waiting" })
   user.discardedFailures = 3
   expect(snapshotOf(registry, user, 3)).toMatchObject({ state: "waiting", missingServiceIds: ["test/A"], flapping: { discardedFailures: 3 } })
+})
+
+it("BEH-BR-072, 079: the operation in flight is the one the plugin stops under, or that waits for its build, and goes with that", () => {
+  const { a, b } = diamond(), own = flight(a, { operation: "restart" }, drive()), other = drive(), { status: active } = a
+  expect(pendingOf(a)).toBeUndefined()
+  for (const phase of ["draining", "parked", "closing"] as const) {
+    stop(a, own, { phase })
+    expect(pendingOf(a)).toBe(own)
+    // The dependent stops under it too, but nobody has asked anything of that.
+    stop(b, own, { phase, system: true })
+    expect(pendingOf(b)).toBeUndefined()
+    // Another drive takes the stop over.
+    stop(a, other, { phase })
+    expect(pendingOf(a)).toBeUndefined()
+  }
+  // A build that was discarded for it closes under a drive of the host.
+  stop(a, other, { phase: "closing", awaitedBy: own })
+  expect(pendingOf(a)).toBe(own)
+  become(unlocked, a, active)
+  expect(pendingOf(a)).toBeUndefined()
 })
