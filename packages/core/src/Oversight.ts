@@ -148,12 +148,15 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
   const owing = new Map<Deferred.Deferred<void>, Overseeing>()
   const settledUp = (but?: Deferred.Deferred<void>) => Effect.suspend(() => Effect.timeoutOption(Effect.forEach([...owing.keys()].filter((over) => over !== but), Deferred.await, { discard: true }), controls.auditTimeout))
   /** Nothing is missing from the trail. */
-  const intact = (operation: Mutation) => Effect.suspend(() => audit?.degraded === undefined ? Effect.void : Effect.fail(new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${audit.degraded}` })))
+  const intact = (operation: Mutation) => Effect.suspend(() => {
+    const trail = audit?.trail()
+    return trail?.state === "degraded" ? Effect.fail(new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${trail.why}` })) : Effect.void
+  })
   /** What it brings, in the words of the request for the gate and of the first record. */
   const presenting = ({ def, installed, operation, target }: Overseeing, { configChange }: Found) => ({ ...only("configChange", configChange), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
   type Presented = ReturnType<typeof presenting>
-  const asRequested = ({ acknowledges, common, installed }: Overseeing, presented: Presented) =>
-    ({ ...common, ...presented, ...only("before", installed()?.shown), ...only("droppedSinceAck", acknowledges ? audit?.sinceAck : undefined) })
+  const asRequested = ({ common, installed }: Overseeing, presented: Presented) =>
+    ({ ...common, ...presented, ...only("before", installed()?.shown) })
   /** It has a record of its own, which the `reconcile` that it is part of counts. */
   const counted = ({ role }: Overseeing) => { if (role.as === "entry") role.tally.children++ }
   /** Asks the gate, if there is one. A refusal is on record before the caller hears of it. */
@@ -174,7 +177,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     if (!inTime && !closes) return yield* new AuditUnavailable({ operation, message: requested ? "the audit sink did not take the record of the request in time" : "too many records wait for the audit sink" })
   })
   /** The one record of how a call ended. */
-  const recordOutcome = (audit: AuditWriter, { acknowledges, common, installed, role }: Overseeing, { configChange, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
+  const recordOutcome = (audit: AuditWriter, { common, installed, role }: Overseeing, { configChange, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
     const error = Exit.isFailure(exit) ? errorOf(exit.cause) : undefined, children = role.as === "list" ? role.tally.children : undefined
     const ending = (): Pick<RecordDraft, "phase" | "noop" | "causationId"> & { readonly correlationId?: string } => {
       switch (how?.as) {
@@ -184,13 +187,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
         case "noop": case undefined: return error ? { phase: "failed" } : { phase: "completed", ...only("noop", how || children === 0 ? true : undefined) }
       }
     }
-    let told = 0
-    const added = yield* audit.add(() => {
-      told = audit.sinceAck
-      return { ...common, ...ending(), ...only("after", installed()?.shown), ...only("configChange", configChange), ...only("error", error), ...only("resumes", resumes), ...only("children", children), ...only("droppedSinceAck", acknowledges ? told : undefined) }
-    })
-    // Those that were lost since, this very record among them, are still to be told of.
-    if (acknowledges && !error && added) audit.sinceAck -= told
+    yield* audit.add(() => ({ ...common, ...ending(), ...only("after", installed()?.shown), ...only("configChange", configChange), ...only("error", error), ...only("resumes", resumes), ...only("children", children) }))
   })
   /**
    * No change before it is approved and its request is written, and one record of how it ended, whatever becomes of the caller
@@ -254,7 +251,7 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
       yield* Effect.timeoutOption(Effect.forEach(lists(), ([over]) => Deferred.await(over), { discard: true }), limit)
       for (const [over, { mine }] of lists()) {
         owing.delete(over)
-        audit.degraded ??= "the host closed before a reconcile had ended"
+        yield* audit.lose("the host closed before a reconcile had ended")
         yield* Effect.logError(`Bridger: the outcome of the reconcile ${mine} is lost: it had not ended when the host closed`)
       }
     }),

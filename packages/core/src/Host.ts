@@ -12,7 +12,7 @@ import { copied } from "./internal/copied.js"
 import { limitOf } from "./internal/duration.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { AuditRecord, ConfigChange, SystemTransition } from "./Audit.js"
-import { trailOf, type AuditWriter, type RecordDraft } from "./AuditWriter.js"
+import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
 import { failingAs } from "./internal/operationErrors.js"
 import { present } from "./internal/present.js"
@@ -312,9 +312,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Tells of what the audit trail lacks, if the snapshot does not show it yet. */
   const showAudit = (w: Writer) => {
     if (!audit) return
-    const state = trailOf(audit)
-    if (state !== shownAudit.state) w.event(audit.degraded === undefined ? { type: "audit-acknowledged" } : { type: "audit-degraded", message: audit.degraded })
-    shownAudit = { state, dropped: audit.dropped }
+    const trail = audit.trail(), { dropped, state } = trail
+    if (state !== shownAudit.state) w.event(trail.state === "recording" ? { type: "audit-acknowledged" } : { type: "audit-degraded", message: trail.why })
+    shownAudit = { state, dropped }
   }
   /** What every change brings about at once: builds that can begin, and the end of a host in which nothing runs any more. */
   const complete = (w: Writer) => Effect.andThen(startReady(w), Effect.sync(() => {
@@ -1177,6 +1177,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // One that was given up may have ended without a word: this tells of it, and that the host has closed.
     if (registry.life.state !== "closed") yield* revisions.commit(nothing)
     yield* oversight.endLists(Duration.subtract(Duration.fromInputUnsafe(timeout), yield* passed))
+    const trail = audit?.trail()
     const report: CloseReport = {
       stopped,
       failed: [
@@ -1184,7 +1185,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         // Only a leak outlives the close.
         ...Array.from(plugins.values()).flatMap((r) => r.status.state === "failed" ? [{ ...nameOf(r), cause: "cleanup" as const, message: r.status.failure.message }] : [])
       ],
-      forced: Array.from(forced, nameOf), durationMs: wholeMillis(yield* passed), audit: audit ? { state: trailOf(audit), lastWritten: audit.lastWritten } : { state: "unwired" }
+      forced: Array.from(forced, nameOf), durationMs: wholeMillis(yield* passed), audit: trail ? { state: trail.state, lastWritten: trail.lastWritten } : { state: "unwired" }
     }
     return report
   })
@@ -1355,10 +1356,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     acknowledgeAuditDegraded: (options) => oversight.byCaller(options)("acknowledgeAuditDegraded", {}, () => revisions.locked(({ commit }): Effect.Effect<Outcome<void, HostClosed>, HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       // Its request is written, and so is every record before it.
-      if (audit?.degraded !== undefined) return commit(() => Effect.sync(() => { audit.degraded = undefined; return DONE }))
+      if (audit?.trail().state === "degraded") return commit(() => Effect.sync(() => { audit.acknowledge(); return DONE }))
       return Effect.succeed(NOOP)
     })),
-    controls: Effect.sync(() => ({ ...options.controls, ...(audit && { auditPosition: { lastWritten: audit.lastWritten, lastNumbered: audit.lastNumbered } }) })),
+    controls: Effect.sync(() => {
+      const trail = audit?.trail()
+      return { ...options.controls, ...(trail && { auditPosition: { lastWritten: trail.lastWritten, lastNumbered: trail.lastNumbered } }) }
+    }),
     awaitIdle: ({ timeout } = {}) => Effect.gen(function* () {
       const [waiting] = [...Option.toArray(yield* CurrentTransition), ...(yield* HeldPlugins)]
       if (waiting) return yield* new WouldDeadlock(waiting)
@@ -1386,6 +1390,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.andThen(begun, Effect.andThen(Effect.suspend(() => Deferred.await(present(end, "the close").over)), oversight.settledUp))
   }))
   // The snapshot after the last would have to be another.
-  if (audit) audit.changed = onItsOwn(revisions.locked(({ commit }) => registry.life.state === "closed" || Equal.equals(shownAudit, { state: trailOf(audit), dropped: audit.dropped }) ? Effect.void : commit(nothing)))
+  if (audit) audit.onLoss(onItsOwn(revisions.locked(({ commit }) => {
+    const { dropped, state } = audit.trail()
+    return registry.life.state === "closed" || Equal.equals(shownAudit, { state, dropped }) ? Effect.void : commit(nothing)
+  })))
   return host
 })

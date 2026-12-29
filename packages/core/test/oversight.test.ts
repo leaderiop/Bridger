@@ -140,10 +140,10 @@ it.effect("BEH-BR-108: a reconcile that outlives the close loses its outcome, an
   yield* close
   const ending = yield* fork(oversight.endLists(Duration.seconds(5)))
   yield* pass("4 seconds")
-  expect(audit.degraded).toBeUndefined()
+  expect(audit.trail().state).toBe("recording")
   yield* pass("1 second")
   yield* Fiber.join(ending)
-  expect(audit.degraded).toBe("the host closed before a reconcile had ended")
+  expect(audit.trail()).toMatchObject({ state: "degraded", why: "the host closed before a reconcile had ended" })
   yield* oversight.settledUp
   yield* Deferred.succeed(gate, undefined)
   expect(failureOf(yield* Fiber.join(listing))).toMatchObject({ _tag: "HostClosed" })
