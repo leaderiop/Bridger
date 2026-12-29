@@ -95,6 +95,8 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect<Effect.Error<ReturnType<typeof host.acknowledgeAuditDegraded>>>().type.toBe<Refusal | HostClosed>()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith({})
+  expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith({ context: { actor: { id: "u-1", kind: "user" as const } } })
+  expect(host.acknowledgeAuditDegraded).type.toBeCallableWith({ context: { actor: { id: "u-1", kind: "user" as const }, reason: "looked" } })
 })
 
 test("an interception is made for its key: it takes and gives that service, and no literal passes for one", () => {

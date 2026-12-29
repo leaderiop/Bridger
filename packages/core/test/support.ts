@@ -25,6 +25,8 @@ export const fork = <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.tap(Effe
 export const ann: Actor = { id: "u-1", kind: "user", display: "Ann" }
 /** The context of a request by `ann`. */
 export const by = (correlationId: string, reason?: string): OperationOptions & { readonly context: object } => ({ context: { actor: ann, correlationId, ...(reason !== undefined && { reason }) } })
+/** As `by`, for a call that must say why. */
+export const because = (correlationId: string, reason: string) => ({ context: { actor: ann, correlationId, reason } })
 export const states = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [p.id, p.state]))
 export const entry = (host: Bridger.Host, name: string) => Effect.map(host.snapshot, (s) => s.plugins.find((p) => p.id === name))
 export const closable = (options?: Bridger.BridgerOptions) => Effect.gen(function* () {
