@@ -227,8 +227,9 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     const operation: R["operation"] = request.operation, def = definitionOf(request)
     return lending(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request) }, (call) => decide(call, request, find, target, options))).pipe(failingAs(operation))
   }
-  /** Where the plugin comes to rest with this definition: its failure, if it is one. Also ends when the plugin gets another one, or goes. */
+  /** What the first activation with this definition comes to: its failure, if it is one. Also ends when the plugin gets another one, or goes. Only right after the swap: begun later, it takes what followed for that. */
   const restOf = (r: Registration, isStill: () => boolean): Effect.Effect<Failure | undefined> => revisions.changes.pipe(
+    // It never meets a parked stop or a cleanup that runs again: the plugin was up or had failed before, and that has ended the wait.
     Stream.filter(() => !isInstalled(registry, r) || !isStill() || !(r.status.state === "starting" || r.status.state === "stopping")), Stream.runHead,
     Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
@@ -239,11 +240,13 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     if (!failure) return free()
     // Only while it is still this failure: what others have done to the plugin meanwhile stands.
     const target = nameOf(r), find = () => isInstalled(registry, r) && isMine() && r.status.state === "failed" ? r : undefined
-    const step = (call: Call) => decide(call, { operation: "replace", def: asked.def, config: { override } }, find, target, limits, "system")
+    // The wait begins with the swap: until the outcome is on record the plugin may long have been up, and gone on from there.
+    const step = (call: Call) => Effect.flatMap(decide(call, { operation: "replace", def: asked.def, config: { override } }, find, target, limits, "system"),
+      (outcome) => Effect.map(Effect.forkDetach(restOf(r, () => r.def === asked.def)), (rest) => ({ ...outcome, exit: Exit.map(outcome.exit, () => rest) })))
     // A change like any other, as the call that asked for it: else a `replace` that fails on purpose would bring in what no gate has seen.
-    const back = yield* Effect.exit(Effect.andThen(
+    const back = yield* Effect.exit(Effect.flatMap(
       undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.void : Effect.fail(new UnknownPlugin(target))) }, step),
-      restOf(r, () => r.def === asked.def)))
+      Fiber.join))
     free()
     if (isClosing(registry)) return yield* new HostClosed()
     /** Why the fallback does not run now; nothing when it does. */
