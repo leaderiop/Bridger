@@ -14,8 +14,10 @@ const place = Contract.method({ payload: Schema.Struct({ n: Schema.Number }), su
 const ordering = Contract.make(Order, { version: "2.3.0", methods: { place, status } })
 const shop = (name: string): OrderShape => ({ place: ({ n }) => Effect.succeed(`${name} ${n}`), status: (order) => Effect.succeed(`${name} has ${order}`) })
 const ids = (reader: ContributionRegistry.RegistryReader<OrderShape>) => Effect.map(reader.view, ({ entries }) => entries.map((x) => x.id))
+/** What one says who has a copy of the contract at that version. */
+const has = (version: string) => ({ implements: Contract.make(Order, { version, methods: { place, status } }) })
 /** Adds in a scope of its own, and yields what closes that. */
-const added = <A>(registry: ContributionRegistry.Registry<A>, name: string, value: A, options: ContributionRegistry.AddOptions) => Effect.gen(function* () {
+const added = <A, O, E>(registry: { readonly add: (id: string, value: A, options: O) => Effect.Effect<void, E, Scope.Scope> }, name: string, value: A, options: O) => Effect.gen(function* () {
   const scope = yield* Scope.make()
   yield* Scope.provide(registry.add(name, value, options), scope)
   return Scope.close(scope, Exit.void)
@@ -23,26 +25,30 @@ const added = <A>(registry: ContributionRegistry.Registry<A>, name: string, valu
 
 it.effect("INV-BR-049, BEH-BR-233: a registry with a contract takes only what says that it implements it", () => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ name: "shops", contract: ordering, range: "^2.1" })
-  const refused = (claim: ContributionRegistry.AddOptions) => Effect.scoped(Effect.flip(registry.add("x", shop("x"), claim)))
+  const refused = (claim: ContributionRegistry.ImplementationOptions<OrderShape>) => Effect.scoped(Effect.flip(registry.add("x", shop("x"), claim)))
   const mismatch = { _tag: "IncompatibleContract", serviceId: "test/Order@2", dependent: { registry: "shops" }, provider: "application", required: "^2.1", missingMethods: [], mismatchedMethods: [] }
-  const none = yield* refused({})
+  const none = yield* refused(untyped({}))
   expect(none).toMatchObject(mismatch)
   expect(none).not.toHaveProperty("provided")
-  for (const claim of ["2.0.9", "3.0.0", "", "2.3"]) expect(yield* refused({ implements: claim })).toMatchObject({ ...mismatch, provided: claim })
-  expect(yield* refused({ implements: { version: "2.3.0", methods: ["place"] } })).toMatchObject({ ...mismatch, provided: "2.3.0", missingMethods: ["status"] })
+  expect(yield* refused(has("2.0.9"))).toMatchObject({ ...mismatch, provided: "2.0.9" })
+  // One of another service says nothing of this one, though its methods are the same.
+  const other = yield* refused({ implements: Contract.make(Context.Service<OrderShape, OrderShape>("test/Other@2"), { version: "2.3.0", methods: { place, status } }) })
+  expect(other).toMatchObject(mismatch)
+  expect(other).not.toHaveProperty("provided")
+  expect(yield* refused({ implements: Contract.at(ordering, "2.3.0", { methods: ["place"] }) })).toMatchObject({ ...mismatch, provided: "2.3.0", missingMethods: ["status"] })
   const drifted = Contract.makeUnchecked(Order, { version: "2.4.0", methods: { place: status, status } })
-  expect(yield* refused({ implements: Contract.at(drifted, "2.3.0", { methods: ["place", "status"] }) })).toMatchObject({ ...mismatch, mismatchedMethods: ["place"] })
+  for (const claim of [drifted, Contract.at(drifted, "2.3.0", { methods: ["place", "status"] })]) expect(yield* refused({ implements: claim })).toMatchObject({ ...mismatch, mismatchedMethods: ["place"] })
   expect(yield* registry.view).toEqual({ revision: 0, entries: [] })
-  yield* registry.add("acme", shop("acme"), { implements: "2.4.0" })
-  yield* registry.add("beta", shop("beta"), { implements: { version: "2.1.4", methods: ["place"] }, priority: 1 })
+  yield* registry.add("acme", shop("acme"), has("2.4.0"))
+  yield* registry.add("beta", shop("beta"), { implements: Contract.at(ordering, "2.1.4", { methods: ["place"] }), priority: 1 })
   expect((yield* registry.view).entries).toMatchObject([{ id: "acme", version: "2.4.0", methods: ["place", "status"] }, { id: "beta", version: "2.1.4", methods: ["place"] }])
   // Without a range, that of its own version.
-  expect(yield* Effect.flip((yield* ContributionRegistry.make({ contract: ordering })).add("x", shop("x"), { implements: "2.2.0" }))).toMatchObject({ required: "^2.3.0" })
+  expect(yield* Effect.flip((yield* ContributionRegistry.make({ contract: ordering })).add("x", shop("x"), has("2.2.0")))).toMatchObject({ required: "^2.3.0" })
 }))
 
 it.effect("BEH-BR-233: a plugin is named with its realm, and its build fails", () => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ contract: ordering }), { host } = yield* closable()
-  yield* host.install(Plugin.define({ id: "old", requires: [], provides: [], build: Layer.effectDiscard(Effect.flip(registry.add("x", shop("x"), { implements: "2.0.0" })).pipe(Effect.flatMap((error) => Effect.fail(JSON.stringify("provider" in error && error.provider))))) }))
+  yield* host.install(Plugin.define({ id: "old", requires: [], provides: [], build: Layer.effectDiscard(Effect.flip(registry.add("x", shop("x"), has("2.0.0"))).pipe(Effect.flatMap((error) => Effect.fail(JSON.stringify("provider" in error && error.provider))))) }))
   yield* host.awaitIdle()
   expect(yield* entry(host, "old")).toMatchObject({ state: "failed", failure: { message: JSON.stringify(id("old")) } })
 }))
@@ -50,8 +56,8 @@ it.effect("BEH-BR-233: a plugin is named with its realm, and its build fails", (
 it.effect("BEH-BR-233: within a range there are only those of its versions, however one looks or uses", () => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ contract: ordering, range: "^2.1" }), newer = yield* registry.within("^2.3"), seen: Array<ReadonlyArray<string>> = []
   yield* fork(Stream.runForEach(newer.changes, ({ entries }) => Effect.sync(() => { seen.push(entries.map((x) => x.id)) })))
-  const closeOld = yield* added(registry, "old", shop("old"), { implements: "2.1.0" })
-  const closeNew = yield* added(registry, "new", shop("new"), { implements: "2.3.1" })
+  const closeOld = yield* added(registry, "old", shop("old"), has("2.1.0"))
+  const closeNew = yield* added(registry, "new", shop("new"), has("2.3.1"))
   yield* settle
   expect([yield* ids(registry), yield* ids(newer), (yield* newer.view).revision, seen.at(-1)]).toEqual([["new", "old"], ["new"], 2, ["new"]])
   expect([Option.isSome(yield* newer.get("new")), Option.isSome(yield* newer.get("old"))]).toEqual([true, false])
@@ -91,10 +97,13 @@ it.effect("BEH-BR-233, 235: what makes no sense is a defect that names the regis
   yield* dies(ContributionRegistry.make({ name: "r", contract: ordering, range: "2" }), "registry r: \"2\" is not a range")
   yield* dies(ContributionRegistry.make({ name: "r", contract: ordering, withheld: [] }), "registry r: withheld")
   const plain = yield* ContributionRegistry.make<string>({ name: "p" }), registry = yield* ContributionRegistry.make({ name: "r", contract: ordering })
-  yield* dies(plain.add("a", "x", { implements: "1.0.0" }), "registry p: it has no contract")
-  yield* dies(plain.within("^1"), "registry p: it has no contract")
+  const wider = { priority: 1, implements: ordering }
+  yield* dies(plain.add("a", "x", wider), "registry p: it has no contract that a could implement")
+  for (const more of [{ range: "^1" }, { withheld: [] }]) yield* dies(ContributionRegistry.make<string>({ name: "p", ...more }), "registry p: it has no contract")
   yield* dies(registry.within("^3"), "registry r: ^3")
-  yield* dies(registry.add("a", shop("a"), { implements: { version: "2.3.0", methods: [] } }), "registry r: a implements no method")
+  const at = (version: string, methods: ReadonlyArray<string> = ["place"]) => ({ implements: Contract.at(ordering, version, { methods }) }), about = "registry r: what a implements: contract test/Order@2: "
+  for (const [claim, problem] of [[at("2.3.0", []), "the methods at 2.3.0 are none"], [at("2.1.0", ["more"]), "the methods at 2.1.0 are none, or not all"], [at("2.4.0"), "version 2.4.0 is above 2.3.0"], [at("3.0.0"), "\"3.0.0\" is not a version of its major"], [has("2.3"), "\"2.3\" is not a version"], [{ implements: untyped<typeof ordering>(ordering.range("^2")) }, "a range stands in provides"]] as const)
+    yield* dies(registry.add("a", shop("a"), claim), about + problem)
   expect((yield* registry.view).entries).toEqual([])
 }))
 
@@ -105,9 +114,9 @@ it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one 
   expect(none).toMatchObject({ _tag: "ContributionUnavailable", id: "test/Order@2" })
   let starts = 0
   yield* host.install(Plugin.define({ id: "till", requires: [ordering], provides: [], build: Layer.effectDiscard(Effect.sync(() => { starts++ })) }))
-  const close = yield* added(registry, "a", shop("a"), { implements: "2.3.0", priority: 2 })
+  const close = yield* added(registry, "a", shop("a"), { ...has("2.3.0"), priority: 2 })
   expect(yield* service.place({ n: 1 })).toBe("a 1")
-  yield* added(registry, "b", { ...shop("b"), place: () => Effect.fail("sold out") }, { implements: "2.3.0", priority: 1 })
+  yield* added(registry, "b", { ...shop("b"), place: () => Effect.fail("sold out") }, { ...has("2.3.0"), priority: 1 })
   expect([yield* service.status("1"), yield* errorOf(service.place({ n: 1 }))]).toEqual(["b has 1", "sold out"])
   yield* close
   yield* host.awaitIdle()
@@ -116,7 +125,7 @@ it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one 
 
 it.effect("BEH-BR-168: a selector sees the view and the call; an id that is not there is none", () => Effect.gen(function* () {
   const byArgument = yield* Broker.make(ordering, { name: "byArgument", range: "^2.1", select: Broker.byKey(({ args: [order], method }) => method === "status" && typeof order === "string" ? order : undefined) })
-  for (const name of ["a", "b"]) yield* added(byArgument.registry, name, shop(name), { implements: "2.2.0" })
+  for (const name of ["a", "b"]) yield* added(byArgument.registry, name, shop(name), has("2.2.0"))
   expect([yield* byArgument.service.status("a"), yield* byArgument.service.status("b")]).toEqual(["a has a", "b has b"])
   expect(yield* errorOf(byArgument.service.status("c"))).toMatchObject({ _tag: "ContributionUnavailable", id: "c" })
   expect(yield* errorOf(byArgument.service.place({ n: 1 }))).toMatchObject({ _tag: "ContributionUnavailable", id: "byArgument" })
@@ -125,15 +134,15 @@ it.effect("BEH-BR-168: a selector sees the view and the call; an id that is not 
 it.effect("BEH-BR-168: one that leaves between the choice and the call is replaced once; one that fails is not", () => Effect.gen(function* () {
   let leave: Effect.Effect<void> = Effect.void, choices = 0
   const { registry, service } = yield* Broker.make(ordering, { select: ({ entries }) => { choices++; Effect.runFork(leave); return entries[0]?.id } })
-  const close = yield* added(registry, "a", shop("a"), { implements: "2.3.0" })
-  const closeB = yield* added(registry, "b", { ...shop("b"), status: () => untyped(Effect.fail(new ContributionUnavailable({ id: "its own" }))) }, { implements: "2.3.0" })
+  const close = yield* added(registry, "a", shop("a"), has("2.3.0"))
+  const closeB = yield* added(registry, "b", { ...shop("b"), status: () => untyped(Effect.fail(new ContributionUnavailable({ id: "its own" }))) }, has("2.3.0"))
   leave = close
   expect(yield* service.place({ n: 1 })).toBe("b 1")
   expect(choices).toBe(2)
   leave = Effect.void
   expect(yield* errorOf(service.status("1"))).toMatchObject({ id: "its own" })
   expect(choices).toBe(3)
-  yield* added(registry, "c", shop("c"), { implements: "2.3.0" })
+  yield* added(registry, "c", shop("c"), has("2.3.0"))
   leave = closeB
   // The first choice after that is of c.
   expect(yield* service.place({ n: 2 })).toBe("c 2")
@@ -145,7 +154,7 @@ it.effect("BEH-BR-168: a call keeps its implementation until it is done, and a s
   const contract = Contract.make(Tail, { version: "1.0.0", methods: { tail: Contract.method({ payload: Schema.Number, success: Schema.Number, stream: true }), wait: Contract.method({ payload: Schema.Void, success: Schema.String }) } })
   const { registry, service } = yield* Broker.make(contract, { drainTimeout: "5 seconds" })
   const impl: TailShape = { tail: (from) => Stream.concat(Stream.make(from, from + 1), Stream.fromEffect(Effect.as(Deferred.await(open), 9))), wait: () => Effect.as(Deferred.await(open), "done") }
-  const close = yield* added(registry, "a", impl, { implements: "1.0.0" })
+  const close = yield* added(registry, "a", impl, { implements: contract })
   const reading = yield* fork(Stream.runForEach(service.tail(1), (n) => Effect.sync(() => { seen.push(n) }))), waiting = yield* fork(service.wait())
   const closing = yield* fork(close)
   yield* Fiber.interrupt(waiting)
@@ -158,7 +167,7 @@ it.effect("BEH-BR-168: a call keeps its implementation until it is done, and a s
   expect(seen).toEqual([1, 2, 9])
   const odd = Contract.makeUnchecked(Context.Service<object, object>("test/Odd@1"), { version: "1.0.0", methods: { a: status, b: status, c: { ...status, stream: true } } })
   const broken = yield* Broker.make(odd, { name: "odd" }), of = (name: string): unknown => untyped<() => unknown>(Reflect.get(broken.service, name))()
-  yield* added(broken.registry, "x", { a: 1, b: () => 1, c: () => 1 }, { implements: "1.0.0" })
+  yield* added(broken.registry, "x", { a: 1, b: () => 1, c: () => 1 }, { implements: odd })
   for (const [name, message] of [["a", "broker odd: a of the implementation is no function"], ["b", "returned no Effect"]] as const) expect(failureOf(yield* Effect.exit(untyped<Effect.Effect<unknown>>(of(name))))).toMatchObject({ message: containing(message) })
   expect(failureOf(yield* Effect.exit(Stream.runDrain(untyped<Stream.Stream<unknown>>(of("c")))))).toMatchObject({ message: containing("returned no Stream") })
 }))
@@ -171,7 +180,7 @@ const reviewing = Contract.proposal(Review, { version: "1.0.0", methods: { revie
 class Db extends Context.Service<Db, string>()("test/Db") {}
 class Tx extends Context.Service<Tx, string>()("test/Tx@1") {}
 const transactions = Contract.local(Tx, { version: "1.0.0", members: untyped<never>(["length"]) })
-const order = { n: 1, at: new Date(5) }, yes = { implements: "1.0.0" }
+const order = { n: 1, at: new Date(5) }, yes = { implements: reviewing }
 const says = (...lines: ReadonlyArray<string>): ReviewShape => ({ review: () => Effect.succeed(lines) })
 const reviewers = ContributionRegistry.make({ name: "reviews", contract: reviewing, withheld: [Db], drainTimeout: "1 minute" })
 
@@ -285,7 +294,7 @@ it.effect("BEH-BR-236: what passes is data: nobody can change what another gets,
   interface AnyShape { readonly ask: (x: unknown) => Effect.Effect<unknown> }
   const Any = Context.Service<AnyShape, AnyShape>("test/Any@1"), contract = Contract.proposal(Any, { version: "1.0.0", methods: { ask: Contract.method({ payload: Schema.Unknown, success: Schema.Unknown }) } })
   const registry = yield* ContributionRegistry.make({ contract }), memory = new SharedArrayBuffer(4)
-  const ask = (name: string, answer: (x: unknown) => unknown) => registry.add(name, { ask: (x) => Effect.sync(() => answer(x)) }, yes)
+  const ask = (name: string, answer: (x: unknown) => unknown) => registry.add(name, { ask: (x) => Effect.sync(() => answer(x)) }, { implements: contract })
   yield* ask("a", (x) => { if (Array.isArray(x)) x.push("a"); return x })
   yield* ask("b", (x) => x)
   for (const [name, value] of Object.entries({ shared: memory, view: new Uint8Array(memory), inMap: new Map([["x", { y: memory }]]), inSet: new Set([memory]), code: () => 1 })) yield* ask(`c ${name}`, () => value)

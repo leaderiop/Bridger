@@ -27,8 +27,16 @@ export type Methods = Readonly<Record<string, MethodSpec>>
 export type Members = Readonly<Record<string, MethodSpec | LocalMember>>
 
 const REFERENCE = "~@bridger/core/Contract"
+/**
+ * Says at which version, and with which methods, something is there: a contract itself, at its own version and with all it has, or
+ * what `Contract.at` gives for less. For `provides`, `baseContracts` and `implements`. A range says no such thing.
+ */
+export interface ContractClaim<out Self, out Shape> extends Context.Key<Self, Shape> {
+  /** With the schemas of the claimant's own copy of the contract. */
+  readonly descriptor: ContractDescriptor
+}
 /** The service key itself, with a version. It stands wherever the key does: in a definition, in `yield*` and in `Context`. */
-export interface Contract<out Self, out Shape, out M extends Members = Members> extends Context.Key<Self, Shape> {
+export interface Contract<out Self, out Shape, out M extends Members = Members> extends ContractClaim<Self, Shape> {
   readonly [REFERENCE]: "contract"
   readonly serviceKey: Context.Key<Self, Shape>
   /** The part of `key` before "@". */
@@ -37,7 +45,6 @@ export interface Contract<out Self, out Shape, out M extends Members = Members> 
   readonly methods: M
   /** Made with `Contract.local`: it must not be served to another host, nor provided from one. */
   readonly local: boolean
-  readonly descriptor: ContractDescriptor
   /** The rule that it breaks: no plugin that names it can be installed. */
   readonly invalid?: string
   /** For `requires` and `optional`: any version of that range will do. Call only what its lowest version has, which nobody can check for you. */
@@ -50,11 +57,9 @@ export interface ContractRequirement<out Self, out Shape> extends Context.Key<Se
   readonly range: ContractRange
 }
 /** A contract at an earlier version than that of the copy at hand, or with fewer methods. */
-export interface ContractProvision<out Self, out Shape> extends Context.Key<Self, Shape> {
+export interface ContractProvision<out Self, out Shape> extends ContractClaim<Self, Shape> {
   readonly [REFERENCE]: "provision"
   readonly contract: Contract<Self, Shape>
-  readonly version: ContractVersion
-  readonly methods: ReadonlyArray<string>
 }
 type Reference = Contract<unknown, unknown> | ContractRequirement<unknown, unknown> | ContractProvision<unknown, unknown>
 /** By a name and not by a class: a plugin may bring a copy of this package. */
@@ -219,9 +224,13 @@ export const local = <Self, Shape, const N extends ReadonlyArray<keyof Shape & s
 /** A contract whose methods take data and answer with data, for `Proposals.collect`: whoever implements it is given no way to write. */
 export const proposal = <Self, Shape, const M extends Methods>(key: Context.Key<Self, Shape>, { methods, version }: { readonly version: ContractVersion; readonly methods: M & Describes<Shape, NoInfer<M>> }): Contract<Self, Shape, M> =>
   build<Self, Shape, M>(key, version, methods, "proposal")
-/** For `provides`: what a provider has that speaks an earlier version than its copy of the contract. It may claim less, never more. */
+/** `contract` as it is at `version`, with these methods alone. */
+const descriptorAt = (contract: ContractDescriptor, version: ContractVersion, methods: ReadonlyArray<string>): ContractDescriptor => ({
+  ...contract, version, methods: [...methods].sort(byCodeUnit), timeouts: contract.timeouts.filter(({ method }) => methods.includes(method)), schemas: contract.schemas.filter(({ method }) => methods.includes(method))
+})
+/** For `provides` and `implements`: what one has who speaks an earlier version than its copy of the contract. It may claim less, never more. */
 export const at = <Self, Shape>(contract: Contract<Self, Shape>, version: ContractVersion, { methods }: { readonly methods: ReadonlyArray<string> }): ContractProvision<Self, Shape> =>
-  keyed(contract.serviceKey, { [REFERENCE]: "provision" as const, contract, version, methods: [...methods] })
+  keyed(contract.serviceKey, { [REFERENCE]: "provision" as const, contract, descriptor: descriptorAt(contract.descriptor, version, methods) })
 /** How everybody who decodes what a contract describes must do it: what they do not know is dropped, and never an error. The host itself decodes nothing. */
 export const parseOptions: { readonly onExcessProperty: "ignore" } = Object.freeze({ onExcessProperty: "ignore" })
 
@@ -240,9 +249,10 @@ export const referenceProblem = (key: Context.Key<unknown, unknown>, position: P
     }
     case "provision": {
       if (position !== "provides") return `${about}what Contract.at gives stands in ${position}`
-      if (partsOf(key.version)?.[0] !== partsOf(descriptor.version)?.[0]) return `${about}${JSON.stringify(key.version)} is not a version of its major`
-      if (isEarlier(descriptor.version, key.version)) return `${about}version ${key.version} is above ${descriptor.version}`
-      return key.methods.length > 0 && key.methods.every((name) => descriptor.methods.includes(name)) ? undefined : `${about}the methods at ${key.version} are none, or not all of the contract`
+      const { methods, version } = key.descriptor
+      if (partsOf(version)?.[0] !== partsOf(descriptor.version)?.[0]) return `${about}${JSON.stringify(version)} is not a version of its major`
+      if (isEarlier(descriptor.version, version)) return `${about}version ${version} is above ${descriptor.version}`
+      return methods.length > 0 && methods.every((name) => descriptor.methods.includes(name)) ? undefined : `${about}the methods at ${version} are none, or not all of the contract`
     }
   }
 }
@@ -258,17 +268,12 @@ export const requiredBy = (key: Context.Key<unknown, unknown>): Required | undef
     case "provision": return undefined
   }
 }
-/** `contract` as it is at `version`, with these methods alone. */
-export const descriptorAt = (contract: ContractDescriptor, version: ContractVersion, methods: ReadonlyArray<string>): ContractDescriptor => ({
-  ...contract, version, methods: [...methods].sort(byCodeUnit), timeouts: contract.timeouts.filter(({ method }) => methods.includes(method)), schemas: contract.schemas.filter(({ method }) => methods.includes(method))
-})
 /** What a key in `provides` claims; nothing if it has no version. */
 export const providedBy = (key: Context.Key<unknown, unknown>): ContractDescriptor | undefined => {
   if (!isReference(key)) return undefined
   switch (key[REFERENCE]) {
-    case "contract": return key.descriptor
+    case "contract": case "provision": return key.descriptor
     case "requirement": return undefined
-    case "provision": return descriptorAt(key.contract.descriptor, key.version, key.methods)
   }
 }
 /** Whether both mean the same service, though they may be different objects: two contracts are compared by version instead. */

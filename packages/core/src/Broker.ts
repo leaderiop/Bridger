@@ -6,11 +6,11 @@ import { ContributionUnavailable } from "./Errors.js"
 
 /** One call of the service, as it is made. */
 export interface Call { readonly method: string; readonly args: ReadonlyArray<unknown> }
-/** Who answers a call, by id; asked again, once, if there is none of that id. "first": the first of the view, thus the lowest `priority`. */
-export type Select<A> = "first" | ((view: ContributionRegistry.RegistryView<A>, call: Call) => string | undefined)
+/** Who answers a call, by id; asked again, once, if there is none of that id. Such as `first` and `byKey(…)`. */
+export type Select<A> = (view: ContributionRegistry.RegistryView<A>, call: Call) => string | undefined
 export interface Broker<Shape> {
   /** What the implementations are added to. To exchange one restarts nobody who uses the service. */
-  readonly registry: ContributionRegistry.Registry<Shape>
+  readonly registry: ContributionRegistry.ContractRegistry<Shape>
   /**
    * The service to provide, in `base` or by one plugin. Each call keeps the implementation that it goes to until it has ended, or its
    * stream has. Beside what the contract declares, a call can fail with `ContributionUnavailable`, when nobody is there to answer,
@@ -23,10 +23,12 @@ export interface BrokerOptions<Shape> {
   readonly name?: string
   /** Of the implementations. Default: the version of the contract, or a later one of its major. */
   readonly range?: ContractRange
-  /** Default "first". */
+  /** Default: `first`. */
   readonly select?: Select<Shape>
   readonly drainTimeout?: Duration.Input | "forever"
 }
+/** The first of the view, thus the lowest `priority`. */
+export const first: Select<unknown> = ({ entries }) => entries[0]?.id
 /** By the id that a call names in its arguments, such as a region or a currency. */
 export const byKey = <A>(keyOf: (call: Call) => string | undefined): Select<A> => (_view, call) => keyOf(call)
 
@@ -34,11 +36,11 @@ export const byKey = <A>(keyOf: (call: Call) => string | undefined): Select<A> =
 const stands = <Shape>(members: object, methods: ReadonlyArray<string>): members is object & Shape => methods.every((method) => Object.hasOwn(members, method))
 
 /** Lives as long as the scope. */
-export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeout, name = contract.key, range, select = "first" }: BrokerOptions<Shape> = {}): Effect.Effect<Broker<Shape>, never, Scope.Scope> => Effect.gen(function* () {
+export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeout, name = contract.key, range, select = first }: BrokerOptions<Shape> = {}): Effect.Effect<Broker<Shape>, never, Scope.Scope> => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ name, contract, ...(range !== undefined && { range }), ...(drainTimeout !== undefined && { drainTimeout }) })
   /** Does `use` with the one that the call goes to. If it is not there any more, and `use` never told `taken`, one is chosen once more. */
   const reaching = <A, E, R>(call: Call, use: (id: string, taken: () => void) => Effect.Effect<A, E, R>, isLast = false): Effect.Effect<A, E | ContributionUnavailable, R> => Effect.flatMap(registry.view, (view) => {
-    const id = select === "first" ? view.entries[0]?.id : select(view, call)
+    const id = select(view, call)
     if (id === undefined) return Effect.fail(new ContributionUnavailable({ id: name }))
     // The implementation may itself fail with `ContributionUnavailable`: that is its answer, and no reason to ask another.
     let isTaken = isLast

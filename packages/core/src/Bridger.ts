@@ -12,7 +12,7 @@ import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Configuration.js"
-import { referenceProblem, type Contract, type ContractProvision } from "./Contract.js"
+import { referenceProblem, type ContractClaim } from "./Contract.js"
 import type { Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
@@ -39,7 +39,7 @@ export interface BridgerOptions<EBase = never> {
    */
   readonly shared?: Keys
   /** The versions of services in `base`, such as `Contract.make(…)` or `Contract.at(…)`: a plugin that requires one with a contract is only installed if its version fits. */
-  readonly baseContracts?: ReadonlyArray<Contract<unknown, unknown> | ContractProvision<unknown, unknown>>
+  readonly baseContracts?: ReadonlyArray<ContractClaim<unknown, unknown>>
   /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
