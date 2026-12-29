@@ -42,18 +42,24 @@ export const isConfiguredAs = (r: Registration, was: Configured): boolean => {
 
 /** An author's own message can quote the value it rejects, so only texts that Effect derives from the schema are kept (BEH-BR-103). */
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
-  leafHook: (issue) => issue._tag === "InvalidType" || issue._tag === "MissingKey" ? SchemaIssue.defaultLeafHook(issue) : "Not a valid value",
+  leafHook: (issue) => {
+    switch (issue._tag) {
+      case "InvalidType": case "MissingKey": return SchemaIssue.defaultLeafHook(issue)
+      case "UnexpectedKey": return "Unknown field"
+      default: return "Not a valid value"
+    }
+  },
   checkHook: () => undefined
 })
 
 /** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
 export const readConfig = ({ def, override }: Pick<Registration, "def" | "override">, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
   const { config, id } = def
-  if (config === undefined) return Effect.void
+  if (config === undefined) return override?.raw === undefined ? Effect.void : Effect.fail("the plugin takes no configuration")
   const read = (): Effect.Effect<unknown, unknown> => {
-    const decode = Schema.decodeUnknownEffect(config, { errors: "all" })
-    if (override) return decode(override.raw)
-    if (typeof source === "function") return Effect.flatMap(source(id), decode)
+    // A call brings its value for this very definition, so a field that is not there is a misspelt one. A source may serve another version too.
+    if (override) return Schema.decodeUnknownEffect(config, { errors: "all", onExcessProperty: "error" })(override.raw)
+    if (typeof source === "function") return Effect.flatMap(source(id), Schema.decodeUnknownEffect(config, { errors: "all" }))
     return Effect.mapError(Config.schema(config, id).parse(source), (error) => error.cause)
   }
   // The limit bounds the wait, whatever the source does with an interruption.

@@ -373,7 +373,7 @@ it.effect("BEH-BR-202: a record the sink can never store gives way to a stub wit
   const seen = yield* next(records)
   expect(seen.map((r) => [r.auditSeq, r.phase, r.reason, r.sanitized, r.error?._tag])).toEqual([[4, "requested", undefined, true, "UnrepresentableRecord"], [5, "completed", undefined, true, "UnrepresentableRecord"]])
   expect(seen[0]).toMatchObject({ actor: ann, correlationId: "1", target: id("a") })
-  yield* host.install(service("b", B, []), { config: { n: 1 }, ...by("2", "unstorable") })
+  yield* host.install({ ...service("b", B, []), config: Schema.Struct({ n: Schema.Number }) }, { config: { n: 1 }, ...by("2", "unstorable") })
   const stubs = yield* next(records)
   expect(stubs.map(told)).toEqual(["install b requested UnrepresentableRecord", "install b completed UnrepresentableRecord", "system-start b >active"])
 }))

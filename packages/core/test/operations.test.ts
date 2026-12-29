@@ -640,6 +640,31 @@ it.effect("BEH-BR-050, 054: the new definition decodes the configuration that co
   expect(decodes).toBe(1) // by its build
 }))
 
+it.effect("BEH-BR-097, 101, 103: a field that the schema does not know is a mistake in a value that a call brings, at any depth; a source may hold more", () => Effect.gen(function* () {
+  const Pool = Schema.Struct({ pool: Schema.optionalKey(Schema.Struct({ max: Schema.optionalKey(Schema.Number) })), labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })
+  const built: Array<unknown> = [], pooled = (): Plugin.Any => Plugin.define({ id: "a", requires: [], provides: [A], config: Pool, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Pool.Type>(), ({ value }) => { built.push(value); return "x" })) })
+  const { host } = yield* closable({ config: () => Effect.succeed({ pool: { max: 1, later: "version" }, more: true }) })
+  yield* host.install(pooled())
+  const before = yield* host.awaitIdle(), refused = (message: string) => ({ _tag: "ConfigInvalid", ...id("a"), message })
+  expect([built, before]).toMatchObject([[{ pool: { max: 1 } }], { plugins: [{ state: "active" }] }])
+  expect(yield* Effect.flip(host.reconfigure("a", { config: { poll: "s3cret" } }))).toMatchObject(refused("poll: Unknown field"))
+  expect(yield* Effect.flip(host.replace(pooled(), { config: { pool: { mxa: "s3cret" } } }))).toMatchObject(refused("pool.mxa: Unknown field"))
+  expect(yield* host.snapshot).toEqual(before)
+  yield* host.reconfigure("a", { config: { labels: { any: "name" } } })
+  yield* host.awaitIdle()
+  expect(built).toEqual([{ pool: { max: 1 } }, { labels: { any: "name" } }])
+}))
+
+it.effect("BEH-BR-097, 101: a plugin without a schema refuses a configuration instead of dropping it", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, [])]), refused = { _tag: "ConfigInvalid", ...id("a"), message: "the plugin takes no configuration" }
+  const before = yield* host.snapshot
+  expect(yield* Effect.flip(host.reconfigure("a", { config: { n: 1 } }))).toMatchObject(refused)
+  expect(yield* Effect.flip(host.replace(service("a", A, []), { config: { n: 1 } }))).toMatchObject(refused)
+  expect(yield* host.snapshot).toEqual(before)
+  yield* host.install(service("b", B, []), { config: { n: 1 } })
+  expect(yield* host.awaitIdle()).toMatchObject({ plugins: [{ state: "active" }, { state: "failed", failure: { code: "ConfigInvalid", message: refused.message } }] })
+}))
+
 it.effect("BEH-BR-061, 099, 101: a plugin that waits or is disabled gets the value when it next starts; one that failed starts with it", () => Effect.gen(function* () {
   const built: Array<string> = []
   const { host } = yield* installed([tunable(built, [], [B])], { config: () => Effect.succeed({ port: 0, level: "bad" }) })
