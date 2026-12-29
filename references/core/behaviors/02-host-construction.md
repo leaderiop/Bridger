@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.39                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -31,7 +31,7 @@ Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
 `closeTimeout`, `drainTimeout`, `shutdownTimeout`, `onClose`, `attribution`, `auditTimeout`, `auditMessage`, `gateTimeout`, `fingerprintTimeout`, `staleFailureLimit`,
 `listenerConcurrency`, `emitDepthCap`, `eventBuffer`, `resolutionTimeout`, `callLogTimeout` and `stallWarning` of BEH-BR-011, and
 `packages/core/src/Host.ts`, which implements `install`, `remove`, `replace`,
-`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `awaitSettled`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls`, `offerCallEntry` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
+`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `awaitSettled`, `requireActive`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls`, `offerCallEntry` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
 each that changes something. The
 other members and options are not implemented, and `BridgerOptions` does not accept
 an option before it has an effect (CCR-BR-047).
@@ -400,6 +400,8 @@ interface Host {
     Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock | HostClosed>                        // 05
   awaitSettled(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input }):
     Effect.Effect<readonly SettledPlugin[], SettleTimeout | WouldDeadlock | HostClosed>          // 05, BEH-BR-040
+  requireActive(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input }):
+    Effect.Effect<void, NotActive | WouldDeadlock | HostClosed>                                  // 05, BEH-BR-040
   inspect(ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>           // 13
   readonly controls: Effect.Effect<HostControls>                                                      // 24
   plan(desired: readonly DesiredPlugin[], options?: ReconcileOptions):
@@ -429,9 +431,9 @@ interface Host {
 
 // One realm of the host (17, BEH-BR-147). Its members are those of Host with the same names, for the plugins and
 // services of that realm: `ref` is the plugin's id, a string. Those that need the realm to be there, `install`, `reconcile`,
-// `awaitSettled`, `use`, `useAll` and `lease`, also fail with UnknownRealm.
+// `awaitSettled`, `requireActive`, `use`, `useAll` and `lease`, also fail with UnknownRealm.
 interface RealmHandle extends Pick<Host, "install" | "remove" | "replace" | "reconfigure" | "restart" | "disable"
-    | "enable" | "retry" | "abort" | "retryCleanup" | "reconcile" | "awaitSettled" | "use" | "useAll" | "lease" | "inspect"> {
+    | "enable" | "retry" | "abort" | "retryCleanup" | "reconcile" | "awaitSettled" | "requireActive" | "use" | "useAll" | "lease" | "inspect"> {
   readonly id: string
 }
 
@@ -649,7 +651,7 @@ REQUIREMENT: The error union of every mutating operation MUST include
 
 ```
 REQUIREMENT: `snapshot`, `changes`, `events`, `awaitIdle`,
-             `awaitSettled`, `inspect`, `controls`, `plan`, `declaredContributions`, `offerCallEntry`,
+             `awaitSettled`, `requireActive`, `inspect`, `controls`, `plan`, `declaredContributions`, `offerCallEntry`,
              `use`, `useAll` and `lease` are not mutating operations. They
              MUST NOT require attribution, consult the `OperationGate`, or
              write audit records.

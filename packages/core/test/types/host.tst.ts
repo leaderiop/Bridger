@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { NextConfig, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
+import { NextConfig, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -98,6 +98,8 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.reconcile).type.not.toBeCallableWith([placed])
   expect(effectOf(host.awaitSettled(["a", { id: "b", realm: "tenant" }])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed>()
   expect(effectOf(realm.awaitSettled(["a"])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
+  expect(effectOf(host.requireActive(["a"])).e).type.toBe<NotActive | WouldDeadlock | HostClosed>()
+  expect(effectOf(realm.requireActive(["a"], { timeout: "1 second" })).e).type.toBe<NotActive | WouldDeadlock | HostClosed | UnknownRealm>()
   expect(realm.awaitSettled).type.not.toBeCallableWith([{ id: "b", realm: "default" }])
   expect(host.awaitSettled).type.not.toBeCallableWith("a")
   expect(host.reconcile).type.toBeCallableWith([], { prune: false })

@@ -104,6 +104,14 @@ export const inactiveIn = (registry: Registry, r: Registration): ReadonlyArray<I
   const own = inactiveOf(registry, r)
   return own ? [own] : neededMembers(registry, r).flatMap((member) => inactiveIn(registry, member))
 }
+/** Whether a plugin that a list names has come to where the list wants it, once it is settled: it runs, or stays off or asleep as it was asked to. */
+export const isAsListed = ({ status }: Registration): boolean => {
+  switch (status.state) {
+    case "active": case "dormant": return true
+    case "disabled": return status.by === "operator"
+    case "waiting": case "starting": case "stopping": case "failed": return false
+  }
+}
 /** With the members of a group: it is up only when they are. */
 export const withMembers = (registry: Registry, r: Registration): ReadonlyArray<Registration> =>
   codeOf(r)?.group ? [r, ...childrenOf(registry, r).flatMap((member) => withMembers(registry, member))] : [r]

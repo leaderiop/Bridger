@@ -409,6 +409,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)
 - 0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)
 - 0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)
 - 0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)
@@ -549,6 +550,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)
 - 0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)
 - 0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)
 - 0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)
@@ -953,6 +955,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)
 - 0.8 (2026-11-10): BEH-BR-319 `expect` also compares each entry's `incoming` version and digest and its `consentDiff`, and configuration values are stated to be outside a plan (H2); BEH-BR-324 `notUndone` is never empty, an apply stopped before any action completed fails with `ApplyRolledBack` (audit round 2, Low); BEH-BR-325 `children` counts the actions that wrote a record of their own (audit round 2, Low); REQ-BR-083 extended (H2); BEH-BR-326 and REQ-BR-100: a latch or shutdown before any forward action completed yields `ApplyRolledBack`, as BEH-BR-324 (review of CCR-BR-034) (CCR-BR-034)
 - 0.7 (2026-11-09): BEH-BR-318 a plan rejection's `_tag` is the concrete tag of the error, an `InstallError` member's own tag, never the union's name (C-07) (CCR-BR-033)
 - 0.6 (2026-11-08): BEH-BR-318 and BEH-BR-319 `expect` compares `pruneDrain` and `pruneForce` only when `prune` or `atomic` is true (host-core prototype finding G-P23), BEH-BR-326 aligned; BEH-BR-323 a two-action undo step that stops halfway is one `notUndone` entry (G-P24); checks REQ-BR-083 and REQ-BR-099 amended (CCR-BR-030)

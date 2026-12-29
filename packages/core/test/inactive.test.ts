@@ -1,5 +1,5 @@
 // Why a plugin does not run, for whoever waits for it (BEH-BR-024, 081 and 120).
-import { Effect, Fiber, Logger, Stream } from "effect"
+import { Effect, Fiber, Layer, Logger, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { Bridger, Plugin } from "../src/index.js"
@@ -51,4 +51,27 @@ it.effect("BEH-BR-120: a plugin that waits too long is also in the log, with the
     yield* host.events.pipe(Stream.filter((e) => e.type === "plugin-stalled"), Stream.take(2), Stream.runDrain)
   }).pipe(Effect.provide(Logger.layer([logger])))
   expect(lines).toEqual(["c", "b"].map((name) => `Bridger: plugin ${name} still waits for test/A, which nobody provides`))
+}))
+
+it.effect("BEH-BR-040: requireActive succeeds only when all of them run, and says of each other one why it does not", () => Effect.gen(function* () {
+  const host = yield* Bridger.make(), acme = yield* host.defineRealm("acme", { isolate: [A] })
+  yield* host.requireActive([])
+  yield* host.reconcile([{ plugin: service("a", A, []) }, { plugin: broken("bad", "no disk") }, { plugin: service("c", C, [B]) }, { plugin: service("d", D, []), disabled: true }])
+  yield* host.requireActive(["a"])
+  const error = yield* Effect.flip(host.requireActive(["a", "bad", "c", "d", "nobody"]))
+  expect(error).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("bad"), state: "failed" }, { ...id("c"), state: "waiting" }, { ...id("d"), state: "disabled" }, { ...id("nobody"), state: "uninstalled" }] })
+  expect(error.message).toBe("plugin bad failed: no disk; plugin c waits for test/B, which nobody provides; plugin d is disabled; plugin nobody is not installed")
+  yield* acme.install(broken("a", "no tenant"))
+  expect((yield* Effect.flip(acme.requireActive(["a"]))).message).toBe("plugin a of realm acme failed: no tenant")
+}))
+
+it.effect("BEH-BR-040: it waits for what is on its way, for members too, and with a timeout says what was still missing", () => Effect.gen(function* () {
+  const host = yield* Bridger.make(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("5 seconds")) })
+  yield* host.install(Plugin.group("g", [{ plugin: slow }, { plugin: broken("off"), disabled: true }]))
+  const limited = yield* Effect.forkChild(Effect.flip(host.requireActive(["g"], { timeout: "1 second" }))), open = yield* Effect.forkChild(host.requireActive(["g"]))
+  yield* settle
+  yield* TestClock.adjust("1 second")
+  expect((yield* Fiber.join(limited)).message).toBe("plugin g/slow is starting")
+  yield* TestClock.adjust("4 seconds")
+  yield* Fiber.join(open)
 }))

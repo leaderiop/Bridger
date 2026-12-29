@@ -189,7 +189,7 @@ const program = Effect.scoped(Effect.gen(function* () {
     { plugin: notifier },
     { plugin: mailer, config: { host: "smtp.example", retries: 2 } }
   ], { scope: "app", context }).pipe(CurrentCorrelation.with("release-1.4"))
-  yield* host.awaitIdle()
+  yield* host.requireActive(report.installed)
   yield* Console.log(`${report.installed.length} installed, ${report.rejected.length} rejected`)
 
   yield* host.use(Writer, ({ write }) => write("a-1", "two chairs"))
@@ -233,12 +233,14 @@ of the list does not matter for what starts when. It reports a rejected entry
 in `rejected` and goes on with the others.
 
 A plugin whose build fails is installed all the same, so it is in `installed`.
-Look at the snapshot after `awaitIdle` to see that everything is `active`.
+`awaitIdle` does not tell you either: it succeeds with failed plugins. That is
+what `requireActive` above is for: it succeeds when all of the plugins run.
+Otherwise it fails with `NotActive`, and the message says why, as in "plugin example/mailer failed: no route to host".
 
 With `atomic: true` the list is applied as a whole or not at all. Use it when
 one plugin takes over from another, as when `sqlite-db` leaves the list and
 `pg-db` comes. The call waits until the listed plugins have started. If one
-fails, it takes every change back, so the old provider and what needs it run
+fails, or needs a service that nobody provides, it takes every change back, so the old provider and what needs it run
 again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
 be taken back. Plugins that had stopped start afresh, and what one has done
 outside the program, such as a migration, stays done.

@@ -67,6 +67,14 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Example.** `host.awaitSettled(["example/db"], { timeout: "1 second" })` while the build of that plugin still runs.
 - **Fix.** Inspect the plugins in `ids` (`inspect`), provide what they wait for, or raise the timeout.
 
+### NotActive
+
+*error* · origin: core · raised by: `requireActive` (BEH-BR-040); in `failed` of `ApplyRolledBack` and `PartialApply`
+
+- **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
+- **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
+- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first.
+
 ### ReplaceError
 
 *error* · origin: core · raised by: `replace`
@@ -536,7 +544,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/32 · raised by: `reconcile(desired, { atomic: true })`
 
-- **Cause.** An entry failed (`failed`) and every applied entry was undone (`undone`); also when the apply stopped — for any cause, the latch, an unwritten `requested` record or shutdown included — before any action completed, with `undone` empty (BEH-BR-324).
+- **Cause.** An entry failed, or its plugin waits for a service that nobody provides (`failed`), and every applied entry was undone (`undone`); also when the apply stopped — for any cause, the latch, an unwritten `requested` record or shutdown included — before any action completed, with `undone` empty (BEH-BR-324).
 - **Example.** The third of four entries fails to activate; the first two are undone in reverse.
 - **Fix.** Fix the failed entry's cause and run again; nothing stayed applied.
 
