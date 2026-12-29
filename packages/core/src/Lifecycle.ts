@@ -7,6 +7,7 @@ import { limitOf } from "./internal/duration.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
+import { isSameKey } from "./Contract.js"
 import { nameOf, type Activation, type Broken, type Building, type Built, type Leaked, type Leak, type Registration, wrappedFor } from "./Registration.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
@@ -80,7 +81,7 @@ export const build = (
   const wrapped: Array<Context.Context<unknown>> = []
   for (const key of def.requires) {
     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
-    if (provider.key !== undefined && provider.key !== key)
+    if (provider.key !== undefined && !isSameKey(key, provider.key))
       return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
     const given = yield* Effect.exit(Effect.sync(() => Context.make(key, wrappedFor(registration, key, Context.getUnsafe(provider.services, key)))))
     if (Exit.isFailure(given)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(given.cause))}`, given.cause)

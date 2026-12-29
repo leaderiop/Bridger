@@ -23,6 +23,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.68 (2026-12-29): CCR-BR-073 registered (CCR-BR-073)
+- 0.67 (2026-12-28): CCR-BR-072 registered (CCR-BR-072)
+- 0.66 (2026-12-28): CCR-BR-071 registered (CCR-BR-071)
 - 0.65 (2026-12-28): CCR-BR-070 registered (CCR-BR-070)
 - 0.64 (2026-12-28): CCR-BR-069 registered (CCR-BR-069)
 - 0.63 (2026-12-28): CCR-BR-068 registered (CCR-BR-068)
@@ -175,6 +178,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.60 (2026-12-28): CCR-BR-070 row (CCR-BR-070)
+- 0.59 (2026-12-28): CCR-BR-069 row (CCR-BR-069)
+- 0.58 (2026-12-28): CCR-BR-068 row (CCR-BR-068)
 - 0.57 (2026-12-28): CCR-BR-067 row (CCR-BR-067)
 - 0.56 (2026-12-28): CCR-BR-066 row (CCR-BR-066)
 - 0.55 (2026-12-28): CCR-BR-065 row (CCR-BR-065)
@@ -314,6 +320,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.13 (2026-11-11): The `WouldDeadlock` row names `Plugin.Runtime.unmount` and states that a sub-scope finalizer never raises it (C3); the `ChildNotAllowed` row names parent and child as `{ id, realm }` (C5); the `drain-timeout` event carries `realm` and `target` as a record (CL2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.12 (2026-11-11): The `DuplicateProvider`, `DependencyCycle`, `CleanupError`, `DrainTimeout` and `IncompatibleContract` rows name plugins with their realm (C2) (SPEC-AUDIT-05); `HookRegistrationRefused` row lists every cause of 31 (CL17); `NoImplementation` row names the chosen id leaving the view before the hold (CL18); `InvalidRealm` row: `Realm.ephemeral` itself, before any host call (C7) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.11 (2026-11-10): The `WouldDeadlock` row carries `realm` beside `id` (C1); the `FamilyEvictionError` row carries the outcome, the step and the error of the step that stopped the eviction, not only `DrainTimeout` or a reconcile rejection (CL5); the `FamilyMemberUnavailable` and `HostClosed` rows name `Realm.ephemeral` (CL4) (CCR-BR-036)
 - 0.10 (2026-11-10): The `WouldDeadlock` row names `shutdown` from a build, `load` or finalizer fiber, and the consequences name it as `shutdown`'s other error (H2) (CCR-BR-035)
@@ -767,6 +774,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.9 (2026-11-11): `IncompatibleContract` gains `dependentRealm` and `providerRealm`, absent for a registry, "base" and "application", so both sides are named by id and realm (BEH-BR-147; round-5 residual of C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-232 a proxy's accepted range is `"^" + V`, inside the `ContractRange` grammar and, for major 0, within one minor (C9) (CCR-BR-036)
 - 0.7 (2026-11-09): BEH-BR-225 a *local* contract, `Contract.local(Key, { version, members })`: members without codecs, `local` and `descriptor.local` true, every other rule of this file unchanged, never served, proxied or derived across a host boundary, locality fixed per major; BEH-BR-231 and BEH-BR-234 do not apply to it; BEH-BR-232 a companion refuses a local contract at a boundary (requested by event-store CCR-ES-003 and sequence CCR-SQ-003); the signature of `Contract.local` rejects a `members` list that omits an own key (`MissingMembers`), the example is a self-contained shape, and `Contract.local` is pure like `Contract.make` (CCR-BR-033)
 - 0.6 (2026-11-09): BEH-BR-228 a `replace` that leaves the plugin disabled forms no registered pair; pairs checked at `enable` (U-07) (CCR-BR-032)
@@ -871,6 +879,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.39 (2026-12-28): `Lifecycle.ts` and `Host.ts` implement 11 (CCR-BR-052)
+- 0.38 (2026-12-28): `keepFinalizers.ts` implements part of 08 (CCR-BR-051)
 - 0.37 (2026-12-28): `Host.ts` implements the operations of 07 (CCR-BR-050)
 - 0.36 (2026-12-28): `Lease.ts` exists; `Host.ts` implements the stops (CCR-BR-049)
 - 0.35 (2026-12-28): `Controls.ts` exists (CCR-BR-048)

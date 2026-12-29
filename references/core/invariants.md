@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.60                                                         |
+> | Revision       | 0.61                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -1673,7 +1673,7 @@ method name the dependent's copy declares.
 part in, as dependent and as provider, from declarations only (contract
 references, `baseContracts`, manifests), against the definitions registered
 at the linearization point, and fail with `IncompatibleContract` before
-anything is registered. `packages/core/src/Contract.ts` *(Planned)* —
+anything is registered. `packages/core/src/Contract.ts` —
 `satisfies` over the restricted range grammar.
 
 **Implication**: no change to the plugin set leaves a consumer bound, or able
@@ -2336,7 +2336,7 @@ never visible.
 
 **Source**: `packages/core/src/ContributionRegistry.ts` — the
 check runs on declarations before the id is reserved, with the comparison
-functions of `packages/core/src/Contract.ts` *(Planned)*.
+functions of `packages/core/src/Contract.ts`.
 
 **Implication**: a consumer that selects an implementation by range gets one
 whose declared version is in that range; a declared version is still the

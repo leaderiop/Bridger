@@ -128,6 +128,25 @@ export const CloseReport = Schema.Struct({
 })
 export type CloseReport = typeof CloseReport.Type
 
+/** What a contract says of its service, as plain data. */
+export const ContractDescriptor = Schema.Struct({
+  serviceId: Schema.String,
+  /** The part of `serviceId` before "@". */
+  name: Schema.String,
+  version: Schema.String,
+  /** Sorted, as the lists below are by method. */
+  methods: Schema.Array(Schema.String),
+  /** Of the methods that declare one, for whoever serves the contract to another host. */
+  timeouts: Schema.Array(Schema.Struct({ method: Schema.String, millis: Schema.Finite })),
+  /** A stable hash of what each method takes and gives, once encoded. A method that has none is not compared. */
+  schemas: Schema.Array(Schema.Struct({ method: Schema.String, digest: Schema.String })),
+  /** It must not be served to another host, nor provided from one. */
+  local: Schema.Boolean,
+  /** Of `Contract.proposal` alone. */
+  proposal: Schema.optionalKey(Schema.Literal(true))
+})
+export type ContractDescriptor = typeof ContractDescriptor.Type
+
 /** One plugin's own view; the counts of what it holds arrive with the behaviours that create them. */
 export const PluginInspection = Schema.Struct({
   ...Id,
@@ -150,6 +169,11 @@ export const PluginInspection = Schema.Struct({
   listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Finite, dropped: Schema.Natural })),
   /** What it has added to registries of the application, by the name of each, while it is there or being removed. */
   contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String })),
+  /** Of its keys that have a version. `bound`: the version it got, while it runs. */
+  contracts: Schema.Struct({
+    requires: Schema.Array(Schema.Struct({ serviceId: Schema.String, range: Schema.String, bound: Schema.optionalKey(Schema.String) })),
+    provides: Schema.Array(ContractDescriptor)
+  }),
   /** The operation in flight on it, also while parked. */
   pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
   /** How long its latest finished build took, successful or not. */

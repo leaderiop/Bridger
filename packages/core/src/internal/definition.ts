@@ -1,6 +1,7 @@
-// The run-time rules of a definition (BEH-BR-003 a to h, and k). They repeat what the compiler checks because an untyped loader
-// can hand over anything. Rules (i) and (j) come with handoffs (34) and contracts (26).
+// The run-time rules of a definition (BEH-BR-003 a to h, j and k). They repeat what the compiler checks because an untyped loader
+// can hand over anything. Rule (i) comes with handoffs (34).
 import { Context, Predicate, SchemaAST, type Schema } from "effect"
+import { referenceProblem } from "../Contract.js"
 import { InvalidDefinition } from "../Errors.js"
 import type * as Plugin from "../Plugin.js"
 import { isPositiveFinite } from "./duration.js"
@@ -25,6 +26,8 @@ const problem = (def: Plugin.Any): string | undefined => {
       if (!Context.isKey(key) || typeof key.key !== "string") return `${list} holds something that is not a service key`
       if (isGiven(key.key)) return `${list} lists ${key.key}, which the host itself gives to every build that asks for it`
       if (ids[list].has(key.key)) return `${list} lists ${key.key} twice`
+      const broken = referenceProblem(key, list)
+      if (broken !== undefined) return broken
       ids[list].add(key.key)
     }
   }
