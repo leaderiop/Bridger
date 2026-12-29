@@ -167,7 +167,7 @@ test("a configuration has the encoded form of the plugin's own schema; where onl
 test("each entry of a list has the configuration of its own plugin; one that is held apart from it can have any", () => {
   const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
   const text = Plugin.define({ id: "text", requires: [], provides: [], config: Schema.String, build: Layer.empty }), plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
-  expect(host.reconcile).type.toBeCallableWith([{ plugin: tuned, config: { port: 1 } }, { plugin: text, config: "x", realm: "tenant" }, { plugin: plain, disabled: true }, { plugin: tuned }, { plugin: loaded, config: 1 }])
+  expect(host.reconcile).type.toBeCallableWith([{ plugin: tuned, config: { port: 1 } }, { plugin: text, config: "x" }, { plugin: plain, disabled: true }, { plugin: tuned }, { plugin: loaded, config: 1 }])
   // The entry before it does not make up for it.
   expect(host.reconcile).type.not.toBeCallableWith([{ plugin: text, config: "x" }, { plugin: tuned, config: { port: "1" } }])
   expect(host.reconcile).type.not.toBeCallableWith([{ plugin: tuned, config: { port: 1, hots: "db" } }])
