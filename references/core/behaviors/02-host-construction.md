@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)<br>0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)<br>0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)<br>0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)<br>0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)<br>0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)<br>0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -27,11 +27,11 @@ specified in the files that own them, named beside each member. This file
 owns BEH-BR-009–016 and uses all eight.
 
 Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
-016 and the options `base`, `config`, `concurrency`, `buildTimeout`,
+016 and the options `base`, `shared`, `config`, `concurrency`, `buildTimeout`,
 `closeTimeout`, `drainTimeout`, `shutdownTimeout`, `onClose`, `attribution`, `auditTimeout`, `auditMessage`, `gateTimeout`, `fingerprintTimeout`, `staleFailureLimit`,
 `listenerConcurrency`, `emitDepthCap`, `eventBuffer` and `stallWarning` of BEH-BR-011, and
 `packages/core/src/Host.ts`, which implements `install`, `remove`, `replace`,
-`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `reconcile`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
+`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
 each that changes something. The
 other members and options are not implemented, and `BridgerOptions` does not accept
 an option before it has an effect (CCR-BR-047).
@@ -140,6 +140,7 @@ beside them.
 // illustrative — not type-checked
 interface BridgerOptions<EBase = never> {
   readonly base?: Context.Context<any> | Layer.Layer<any, EBase>  // stable application services (BEH-BR-012)
+  readonly shared?: readonly Context.Key<any, any>[]   // what plugins may provide in the default realm; default: anything (17, BEH-BR-146)
   readonly config?: ConfigSource                       // default: the ambient ConfigProvider (11)
   readonly concurrency?: number | "unbounded"          // concurrent builds only; stops take no slot; default 4 (05, 06)
   readonly buildTimeout?: Duration.Input               // per build; default 60 seconds (05)

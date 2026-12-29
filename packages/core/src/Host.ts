@@ -177,6 +177,7 @@ export interface HostConfig {
   readonly hostId: string
   readonly controls: HostControls
   readonly base: (host: Host) => Context.Context<never>
+  readonly shared: Registry["shared"]
   readonly config: ConfigSource
   /** `Infinity` for no limit. */
   readonly concurrency: number
@@ -1385,7 +1386,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
   const bus = makeBus({ ...options, scope: busScope, tell: (event) => revisions.report((w) => { w.event(event) }) })
-  const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), realms, plugins, life: { state: "open" } }
+  const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), realms, shared: options.shared, plugins, life: { state: "open" } }
   const leasesIn = makeLeases(registry, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })

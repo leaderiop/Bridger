@@ -32,7 +32,7 @@ export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | Operati
 /** The configuration fingerprinter gave no usable answer; `message` says why, without its own words. Nothing changed. */
 export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Mutation, message: Schema.String }) {}
 
-/** The definition breaks a rule of BEH-BR-003, or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>"); `reason` names the rule. Nothing was registered. */
+/** The definition breaks a rule of BEH-BR-003, or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>"); `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}
 /** The id is taken, whatever the state of the plugin that has it. */
 export class DuplicatePlugin extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", Plugin) {}

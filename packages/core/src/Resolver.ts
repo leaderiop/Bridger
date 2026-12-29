@@ -19,6 +19,8 @@ export interface Registry {
   /** The application's services, which belong to the "default" realm. */
   readonly base: Context.Context<never>
   readonly realms: ReadonlyMap<string, Realm>
+  /** What plugins may provide in the "default" realm (`BridgerOptions.shared`). */
+  readonly shared: ReadonlySet<string> | "anything"
   /** In registration order, by `keyOf`. */
   readonly plugins: ReadonlyMap<string, Registration>
   /** That of the host, which alone changes it. */
@@ -83,16 +85,22 @@ const cycleThrough = (registry: Registry, site: Site, def: Plugin.Any): Readonly
   return visit([def], site, [own])
 }
 
+/** Whether the service, as a plugin of `realm` means it, may ever have a provider. */
+const mayExist = ({ base, shared }: Registry, realm: Realm, serviceId: string) =>
+  scopeOf(realm, serviceId) !== DEFAULT || shared === "anything" || shared.has(serviceId) || base.mapUnsafe.has(serviceId)
 /** What is wrong with the definition itself, or with having it in this realm. */
-const checkIn = (realm: Realm, def: Plugin.Any): InvalidDefinition | undefined => {
+const checkIn = (registry: Registry, realm: Realm, def: Plugin.Any): InvalidDefinition | undefined => {
   const invalid = checkDefinition(def)
-  if (invalid || realm.provideNonIsolated === "allow") return invalid
-  const shared = def.provides.find(({ key }) => !realm.isolated.has(key))
-  return shared && new InvalidDefinition({ id: def.id, reason: `non-isolated-provide-in-realm: ${shared.key}` })
+  if (invalid) return invalid
+  const forAll = realm.provideNonIsolated === "refuse" ? def.provides.find(({ key }) => !realm.isolated.has(key)) : undefined
+  if (forAll) return new InvalidDefinition({ id: def.id, reason: `non-isolated-provide-in-realm: ${forAll.key}` })
+  // Not the optional ones: that they are missing is no mistake.
+  const stray = [...def.provides, ...def.requires].find(({ key }) => !mayExist(registry, realm, key))
+  return stray && new InvalidDefinition({ id: def.id, reason: `not-shared: ${stray.key}` })
 }
 /** The first failing check, in the order of BEH-BR-018, once its realm is known. A disabled plugin holds no service, so the last two wait for `enable`. */
 export const checkInstall = (registry: Registry, site: Site, def: Plugin.Any, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
-  const invalid = checkIn(site.realm, def)
+  const invalid = checkIn(registry, site.realm, def)
   if (invalid) return invalid
   const name = nameOf({ def, realm: site.realm })
   if (registry.plugins.has(keyOf(name))) return new DuplicatePlugin(name)
@@ -100,7 +108,7 @@ export const checkInstall = (registry: Registry, site: Site, def: Plugin.Any, di
 }
 /** For a plugin that is installed: the checks that do not concern its name, against all other plugins (BEH-BR-050, 062). */
 export const checkAgain = (registry: Registry, site: Site, def: Plugin.Any, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
-  const invalid = checkIn(site.realm, def)
+  const invalid = checkIn(registry, site.realm, def)
   if (invalid || disabled) return invalid
   for (const { key: serviceId } of def.provides) {
     if (isBase(registry, site.realm, serviceId)) return new DuplicateProvider({ serviceId, provider: "base" })

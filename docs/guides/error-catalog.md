@@ -39,9 +39,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error; error (cause)* · origin: core · raised by: `install`, `replace`, `enable`; as the cause of a lazy plugin's failure in phase "load"
 
-- **Cause.** The definition is malformed (`id`, `reason`): bad id, duplicate key, key both required and provided, an invalid contract, or a manifest that does not agree with it (`reason` begins "manifest:"). For a lazy plugin, the loaded definition broke a rule that a manifest cannot carry — `volatile`, `health` or `handoff` — so the plugin is `failed` with phase "load" and the loaded definition is discarded (core BEH-BR-246, BEH-BR-346).
+- **Cause.** The definition is malformed (`id`, `reason`): bad id, duplicate key, key both required and provided, an invalid contract, or a manifest that does not agree with it (`reason` begins "manifest:"). Or it is in the wrong realm: it provides a service that its realm does not isolate ("non-isolated-provide-in-realm:"), or means a service of the default realm that `BridgerOptions.shared` does not list ("not-shared:"). For a lazy plugin, the loaded definition broke a rule that a manifest cannot carry — `volatile`, `health` or `handoff` — so the plugin is `failed` with phase "load" and the loaded definition is discarded (core BEH-BR-246, BEH-BR-346).
 - **Example.** A hand-written definition with `id: ""`; a lazily loaded definition whose `handoff` has an empty `version`.
-- **Fix.** Use `definePlugin`, which reports most of these at compile time. For a load failure, fix the loaded definition, then `replace` or `retry`.
+- **Fix.** Use `definePlugin`, which reports most of these at compile time. For a load failure, fix the loaded definition, then `replace` or `retry`. For the wrong realm, install it through the handle of the right one, or add the service to that realm's `isolate`, or to `shared` if every tenant is to have it.
 
 ### UnknownRealm
 
