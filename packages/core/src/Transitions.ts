@@ -1,0 +1,96 @@
+// How a plugin changes state, and what the records and the events tell of that (references/core behaviours 04, 13 and 23). Which change to make is for its callers to decide.
+import { Deferred, Effect, Exit } from "effect"
+import { Actor, type Origin } from "./Attribution.js"
+import type { AuditRecord, SystemTransition } from "./Audit.js"
+import { versionOf, type RecordDraft } from "./AuditWriter.js"
+import { only } from "./internal/only.js"
+import { reasonOf } from "./Observation.js"
+import { keyOf } from "./Realm.js"
+import { become, leakOf, nameOf, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
+import { fateOf, isInstalled, type Registry } from "./Resolver.js"
+import type { Why, Writer } from "./Revisions.js"
+import type { Failure } from "./Snapshot.js"
+import { identified } from "./Telemetry.js"
+
+/** What `move` is given: it numbers a stop itself. */
+export type Next = Exclude<Status, Stopping> | Omit<Stopping, "seq">
+const activationOf = (status: Next) => "running" in status ? status.running.number : status.state === "starting" ? status.activation : undefined
+export const about = (r: Registration, activation = activationOf(r.status)) => ({ plugin: nameOf(r), ...(activation !== undefined && { activation }) })
+export const up = (running: Activation, built: Built): Active => ({ state: "active", running, built, leaving: Deferred.makeUnsafe() })
+
+export interface Transitions {
+  /** What a record shows of a plugin that is installed. */
+  readonly shown: (r: Registration) => RecordDraft["before"]
+  /** Puts a consequence on record, before the change that it tells of. The origin is what the change follows from; a `recordId` is given when others follow from this one. */
+  readonly note: (w: Writer, operation: SystemTransition, r: Registration, origin: Origin, more?: Pick<RecordDraft, "error" | "endsIntentOf" | "configChange" | "requestedBy">, recordId?: string) => void
+  /** What a record says of a failure. */
+  readonly failed: (failure: Failure | undefined) => Pick<RecordDraft, "error">
+  /**
+   * The only place where a registered plugin changes state, as a snapshot shows it, and where what goes with a state begins and
+   * ends. A new `phase` within a state is written where it begins.
+   */
+  readonly move: (w: Writer, r: Registration, next: Next, why: Why) => void
+  /** Takes a plugin that holds nothing out of the host. */
+  readonly unregister: (w: Writer, r: Registration) => void
+  /** The same for one whose cleanup may have failed: it leaves a leak behind, which the log keeps (BEH-BR-047). */
+  readonly forget: (w: Writer, r: Registration) => void
+  /** Forgets a child that holds nothing. Nobody else could acknowledge what it leaked: its name must be free for the next start of its parent. */
+  readonly drop: (w: Writer, r: Registration, origin: Origin) => void
+}
+export const makeTransitions = ({ follows, plugins, redacted, registry, revision }: {
+  readonly registry: Registry
+  /** Those of the registry, to take one out. */
+  readonly plugins: Map<string, Registration>
+  readonly revision: () => number
+  /** Makes a text of the plugin's own fit for a record. */
+  readonly redacted: (tag: string, message: string) => NonNullable<AuditRecord["error"]>
+  /** Sets going what a plugin needs in the state it has just come to. */
+  readonly follows: (w: Writer, r: Registration, status: Status) => void
+}): Transitions => {
+  const shown = (r: Registration): RecordDraft["before"] => isInstalled(registry, r) ? { state: r.status.state, ...versionOf(r.def), revision: revision() } : undefined
+  const note: Transitions["note"] = (w, operation, r, origin, more = {}, recordId) => {
+    const before = only("before", shown(r))
+    w.record(() => ({
+      actor: Actor.system, correlationId: origin.correlationId, ...only("causationId", origin.recordId), operation, target: nameOf(r), phase: "system", ...before, ...only("after", shown(r)), ...more
+    }), recordId)
+  }
+  const failed = (failure: Failure | undefined) => only("error", failure && redacted(failure.phase === "cleanup" ? "CleanupError" : "ActivationFailed", failure.message))
+  /** The state it goes to, with what an event tells of that one. */
+  const entering = (r: Registration, next: Next) => {
+    switch (next.state) {
+      case "waiting": case "starting": case "active": case "disabled": return { to: next.state }
+      case "stopping": return { to: next.state, reason: reasonOf(registry, r, next) }
+      case "failed": return { to: next.state, failure: next.failure }
+    }
+  }
+  const move = (w: Writer, r: Registration, next: Next, why: Why) => {
+    const from = r.status
+    const seq = w.event({
+      type: "state-changed", ...about(r, activationOf(next) ?? activationOf(from)), from: from.state, ...why, ...entering(r, next)
+    })
+    const status: Status = next.state === "stopping" ? { ...next, seq } : next
+    become(w, r, status)
+    if (from.state === "active") Deferred.doneUnsafe(from.leaving, Exit.void)
+    follows(w, r, status)
+  }
+  const unregister = (w: Writer, r: Registration) => {
+    // A parent that has lost a child to its own stop cannot be taken back (`abort`).
+    if (r.parent && fateOf(registry, r).kind === "parent-ends") {
+      const { status } = r.parent.registration
+      if (status.state === "stopping") status.childGone = true
+    }
+    plugins.delete(keyOf(nameOf(r)))
+    w.event({ type: "plugin-removed", ...about(r) })
+  }
+  const forget = (w: Writer, r: Registration) => {
+    const leak = leakOf(r)
+    if (leak) w.after(Effect.logWarning(`Bridger: plugin ${r.def.id} was removed although its cleanup had failed; what it leaked is acknowledged, not released: ${leak.causes.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r))))
+    unregister(w, r)
+  }
+  const drop = (w: Writer, r: Registration, origin: Origin) => {
+    const leak = leakOf(r)
+    note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && redacted("CleanupError", leak.message)))
+    forget(w, r)
+  }
+  return { shown, note, failed, move, unregister, forget, drop }
+}
