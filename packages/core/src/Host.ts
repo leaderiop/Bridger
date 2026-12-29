@@ -730,7 +730,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const { handle, r } = yield* following(mounted)(revisions.commit((w): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, InstallError | Conflict | HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       if (isOver(owner)) {
-        const why = parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
+        // One that is gone keeps the status of its last stop.
+        const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
         return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why))
       }
       return Effect.flatMap(realmNamed(into), (realm) => {
