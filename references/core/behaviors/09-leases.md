@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)<br>0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -614,6 +614,14 @@ REQUIREMENT: A fiber running plugin P's `build` or `load`
              included, as it ends with its callback (CCR-BR-070); a fiber the step forks into the
              activation scope by other means follows the requirement on
              untracked forks below (CCR-BR-037).
+```
+
+```
+REQUIREMENT: The read of a configuration source for `reconfigure` MUST carry,
+             beside the plugin it is read for in `CurrentTransition`, in
+             `HeldPlugins` every plugin that the caller of `reconfigure`
+             carries in either reference: that caller waits for the read
+             (CCR-BR-099).
 ```
 
 ```

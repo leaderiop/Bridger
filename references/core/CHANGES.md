@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.62 (2026-12-28): CCR-BR-067 registered; what `packages/core` implements (CCR-BR-067)
+- 0.61 (2026-12-28): CCR-BR-066 registered (CCR-BR-066)
 - 0.60 (2026-12-28): CCR-BR-065 registered (CCR-BR-065)
 - 0.59 (2026-12-28): CCR-BR-064 registered (CCR-BR-064)
 - 0.58 (2026-12-28): CCR-BR-063 registered; what `packages/core` implements (CCR-BR-063)
@@ -166,6 +168,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.54 (2026-12-28): CCR-BR-064 row (CCR-BR-064)
+- 0.53 (2026-12-28): CCR-BR-063 row (CCR-BR-063)
+- 0.52 (2026-12-28): CCR-BR-062 row (CCR-BR-062)
 - 0.51 (2026-12-28): CCR-BR-061 row (CCR-BR-061)
 - 0.50 (2026-12-28): CCR-BR-060 row (CCR-BR-060)
 - 0.49 (2026-12-28): CCR-BR-059 row (CCR-BR-059)

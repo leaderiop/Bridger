@@ -9,8 +9,9 @@ import type { PluginId } from "./Snapshot.js"
 
 /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
 export const CurrentTransition = Context.Reference<Option.Option<PluginId>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
+const heldBy = (step: Option.Option<PluginId>, held: HashSet.HashSet<PluginId>) => Option.match(step, { onNone: () => held, onSome: (name) => HashSet.add(held, name) })
 /** The plugins that the calling fiber keeps from stopping. */
-export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, (step, held) => Option.match(step, { onNone: () => held, onSome: (name) => HashSet.add(held, name) }))
+export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, heldBy)
 
 /** One kind of run of a plugin's code. */
 export type Run =
@@ -44,7 +45,8 @@ const partOfItsChange = (r: Registration) => ({ annotations: Annotations.empty, 
 const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
   switch (run.kind) {
     case "build": return { owner: Option.some(run.owner), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
-    case "config": return { owner: Option.none(), step: Option.some(run.plugin), ...holdsNothing, ...partOfNothing }
+    // Whoever asked waits for the read, so what it holds, or whose code it runs, cannot stop until that is done.
+    case "config": return { owner: Option.none(), step: Option.some(run.plugin), held: heldBy(Context.get(caller, CurrentTransition), Context.get(caller, HeldPlugins)), scoped: Context.get(caller, ScopedPlugins), ...partOfNothing }
     case "finalizers": return { owner: Option.none(), step: Option.some(nameOf(run.of)), ...holdsNothing, ...partOfItsChange(run.of) }
     case "beside": {
       // A service may start it as it answers a call, which it then outlives: what the caller holds for that call is not its concern.
