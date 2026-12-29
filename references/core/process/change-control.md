@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-PROC-03                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see §5)                      |
 > | Approved by    | — (pending; single maintainer, see §5)                       |
 > | Classification | Process Specification                                        |
-> | Change History | 0.4 (2026-11-22): §1 the shared-primitive rules (callers table, outcome matrix, one scenario per High, audit freeze) and the prototype-drift rule (improvement report 07, R3, R5)<br>0.3 (2026-11-22): §1 a new event, hook point or host event needs its row in the event catalog in the same change (improvement report 04, R2)<br>0.2 (2026-10-03): CCRs before CCR-BR-006 carry no impact record (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.5 (2026-12-29): The name of the event constructors (CCR-BR-077)<br>0.4 (2026-11-22): §1 the shared-primitive rules (callers table, outcome matrix, one scenario per High, audit freeze) and the prototype-drift rule (improvement report 07, R3, R5)<br>0.3 (2026-11-22): §1 a new event, hook point or host event needs its row in the event catalog in the same change (improvement report 04, R2)<br>0.2 (2026-10-03): CCRs before CCR-BR-006 carry no impact record (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 _Previous: [Definitions of Done](./definitions-of-done.md)_
 
@@ -34,7 +34,7 @@ REQUIREMENT: Any change to a normative document (URS, behaviours, invariants,
 ```
 
 ```
-REQUIREMENT: A change that adds, renames or re-moded an event (`Event.make`),
+REQUIREMENT: A change that adds, renames or re-moded an event (`Event`),
              a hook point (`HookPoint.make`) or a `Host.events` tag MUST
              regenerate `appendices/event-catalog.md` in the same change
              (`bash references/core/scripts/verify-events.sh --write`); the

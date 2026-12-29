@@ -669,7 +669,7 @@ const RUNS = Number(process.env["RACE_RUNS"] ?? 150), FROM = Number(process.env[
 if (!(Number.isInteger(RUNS) && RUNS > 0 && Number.isInteger(FROM))) throw new Error("RACE_RUNS and RACE_FROM have to be integers: a run without seeds would pass")
 
 const count = (list: Array<number>, n: number, by: 1 | -1) => list[n] = the(list[n]) + by
-const Told = Event.make<[]>()("random/told", { mode: "emit" }), Asked = Event.make<[]>()("random/asked", { mode: "parallel" }), Found = Event.make<[]>()("random/found", { mode: "serial" }), Wrapped = Event.make<[]>()("random/wrapped", { mode: "waterfall" })
+const Told = Event.emit("random/told"), Asked = Event.parallel("random/asked"), Found = Event.serial("random/found"), Wrapped = Event.waterfall("random/wrapped")
 it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest", () => Effect.gen(function* () {
   // Four plugins; each mounts "k" for as long as it runs and "s" now and then, which provide the next four keys and the four after those.
   const keys: Plugin.Keys = [A, B, C, D, ...Array.from({ length: 8 }, (_, i) => Context.Service<string, string>(`test/K${i}`))], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]], likes = [3, 2, 3, 0]
@@ -719,7 +719,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         yield* events.on(Told, () => hears, { maxInFlight: 1 + pick(3), serialised: pick(2) === 0 })
         yield* events.on(Asked, () => hears)
         yield* events.on(Found, () => hears)
-        yield* events.around(Wrapped, (_, next) => pick(5) === 0 ? hears : Effect.andThen(hears, Effect.ensuring(next, hears)), { role: "observe" })
+        yield* events.around(Wrapped, (next) => pick(5) === 0 ? hears : Effect.andThen(hears, Effect.ensuring(next, hears)), { role: "observe" })
         const runtime = yield* Plugin.Runtime
         yield* runtime.background("loop", Effect.ensuring(
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
@@ -772,7 +772,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         () => unmount(n, pick(2) === 0 ? "k" : "s"),
         // And one that finds a parked stop, for the same reason.
         () => Effect.andThen(Effect.forkChild(Effect.exit(use(4 + n))), Effect.andThen(Effect.yieldNow, Effect.andThen(Effect.exit(host.restart(`p${n}/k`, { drain: pick(20) })), unmount(n, "k"))))
-        , () => dispatch(bus.emit(Told)), () => dispatch(bus.emit(Told)), () => dispatch(bus.parallel(Asked)), () => dispatch(bus.serial(Found)), () => dispatch(bus.waterfall(Wrapped, [], pause))][pick(24)])()
+        , () => dispatch(bus.emit(Told)), () => dispatch(bus.emit(Told)), () => dispatch(bus.parallel(Asked)), () => dispatch(bus.serial(Found)), () => dispatch(pause.pipe(bus.waterfall(Wrapped)))][pick(24)])()
     })))
     const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0

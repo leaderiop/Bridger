@@ -18,13 +18,14 @@
 
 This appendix is **generated**; do not edit it by hand. `bash references/core/scripts/verify-events.sh` fails when it differs from what the sources declare, so a new event, hook point or host event needs its row in the same change (PROC rule: [change control](../process/change-control.md)). It is informative: the normative text is in [16](../behaviors/16-event-bus.md), [13](../behaviors/13-observability-and-diagnostics.md) and [31](../behaviors/31-hook-points.md).
 
-## Bus events (`Event.make`)
+## Bus events (`Event`)
 
 Each event has exactly one dispatch mode (BEH-BR-138). Declarations are those of `prototypes/host-core/src` and of the specifications; test fixtures are not listed.
 
 | Event id | Mode | Declared in |
 | --- | --- | --- |
 | `billing/invoice-posted` | `emit` | `references/core/behaviors/16-event-bus.md`, `references/core/decisions/020-typed-event-bus.md` |
+| `shop/priced` | `parallel` | `references/core/behaviors/16-event-bus.md` |
 
 ## Hook points (`HookPoint.make`)
 

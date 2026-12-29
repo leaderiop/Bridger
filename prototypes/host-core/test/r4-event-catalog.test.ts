@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 
 const script = resolve(__dirname, "../../../references/core/scripts/verify-events.sh")
 // the fixtures are assembled so that the script, which scans this directory too, does not read them as declarations
-const MK = "Event" + ".make", WF = "bus" + ".waterfall"
+const MK = "Event" + ".make", EV = ["Ev", "ent"].join(""), WF = "bus" + ".waterfall"
 const check = (fixture?: string) => spawnSync("bash", [script], { encoding: "utf8", env: { ...process.env, ...(fixture ? { VERIFY_EVENTS_EXTRA: fixture } : {}) } })
 const withFixture = (files: Record<string, string>, f: (dir: string) => void) => {
   const dir = mkdtempSync(join(tmpdir(), "events-"))
@@ -33,6 +33,15 @@ describe("event catalog (improvement report 04, R2)", { timeout: 60_000 }, () =>
       expect(r.status).toBe(1)
       expect(r.stdout).toContain("A is a 'emit' event used with .waterfall()")
       expect(r.stdout).toContain("more than one mode")
+    })
+  })
+  it("a declaration by the constructor of its mode is read too (CCR-BR-077)", () => {
+    withFixture({ "a.ts": `const A = ${EV}.emit<{\n  readonly id: ReadonlyArray<string>\n}>("x/a")\nconst B = ${EV}.parallel<void, string>("x/a", { concurrency: 2 })\n${WF}(A, { id: "1" })\n`, "b.ts": `const make = (id: string) => ${EV}.serial(id)\n` }, (dir) => {
+      const r = check(dir)
+      expect(r.status).toBe(1)
+      expect(r.stdout).toContain("A is a 'emit' event used with .waterfall()")
+      expect(r.stdout).toContain("more than one mode: ['emit', 'parallel']")
+      expect(r.stdout).toContain("b.ts: 1 use(s) of Event are not a declaration")
     })
   })
   it("a key imported from another file is call-site checked too", () => {

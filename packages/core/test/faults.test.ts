@@ -234,7 +234,7 @@ it.effect("BEH-BR-092: a threshold that no count of checks can reach, or that is
 }))
 
 // ---- what is told
-const Outer = Event.make<[]>()("faults/outer", { mode: "emit" }), Inner = Event.make<[]>()("faults/inner", { mode: "parallel" })
+const Outer = Event.emit("faults/outer"), Inner = Event.parallel("faults/inner")
 it.effect("BEH-BR-141: a listener that fails because another one was removed has failed itself", () => Effect.gen(function* () {
   const { host } = yield* installed([]), events = yield* host.use(Bridger.Events, Effect.succeed)
   yield* host.install(Plugin.define({ id: "b", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (x) => x.on(Inner, () => Effect.never))) }))

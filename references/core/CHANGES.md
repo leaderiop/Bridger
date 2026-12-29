@@ -124,6 +124,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.11 (2026-11-09): `Contract.local` and `LocalMember` (local contracts, never across a host); `InvalidDefinition` among the load causes (U-05) (CCR-BR-033)
+- 0.10 (2026-11-09): `InvalidRealm` in the operation errors (C-02) (CCR-BR-032)
 - 0.9 (2026-11-08): Companion rows updated for round 2 (CCR-RM/FD/DB/LD/AC/EN/CM/MC/AG/KT-003); `@bridger/workers-for-platforms` adapter row; `@bridger/event-store`, `@bridger/sequence`, `@bridger/keyring` rows; API rows for the call-log kind "dispatch", string epochs, registry entry `owner` and `Registry.revocations` (CCR-BR-027)
 - 0.8 (2026-11-08): Hook point, lazy and Host rows: declarations, `HostLink`, held event, idle return, phases, targets, policy deny (CCR-BR-024); `ReconcileOptions.atomic`, desired-entry policy, `mandatoryCatalog`, contract registries, `MethodSpec.timeout`, handoff `alsoOn` and `cold`, errors `PolicyMismatch`, `ApplyRolledBack`, `PartialApply` (CCR-BR-025); `RefusalList`, `AccessPolicy.declaredOnly`/`ask`, `CurrentCorrelation`, `offerCallEntry`, `Plugin.Runtime.unmount`, `settle`, call-log failure policy, `buildTimeout` (CCR-BR-026)
 - 0.7 (2026-11-08): `CurrentPlugin` row: "on whose behalf" (CCR-BR-022)

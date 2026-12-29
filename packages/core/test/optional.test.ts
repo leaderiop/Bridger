@@ -264,7 +264,7 @@ it.effect("BEH-BR-132: a registration ends with the scope it was made in, and wi
 }))
 
 it.effect("BEH-BR-136: a run holds its providers and is part of nothing else", () => Effect.gen(function* () {
-  const told: Array<unknown> = [], Told = Event.make<[]>()("ui/told", { mode: "emit" })
+  const told: Array<unknown> = [], Told = Event.emit("ui/told")
   const { host } = yield* installed([service("a", A, []), Plugin.define({ id: "ui", requires: [Bridger.Host, Bridger.Events], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     const inside = yield* Bridger.Host, events = yield* Bridger.Events, { whenAvailable } = yield* Plugin.Runtime
     yield* whenAvailable({ A }, () => Effect.gen(function* () {
