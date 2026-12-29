@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-01                                               |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.8 (2026-12-29): Item 87 follows CCR-BR-080 (CCR-BR-080)<br>0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -476,9 +476,9 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     Host operations addressed to a child follow the ordinary tables, and a
     child removed directly stays removed for the parent's activation; a group
     mounts its members all or none — *BEH-BR-122, BEH-BR-125, BEH-BR-128*.
-87. **Undeclared optional key.** SPEC.md was silent → `optional` /
-    `useOptional` on a key not listed in `optional` returns `None` and logs a
-    warning — *BEH-BR-130*.
+87. **Undeclared optional key.** SPEC.md was silent → `Plugin.Optional` of a
+    key not listed in `optional` does not compile, and fails an untyped build
+    (CCR-BR-080) — *BEH-BR-130*.
 88. **Event bus details.** SPEC.md was silent → listeners match by
     `EventKey.id`; `emit` completes when every listener fiber has started;
     `parallel` returns results in listener order; `null` counts as a defined

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-022                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-22): Non-goal stated: no "required at install, tolerate later loss" form (report 02 X3, D-11)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.3 (2026-12-29): Reverses the rule for an undeclared optional key: it does not compile, and fails an untyped build; `Plugin.Optional` replaces `Runtime.optional` and `useOptional` (CCR-BR-080)<br>0.2 (2026-11-22): Non-goal stated: no "required at install, tolerate later loss" form (report 02 X3, D-11)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -30,10 +30,11 @@ Two forms cover soft dependencies, and neither ever gates activation.
 
 - Optional keys never gate activation, never appear in `missingServiceIds`, and take no part in dependency-cycle detection or start ordering.
 - A key listed in both `requires` and `optional` is an `InvalidDefinition`.
-- `Plugin.Runtime.optional(key)` returns an existence witness `Option<void>` as of that moment and does not track later changes; the service is reached only through `useOptional`, inside its lease (report 01, R8).
-- `Plugin.Runtime.useOptional(key, run)` runs the callback under a lease and returns `None` when the service is unavailable. A lease on an optional provider delays that provider's removal like any lease; it never stops the optional consumer.
+- `yield* Plugin.Optional(key)` gives a build an `OptionalService`, the way to that service, for a key its definition lists in `optional`. Any other key does not compile, and fails the build with `UndeclaredAccess` where the compiler was bypassed (CCR-BR-080).
+- Its `isThere` says whether the service is there at that moment and does not track later changes; the service is reached only through `use`, inside its lease (report 01, R8).
+- Its `use(run)` runs the callback under a lease and returns `None` when the service is unavailable. A lease on an optional provider delays that provider's removal like any lease; it never stops the optional consumer.
 
-**`whenAvailable(keys, run)`** is the reactive form. Inside an activation it runs `run` in a child scope while *all* `keys` are available: it takes a scoped lease, runs `run`, and when any provider starts leaving it interrupts the run, closes the child scope (finalizers run) and releases the lease; when the keys return it runs `run` again.
+**`whenAvailable(services, run)`** is the reactive form, for a record of `OptionalService`s. Inside an activation it runs `run` in a child scope while *all* of them are available: it takes a scoped lease, runs `run`, and when any provider starts leaving it interrupts the run, closes the child scope (finalizers run) and releases the lease; when they return it runs `run` again.
 
 - The plugin's own state does not change as the keys come and go.
 - A registered `whenAvailable` counts as a dependent in removal ordering: its child scope closes before the provider closes, so the guarded-withdrawal guarantee of [ADR-BR-015](../decisions/015-leases-one-primitive.md) holds for it.
@@ -46,7 +47,8 @@ Two forms cover soft dependencies, and neither ever gates activation.
 - **A soft flag on `requires` entries.** Rejected: it keeps optional keys inside the gating and cycle machinery, so the resolver would have to special-case them everywhere `requires` is read. A separate field keeps `requires` meaning exactly one thing.
 - **Restart the plugin when an optional provider arrives or leaves.** Rejected: it reintroduces the cascade the feature exists to avoid, and repeats `build` side effects for a non-essential change.
 - **Include optional keys in cycle detection.** Rejected: an optional edge cannot block a start, so it cannot form a deadlock, and counting it would reject legitimate mutual soft use (two plugins that each enhance the other when present).
-- **Unleased optional access only (`optional` without `useOptional`).** Rejected: a caller that uses the returned reference after its provider started stopping would call a closing service, the failure leases exist to prevent.
+- **An undeclared optional key counts as not there, with a warning.** It was the rule until CCR-BR-080, so that a slip in the declaration would not fail a plugin designed to work without the service. Reversed: the plugin was `active`, the feature never ran, and only the log knew. The same slip with a required service does not compile, and now neither does this one.
+- **Unleased optional access only (`isThere` without `use`).** Rejected: a caller that uses the returned reference after its provider started stopping would call a closing service, the failure leases exist to prevent.
 
 - **A "required, tolerate loss" mode on `requires`.** Rejected: see the non-goal above; `optional` and a broker cover its cases without a third mode of gating.
 
@@ -60,7 +62,8 @@ Two forms cover soft dependencies, and neither ever gates activation.
 
 **Negative**:
 
-- `Plugin.Runtime.optional` returns a point-in-time witness with no service, so there is no reference to hold beyond the moment; a plugin that needs the service uses `useOptional`.
+- `isThere` is a fact of the moment and hands out no service, so there is no reference to hold beyond it; a plugin that needs the service uses `use`.
+- Each optional service takes a line of its own in the build, and an untyped plugin that forgets to declare one fails its build where it was `active` without the feature.
 - Because optional edges are excluded from cycle detection, two plugins may use each other optionally; each must tolerate the other's absence.
 - A plugin's observable behaviour now depends on which optional providers happen to be present, which the snapshot shows only indirectly (through the other plugins' states).
 

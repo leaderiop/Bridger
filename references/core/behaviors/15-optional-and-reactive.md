@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-15                                               |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.6 (2026-11-10): BEH-BR-131 `useOptional` takes `options.timeout`, without which `LeaseTimeout` cannot occur (CL6); BEH-BR-134 a `whenAvailable` re-run under "restart" consults the `RefusalList` as a background restart does (C11); BEH-BR-136 `HeldPlugins` and `CurrentTransition` carry canonical keys `JSON.stringify([realm, id])` (C1) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-136 a `whenAvailable` run carries no plugin in `CurrentTransition` (H1) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
+> | Change History | 0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.6 (2026-11-10): BEH-BR-131 `useOptional` takes `options.timeout`, without which `LeaseTimeout` cannot occur (CL6); BEH-BR-134 a `whenAvailable` re-run under "restart" consults the `RefusalList` as a background restart does (C11); BEH-BR-136 `HeldPlugins` and `CurrentTransition` carry canonical keys `JSON.stringify([realm, id])` (C1) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
 
 ---
 
@@ -20,8 +20,8 @@
 without it, and stops when it leaves. Many dependencies are softer than that
 — a metrics exporter used when present, a search index that enhances but is
 not needed. This file converts SPEC.md "Optional and reactive dependencies":
-the `optional` definition field, `Plugin.Runtime.optional`, `useOptional`,
-and the reactive `whenAvailable`. This file owns BEH-BR-129–136 and uses all
+the `optional` definition field, `Plugin.Optional`, which is the way to such a
+service, and the reactive `whenAvailable`. This file owns BEH-BR-129–136 and uses all
 eight.
 
 Source: `packages/core/src/PluginRuntime.ts`, with `packages/core/src/Lease.ts` for the
@@ -62,13 +62,13 @@ REQUIREMENT: A key listed in both `requires` and `optional` MUST be rejected
 Because optional keys are invisible to ordering, two plugins may each list
 the other's service as optional without forming a cycle, and either may
 start first. The price is that an optional consumer has no guarantee the
-service is present at any moment; that is what `useOptional` and
+service is present at any moment; that is what `OptionalService.use` and
 `whenAvailable` address.
 
 ```
 REQUIREMENT: For an optional contract key, a provider whose declared version
              does not satisfy the consumer's range MUST be treated as
-             absent by `optional`, `useOptional` and `whenAvailable`, and
+             absent by `isThere`, `use` and `whenAvailable`, and
              MUST fail no operation
              ([26 — Versioned Contracts](./26-versioned-contracts.md),
              BEH-BR-229). An optional key MUST NOT trigger a `dormant`
@@ -76,7 +76,7 @@ REQUIREMENT: For an optional contract key, a provider whose declared version
              BEH-BR-245).
 ```
 
-## BEH-BR-130: Runtime.optional is a point-in-time existence check
+## BEH-BR-130: isThere is a point-in-time existence check
 
 > **Invariant:** [INV-BR-019](../invariants.md#inv-br-019-optional-dependencies-never-gate-activation)
 > **See:** [ADR-BR-022](../decisions/022-optional-and-reactive-dependencies.md)
@@ -84,35 +84,40 @@ REQUIREMENT: For an optional contract key, a provider whose declared version
 > **Risk:** [RSK-BR-001](../gxp/03-risk-assessment.md#rsk-br-001)
 
 ```ts
-readonly optional: <S>(key: Context.Key<any, S>) => Effect.Effect<Option.Option<void>>
+// illustrative — not type-checked
+// Plugin.Optional: <I, S>(key: Context.Key<I, S>) => Context.Key<Plugin.Optional<I>, OptionalService<S>>
+// What `yield* Plugin.Optional(key)` gives in the build of a plugin that lists `key` in `optional`
+interface OptionalService<S> {
+  readonly key: Context.Key<unknown, S>
+  readonly isThere: Effect.Effect<boolean>
+  readonly use: ...                                   // BEH-BR-131
+}
 ```
 
 ```
-REQUIREMENT: `Plugin.Runtime.optional(key)` MUST return `Some(undefined)`, a
-             witness that carries no service, when the key has an `active`
-             provider in the plugin's resolution scope at the moment of the
-             call, and `None` otherwise. It MUST NOT track later changes. The
-             service is reachable only through `useOptional`, inside its
-             lease (report 01, R8).
+REQUIREMENT: `isThere` MUST be true when the key has an `active` provider in
+             the plugin's resolution scope at the moment it is run, and false
+             otherwise. It MUST NOT track later changes. The service is
+             reachable only through `use`, inside its lease (report 01, R8).
 ```
 
 ```
-REQUIREMENT: `optional` MUST NOT hand out the service, leased or not, so a
-             reference to it cannot outlive its provider. Documentation MUST
-             state that the witness is a point-in-time fact that can be false
-             by the next step.
+REQUIREMENT: An `OptionalService` MUST NOT hand out the service outside a
+             lease, so a reference to it cannot outlive its provider.
+             Documentation MUST state that `isThere` is a point-in-time fact
+             that can be false by the next step.
 ```
 
 ```
 REQUIREMENT: Interceptions in scope for the consumer MUST apply to the
-             service that `useOptional` and `whenAvailable` give to `run`,
-             as they do to required services. `optional` gives none
+             service that `OptionalService.use` and `whenAvailable` give to `run`,
+             as they do to required services. `isThere` gives none
              (17 — Realms and Interception, BEH-BR-151; CCR-BR-068).
 ```
 
 ```
 REQUIREMENT: A service obtained from a provider plugin through `use`,
-             `useAll`, `useOptional`, `Host.use` or `Host.lease` MUST be
+             `useAll`, `OptionalService.use`, `Host.use` or `Host.lease` MUST be
              bound to its provider's activation. While that activation is
              active, a reference kept past the call that obtained it keeps
              working; once the lease has ended and the activation has
@@ -125,44 +130,49 @@ REQUIREMENT: A service obtained from a provider plugin through `use`,
 ```
 
 ```
-REQUIREMENT: A key is *declared* for `optional`, `useOptional` and
-             `whenAvailable` exactly when the definition lists it in
-             `optional`. A key listed only in `requires`, or in neither,
-             is undeclared for them. `optional` and `useOptional` called
-             with an undeclared key MUST return `None` — `useOptional`
-             without running `run` — and MUST log a warning naming the
-             undeclared `ServiceId`; `whenAvailable` with an undeclared key
-             is specified in BEH-BR-132.
+REQUIREMENT: The host MUST provide to a build, as `Plugin.Optional(key)`, an
+             `OptionalService` for each key that the definition lists in
+             `optional`, and for no other. The type of `build` MUST admit
+             `Plugin.Optional(key)` for those keys only, so that a use of an
+             undeclared optional service does not compile. A key listed only
+             in `requires` is not declared here.
 ```
 
-**Settled here.** SPEC.md does not say what happens when `optional` or
-`useOptional` is called with a key the definition did not list in `optional`.
-Such a call returns `None` (for `useOptional`, without running the callback)
-and logs a warning naming the undeclared `ServiceId`. Granting an undeclared
-dependency would make `inspect` and the definition lie about what the plugin
-uses; failing would turn a declaration slip into a runtime failure of a
-plugin that was designed to work without the service. A key in `requires`
-is not declared for these members (CCR-BR-032): the build already receives
-its service in its context, captured and held for the whole activation, so
-reaching it again through the optional route would add a second, differently
-leased path to one provider.
+```
+REQUIREMENT: A build that asks for `Plugin.Optional(key)` of an undeclared
+             key all the same, as untyped code can, MUST fail with code
+             `UndeclaredAccess` and a message that names the `ServiceId` and
+             the field `optional`, as an undeclared requirement does
+             (05 — Activation, BEH-BR-036; CCR-BR-080).
+```
 
-## BEH-BR-131: useOptional leases when present
+**Settled here (CCR-BR-080).** Until now an undeclared key counted as never
+there: the plugin was `active`, the feature never ran, and one warning in the
+log told why. The reason given was that to fail would turn a slip in the
+declaration into a failure at run time of a plugin designed to work without
+the service. For typed code that reason is gone, as the slip does not
+compile. For untyped code the failure is the better answer: it comes at the
+first build, whether the service is there or not, and names the key, where the
+warning left a feature dark for good. A key in `requires` is not declared
+here (CCR-BR-032): the build already has its service, held for the whole
+activation, and a second way to it would lease it differently.
+
+## BEH-BR-131: use of an optional service leases when present
 
 > **Invariant:** [INV-BR-006](../invariants.md#inv-br-006-a-leased-provider-does-not-close-under-its-lease)
 > **See:** [ADR-BR-022](../decisions/022-optional-and-reactive-dependencies.md), [ADR-BR-015](../decisions/015-leases-one-primitive.md)
 > **Satisfies:** [URS-BR-012](../urs.md#urs-br-012-use-a-dependency-when-it-is-present-without-requiring-it), [URS-BR-005](../urs.md#urs-br-005-never-lose-a-provider-in-the-middle-of-a-call)
 
 ```ts
-readonly useOptional: <S, A, E, R>(
-  key: Context.Key<any, S>,
+// OptionalService<S>
+readonly use: <A, E, R>(
   run: (service: S) => Effect.Effect<A, E, R>,
   options?: { readonly timeout?: Duration.Input }    // as Host.use (09, BEH-BR-087)
 ) => Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
 ```
 
 ```
-REQUIREMENT: `useOptional(key, run)` MUST return `None` without running `run`
+REQUIREMENT: `use(run)` MUST return `None` without running `run`
              when the service is unavailable, and otherwise MUST run `run`
              under a lease, through the same lease primitive and supervised
              child as `Host.use`, returning `Some` of its result.
@@ -174,7 +184,7 @@ REQUIREMENT: `useOptional(key, run)` MUST return `None` without running `run`
 ```
 
 ```
-REQUIREMENT: A lease taken by `useOptional` MUST delay the provider's removal
+REQUIREMENT: A lease taken by `OptionalService.use` MUST delay the provider's removal
              like any lease, and MUST NOT stop the optional consumer.
 ```
 
@@ -189,23 +199,24 @@ the service was present and was taken away mid-call — so they stay errors.
 > **Satisfies:** [URS-BR-012](../urs.md#urs-br-012-use-a-dependency-when-it-is-present-without-requiring-it)
 
 ```ts
-readonly whenAvailable: <const Keys extends Readonly<Record<string, Context.Key<any, any>>>, A, E>(
-  keys: Keys,
-  run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, Scope.Scope>,
+readonly whenAvailable: <const K extends Readonly<Record<string, OptionalService<unknown>>>, A, E>(
+  services: K,
+  run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>,
   options?: { readonly name?: string; readonly onFailure?: "fail-plugin" | "restart" | "ignore" }
 ) => Effect.Effect<void, never, Scope.Scope>
 ```
 
 ```
 REQUIREMENT: The type of `run` MUST NOT ask for any service but `Scope`: it
-             gets the services of `keys` as its argument, each under the
-             name of its key (09, BEH-BR-082; CCR-BR-072), and runs in a
+             gets the services it was registered for as its argument, each
+             under the name it was given (09, BEH-BR-082; CCR-BR-072), and
+             runs in a
              closed context otherwise (05, BEH-BR-036; CCR-BR-071).
 ```
 
 ```
-REQUIREMENT: Inside a plugin's activation, `whenAvailable(keys, run)` MUST,
-             whenever all `keys` are available, take a scoped lease on them,
+REQUIREMENT: Inside a plugin's activation, `whenAvailable(services, run)`
+             MUST, whenever the keys of all of them are available, take a scoped lease on them,
              open a child scope, and run `run` in it.
 ```
 
@@ -237,12 +248,11 @@ REQUIREMENT: A registration MUST end when the plugin's activation scope
 ```
 
 ```
-REQUIREMENT: When any of `keys` is undeclared (BEH-BR-130) — listed only in
-             `requires`, or not listed at all — the registration MUST be
-             made and listed by `inspect` with `running: false`, MUST never
-             run `run` and MUST take no lease, and the host MUST log, once
-             at registration, a warning naming each undeclared `ServiceId`.
-             It MUST NOT fail the call, the build or the plugin.
+REQUIREMENT: `whenAvailable` MUST take only an `OptionalService` that the same
+             activation was given. One of another plugin, or of an earlier
+             activation, MUST be a defect of the call that names its
+             `ServiceId`: the plugin would use what its definition and
+             `inspect` do not show (CCR-BR-080).
 ```
 
 `whenAvailable` is the reactive form (Cordis's `ctx.inject`): a plugin can
@@ -252,13 +262,6 @@ without itself going through `stopping`.
 **Settled here.** A registration without `options.name` is named
 `whenAvailable#n`, where `n` counts registrations in that activation from 1,
 so that `inspect` never shows an anonymous entry.
-
-**Settled here (CCR-BR-032).** An undeclared key gets the answer `optional`
-and `useOptional` give it (BEH-BR-130): the reactive form behaves as if the
-key were never available, and says why once. A registration error would
-fail the build of a plugin designed to work without the service, and the
-signature has no error to carry one; running anyway would make the
-definition and `inspect` misstate what the plugin uses.
 
 ## BEH-BR-133: A whenAvailable run is a dependent in removal ordering
 
@@ -391,7 +394,7 @@ keys say which provider is absent.
 > **Risk:** [RSK-BR-011](../gxp/03-risk-assessment.md#rsk-br-011)
 
 ```
-REQUIREMENT: Fibers running a `useOptional` callback or a `whenAvailable` run
+REQUIREMENT: Fibers running a callback of `use` or a `whenAvailable` run
              MUST carry the leased providers' `PluginId`s in `@bridger/core/HeldPlugins`, so that the `WouldDeadlock` rules
              of behaviour 09 apply to them. A `whenAvailable` run is forked
              into the activation scope, so it MUST carry only the leases it

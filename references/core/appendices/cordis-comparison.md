@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-02                                               |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.3 (2026-11-10): Bridger's state list names `dormant` (audit round 2, Low) (CCR-BR-034)<br>0.2 (2026-10-03): No "lossless" claim about the audit sequence (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft, moved from `docs/SPEC.md` "Comparison with Cordis" (CCR-BR-001) |
+> | Change History | 0.4 (2026-12-29): `Plugin.Optional` (CCR-BR-080)<br>0.3 (2026-11-10): Bridger's state list names `dormant` (audit round 2, Low) (CCR-BR-034)<br>0.2 (2026-10-03): No "lossless" claim about the audit sequence (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft, moved from `docs/SPEC.md` "Comparison with Cordis" (CCR-BR-001) |
 
 ---
 
@@ -37,7 +37,7 @@ Bridger's core is built on the same paradigm as Cordis (revertible effects for t
 | `ctx.effect(disposer)` | `Scope`, `Effect.acquireRelease`, `Layer` finalizers | LIFO, sequential, interruptible; async disposers do not race |
 | Child plugins dispose with the parent | `Plugin.Runtime.install`, `Plugin.group` | Prefixed IDs, scope-owned |
 | `inject: [...]` and `ctx.inject(deps, cb)` | `requires`, `whenAvailable` | `requires` is typed through the Layer's `RIn` |
-| `ctx.get` (optional) | `optional`, `Runtime.optional`, `useOptional` | Optional use is leased |
+| `ctx.get` (optional) | `optional`, `Plugin.Optional` | Optional use is leased |
 | Target and committed views | Provider identities captured per activation | Same rule |
 | Guarded withdrawal | Dependents-first removal, leases, `drain` and `force` | Adds bounded drain and revocation |
 | `ctx.isolate`, `ctx.intercept` | Realms and `Interception` | Resolution only, not a security boundary |

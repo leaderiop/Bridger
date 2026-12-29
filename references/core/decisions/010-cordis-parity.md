@@ -32,7 +32,7 @@ Bridger covers each Cordis capability with an Effect-native form (SPEC.md "API d
 | --- | --- |
 | fiber handle (`dispose`, `restart`, `await`) | `PluginHandle` with `awaitActive` failing fast |
 | child plugins, groups | `Plugin.Runtime.install`, `Plugin.group` ([ADR-BR-021](../decisions/021-children-and-groups.md)) |
-| `ctx.get`, `ctx.inject` | `optional`, `useOptional`, `whenAvailable` ([ADR-BR-022](../decisions/022-optional-and-reactive-dependencies.md)) |
+| `ctx.get`, `ctx.inject` | `optional`, `Plugin.Optional`, `whenAvailable` ([ADR-BR-022](../decisions/022-optional-and-reactive-dependencies.md)) |
 | events (`on`, `emit`, `parallel`, `serial`, `waterfall`) | `Bridger.Events` with typed `EventKey`s ([ADR-BR-020](../decisions/020-typed-event-bus.md)) |
 | `ctx.isolate`, `ctx.intercept` | realms and `Interception` ([ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md)) |
 | loader `disabled`, update, reload | `disable`, `enable`, `restart`, `reconfigure` |

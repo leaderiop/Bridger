@@ -159,16 +159,16 @@ it.effect("BEH-BR-121, 147: a child goes into the realm of its parent, or into t
   const { close, host } = yield* closable(), seen: Array<unknown> = []
   yield* host.defineRealm("tenant", { isolate: [A, B] })
   yield* host.install(Plugin.define({ id: "p", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
-    const { install, optional, useOptional } = yield* Plugin.Runtime
+    const { install } = yield* Plugin.Runtime, a = yield* Plugin.Optional(A)
     // What the plugin asks for itself is looked up in its own realm too.
     const kid = yield* install(named("kid", "own"))
     seen.push(kid.plugin, (yield* install(named("kid", "shared"), { realm: "default" })).plugin)
     yield* kid.awaitActive()
-    seen.push((yield* optional(A))._tag, yield* useOptional(A, value))
+    seen.push(yield* a.isThere, yield* a.use(value))
     seen.push(failureOf(yield* Effect.exit(install(named("lost", ""), { realm: "nowhere" }))))
   })) }), { realm: "tenant" })
   const { plugins } = yield* host.awaitIdle()
-  expect(seen).toMatchObject([tenant("p/kid"), { id: "p/kid", realm: "default" }, "Some", { value: "own" }, { _tag: "UnknownRealm", id: "nowhere" }])
+  expect(seen).toMatchObject([tenant("p/kid"), { id: "p/kid", realm: "default" }, true, { value: "own" }, { _tag: "UnknownRealm", id: "nowhere" }])
   expect(plugins.map(({ id, parentId, realm }) => [id, realm, parentId])).toEqual([["p", "tenant", undefined], ["p/kid", "tenant", tenant("p")], ["p/kid", "default", tenant("p")]])
   yield* host.remove(tenant("p"))
   expect((yield* host.snapshot).plugins).toEqual([])

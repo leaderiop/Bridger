@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -610,14 +610,15 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  parent's scope begins to close; a failing child leaves the
                  parent running; group operations are atomic.
              24. `optional` services never gate activation or appear in
-                 `missingServiceIds`; `useOptional` returns `None` when
+                 `missingServiceIds`; `OptionalService.use` returns `None` when
                  unavailable; `whenAvailable` runs, is interrupted and re-runs
                  as providers leave and return without changing plugin state,
-                 and closes its scope before the provider; `optional`,
-                 `useOptional` and `whenAvailable` on a key not listed in
-                 `optional` — listed only in `requires`, or not at all —
-                 return `None` or never run, with a warning
-                 (BEH-BR-130, BEH-BR-132).
+                 and closes its scope before the provider;
+                 `Plugin.Optional` of a key not listed in `optional` —
+                 listed only in `requires`, or not at all — does not
+                 compile, and fails an untyped build with
+                 `UndeclaredAccess`; `whenAvailable` refuses what another
+                 activation was given (BEH-BR-130, BEH-BR-132).
              25. Events: each dispatch mode, priority and `prepend` order,
                  listener removal with its plugin, `emit` isolating listener
                  failures, `parallel` failing on the first typed failure, and
@@ -631,7 +632,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `Bridger.Host` or `Bridger.Events` with `InvalidRealm`;
                  interceptions wrap per consumer in the fixed order without
                  changing leases; a throwing `wrap` fails an activation, makes
-                 `optional` and `useOptional` die without delivering the
+                 `OptionalService.use` die without delivering the
                  service, and fails a `whenAvailable` run under its
                  `onFailure` policy (BEH-BR-012, BEH-BR-145, BEH-BR-152).
              27. `disable` keeps definition and configuration and frees the
@@ -886,7 +887,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  versions bind without `KeyMismatch`; a plain key against a
                  contract of another object fails with `KeyMismatch`; an
                  incompatible provider of an `optional` contract key is
-                 absent to `useOptional` and `whenAvailable` and fails no
+                 absent to `OptionalService.use` and `whenAvailable` and fails no
                  operation (BEH-BR-229).
              62. Manifests: a manifest that fails to decode, or disagrees
                  with its eager definition, fails with `InvalidDefinition`;
@@ -918,7 +919,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  only once woken; `wake` with `OnService`, `OnContribution`
                  and `OnEvent` reports the plugins it woke; an event
                  dispatch wakes plugins declaring it, and is delivered to
-                 each only as the held event of check 96; `use`, `lease`, `useOptional`, `awaitActive`,
+                 each only as the held event of check 96; `use`, `lease`, `OptionalService.use`, `awaitActive`,
                  `restart`, `retry` and optional keys wake nothing
                  (BEH-BR-245).
              65. Loading: `load` runs in the build slot under
@@ -1021,8 +1022,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  every dispatch mode see only "events" keys; the gate sees
                  only "gate" keys and the policy only "policy" keys; a
                  `Deadline` shortens the per-call timeout of `use`,
-                 `useAll` and `useOptional`, the gate and the policy with
-                 their own outcomes, bounds no `use` or `useOptional`
+                 `useAll` and `OptionalService.use`, the gate and the policy with
+                 their own outcomes, bounds no `use` or `OptionalService.use`
                  without a timeout and no `lease`, and leaves
                  audit, drain, build and shutdown bounds unchanged; a served
                  call run inside `CallerContext.serve` sees the invoker's
