@@ -127,8 +127,8 @@ it.effect("BEH-BR-074, 200: whoever carries a parked operation on names it, and 
   yield* Fiber.join(parking)
   const first = yield* next(records)
   expect(first.map(told)).toEqual(["reconfigure a requested {db.pool,hosts.1}", "reconfigure a failed {db.pool,hosts.1} DrainTimeout"])
-  expect(the(the(first[1]).error).message).toBe("leases: 1")
-  yield* host.restart("a", { drain: "1 second", force: true, ...by("two") }).pipe(Effect.forkChild)
+  expect(the(the(first[1]).error).message).toBe('leases: 1, stop: {"state":"parked","because":"asked"}')
+  yield* host.restart("a", { drain: "1 second", onDrainTimeout: "revoke", ...by("two") }).pipe(Effect.forkChild)
   yield* settle
   yield* pass("1 second")
   const second = yield* next(records)
@@ -152,7 +152,7 @@ it.effect("BEH-BR-199: a parked operation that will not happen ends on record, b
     yield* pass("1 second")
     yield* Fiber.join(parking)
     const [parked] = yield* next(records)
-    const end = yield* Effect.forkChild(how === "abort" ? host.abort("b", by("two")) : how === "cascade" ? host.remove("a", { force: true, ...by("two") }) : host.shutdown(by("two")))
+    const end = yield* Effect.forkChild(how === "abort" ? host.abort("b", by("two")) : how === "cascade" ? host.remove("a", { onDrainTimeout: "revoke", ...by("two") }) : host.shutdown(by("two")))
     yield* settle
     yield* pass("1 second")
     yield* Fiber.join(end)

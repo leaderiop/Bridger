@@ -99,8 +99,8 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(effectOf(realm.awaitSettled({ scope: "site" })).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
   expect(realm.awaitSettled).type.not.toBeCallableWith([{ id: "b", realm: "default" }])
   expect(host.awaitSettled).type.not.toBeCallableWith("a")
-  expect(host.reconcile).type.toBeCallableWith([], { prune: { drain: "1 second", force: true } })
-  expect(host.reconcile).type.not.toBeCallableWith([], { drain: "1 second" })
+  expect(host.reconcile).type.toBeCallableWith([], { prune: false })
+  expect(host.reconcile).type.not.toBeCallableWith([], { prune: { drain: "1 second" } })
   expect(Desired.overlay).type.not.toBeCallableWith([], [placed])
   expect(effectOf(realm.reconcile([{ plugin: row.plugin }])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | UnknownRealm>()
   expect(host.replace).type.not.toBeCallableWith(Plugin.group("suite", []), "source", { realm: "tenant" })
@@ -192,6 +192,21 @@ test("a replace says what the new version gets, as the old one's own configurati
     expect(replace).type.not.toBeCallableWith(loaded)
     expect(replace).type.toBeCallableWith(loaded, "source")
   }
+})
+
+test("every call that can stop a plugin says what its limit means, in one word; the error says what that came to", () => {
+  const limits = { drain: "1 second", onDrainTimeout: "abort" } as const, suite = Plugin.group("suite", [])
+  for (const call of [host.restart, host.remove, host.disable, realm.restart]) {
+    expect(call).type.toBeCallableWith("a", limits)
+    expect(call).type.not.toBeCallableWith("a", { force: true })
+    expect(call).type.not.toBeCallableWith("a", { onDrainTimeout: "force" })
+  }
+  expect(host.replace).type.toBeCallableWith(suite, "source", limits)
+  expect(host.reconfigure).type.toBeCallableWith("a", "source", limits)
+  expect(host.enable).type.not.toBeCallableWith("a", limits)
+  expect(host.reconcile).type.toBeCallableWith([], { prune: false, ...limits })
+  expect<Extract<DrainTimeout["stop"], { readonly state: "parked" }>["because"]>().type.toBe<"asked" | "child-removed" | "provider-stopping" | "remove">()
+  expect<Extract<DrainTimeout["stop"], { readonly state: "undone" }>>().type.not.toHaveProperty("because")
 })
 
 test("a reconfigure says what to: a value, or the source; what comes third is not taken for either", () => {

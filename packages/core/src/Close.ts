@@ -46,7 +46,7 @@ export const makeClose = ({ audit, drainTimeout, endLists, onClose, registry, re
   const stopAll = (timeout: Duration.Duration, origin: Origin) => Effect.gen(function* () {
     const passed = yield* stopwatch, left = Effect.map(passed, (spent) => Duration.subtract(timeout, spent))
     // One limit for the whole close, not one per stop; nobody is left to repeat a call, so it takes the leases back.
-    const drive: Drive = { expiry: Effect.flatMap(left, Effect.sleep), force: true, over: Deferred.makeUnsafe(), origin, settled: false }
+    const drive: Drive = { expiry: Effect.flatMap(left, Effect.sleep), over: Deferred.makeUnsafe(), origin, settled: false }
     const live = yield* revisions.commit((w) => Effect.sync(() => {
       const { life } = registry
       registry.life = { state: "closing", origin }

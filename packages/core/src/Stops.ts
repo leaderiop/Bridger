@@ -8,13 +8,13 @@ import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import { noLeases, revoke } from "./Lease.js"
-import type { AtRest } from "./Legality.js"
+import { verdictOnReturn, type AtRest } from "./Legality.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type Remains } from "./Lifecycle.js"
-import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
+import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
-import type { PluginFailure, PluginId } from "./Snapshot.js"
+import type { PluginFailure, PluginId, StopLeft } from "./Snapshot.js"
 import { identified, traced, type Telemetry } from "./Telemetry.js"
 import { about, up, type Transitions } from "./Transitions.js"
 
@@ -74,7 +74,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
 }): Stops => {
   const { plugins } = registry
   const stopped: Array<PluginId> = [], overran = new Map<Registration, number>(), forced = new Set<Registration>()
-  const alone = (origin: Origin): Drive => ({ expiry: Effect.sleep(drainTimeout), force: true, over: Deferred.makeUnsafe(), origin, settled: false })
+  const alone = (origin: Origin): Drive => ({ expiry: Effect.sleep(drainTimeout), over: Deferred.makeUnsafe(), origin, settled: false })
 
   // ---- how a run ends
   /** Tells whoever asked something of a child that is gone: only a `remove` has got what it wanted (BEH-BR-073). */
@@ -224,7 +224,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
   /** Waits for `step`, which `who` holds up. Past the limit it takes the leases of `who` back and waits on, or gives up for the whole drive: then it ends early, and the drive is settled. */
   const within = (step: Effect.Effect<void>, who: Registration, running: Activation, drive: Drive): Effect.Effect<void> => Effect.gen(function* () {
     if (yield* Effect.raceFirst(Effect.as(step, true), Effect.as(drive.expiry, false))) return
-    if (!drive.force) return yield* giveUp(drive, who, running)
+    if (isFlight(drive) && drive.onDrainTimeout !== "revoke") return yield* giveUp(drive, who, running)
     yield* takeBack(who, running, drive)
     yield* step
   })
@@ -239,16 +239,21 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
       w.event({ type: "lease-revoked", ...about(who), leases: count })
     }), interrupt)
   }))
-  /** The call fails, and every stop of its own that has not begun to close stays where it is (BEH-BR-074). */
-  const giveUp = (drive: Drive, who: Registration, { leases }: Activation) => revisions.locked(({ commit }) => drive.settled ? Effect.void : commit((w) => {
-    const other = (r: Registration) => drive.target && drive.target !== r ? { target: nameOf(drive.target) } : {}
-    w.event({ type: "drain-timeout", ...about(who), leases: leases.size, ...other(who) })
-    for (const r of plugins.values()) if (r.status.state === "stopping" && r.status.drive === drive && r.status.phase !== "closing") {
-      const { running } = r.status
+  /** The call fails. In the same change every stop of its own that has not begun to close is undone, or stays where it is (BEH-BR-074). */
+  const giveUp = (flight: Flight, who: Registration, { leases }: Activation) => revisions.locked(({ commit }) => flight.settled ? Effect.void : commit((w) => {
+    const { onDrainTimeout, origin, target } = flight, other = (r: Registration) => r === target ? {} : { target: nameOf(target) }
+    const parked = new Map<Registration, Activation>()
+    for (const r of plugins.values()) if (r.status.state === "stopping" && r.status.drive === flight && r.status.phase !== "closing") {
+      parked.set(r, r.status.running)
       become(w, r, { ...r.status, phase: "parked" })
-      w.event({ type: "stop-parked", ...about(r), leases: running.leases.size, ...other(r) })
     }
-    settle(w, drive, Exit.fail(new DrainTimeout({ ...nameOf(who), leases: leases.size, ...other(who) })))
+    // It closes last, so it is always among them.
+    const verdict = onDrainTimeout === "abort" ? verdictOnReturn(registry, target, present(stopOf(target), "the stop of a call that gives up")) : { kind: "stays", because: "asked" } as const
+    const stop: StopLeft = verdict.kind === "returns" ? { state: "undone" } : { state: "parked", because: verdict.because }, back: ReadonlyMap<Registration, Stopping> = verdict.kind === "returns" ? verdict.back : new Map()
+    w.event({ type: "drain-timeout", ...about(who), leases: leases.size, ...other(who), stop })
+    for (const [r, { leases }] of parked) if (!back.has(r)) w.event({ type: "stop-parked", ...about(r), leases: leases.size, ...other(r) })
+    undo(w, back, origin)
+    settle(w, flight, Exit.fail(new DrainTimeout({ ...nameOf(who), leases: leases.size, ...other(who), stop })))
     return Effect.void
   }))
   /** Until the dependent has closed, or `drive` is settled, which whoever waits has to look at: `waiter`, which stops or lets it go. Its stop may run under this drive, under another, or under none, parked (BEH-BR-079, 080). */

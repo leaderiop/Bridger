@@ -86,7 +86,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
   interface Asking {
     readonly call: Call
     readonly request: Asked
-    readonly limits: Required<Pick<RemoveOptions, "drain" | "force">>
+    readonly limits: Required<Pick<RemoveOptions, "drain" | "onDrainTimeout">>
     readonly by: "operator" | "system"
     /** The plugin whose build or finalizer makes the call. */
     readonly step: Option.Option<PluginId>
@@ -159,8 +159,8 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     return Effect.map(Effect.forkDetach(guarded), Fiber.join)
   }
   const carriedOut = ({ commit }: UnderLock, asking: Asking, r: Registration, write: (w: Writer) => void, then: Attempt): Decided => Effect.andThen(commit((w) => Effect.sync(() => write(w))), accepted(asking, r, then))
-  const flightOf = ({ call, limits: { drain, force }, outcome }: Asking, r: Registration, request: Request): Flight =>
-    ({ request, origin: call.origin, target: r, expiry: Effect.sleep(limitOf(drain)), force, outcome, over: Deferred.makeUnsafe(), settled: false })
+  const flightOf = ({ call, limits: { drain, onDrainTimeout }, outcome }: Asking, r: Registration, request: Request): Flight =>
+    ({ request, origin: call.origin, target: r, expiry: Effect.sleep(limitOf(drain)), onDrainTimeout, outcome, over: Deferred.makeUnsafe(), settled: false })
   /** The verdict brings what each case needs. */
   const byVerdict = (under: UnderLock, asking: Asking, r: Registration, verdict: Exclude<Verdict, { readonly kind: "going" | "waits" }>): Decided => {
     const { by, outcome } = asking, ends = Deferred.await(outcome)
@@ -187,10 +187,10 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       }
     }
   }
-  const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, force = false }: RemoveOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
+  const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "park" }: RemoveOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
     const request = asFound(given, call), { operation } = request
     const asking: Asking = {
-      call, request, limits: { drain, force }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),
+      call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),
       outcome: Deferred.makeUnsafe(), awaited: undefined, read: call.read, turn: undefined
     }
     const attempt: Attempt = Effect.flatten(revisions.locked((under): Decided => {

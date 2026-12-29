@@ -1,6 +1,6 @@
 // The diagnostic feed (references/core behaviour 13). Lossy by design: it is not an audit trail.
 import { Schema } from "effect"
-import { Failure, Operation, PluginId, PluginState, StopReason } from "./Snapshot.js"
+import { Failure, Operation, PluginId, PluginState, StopReason, StopLeft } from "./Snapshot.js"
 
 const Common = {
   hostId: Schema.String,
@@ -47,12 +47,12 @@ export const HostEvent = Schema.Union([
   /** Once for each time the plugin waits longer than `stallWarning`. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String) }),
   /** A call gave up waiting for the leases, or the running build, of `plugin`. `target`: the plugin the call named, when another. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Natural, target: Schema.optionalKey(PluginId) }),
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }),
   /** One for each stop that call left unfinished. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-parked"), leases: Schema.Natural, target: Schema.optionalKey(PluginId) }),
   /** `endsIntent`: the parked operation that will now not be completed. "sub-scope" and "unmount": a parent removes its child. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-resumed"), by: Schema.Literals(["operator", "cascade", "shutdown", "sub-scope", "unmount"]), endsIntent: Schema.optionalKey(Operation) }),
-  /** An `abort` ended the stop: the plugin runs on. `endsIntent` is absent for a dependent, whose stop was no operation of its own. */
+  /** An `abort`, or a call that ran out of time, took the stop back: the plugin runs on. `endsIntent` is absent for a dependent, whose stop was no operation of its own. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("stop-aborted"), endsIntent: Schema.optionalKey(Operation) }),
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("lease-revoked"), leases: Schema.Natural }),
   /** A caller's own limit passed. No `plugin` when the application provides the service. */

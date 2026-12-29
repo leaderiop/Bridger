@@ -265,10 +265,10 @@ it.effect("BEH-BR-155, 157: a removal that runs out of time is reported and does
     const exit = yield* Fiber.join(call)
     return Exit.isSuccess(exit) ? shown(exit.value) : exit
   })
-  expect(yield* run({ prune: { drain: "1 second" } })).toEqual({ installed: ["b"], rejected: ["a DrainTimeout"] })
+  expect(yield* run({ drain: "1 second" })).toEqual({ installed: ["b"], rejected: ["a DrainTimeout"] })
   // On its way out it cannot be what the list wants, and is no longer wanted by nobody.
   expect(yield* run({}, [listing(a), listing(b)])).toEqual({ unchanged: ["b"], rejected: ["a Conflict"] })
-  expect(yield* run({ prune: { drain: "1 second", force: true } })).toEqual({ unchanged: ["b"], removed: ["a"] })
+  expect(yield* run({ drain: "1 second", onDrainTimeout: "revoke" })).toEqual({ unchanged: ["b"], removed: ["a"] })
 }))
 
 it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plugin is put right too", () => Effect.gen(function* () {

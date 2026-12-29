@@ -43,7 +43,7 @@ it.effect("a decision of several plugins, with who refused and why, needs no mor
   // One that is removed while it decides gives no decision at all, which allows nothing.
   const cut = yield* Effect.forkChild(Effect.exit(ask(50)))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("slow", { drain: "1 second", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("slow", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* pass("1 second")
   yield* Fiber.join(removing)
   const exit = yield* Fiber.join(cut)

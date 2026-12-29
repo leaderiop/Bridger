@@ -44,7 +44,7 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
           return say(`went from ${from} to ${to} (${trigger})`)
         }
         case "build-finished": Metric.withAttributes(builds, { outcome: event.outcome }).updateUnsafe(Duration.millis(event.durationMs), context); return Effect.void
-        case "drain-timeout": Metric.withAttributes(drains, { outcome: "parked" }).updateUnsafe(1, context); return Effect.void
+        case "drain-timeout": Metric.withAttributes(drains, { outcome: event.stop.state }).updateUnsafe(1, context); return Effect.void
         case "lease-revoked": Metric.withAttributes(drains, { outcome: "revoked" }).updateUnsafe(1, context); return Effect.void
         // Neither measured nor logged here: whoever wants them reads `Host.events`.
         case "config-rejected": case "config-updated": case "build-started": case "build-flapping": case "runtime-failure": case "plugin-stalled":

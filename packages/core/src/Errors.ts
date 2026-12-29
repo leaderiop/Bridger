@@ -1,6 +1,6 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 import { Schema } from "effect"
-import { Causes, Failure, HostSnapshot, Mutation, Operation, PluginId } from "./Snapshot.js"
+import { Causes, Failure, HostSnapshot, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -83,10 +83,10 @@ export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", P
 export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupError", { ...Plugin, message: Schema.String, causes: Causes }) {}
 /**
  * The plugin named by `id` still had `leases` when the limit passed, or was still building (0 leases). Nothing closed under
- * them: what had not stopped stays "stopping", out of reach of new callers, until the call is repeated. `target` is the
- * plugin the call named, when it is another one.
+ * them, and what the call asked for did not happen. `target` is the plugin the call named, when it is another one. `stop` says whether that
+ * one goes on or is parked.
  */
-export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId) }) {}
+export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {}
 /** No active plugin provides the service now. */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {}
 /** The host interrupted the callback because the provider had to stop. What the callback did outside the program is not undone. */

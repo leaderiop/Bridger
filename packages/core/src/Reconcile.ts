@@ -1,12 +1,12 @@
 // Making the plugins of a realm match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
 import { Cause, Effect, Exit, Option, Semaphore } from "effect"
-import type { OperationOptions } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { idOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, DuplicatePlugin, InvalidDefinition, type UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import type { InstallOptions, RemoveOptions } from "./Handle.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
+import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { isLeaving, type Asked } from "./Legality.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
@@ -17,11 +17,12 @@ import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, ty
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
-export interface ReconcileOptions {
+/** `drain` and `onDrainTimeout` are for each plugin that the list stops, whatever for. */
+export interface ReconcileOptions extends RemoveOptions {
   /** Whose plugins these are, for two lists in one realm. A list changes and removes only those that its own scope has installed there. Default: "default". */
   readonly scope?: string
-  /** Whether the plugins of the scope that the list does not name are removed; an object gives those removals, and nothing else, their limits, as for `remove`. Default: true. */
-  readonly prune?: boolean | Pick<RemoveOptions, "drain" | "force">
+  /** Removes the plugins of the scope that the list does not name. Default: true. */
+  readonly prune?: boolean
 }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
@@ -192,22 +193,22 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     return turn
   }
   /** The operation that a caller would use for it. */
-  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, pruning: RemoveOptions): Effect.Effect<unknown, OperationError> => {
+  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, limits: RemoveOptions): Effect.Effect<unknown, OperationError> => {
     // By now somebody else may have installed another one under that name, which is not the list's to change.
     const own = () => { const r = find(registry, target); return r && isPartOf(domain)(r) ? r : undefined }
     switch (action.do) {
       case "install": return install(ask, domain, action.def, { config: action.config, disabled: action.disabled })
-      case "replace": return operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target)
-      case "reconfigure": return operate(ask, { operation: "reconfigure", config: action.config }, own, target)
-      case "disable": case "enable": return operate(ask, { operation: action.do }, own, target)
-      case "remove": return operate(ask, { operation: "remove" }, own, target, pruning)
+      case "replace": return operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target, limits)
+      case "reconfigure": return operate(ask, { operation: "reconfigure", config: action.config }, own, target, limits)
+      case "disable": case "remove": return operate(ask, { operation: action.do }, own, target, limits)
+      case "enable": return operate(ask, { operation: "enable" }, own, target)
     }
   }
-  const carryOut = ({ ask, mayGoOn }: ListCall, { rejected, steps, unchanged }: Diff, domain: Domain, pruning: RemoveOptions) => Effect.gen(function* () {
+  const carryOut = ({ ask, mayGoOn }: ListCall, { rejected, steps, unchanged }: Diff, domain: Domain, limits: RemoveOptions) => Effect.gen(function* () {
     const report: { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [...unchanged], rejected: [...rejected] }
     for (const { actions, target } of steps) for (const action of actions) {
       yield* mayGoOn
-      const exit = yield* Effect.exit(perform(ask, target, action, domain, pruning))
+      const exit = yield* Effect.exit(perform(ask, target, action, domain, limits))
       if (Exit.isSuccess(exit)) { report[LISTS[action.do]].push(target); continue }
       const error = Exit.findErrorOption(exit)
       if (Option.isNone(error)) return yield* Effect.failCause(Cause.fromReasons<never>(exit.cause.reasons.filter((x) => !Cause.isFailReason(x))))
@@ -224,16 +225,16 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     yield* mayGoOn
     return report
   })
-  return (given: ReadonlyArray<DesiredPlugin>, { prune = true, scope = "default", ...options }: ReconcileOptions & OperationOptions = {}) => {
-    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), pruning: RemoveOptions = typeof prune === "object" ? { ...prune } : {}
+  return (given: ReadonlyArray<DesiredPlugin>, { drain, onDrainTimeout, prune = true, scope = "default", ...options }: ReconcileOptions = {}) => {
+    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: RemoveOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
     const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
     return (realm: Realm): Effect.Effect<ReconcileReport, ReconcileError> => {
-      const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune !== false)
+      const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune)
       return byList<ReconcileReport, ReconcileError>(options, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
         const found = yield* between(() => Effect.sync(now))
         yield* list.reasonFor(operations(found))
-        return done(yield* carryOut(list, found, domain, pruning))
+        return done(yield* carryOut(list, found, domain, limits))
       }), () => Semaphore.release(turn, 1))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself
     }
   }

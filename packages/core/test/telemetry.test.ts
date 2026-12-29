@@ -52,7 +52,7 @@ it.effect("BEH-BR-117: counts transitions, builds and drain limits, and times le
   yield* settle
   yield* pass("3 seconds")
   yield* Fiber.join(parked)
-  const forced = yield* Effect.forkChild(host.restart("a", { drain: "5 seconds", force: true }))
+  const forced = yield* Effect.forkChild(host.restart("a", { drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* pass("5 seconds")
   yield* Fiber.join(forced)
@@ -75,7 +75,7 @@ it.effect("BEH-BR-117: a scoped lease is timed once, up to when it is given back
   const scope = yield* Scope.make()
   yield* Effect.forkChild(Effect.andThen(Scope.provide(host.lease({ A }), scope), Effect.never))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("a", { drain: "3 seconds", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("a", { drain: "3 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* pass("3 seconds")
   yield* Fiber.join(removing)

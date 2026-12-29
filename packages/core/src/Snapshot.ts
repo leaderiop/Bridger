@@ -58,6 +58,17 @@ const Running = { activation: Schema.Natural, providerIds: Schema.Array(Provider
 /** The operations that stop a plugin which runs. */
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
+/**
+ * Where a call that ran out of time has left the stop it had begun. "undone": taken back; the plugin goes on in the same activation, as if
+ * nobody had asked. "parked": the plugin is still "stopping" and refuses new callers until another call, or the stop of its provider or
+ * parent, takes that up. `because`: "asked", the call said so; else why it could not be undone, in the words of `Host.abort`: "child-removed" (it
+ * would run on without a child), "provider-stopping" and "remove" (its provider, or its parent, goes, and it with that).
+ */
+export const StopLeft = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("undone") }),
+  Schema.Struct({ state: Schema.Literal("parked"), because: Schema.Literals(["asked", "child-removed", "provider-stopping", "remove"]) })
+])
+export type StopLeft = typeof StopLeft.Type
 /** Everything a caller can ask the host to change. */
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type

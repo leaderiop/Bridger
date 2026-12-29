@@ -117,15 +117,15 @@ it.effect("BEH-BR-157: what concerns the whole list ends it, and a fault of the 
   expect(yield* errorOf(making({ ...registry, life: { state: "closing", origin } }).reconcile([]))).toEqual(new HostClosed())
 }))
 
-it.effect("BEH-BR-153, 155: the list is read at the call, and only a removal gets the limits for one", () => Effect.gen(function* () {
+it.effect("BEH-BR-153, 155: the list is read at the call, and each step that stops a plugin gets its limits", () => Effect.gen(function* () {
   const { add, registry } = world(), b = add("b", B, [], ours), config = { port: 1 }, { given, reconcile } = making(registry)
   add("a", A, [], ours)
-  const running = reconcile([listing(b.def, { config }), listing(service("c", C, []), { config })], { prune: { drain: "1 second", force: true } })
+  const running = reconcile([listing(b.def, { config }), listing(service("c", C, []), { config })], { drain: "1 second", onDrainTimeout: "revoke" })
   config.port = 2
   yield* running
   expect(given).toEqual([
-    { request: { operation: "remove" }, options: { drain: "1 second", force: true } },
-    { request: { operation: "reconfigure", config: { override: { raw: { port: 1 } } } }, options: undefined },
+    { request: { operation: "remove" }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
+    { request: { operation: "reconfigure", config: { override: { raw: { port: 1 } } } }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
     { config: { port: 1 }, disabled: false, scope: "default" }
   ])
 }))

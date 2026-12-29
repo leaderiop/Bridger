@@ -190,14 +190,16 @@ export const fateOf = ({ life }: Registry, { parent }: Registration): Fate => {
 /** It goes whatever is asked of it, as its parent ends or removes it: its parked stop can only go on. */
 export const isParkedForGood = (registry: Registry, r: Registration) => isParked(r.status) && isGoing(fateOf(registry, r))
 
-/** `r`, and all that stopped only because it did: they come back with it, each after its providers. */
+/** `r`, and all that stopped only because it did, or whose own call would have been undone but for that: they come back with it, each after its providers. */
 export const returnsWith = (registry: Registry, r: Registration, status: Stopping): ReadonlyMap<Registration, Stopping> => {
   const back = new Map([[r, status]])
   const isBack = (x: Registration) => x.status.state === "active" || back.has(x)
   // Grows as it goes: one that also uses another provider which stops is asked again when that one is back.
   for (const x of back.keys()) for (const { d, running } of dependentsOf(registry, x)) {
     const { parent, status } = d
-    if (!isParked(status) || pendingOf(d) || parent?.bond.state === "leaving") continue
+    if (!isParked(status) || parent?.bond.state === "leaving") continue
+    const own = pendingOf(d)
+    if (own && (own.onDrainTimeout !== "abort" || isBereft(registry, d, status))) continue
     const needs = [...Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration]), ...(parent ? [parent.registration] : [])]
     if (needs.every(isBack)) back.set(d, status)
   }

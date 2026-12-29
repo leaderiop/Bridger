@@ -131,7 +131,7 @@ it.effect("BEH-BR-140, 141: past the limit the listener is interrupted, which is
   const { events, host } = yield* bus({}, [listening("p", (events) => events.on(Told, () => Effect.onInterrupt(Effect.never, () => Effect.sync(() => { ends.push("interrupted") }))))])
   const seen = yield* recorder(host)
   yield* events.emit(Told, 1)
-  const removing = yield* Effect.forkChild(host.remove("p", { drain: "5 seconds", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("p", { drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   expect(ends).toEqual([])
   yield* TestClock.adjust("5 seconds")
@@ -193,7 +193,7 @@ it.effect("BEH-BR-140: a build that fails while its listener is already being in
   yield* settle
   yield* events.emit(Told, 1)
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("a", { drain: "5 seconds", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("a", { drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* TestClock.adjust("5 seconds")
   yield* Deferred.succeed(build, undefined)
@@ -478,7 +478,7 @@ it.effect("BEH-BR-142: a listener that has to go during a dispatch is missed, no
   // While it runs.
   const parallel = yield* Effect.forkChild(Effect.exit(events.parallel(Asked, 1))), waterfall = yield* Effect.forkChild(Effect.exit(Effect.succeed("end").pipe(events.waterfall(Wrapped, 1))))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("busy", { drain: "1 second", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("busy", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* settle
   yield* TestClock.adjust("1 second")
   yield* Fiber.join(removing)
@@ -569,7 +569,7 @@ it.effect("BEH-BR-143: an interrupted dispatch is an outcome too, and one that o
   yield* Fiber.interrupt(asking)
   yield* settle
   expect([told, ends]).toEqual([[false, true], []])
-  const removing = yield* Effect.forkChild(host.remove("p", { drain: "5 seconds", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("p", { drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* TestClock.adjust("5 seconds")
   yield* Fiber.join(removing)

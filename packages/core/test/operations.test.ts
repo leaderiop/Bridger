@@ -1186,7 +1186,7 @@ it.effect("BEH-BR-072, 085: an operation that overtakes another drains under its
   yield* settle
   const restarting = yield* Effect.forkChild(Effect.flip(host.restart("a", { drain: "forever" })))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("a", { drain: "1 second", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("a", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* settle
   expect(yield* Fiber.join(restarting)).toMatchObject({ _tag: "Superseded", ...id("a") })
   yield* TestClock.adjust("1 second")

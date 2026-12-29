@@ -324,7 +324,7 @@ it.effect("BEH-BR-086, 090: a lease that the host takes back is a failure of the
     yield* host.awaitIdle()
     yield* settle
     expect((yield* host.inspect("b")).leases).toBe(1)
-    const removing = yield* Effect.forkChild(host.remove("b", { drain: "1 second", force: true }))
+    const removing = yield* Effect.forkChild(host.remove("b", { drain: "1 second", onDrainTimeout: "revoke" }))
     yield* pass("1 second")
     yield* Fiber.join(removing)
     yield* pass("1 second")

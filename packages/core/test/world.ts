@@ -9,8 +9,8 @@ import type { Locked } from "../src/Revisions.js"
 import { service, the } from "./support.js"
 
 export const origin = { correlationId: "x", recordId: undefined }, everywhere = defaultRealm
-export const drive = (): Drive => ({ expiry: Effect.never, force: false, over: Deferred.makeUnsafe(), origin, settled: false })
-export const flight = (target: Registration, request: Request, of: Drive): Flight => ({ ...of, target, request, outcome: Deferred.makeUnsafe() })
+export const drive = (): Drive => ({ expiry: Effect.never, over: Deferred.makeUnsafe(), origin, settled: false })
+export const flight = (target: Registration, request: Request, of: Drive & Partial<Pick<Flight, "onDrainTimeout">>): Flight => ({ onDrainTimeout: "park", ...of, target, request, outcome: Deferred.makeUnsafe() })
 
 export const world = () => {
   const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: Context.empty(), realms: new Map([[DEFAULT, everywhere]]), shared: "anything", plugins, life: { state: "open", over: Deferred.makeUnsafe() } }

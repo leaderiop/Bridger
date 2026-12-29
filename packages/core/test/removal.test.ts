@@ -242,7 +242,7 @@ it.effect("BEH-BR-085, 086: force waits for the limit, then interrupts the callb
   const seen = yield* recorder(host)
   const using = yield* holding(host, B, yield* Deferred.make<void>(), log)
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("a", { drain: "5 seconds", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("a", { drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* TestClock.adjust("4999 millis")
   expect(log).toEqual([])
   yield* TestClock.adjust("1 millis")
@@ -268,7 +268,7 @@ it.effect("BEH-BR-083, 086: a scoped lease lasts as long as its scope; force int
   const foreign = yield* Effect.forkChild(Effect.andThen(host.lease({ B }), Effect.never).pipe(Scope.provide(outer)))
   yield* settle
   expect(yield* host.inspect("b")).toMatchObject({ leases: 2 })
-  const removing = yield* Effect.forkChild(host.remove("b", { drain: "1 second", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("b", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* TestClock.adjust("1 second")
   yield* Fiber.join(removing)
   for (const fiber of [own, foreign]) expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true)
@@ -298,7 +298,7 @@ it.effect("BEH-BR-083, 088: overlapping scoped leases of one fiber are carried u
 it.effect("BEH-BR-088: a wait for a plugin the caller holds, builds or closes fails at once and changes nothing", () => Effect.gen(function* () {
   const { host } = yield* installed([...chain(), service("other", D, [])])
   const before = yield* host.snapshot
-  const refused = (name: string) => Effect.map(Effect.flip(host.remove(name, { force: true })), (e) => [e._tag, "id" in e ? e.id : ""])
+  const refused = (name: string) => Effect.map(Effect.flip(host.remove(name, { onDrainTimeout: "revoke" })), (e) => [e._tag, "id" in e ? e.id : ""])
   // The holder of b blocks a as well, whose removal stops b first; a fiber it forks is no way around.
   expect(yield* host.use(B, () => Effect.all([refused("b"), refused("a"), Effect.flatMap(Effect.forkChild(refused("b")), Fiber.join)]))).toEqual([["WouldDeadlock", "b"], ["WouldDeadlock", "a"], ["WouldDeadlock", "b"]])
   expect(yield* host.use(A, () => Effect.flip(host.awaitIdle()))).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
@@ -373,7 +373,7 @@ it.effect("BEH-BR-074: a repeated removal may run out of time again, or be force
     expect(error).toMatchObject({ _tag: "DrainTimeout", ...id("a"), leases: 1 })
     expect(field(error, "target")).toBeUndefined()
   }
-  expect(yield* attempt({ drain: "1 second", force: true })).toEqual(Exit.void)
+  expect(yield* attempt({ drain: "1 second", onDrainTimeout: "revoke" })).toEqual(Exit.void)
   expect(failureOf(yield* Fiber.join(using))).toMatchObject({ _tag: "LeaseRevoked" })
 }))
 
@@ -461,7 +461,7 @@ it.effect("BEH-BR-079: the limit also runs while a dependent builds or drains un
   yield* settle
   const patient = yield* Effect.forkChild(host.remove("b", { drain: "forever" }))
   yield* settle
-  const forced = yield* Effect.forkChild(host.remove("a", { drain: "1 second", force: true }))
+  const forced = yield* Effect.forkChild(host.remove("a", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* TestClock.adjust("1 second")
   yield* Fiber.join(patient)
   expect(failureOf(yield* Fiber.join(using))).toMatchObject({ _tag: "LeaseRevoked" })
@@ -588,8 +588,8 @@ it.effect("BEH-BR-086: a lease on two plugins is taken back once, and a callback
   const seen = yield* recorder(host)
   const using = yield* Effect.forkChild(Effect.exit(host.useAll({ A, C }, () => Effect.uninterruptible(Effect.andThen(Effect.sleep("5 seconds"), Effect.fail("mine"))))))
   yield* settle
-  const first = yield* Effect.forkChild(host.remove("a", { drain: "1 second", force: true }))
-  const second = yield* Effect.forkChild(host.remove("c", { drain: "2 seconds", force: true }))
+  const first = yield* Effect.forkChild(host.remove("a", { drain: "1 second", onDrainTimeout: "revoke" }))
+  const second = yield* Effect.forkChild(host.remove("c", { drain: "2 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* TestClock.adjust("5 seconds")
   yield* Fiber.join(first)
@@ -655,7 +655,7 @@ it.effect("BEH-BR-086: a lease that is taken back before its callback has begun 
     yield* host.awaitIdle()
     const using = yield* givingWay(ops)(Effect.exit(host.use(A, () => Effect.never)))
     for (let i = 0; i < turns; i++) yield* Effect.yieldNow
-    const removing = yield* Effect.forkChild(host.remove("a", { drain: 0, force: true }))
+    const removing = yield* Effect.forkChild(host.remove("a", { drain: 0, onDrainTimeout: "revoke" }))
     yield* TestClock.adjust(1)
     for (let i = 0; i < 5 && removing.pollUnsafe() === undefined; i++) yield* settle
     expect([ops, turns, removing.pollUnsafe()]).toEqual([ops, turns, Exit.void])
@@ -756,7 +756,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
     // A listener that had to go is missed, and one that gave up was told to: neither is the host's fault.
     const bus = yield* host.use(Bridger.Events, Effect.succeed), dispatch = (run: Effect.Effect<unknown>) => Effect.catchCause(run, (cause) => cause.reasons.every((r) => Cause.isInterruptReason(r) || Cause.isDieReason(r) && String(r.defect).includes("was removed during the dispatch")) ? Effect.void : Effect.failCause(cause))
-    const limits = (): RemoveOptions => ({ drain: pick(300), force: pick(2) === 0 })
+    const limits = (): RemoveOptions => ({ drain: pick(300), onDrainTimeout: the((["abort", "park", "revoke"] as const)[pick(3)]) })
     for (const n of [0, 1, 2, 3]) yield* host.install(plugin(n))
     busy = true
     // Every seventh labels its calls, now and then with little time left.
@@ -765,7 +765,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const unmount = (n: number, kid: string) => Effect.suspend(() => Effect.timeoutOption(kids.get(`p${n}/${kid}`)?.unmount({ context: { actor: { id: "ada", kind: "user" } } }) ?? Effect.void, 2000))
     const steps = Array.from({ length: 40 }, (_, step) => labelled(step)(Effect.suspend((): Effect.Effect<unknown, unknown> => {
       const n = pick(4), one = n + 4 * pick(3), name = `p${n}${["", "", "/k", "/s"][pick(4)]}`
-      return the([() => host.install(plugin(n)), () => use(n), () => use(one), () => use(one), () => host.install(plugin(n)), () => host.remove(name), () => host.remove(name, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(name), pick(100)),
+      return the([() => host.install(plugin(n)), () => use(n), () => use(one), () => use(one), () => host.install(plugin(n)), () => host.remove(name), () => host.remove(name, { drain: pick(100), onDrainTimeout: "revoke" }), () => Effect.timeoutOption(host.remove(name), pick(100)),
         () => host.replace(plugin(n), "source", limits()), () => host.restart(name, limits()), () => host.disable(name, limits()), () => host.enable(name), () => host.retry(name),
         () => host.reconfigure(`p${n}`, pick(3) === 0 ? "source" : { config: { a: pick(2), b: pick(2) } }), () => host.replace(plugin(n), "source", { ...limits(), onFailure: { rollback: plugin(n) } }),
         // Each with what it recovers from: by chance alone they would hardly ever meet it.

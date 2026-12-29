@@ -81,7 +81,7 @@ it.effect("BEH-BR-106: the report is about the close alone, and waiting for a bu
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* holding(host, C, gate)
   yield* settle
-  const before = [yield* Effect.forkChild(host.restart("a", { drain: "1 second", force: true })), yield* Effect.forkChild(host.restart("c", { drain: "forever" }))]
+  const before = [yield* Effect.forkChild(host.restart("a", { drain: "1 second", onDrainTimeout: "revoke" })), yield* Effect.forkChild(host.restart("c", { drain: "forever" }))]
   yield* settle
   yield* pass("6 seconds")
   yield* Deferred.succeed(gate, undefined)

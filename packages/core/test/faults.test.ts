@@ -23,7 +23,7 @@ it.effect("BEH-BR-086, 107: a shutdown that comes as leases are being taken back
     const { host } = yield* audit().wired(installed([service("a", A, [], log), plugin("breaks", ({ reportFailure }) => Effect.sync(() => { fail = reportFailure(Cause.fail("lost")) }))]))
     yield* holding(host, A, yield* Deferred.make<void>(), log)
     yield* settle
-    const removing = yield* fork(host.remove("a", { drain: "10 seconds", force: true }))
+    const removing = yield* fork(host.remove("a", { drain: "10 seconds", onDrainTimeout: "revoke" }))
     slow = Effect.sleep("2 seconds")
     // The failure keeps the lock from second 9 to 11. The shutdown waits for it from 9.5 on, the removal, at its limit, from 10 on.
     yield* pass("5500 millis")
@@ -243,7 +243,7 @@ it.effect("BEH-BR-141: a listener that fails because another one was removed has
   const seen = yield* recorder(host)
   yield* events.emit(Outer)
   yield* settle
-  const removing = yield* fork(host.remove("b", { drain: "1 second", force: true }))
+  const removing = yield* fork(host.remove("b", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* pass("1 second")
   yield* Fiber.join(removing)
   expect(seen.filter((e) => e.type === "listener-failed")).toMatchObject([{ plugin: id("a"), event: "faults/outer" }])
@@ -302,7 +302,7 @@ it.effect("BEH-BR-084, 141: so is that of a listener which its plugin's removal 
   const seen = yield* recorder(host)
   yield* events.emit(Outer)
   yield* settle
-  const removing = yield* fork(host.remove("a", { drain: "1 second", force: true }))
+  const removing = yield* fork(host.remove("a", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* pass("1 second")
   yield* Fiber.join(removing)
   expect(seen.filter((e) => e.type === "listener-failed")).toMatchObject([{ message: "rollback failed" }])

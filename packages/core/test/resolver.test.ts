@@ -58,6 +58,16 @@ it("BEH-BR-074: with a plugin come back those that stopped only because it did, 
   expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a", "b"])
 })
 
+it("BEH-BR-074: one with an operation of its own comes back only if that was to be undone too, and could be", () => {
+  const { a, b, c, registry } = diamond(), parked = stop(a, drive(), { phase: "parked" })
+  stop(b, flight(b, { operation: "restart" }, { ...drive(), onDrainTimeout: "abort" }), { phase: "parked" })
+  stop(c, flight(c, { operation: "restart" }, { ...drive(), onDrainTimeout: "park" }), { phase: "parked" })
+  expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a", "b"])
+  // It has lost a child: it stays, and does not keep `a` from coming back.
+  stop(b, flight(b, { operation: "restart" }, { ...drive(), onDrainTimeout: "abort" }), { phase: "parked", childGone: true })
+  expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a"])
+})
+
 it("BEH-BR-074: a stop that has removed a child, or whose child closes, cannot be taken back", () => {
   const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent }), own = drive(), parked = stop(parent, own, { phase: "parked" })
   stop(child, own, { phase: "parked", system: true })

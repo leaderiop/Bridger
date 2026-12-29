@@ -88,11 +88,11 @@ export interface RealmOperations<Ref, E> {
   /**
    * Gives the plugin a `config` of its own, in the encoded form, or returns it to the host's "source". It is
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
-   * any other restarts it, under the host's `drainTimeout`. After a `DrainTimeout` the change waits with the plugin: a
-   * `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is disabled
-   * or waits gets the value when it next starts.
+   * any other restarts it. After a `DrainTimeout` the change is dropped if the stop was undone. If that is parked the change waits
+   * with it: a `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is
+   * disabled or waits gets the value when it next starts.
    */
-  readonly reconfigure: (ref: Ref, to: ConfigFrom, options?: OperationOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
+  readonly reconfigure: (ref: Ref, to: ConfigFrom, options?: RemoveOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
   /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
   readonly restart: (ref: Ref, options?: RemoveOptions) => Effect.Effect<void, StopError>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
@@ -102,7 +102,7 @@ export interface RealmOperations<Ref, E> {
   /** Lets a plugin that failed start again. Does nothing to one that did not fail; never happens by itself. It does not wait for the build. */
   readonly retry: (ref: Ref, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
   /**
-   * Takes back an operation that failed with `DrainTimeout`: the plugin, and the dependents it had begun to stop, run on as
+   * Takes back an operation that failed with `DrainTimeout` and has left the plugin parked: the plugin, and the dependents it had begun to stop, run on as
    * they were, with their leases. Dependents that had stopped already start again. It never waits.
    */
   readonly abort: (ref: Ref, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
@@ -119,7 +119,7 @@ export interface RealmOperations<Ref, E> {
   readonly useAll: <const K extends Plugin.NamedKeys, A, F, R>(keys: K, run: (services: Plugin.ServicesOf<K>) => Effect.Effect<A, F, R>, options?: UseOptions) =>
     Effect.Effect<A, F | E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
   /**
-   * Holds the services until the scope closes. A removal with `force`, and a closing host, interrupt the fiber that called
+   * Holds the services until the scope closes. A stop with "revoke", and a closing host, interrupt the fiber that called
    * this; where that is unacceptable use `use`, which runs its callback in a fiber of its own.
    */
   readonly lease: <const K extends Plugin.NamedKeys>(keys: K) => Effect.Effect<Plugin.ServicesOf<K>, E | ServiceUnavailable, Scope.Scope>
@@ -134,7 +134,7 @@ export interface RealmOperations<Ref, E> {
    * Calls for one realm run one after another. Interrupting the caller does not stop one that has begun. So do not call it from a build or
    * a finalizer of a plugin that a list may stop: the two would wait for each other until `buildTimeout` or `closeTimeout`.
    */
-  readonly reconcile: <const Raws extends ReadonlyArray<unknown>>(desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions & OperationOptions) => Effect.Effect<ReconcileReport, ReconcileError | E>
+  readonly reconcile: <const Raws extends ReadonlyArray<unknown>>(desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions) => Effect.Effect<ReconcileReport, ReconcileError | E>
   /**
    * What became of these plugins, or of those that the lists of a `scope` have installed here, once none of them changes by
    * itself any more: each is up, has failed, is off or parked, or waits for a service that nobody is about to bring. So it answers

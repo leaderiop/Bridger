@@ -547,7 +547,7 @@ it.effect("BEH-BR-074, 125: a child that was removed before the stop is not miss
   expect(states(yield* host.snapshot)).toEqual({ app: "stopping", "app/kid": "stopping", "app/slow": "stopping" })
   expect(yield* Effect.flip(host.abort("app"))).toMatchObject({ pending: "child-removed" })
   yield* Deferred.succeed(closes, undefined)
-  yield* host.remove("app", { drain: 0, force: true })
+  yield* host.remove("app", { drain: 0, onDrainTimeout: "revoke" })
 }))
 
 it.effect("BEH-BR-039, 125: a child that is being built when its parent stops is never up", () => Effect.gen(function* () {
@@ -611,7 +611,7 @@ it.effect("BEH-BR-080, 125: the parent's stop ends an operation parked on a chil
   yield* fork(host.restart("app/kid", { drain: "1 second" }))
   yield* pass("1 second")
   const seen = yield* recorder(host)
-  const removing = yield* fork(host.remove("app", { drain: "1 second", force: true }))
+  const removing = yield* fork(host.remove("app", { drain: "1 second", onDrainTimeout: "revoke" }))
   expect(yield* entry(host, "app/kid")).toMatchObject({ reason: "dependency-loss", next: "gone", parked: false })
   yield* pass("1 second")
   expect(yield* Fiber.join(removing)).toEqual(Exit.void)

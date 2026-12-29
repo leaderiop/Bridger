@@ -88,7 +88,7 @@ it.effect("BEH-BR-131: use of an optional service is none without the service, a
   expect(yield* Fiber.join(late)).toMatchObject({ _tag: "LeaseTimeout" })
   const using = yield* Effect.forkChild(Effect.exit(a.use(() => Effect.never)))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("a", { force: true }))
+  const removing = yield* Effect.forkChild(host.remove("a", { onDrainTimeout: "revoke" }))
   yield* pass("4999 millis")
   expect([log, states(yield* host.snapshot)]).toEqual([[], { ui: "active", a: "stopping" }])
   yield* pass("1 millis")
@@ -209,7 +209,7 @@ it.effect("BEH-BR-134: being ended by the host is no failure, but losing another
     const stuck = feature(({ a, whenAvailable }) => whenAvailable({ a }, () => Effect.suspend(() => { runs++; return Effect.uninterruptible(Deferred.await(gate)) })))
     const { host } = yield* installed([service("a", A, []), service("b", B, []), stuck], { drainTimeout: "1 second" })
     yield* settle
-    const removing = yield* Effect.forkChild(host.restart("a", { force: true }))
+    const removing = yield* Effect.forkChild(host.restart("a", { onDrainTimeout: "revoke" }))
     yield* pass("1 second")
     yield* Deferred.succeed(gate, undefined)
     yield* Fiber.join(removing)
@@ -219,7 +219,7 @@ it.effect("BEH-BR-134: being ended by the host is no failure, but losing another
     inside = host
     yield* host.replace(feature(({ a, whenAvailable }) => whenAvailable({ a }, () => Effect.orDie(Effect.andThen(inside.lease({ B }), Effect.never)))), "source")
     yield* settle
-    const other = yield* Effect.forkChild(host.remove("b", { force: true }))
+    const other = yield* Effect.forkChild(host.remove("b", { onDrainTimeout: "revoke" }))
     yield* pass("1 second")
     yield* Fiber.join(other)
     yield* host.awaitIdle()

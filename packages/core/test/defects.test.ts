@@ -47,7 +47,7 @@ const removal = (arm: () => void, log: Array<string>) => Effect.gen(function* ()
   yield* settle
   yield* holding(host, B, until, log)
   yield* settle
-  calls.push(yield* fork(host.remove("a", { force: true })))
+  calls.push(yield* fork(host.remove("a", { onDrainTimeout: "revoke" })))
   yield* pass("500 millis")
   return yield* over(host, scope, calls)
 })

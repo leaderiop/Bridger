@@ -3,6 +3,7 @@ import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type S
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { CleanupError, Conflict, type OperationError } from "./Errors.js"
+import type { OnDrainTimeout } from "./Handle.js"
 import type { Interception, Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { Placed } from "./Places.js"
@@ -33,10 +34,8 @@ export interface Lease {
 export interface Drive {
   /** The plugin the call named; absent for the shutdown. */
   readonly target?: Registration
-  /** Ends when a wait of this drive has lasted too long. */
+  /** Ends when a wait of this drive has lasted too long. Then the leases are taken back, unless a `Flight` says otherwise. */
   readonly expiry: Effect.Effect<void>
-  /** Then: take the leases back, or give up and park what has not stopped. */
-  readonly force: boolean
   /** For whoever waits for the end alone. How it ended is for the callers of a `Flight` to see. */
   readonly over: Deferred.Deferred<void>
   readonly origin: Origin
@@ -94,6 +93,7 @@ export interface Flight extends Drive {
   readonly target: Registration
   /** Another one once a `reconfigure` has joined it. */
   request: Request
+  readonly onDrainTimeout: OnDrainTimeout
   /** For its callers; the one who began it adds what it carried on. */
   readonly outcome: Deferred.Deferred<Outcome<void, OperationError>>
 }
