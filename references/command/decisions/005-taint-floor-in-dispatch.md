@@ -61,7 +61,7 @@ that left the agent's invariant unbacked.
   mechanism: an application that forgets to wire it, or wires no gate,
   auto-allows tainted requests. The agent companion still supplies the draft
   source (`TaintGuard.drafts`).
-- **A core seam applying `BridgerOptions.mandatory` to base-service reads.**
+- **A core seam applying `BridgerOptions.mandatoryInterceptions` to base-service reads.**
   Not available: core adds no such seam (CCR-BR-022); and an interception
   still cannot act when no gate is wired.
 - **Refuse every tainted request outright.** Rejected: drafting from

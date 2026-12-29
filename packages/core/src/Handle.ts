@@ -20,7 +20,7 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions, Install
    * Wraps services for this plugin alone, in this order, each around the one before and all around those of its realm. They stay
    * with the installation. Its children get the same, unless they are installed with a list of their own, even an empty one.
    */
-  readonly intercept?: Interceptions
+  readonly interceptions?: Interceptions
 }
 
 /**
@@ -41,7 +41,7 @@ export interface StopOptions extends OperationOptions {
 }
 
 export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
-export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, intercept: true, mandatory: true, allowChildren: true }
+export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
 
 /** Bound to one installation: it never speaks for a later plugin with the same id. */
 export interface PluginHandle {

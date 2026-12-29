@@ -127,7 +127,7 @@ it.effect("BEH-BR-153, 155: the list is read at the call, and each step that sto
   expect(given).toEqual([
     { request: { operation: "remove" }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
     { request: { operation: "reconfigure", config: { override: { raw: { port: 1 } } } }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
-    { config: { override: { raw: { port: 1 } } }, disabled: false, mandatory: [], allowChildren: true, scope: "default" }
+    { config: { override: { raw: { port: 1 } } }, disabled: false, mandatoryInterceptions: [], allowChildren: true, scope: "default" }
   ])
 }))
 

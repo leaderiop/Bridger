@@ -100,14 +100,14 @@ const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action
 }
 
 /** Its list of interceptions names one that there is not, or one twice. */
-const misnamed = ({ catalog }: Registry, { mandatoryInterceptions: ids = [] }: DesiredPlugin, { id }: PluginId) => {
+const misnamed = ({ catalog }: Registry, { mandatoryInterceptionIds: ids = [] }: DesiredPlugin, { id }: PluginId) => {
   const wrong = ids.find((x, i) => !catalog.has(x) || ids.indexOf(x) !== i)
-  return wrong === undefined ? undefined : new InvalidDefinition({ id, reason: catalog.has(wrong) ? `mandatoryInterceptions names ${wrong} twice` : `mandatoryInterceptions names ${wrong}, which the host does not know` })
+  return wrong === undefined ? undefined : new InvalidDefinition({ id, reason: catalog.has(wrong) ? `mandatoryInterceptionIds names ${wrong} twice` : `mandatoryInterceptionIds names ${wrong}, which the host does not know` })
 }
 /** What the plugin has for as long as it is installed, and the entry wants otherwise. */
-const mismatched = ({ policy }: Registration, { allowChildren = true, mandatoryInterceptions: ids = [] }: DesiredPlugin, target: PluginId) => {
-  const has = policy.mandatory.map(({ id }) => id), fields: PolicyMismatch["fields"] = [
-    ...(has.length !== ids.length || ids.some((id, i) => id !== has[i]) ? ["mandatoryInterceptions" as const] : []), ...(policy.allowChildren !== allowChildren ? ["allowChildren" as const] : [])
+const mismatched = ({ policy }: Registration, { allowChildren = true, mandatoryInterceptionIds: ids = [] }: DesiredPlugin, target: PluginId) => {
+  const has = policy.mandatoryInterceptions.map(({ id }) => id), fields: PolicyMismatch["fields"] = [
+    ...(has.length !== ids.length || ids.some((id, i) => id !== has[i]) ? ["mandatoryInterceptionIds" as const] : []), ...(policy.allowChildren !== allowChildren ? ["allowChildren" as const] : [])
   ]
   return fields.length > 0 ? new PolicyMismatch({ ...target, fields }) : undefined
 }
@@ -152,7 +152,7 @@ const rehearsal = (registry: Registry, realm: Realm) => {
     }
     if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
     if (leaves === "nothing") plugins.delete(name)
-    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: leaves.disabled ? OFF : { state: "waiting" } })
+    else plugins.set(name, { def: leaves.def, realm, interceptions: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: leaves.disabled ? OFF : { state: "waiting" } })
     return undefined
   }
 }
@@ -182,7 +182,7 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
   for (const entry of desired) {
     const target = { id: idOf(entry), realm: realm.id }, r = find(registry, target), reason = refusalOf(entry, target, r), { config, disabled = false, plugin: def } = entry
     if (reason) { rejected.push({ ...target, reason }); continue }
-    const policy = policyWithin(UNBOUND, { ...entry, mandatory: (entry.mandatoryInterceptions ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
+    const policy = policyWithin(UNBOUND, { ...entry, mandatoryInterceptions: (entry.mandatoryInterceptionIds ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
     const actions: ReadonlyArray<Action> = r ? actionsFor(r, entry) : [{ do: "install", def, config: ownOf(config), disabled, policy }]
     if (actions.length === 0) unchanged.push(target)
     else entries.push({ target, actions, leaves: { def, disabled, policy } })

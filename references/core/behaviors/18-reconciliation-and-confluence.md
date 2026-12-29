@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -50,7 +50,7 @@ interface DesiredPlugin {
   readonly config?: unknown              // the override the plugin should hold; absent = no override
   readonly disabled?: boolean            // default false
   readonly realm?: never                 // a list is that of the realm it is given to
-  readonly mandatoryInterceptions?: readonly string[]  // ids in BridgerOptions.mandatoryCatalog, in order; default []
+  readonly mandatoryInterceptionIds?: readonly string[]  // ids in BridgerOptions.interceptionCatalog, in order; default []
   readonly allowChildren?: boolean       // default true (28, BEH-BR-263)
 }
 
@@ -62,15 +62,15 @@ interface DesiredChange extends Omit<DesiredPlugin, "plugin" | "id"> {
 type DesiredPatch = DesiredPlugin | DesiredChange
 
 // The application names the mandatory interceptions a desired list may cite.
-interface RegisteredInterception<S> extends MandatoryInterception<S> {   // 28, BEH-BR-260
+interface NamedInterception<S> extends MandatoryInterception<S> {   // 28, BEH-BR-260
   readonly id: string                    // non-empty; unique within the catalog
 }
-interface BridgerOptions { /* ... */ readonly mandatoryCatalog?: readonly RegisteredInterception<any>[] }   // default []
+interface BridgerOptions { /* ... */ readonly interceptionCatalog?: readonly NamedInterception<any>[] }   // default []
 
 class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatch", {
   id: Schema.String,
   realm: Schema.String,
-  fields: Schema.Array(Schema.Literal("mandatoryInterceptions", "allowChildren"))   // the fields that differ
+  fields: Schema.Array(Schema.Literal("mandatoryInterceptionIds", "allowChildren"))   // the fields that differ
 }) {}
 
 interface ReconcileOptions extends StopOptions {   // `drain`, `onDrainTimeout`: for each plugin the list stops, whatever for (09, BEH-BR-085)
@@ -158,24 +158,24 @@ REQUIREMENT: `reconcile` MUST NOT mutate `desired` and MUST NOT retain it
 ```
 
 ```
-REQUIREMENT: `BridgerOptions.mandatoryCatalog` MUST be fixed at construction.
-             Construction MUST fail with a defect naming `mandatoryCatalog`
+REQUIREMENT: `BridgerOptions.interceptionCatalog` MUST be fixed at construction.
+             Construction MUST fail with a defect naming `interceptionCatalog`
              when an entry's `id` is empty or two entries share one, as for
              any other option outside its domain (02 — Host Construction,
              BEH-BR-011).
 ```
 
 ```
-REQUIREMENT: An entry's `mandatoryInterceptions` MUST hold catalog ids only,
+REQUIREMENT: An entry's `mandatoryInterceptionIds` MUST hold catalog ids only,
              never an interception value or a function. An entry that names
-             an id absent from `mandatoryCatalog`, or names one id twice,
+             an id absent from `interceptionCatalog`, or names one id twice,
              MUST be rejected with `InvalidDefinition { id, reason }`,
              `reason` naming the id, and MUST cause no action.
 ```
 
 ```
 REQUIREMENT: An `install` issued for an entry MUST pass, as
-             `InstallOptions.mandatory`, the catalog entries the entry names,
+             `InstallOptions.mandatoryInterceptions`, the catalog entries the entry names,
              in the entry's order, and as `InstallOptions.allowChildren` the
              entry's `allowChildren` (default true)
              ([28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md),
@@ -323,7 +323,7 @@ REQUIREMENT: When an installed entry needs more than one action, they MUST be
 
 ```
 REQUIREMENT: For an installed entry, `reconcile` MUST compare the entry's
-             `mandatoryInterceptions` (absent = empty) with the ids the
+             `mandatoryInterceptionIds` (absent = empty) with the ids the
              registration was installed with, as ordered lists, and the
              entry's `allowChildren` (absent = true) with the registration's
              flag. On any difference the entry MUST be rejected with
@@ -978,6 +978,6 @@ scenario once code exists; none has run.
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
 | REQ-BR-098 | A list that installs a dependent before the provider replacement it needs, in any list order, converges in one run; removals and disable-first entries run dependents first, other changes providers first, ties in list order; `Host.plan` lists the same order; no lazy `load` is called to compute it; an entry that would close a dependency cycle is a validation-stage rejection (`DependencyCycle`) in the plan's `rejected`, and with `atomic` nothing is applied | BEH-BR-156, BEH-BR-317 |
-| REQ-BR-101 | An entry's `mandatoryInterceptions` reach `InstallOptions.mandatory` from `mandatoryCatalog` in order, with `allowChildren`; unknown or repeated ids give `InvalidDefinition`; a policy difference on an installed entry gives `PolicyMismatch` and no action; a catalog with an empty or repeated id fails construction | BEH-BR-153, BEH-BR-154 |
+| REQ-BR-101 | An entry's `mandatoryInterceptionIds` reach `InstallOptions.mandatoryInterceptions` from `interceptionCatalog` in order, with `allowChildren`; unknown or repeated ids give `InvalidDefinition`; a policy difference on an installed entry gives `PolicyMismatch` and no action; a catalog with an empty or repeated id fails construction | BEH-BR-153, BEH-BR-154 |
 
 _Previous: [17 — Realms and Interception](./17-realms-and-interception.md)_ · _Next: [19 — Contribution Registry](./19-contribution-registry.md)_

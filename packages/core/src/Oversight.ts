@@ -162,7 +162,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   }
   const imposedOn = ({ installed, policy = installed()?.policy }: Overseeing): Pick<OperationRequest, "allowChildren" | "mandatoryInterceptions"> => policy ? {
     allowChildren: policy.allowChildren,
-    mandatoryInterceptions: policy.mandatory.map((x) => ({ serviceId: x.key.key, ...only("id", x.id !== undefined && registry.catalog.get(x.id) === x ? x.id : undefined) }))
+    mandatoryInterceptions: policy.mandatoryInterceptions.map((x) => ({ serviceId: x.key.key, ...only("id", x.id !== undefined && registry.catalog.get(x.id) === x ? x.id : undefined) }))
   } : {}
   const asRequested = ({ common, installed }: Overseeing, presented: Presented) =>
     ({ ...common, ...presented, ...only("before", installed()?.shown) })

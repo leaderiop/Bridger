@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.48                                                         |
+> | Revision       | 0.49                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -671,7 +671,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `Bridger.Host` or `Bridger.Events` with `InvalidRealm`;
                  interceptions wrap per consumer in the fixed order without
                  changing leases, those of the host for every plugin, also a
-                 child with `intercept: []`; a throwing `wrap` fails an activation, makes
+                 child with `interceptions: []`; a throwing `wrap` fails an activation, makes
                  `OptionalService.use` die without delivering the
                  service, and fails a `whenAvailable` run under its
                  `onFailure` policy (BEH-BR-012, BEH-BR-145, BEH-BR-152).
@@ -841,8 +841,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  or `ask` dispatch — while it runs, or before its turn — fails the
                  dispatch with a defect naming the event, and one cut off
                  under `emit` is not reported as `listener-failed`; a child
-                 whose install options set `intercept` receives its realm's
-                 interceptors and its own, not its parent's (16 — Event Bus,
+                 whose install options set `interceptions` receives its realm's
+                 interceptions and its own, not its parent's (16 — Event Bus,
                  BEH-BR-141, BEH-BR-142; 17 — Realms and Interception,
                  BEH-BR-151).
              53. A generation's forced drain interrupts the fiber that took
@@ -1012,7 +1012,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  the provider only inside `asSelf` (BEH-BR-258,
                  BEH-BR-259).
              69. Mandatory interceptions: a child mounted with
-                 `intercept: []` still receives every inherited mandatory
+                 `interceptions: []` still receives every inherited mandatory
                  wrapper; a child in another realm receives its own realm's;
                  the composition order of BEH-BR-261 holds; `Host.use`,
                  `useAll` and `lease` from application code and from plugin
@@ -1497,8 +1497,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  undo; an undo `replace` hands off state as any replace; the
                  next reconcile waits for the undo (BEH-BR-323, BEH-BR-324,
                  BEH-BR-326; 34, BEH-BR-353).
-            101. Desired-entry policy: `mandatoryInterceptions` reach
-                 `InstallOptions.mandatory` from `mandatoryCatalog` in
+            101. Desired-entry policy: `mandatoryInterceptionIds` reach
+                 `InstallOptions.mandatoryInterceptions` from `interceptionCatalog` in
                  order, with `allowChildren`; unknown or repeated ids give
                  `InvalidDefinition`; a difference on an installed entry
                  gives `PolicyMismatch` and no action; a catalog with an

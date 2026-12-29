@@ -236,8 +236,8 @@ export interface HostConfig {
   readonly controls: Omit<HostControls, "mandatory" | "auditPosition" | "callLog">
   readonly base: (host: Host) => Registry["base"]
   readonly shared: Registry["shared"]
-  readonly interceptors: Registry["interceptors"]
-  readonly mandatory: Registry["mandatory"]
+  readonly interceptions: Registry["interceptions"]
+  readonly mandatoryInterceptions: Registry["mandatoryInterceptions"]
   readonly catalog: Registry["catalog"]
   readonly config: ConfigSource
   /** `Infinity` for no limit. */
@@ -382,8 +382,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
 
   /** `scope` is that of the `reconcile` that installs it. */
-  const installs = <E>(ask: Ask, into: Pick<Target<E>, "id" | "realm">, def: Plugin.Installable, given: Own, { disabled = false, intercept = [], ...own }: Omit<InstallOptions, "config">, scope?: string) => {
-    const list = [...intercept], policy = policyWithin(UNBOUND, own), target: PluginId = { id: def.id, realm: into.id }
+  const installs = <E>(ask: Ask, into: Pick<Target<E>, "id" | "realm">, def: Plugin.Installable, given: Own, { disabled = false, interceptions = [], ...own }: Omit<InstallOptions, "config">, scope?: string) => {
+    const list = [...interceptions], policy = policyWithin(UNBOUND, own), target: PluginId = { id: def.id, realm: into.id }
     const check = Effect.flatMap(into.realm, (realm): Effect.Effect<Found, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable> => {
       const error = checkInstall(registry, { realm }, def, disabled)
       return error ? Effect.fail(error) : configurations.ofInstall(target, given)
@@ -393,7 +393,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return Effect.flatMap(into.realm, (realm) => {
         const error = checkInstall(registry, { realm }, def, disabled), { override } = ownAsFound(given, call)
         if (error) return Effect.fail(error)
-        const r: Registration = { def, realm, intercept: { source: "install", list }, policy, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), link, status: builds.firstStatus(realm, def, disabled) }
+        const r: Registration = { def, realm, interceptions: { source: "install", list }, policy, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), link, status: builds.firstStatus(realm, def, disabled) }
         transitions.register(w, r)
         return Effect.succeed(handleOf(r))
       })
@@ -492,7 +492,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     offerCallEntry: makeOfferCallEntry(log, Effect.map(callingOwner, (caller) => toCaller(registry, caller, defaultRealm).consumer)),
     controls: Effect.sync(() => {
       const trail = audit?.trail()
-      const mandatory = [{ serviceIds: serviceIdsOf(options.mandatory) }, ...Array.from(realms.values(), ({ id, mandatory }) => ({ realm: id, serviceIds: serviceIdsOf(mandatory) }))].filter(({ serviceIds }) => serviceIds.length > 0)
+      const mandatory = [{ serviceIds: serviceIdsOf(options.mandatoryInterceptions) }, ...Array.from(realms.values(), ({ id, mandatoryInterceptions: mandatory }) => ({ realm: id, serviceIds: serviceIdsOf(mandatory) }))].filter(({ serviceIds }) => serviceIds.length > 0)
       return { ...options.controls, mandatory, callLog: log?.counts() ?? NO_CALLS, ...(trail && { auditPosition: { lastWritten: trail.lastWritten, lastNumbered: trail.lastNumbered } }) }
     }),
     awaitIdle: ({ timeout, ...rest } = {}) => withNames("awaitIdle", TIMEOUT, rest)(Effect.gen(function* () {
@@ -513,7 +513,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const there = [...plugins.values()].filter((r) => r.def.id === id && hears(r.realm.id, realm))
       return there.length === 0 ? [{ id, realm: realm ?? DEFAULT, state: "uninstalled" }] : there.map((r) => inactiveOf(registry, r) ?? { ...nameOf(r), state: "active" })
     } })
-  const registry: Registry & { life: Life } = { base: withService(options.base(host), Events, bus), realms, interceptors: options.interceptors, mandatory: options.mandatory, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const registry: Registry & { life: Life } = { base: withService(options.base(host), Events, bus), realms, interceptions: options.interceptions, mandatoryInterceptions: options.mandatoryInterceptions, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   const oversight = makeOversight({ ...options, redacted, registry })
   const captures = makeCaptures({ log, nextId: options.nextId, policy: options.capabilities, resolutionTimeout: options.resolutionTimeout, tell: (refused) => revisions.report((w) => { w.event({ type: "resolution-refused", ...refused }) }) })
   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))

@@ -115,7 +115,7 @@ export class ChildNotAllowed extends Schema.TaggedError<ChildNotAllowed>()("Chil
   override get message() { return `${named(this.parentId)} may not mount ${named(this.childId)}: ${this.reason}` }
 }
 /** The list wants something else for a plugin than it was installed with, in what nothing can change while it is installed. Nothing was done to it: remove it first. */
-export class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatch", { ...Plugin, fields: Schema.Array(Schema.Literals(["mandatoryInterceptions", "allowChildren"])) }) {
+export class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatch", { ...Plugin, fields: Schema.Array(Schema.Literals(["mandatoryInterceptionIds", "allowChildren"])) }) {
   override get message() { return `${named(this)} was installed with another ${this.fields.join(" and ")}: remove it first` }
 }
 /** No plugin of that name is installed. */

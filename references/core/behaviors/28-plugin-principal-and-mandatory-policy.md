@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-28                                               |
-> | Revision       | 0.27                                                        |
+> | Revision       | 0.28                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)<br>0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)<br>0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
+> | Change History | 0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)<br>0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)<br>0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
 
 ---
 
@@ -26,7 +26,7 @@ needs both answers: "J. Rivera asked" and "the call ran on behalf of the
 `billing/export` plugin, version 2.3.1" — the plugin whose principal the
 calling code carried (BEH-BR-258 says which code carries which principal). It also needs a few policies that no
 plugin can switch off: a wrapper on a sensitive service that a child cannot
-replace (BEH-BR-151 lets a child's own `intercept` replace what it inherits),
+replace (BEH-BR-151 lets a child's own `interceptions` replace what it inherits),
 a rule that a plugin may not mount children, and rules on who may emit or
 listen on the event bus and who may contribute to a registry.
 
@@ -390,39 +390,39 @@ interface MandatoryInterception<S> {
   readonly wrap: (service: S, consumer: Consumer) => S
     readonly appliesTo?: "plugins" | "all"          // default "all": also Host.use from application code (BEH-BR-262)
 }   // branded in the types only: `Interception.mandatory` is the one way to have one
-interface NamedInterception<S> extends MandatoryInterception<S> { readonly id: string }   // for `mandatoryCatalog` (18)
+interface NamedInterception<S> extends MandatoryInterception<S> { readonly id: string }   // for `interceptionCatalog` (18)
 
-interface BridgerOptions { /* ... */ readonly mandatory?: readonly MandatoryInterception<any>[] }
-interface RealmOptions   { /* ... */ readonly mandatory?: readonly MandatoryInterception<any>[] }
-interface InstallOptions { /* ... */ readonly mandatory?: readonly MandatoryInterception<any>[] }
+interface BridgerOptions { /* ... */ readonly mandatoryInterceptions?: readonly MandatoryInterception<any>[] }
+interface RealmOptions   { /* ... */ readonly mandatoryInterceptions?: readonly MandatoryInterception<any>[] }
+interface InstallOptions { /* ... */ readonly mandatoryInterceptions?: readonly MandatoryInterception<any>[] }
 ```
 
 ```
 REQUIREMENT: Mandatory interceptions MUST come from three places only, each
-             fixed when it is given: `BridgerOptions.mandatory` (every
-             consumer of the host), `RealmOptions.mandatory` (every consumer
-             in that realm), and `InstallOptions.mandatory` (that plugin and
+             fixed when it is given: `BridgerOptions.mandatoryInterceptions` (every
+             consumer of the host), `RealmOptions.mandatoryInterceptions` (every consumer
+             in that realm), and `InstallOptions.mandatoryInterceptions` (that plugin and
              every descendant). No operation MAY change or remove them; a
-             registration's `InstallOptions.mandatory` persists through
+             registration's `InstallOptions.mandatoryInterceptions` persists through
              `replace`, `restart`, `reconfigure`, `disable`, `enable` and
              `retry`, and ends only with `remove`.
 ```
 
 ```
 REQUIREMENT: A child MUST inherit every mandatory interception of its
-             parent's `InstallOptions.mandatory` and those the parent
+             parent's `InstallOptions.mandatoryInterceptions` and those the parent
              inherited, whatever its own install options say. A child's own
-             `intercept` (BEH-BR-151) MUST replace only the ordinary
+             `interceptions` (BEH-BR-151) MUST replace only the ordinary
              interceptions it inherits, never a mandatory one. A child MAY
-             add mandatory interceptions through its own `mandatory` option;
+             add mandatory interceptions through its own `mandatoryInterceptions` option;
              it MUST NOT be able to remove one.
 ```
 
 ```
 REQUIREMENT: A child installed into another realm MUST keep the mandatory
              interceptions it inherits by installation and MUST receive its
-             own realm's `RealmOptions.mandatory`, not its parent's realm's
-             (consistent with BEH-BR-151 for ordinary realm interceptors).
+             own realm's `RealmOptions.mandatoryInterceptions`, not its parent's realm's
+             (consistent with BEH-BR-151 for ordinary realm interceptions).
 ```
 
 ```
@@ -448,7 +448,7 @@ The conflict this closes is the one recorded against BEH-BR-151: an
 operator who installs a plugin with an access-logging wrapper on `Database`
 expects every line of that plugin's code to go through it, and the plugin's
 children are part of its code. Under ordinary interceptions, a child mounted
-with `intercept: []` would escape the wrapper. Under a mandatory one, it
+with `interceptions: []` would escape the wrapper. Under a mandatory one, it
 cannot, and the only way to be rid of the wrapper is to remove the plugin —
 an operator call, attributed, gated and recorded.
 
@@ -457,11 +457,11 @@ REQUIREMENT: A mandatory interception MUST be given by the code that
              constructs the host, defines the realm or makes the install
              call; no plugin code path — a build, `Plugin.Runtime`, a
              contribution, a bus listener — MAY add one to any scope other
-             than through the `mandatory` option of an install it makes
+             than through the `mandatoryInterceptions` option of an install it makes
              (a child mount, which covers only that child's subtree).
              A companion that ships a policy ships it as a
              `MandatoryInterception` value that the application places in
-             `BridgerOptions.mandatory` or `RealmOptions.mandatory`.
+             `BridgerOptions.mandatoryInterceptions` or `RealmOptions.mandatoryInterceptions`.
 ```
 
 ```
@@ -488,7 +488,7 @@ REQUIREMENT: A mandatory interception MUST be found by the `ServiceId` of its
 
 **Settled here.** (1) Ordinary interceptions keep their replace-on-child
 rule: it remains useful for decorations such as a logger label that a child
-should be free to choose. (2) `RealmOptions.mandatory` is fixed at
+should be free to choose. (2) `RealmOptions.mandatoryInterceptions` is fixed at
 `defineRealm`, like the rest of a realm (BEH-BR-145). (3) A plugin cannot
 install a policy over other plugins: a policy that the policed code can add
 is one that the policed code can also decline to add, and an install of
@@ -504,7 +504,7 @@ option of its own layer, which the application wires
 [`references/agent/`](../../agent/README.md)).
 
 **Settled (CCR-BR-025).** A `Desired` entry names its mandatory interceptions
-by id from `BridgerOptions.mandatoryCatalog`, never as values, and a
+by id from `BridgerOptions.interceptionCatalog`, never as values, and a
 difference from the registration's list (or its `allowChildren`) is a
 refusal of the entry, `PolicyMismatch`, not a `replace`
 ([18 — Reconciliation and Confluence](./18-reconciliation-and-confluence.md),
@@ -521,12 +521,12 @@ BEH-BR-153, BEH-BR-154). This closes the desired-state half of URS gap G40.
 applied first (innermost) ─────────────────────────────────► applied last (outermost)
 
  service
-   1. BridgerOptions.interceptors, then RealmOptions.interceptors        ordinary (17)
+   1. BridgerOptions.interceptions, then RealmOptions.interceptions        ordinary (17)
       (each in list order)
-   2. own or inherited intercept (list order)                            ordinary (17)
+   2. own or inherited interceptions (list order)                            ordinary (17)
    3. installation-mandatory: root ancestor's first, own last            mandatory
-   4. RealmOptions.mandatory of the consumer's realm (list order)        mandatory
-   5. BridgerOptions.mandatory (list order)                              mandatory
+   4. RealmOptions.mandatoryInterceptions of the consumer's realm (list order)        mandatory
+   5. BridgerOptions.mandatoryInterceptions (list order)                              mandatory
    6. grant narrowing, when a CapabilityPolicy is wired (29)             capability
    7. call recorder, when a CallLog selects the capture (29)             capability
  → consumer
@@ -578,16 +578,16 @@ REQUIREMENT: Each call of `Host.use`, `Host.useAll` and `Host.lease` is a
 ```
 REQUIREMENT: For a plugin consumer, the installation-mandatory
              interceptions of that plugin's registration, the
-             `RealmOptions.mandatory` of the registration's realm and, when
+             `RealmOptions.mandatoryInterceptions` of the registration's realm and, when
              the call is made on another realm, the
-             `RealmOptions.mandatory` of that realm as well (applied
+             `RealmOptions.mandatoryInterceptions` of that realm as well (applied
              outside the registration realm's, in step 4 of BEH-BR-261),
-             and `BridgerOptions.mandatory` MUST apply. Resolution uses the
+             and `BridgerOptions.mandatoryInterceptions` MUST apply. Resolution uses the
              call's realm (17 — Realms and Interception);
              the principal carries the registration's
              realm. For an application consumer, the
-             `RealmOptions.mandatory` of the call's realm and
-             `BridgerOptions.mandatory` MUST apply, and `Consumer.realm` is
+             `RealmOptions.mandatoryInterceptions` of the call's realm and
+             `BridgerOptions.mandatoryInterceptions` MUST apply, and `Consumer.realm` is
              the call's realm.
 ```
 
@@ -615,7 +615,7 @@ decorations and wrong for policy: a data-access wrapper that application
 code can step around by calling `host.use(Database, ...)` is not a policy.
 
 **Settled here.** (1) For a plugin consumer the call's realm adds its
-`RealmOptions.mandatory`; it never replaces the plugin's own installation
+`RealmOptions.mandatoryInterceptions`; it never replaces the plugin's own installation
 interceptions or its registration realm's, so a plugin cannot step around a
 policy meant for it by calling `use` on the handle of another realm (CCR-BR-029;
 the host-core prototype applied the call's realm only, finding G-P16, which
@@ -1366,7 +1366,7 @@ REQUIREMENT: The following checks MUST pass before this file's behaviours
                  the provider only inside `asSelf` (BEH-BR-258,
                  BEH-BR-259).
              69. Mandatory interceptions: a child mounted with
-                 `intercept: []` still receives every inherited mandatory
+                 `interceptions: []` still receives every inherited mandatory
                  wrapper; a child in another realm receives its own realm's;
                  the composition order of BEH-BR-261 holds; `Host.use`,
                  `useAll` and `lease` from application code and from plugin

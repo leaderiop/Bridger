@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)
 - 0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)
 - 0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)
 - 0.10 (2026-11-11): Register row CCR-KT-008 (round 5 findings of the specification audit of 2026-11-11: H9, PL18, PL19, PL20, PL21); `Plugin.Any` described as core's (PL18) (CCR-KT-008)
@@ -61,6 +62,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.34 (2026-12-27): `ProposalsFailed` row; `AccessDenied` also raised by a registry with a proposal contract (CCR-BR-042)
 - 0.33 (2026-12-01): `InvalidContribution` row: package `@bridger/effect-ui`, also raised by `Ui.slot` (ADR-KT-006, CCR-KT-013)
 - 0.32 (2026-11-22): `AppendRefused` and `VersionConflict` rows (improvement report 06, S38-S41)
 - 0.31 (2026-11-22): `KeyVersionLimit` row (improvement report 06, S23)

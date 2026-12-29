@@ -512,7 +512,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/18 · raised by: `reconcile`, `Host.plan` (in `rejected`)
 
-- **Cause.** A desired entry's `mandatoryInterceptions` or `allowChildren` differ from the installed registration (`id`, `realm`, `fields`); no action is taken for it and it is never retried.
+- **Cause.** A desired entry's `mandatoryInterceptionIds` or `allowChildren` differ from the installed registration (`id`, `realm`, `fields`); no action is taken for it and it is never retried.
 - **Example.** A manifest adds a mandatory interception to a plugin that is already installed without it.
 - **Fix.** Remove the plugin and install it with the new policy (a `replace` keeps the old one), or restore the desired entry.
 

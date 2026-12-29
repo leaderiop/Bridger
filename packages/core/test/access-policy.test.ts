@@ -129,8 +129,8 @@ describe("BEH-BR-264: what the policy is asked", () => {
 describe("BEH-BR-265: what can be seen of it", () => {
   it.effect("the controls say whether the host has one and what is mandatory; a contribution, whether its registry has", () => Effect.gen(function* () {
     const around = (key: Context.Key<unknown, string>) => Interception.mandatory({ key, wrap: (x) => x })
-    const { made: { host }, registry } = yield* policed(allow, closable({ mandatory: [around(B), around(A), around(A)] })), bare = yield* ContributionRegistry.make<string>({ name: "bare" }), runtimes: Array<Plugin.RuntimeShape> = []
-    yield* host.defineRealm("r", { isolate: [], mandatory: [around(B)] })
+    const { made: { host }, registry } = yield* policed(allow, closable({ mandatoryInterceptions: [around(B), around(A), around(A)] })), bare = yield* ContributionRegistry.make<string>({ name: "bare" }), runtimes: Array<Plugin.RuntimeShape> = []
+    yield* host.defineRealm("r", { isolate: [], mandatoryInterceptions: [around(B)] })
     yield* host.defineRealm("s", { isolate: [] })
     const controls = yield* host.controls
     expect(controls).toMatchObject({ wired: { accessPolicy: true }, mandatory: [{ serviceIds: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"] }] })

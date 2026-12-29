@@ -293,7 +293,7 @@ export interface Registration {
   /** Of a child: the run of the plugin that mounted it, and the record of that. */
   readonly parent?: Owner & { readonly mounted: Origin; bond: Bond }
   /** Given with its own installation, or with that of the plugin that mounted it. */
-  readonly intercept: { readonly source: "install" | "inherited"; readonly list: Interceptions }
+  readonly interceptions: { readonly source: "install" | "inherited"; readonly list: Interceptions }
   /** Given with its installation, and with those of the plugins that it is a part of. */
   readonly policy: Policy
   /** Of one that a `reconcile` installed: the scope of that. */

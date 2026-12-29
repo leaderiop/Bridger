@@ -29,17 +29,17 @@ it("BEH-BR-151: an interception may be an object of a class", () => {
 
 it.effect("BEH-BR-151: those of the realm come first, then its own or, without any, those of the parent", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = []
-  const inR = yield* host.defineRealm("r", { isolate: [], interceptors: [tag("R1"), tag("R2")] })
-  yield* host.defineRealm("s", { isolate: [], interceptors: [tag("S")] })
+  const inR = yield* host.defineRealm("r", { isolate: [], interceptions: [tag("R1"), tag("R2")] })
+  yield* host.defineRealm("s", { isolate: [], interceptions: [tag("S")] })
   yield* host.install(service("a", A, []))
   const parent = (id: string) => reader(id, log, (runtime) => Effect.gen(function* () {
     yield* runtime.install(reader("grand", log, (inner) => inner.install(reader("kid", log))))
-    yield* runtime.install(reader("own", log), { intercept: [tag("O")] })
-    yield* runtime.install(reader("none", log), { intercept: [] })
+    yield* runtime.install(reader("own", log), { interceptions: [tag("O")] })
+    yield* runtime.install(reader("none", log), { interceptions: [] })
     // The realm of the parent does not follow a child into another.
     yield* runtime.install(reader("moved", log), { realm: "s" })
   }))
-  yield* inR.install(parent("p"), { intercept: [tag("P1"), tag("other", B), tag("P2")] })
+  yield* inR.install(parent("p"), { interceptions: [tag("P1"), tag("other", B), tag("P2")] })
   yield* host.install(reader("plain", log))
   yield* host.awaitIdle()
   expect(log.sort()).toEqual([
@@ -61,11 +61,11 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
 }))
 
 it.effect("BEH-BR-151: those of the host reach every plugin, closest to the service, and nobody but plugins", () => Effect.gen(function* () {
-  const list = [tag("H1"), tag("H2")], { host } = yield* closable({ interceptors: list, mandatory: [Interception.mandatory({ id: "M", key: A, wrap: (inner: string) => `M(${inner})`, appliesTo: "plugins" })] }), log: Array<string> = [], given: Array<Given> = []
+  const list = [tag("H1"), tag("H2")], { host } = yield* closable({ interceptions: list, mandatoryInterceptions: [Interception.mandatory({ id: "M", key: A, wrap: (inner: string) => `M(${inner})`, appliesTo: "plugins" })] }), log: Array<string> = [], given: Array<Given> = []
   list.length = 0
-  const inR = yield* host.defineRealm("r", { isolate: [], interceptors: [tag("R")] })
+  const inR = yield* host.defineRealm("r", { isolate: [], interceptions: [tag("R")] })
   yield* host.install(service("a", A, []))
-  yield* host.install(reader("p", log, (runtime) => runtime.install(reader("none", log), { intercept: [] })), { intercept: [tag("P")] })
+  yield* host.install(reader("p", log, (runtime) => runtime.install(reader("none", log), { interceptions: [] })), { interceptions: [tag("P")] })
   yield* inR.install(reader("q", log))
   yield* host.install(optional(given))
   yield* host.awaitIdle()
@@ -81,12 +81,12 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   const { host } = yield* closable(), log: Array<string> = [], calls: Array<string> = []
   const counted = (by: string): Interception<string> => Interception.make({ key: A, wrap: (inner, { id, realm }) => { calls.push(`${by} for ${id}@${realm}`); return `${by}${calls.length}(${inner})` } })
   const own = [counted("own")], shared = [counted("realm")]
-  const defining = host.defineRealm("r", { isolate: [], interceptors: shared })
+  const defining = host.defineRealm("r", { isolate: [], interceptions: shared })
   shared.push(tag("late"))
   const inR = yield* defining
   yield* host.install(service("a", A, []))
   const checked = (id: string): Plugin.Any => ({ ...reader(id, log), health: { check: Effect.flatMap(A, (a) => Effect.sync(() => { log.push(`check: ${a}`) })), every: "10 seconds", timeout: "1 second", failureThreshold: 1 } })
-  const installing = inR.install(checked("p"), { intercept: own })
+  const installing = inR.install(checked("p"), { interceptions: own })
   own.push(tag("late"))
   yield* installing
   yield* host.awaitIdle()
@@ -105,7 +105,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
 
 it.effect("BEH-BR-151: an optional service is wrapped at each use, and to ask whether it is there wraps nothing", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("b", B, [])]), given: Array<Given> = [], calls: Array<string> = []
-  yield* host.install(optional(given), { intercept: [Interception.make({ key: A, wrap: (inner) => { calls.push(inner); return `mine(${inner})` } })] })
+  yield* host.install(optional(given), { interceptions: [Interception.make({ key: A, wrap: (inner) => { calls.push(inner); return `mine(${inner})` } })] })
   yield* host.awaitIdle()
   const { a, b, runtime } = the(given[0])
   expect(yield* a.isThere).toBe(true)
@@ -122,8 +122,8 @@ it.effect("BEH-BR-151: an optional service is wrapped at each use, and to ask wh
 
 it.effect("BEH-BR-152: a wrapper that throws keeps its own consumer from starting, and nobody else", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])]), log: Array<string> = []
-  yield* host.install(reader("bad", log), { intercept: [crash()] })
-  yield* host.install(reader("good", log), { intercept: [tag("W")] })
+  yield* host.install(reader("bad", log), { interceptions: [crash()] })
+  yield* host.install(reader("good", log), { interceptions: [tag("W")] })
   yield* host.awaitIdle()
   expect(log).toEqual(["good: W(a)"])
   expect(yield* entry(host, "bad")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "InterceptionFailed", message: "an interception of test/A failed: no wrapper" } })
@@ -139,10 +139,10 @@ it.effect("BEH-BR-038, 151: one under another key object than the provider's kee
   let wrapped = 0
   const copy = Interception.make({ key: CopyOfA, wrap: (inner) => { wrapped++; return inner } })
   class CopyOfC extends Context.Service<CopyOfC, string>()("test/C") {}
-  yield* host.install(reader("p", log), { intercept: [tag("W"), copy] })
-  yield* host.install(service("q", D, [C]), { intercept: [Interception.make({ key: CopyOfC, wrap: (inner) => inner })] })
-  yield* host.install(reader("good", log), { intercept: [tag("W"), Interception.make({ key: CopyOfC, wrap: (inner) => inner })] })
-  yield* host.install(optional(given), { intercept: [copy] })
+  yield* host.install(reader("p", log), { interceptions: [tag("W"), copy] })
+  yield* host.install(service("q", D, [C]), { interceptions: [Interception.make({ key: CopyOfC, wrap: (inner) => inner })] })
+  yield* host.install(reader("good", log), { interceptions: [tag("W"), Interception.make({ key: CopyOfC, wrap: (inner) => inner })] })
+  yield* host.install(optional(given), { interceptions: [copy] })
   yield* host.awaitIdle()
   for (const [plugin, serviceId] of [["p", "test/A"], ["q", "test/C"]] as const) expect(yield* entry(host, plugin)).toMatchObject({ state: "failed", failure: { phase: "activation", code: "KeyMismatch", message: containing(serviceId) } })
   const { a, runtime } = the(given[0])
@@ -158,12 +158,12 @@ it.effect("BEH-BR-151, 229: one for a version that the provider does not have: a
   const at = (version: string) => Contract.make(Audit, { version, methods: { append: { payload: Schema.String, success: Schema.Number } } })
   const audit = Plugin.fromLayer({ id: "audit", requires: [], provides: [at("2.1.0")], build: Layer.succeed(Audit, { append: (x) => Effect.succeed(x.length) }) })
   for (const [version, fits] of [["2.0.0", true], ["2.2.0", false]] as const) {
-    const { host } = yield* installed([audit]), intercept = [Interception.make({ key: at(version), wrap: (inner) => inner })], given: Array<Plugin.OptionalService<Audit["Service"]>> = []
-    yield* host.install(Plugin.fromLayer({ id: "p", requires: [at("2.1.0")], provides: [], build: Layer.effectDiscard(Audit) }), { intercept })
+    const { host } = yield* installed([audit]), interceptions = [Interception.make({ key: at(version), wrap: (inner) => inner })], given: Array<Plugin.OptionalService<Audit["Service"]>> = []
+    yield* host.install(Plugin.fromLayer({ id: "p", requires: [at("2.1.0")], provides: [], build: Layer.effectDiscard(Audit) }), { interceptions })
     yield* host.install(Plugin.fromLayer({ id: "q", requires: [], provides: [], optional: [Audit], build: Layer.effectDiscard(Effect.gen(function* () {
       given.push(yield* Plugin.Optional(Audit))
       yield* (yield* Plugin.Runtime).whenAvailable({ audit: the(given[0]) }, () => Effect.void)
-    })) }), { intercept })
+    })) }), { interceptions })
     yield* host.awaitIdle()
     yield* settle
     expect(yield* entry(host, "p")).toMatchObject(fits ? { state: "active" } : { state: "failed", failure: { code: "InterceptionFailed", message: "an interception of test/Audit@2 is for another version than its provider has" } })
@@ -175,7 +175,7 @@ it.effect("BEH-BR-151, 229: one for a version that the provider does not have: a
 
 it.effect("BEH-BR-152: one that throws at a use of an optional service fails that use alone, and gives its lease back", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])]), given: Array<Given> = []
-  yield* host.install(optional(given), { intercept: [crash()] })
+  yield* host.install(optional(given), { interceptions: [crash()] })
   yield* host.awaitIdle()
   let ran = false
   const exit = yield* Effect.exit(the(given[0]).a.use(() => Effect.sync(() => { ran = true })))
@@ -191,7 +191,7 @@ for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], [
     const { host } = yield* installed([service("a", A, [])]), given: Array<Given> = []
     let ran = 0, calls = 0
     // The second time it works.
-    yield* host.install(optional(given), { intercept: [Interception.make({ key: A, wrap: (inner) => { if (++calls === 1) throw new Error("no wrapper"); return inner } })] })
+    yield* host.install(optional(given), { interceptions: [Interception.make({ key: A, wrap: (inner) => { if (++calls === 1) throw new Error("no wrapper"); return inner } })] })
     yield* host.awaitIdle()
     const scope = yield* Deferred.make<void>(), { a, runtime } = the(given[0])
     yield* Effect.forkChild(Effect.scoped(Effect.andThen(runtime.whenAvailable({ a }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
@@ -207,7 +207,7 @@ for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], [
 
 it.effect("BEH-BR-152: the provider's removal waits for nothing that a wrapper holds, and stops its consumer first", () => Effect.gen(function* () {
   const log: Array<string> = [], { host } = yield* installed([service("a", A, [], log)])
-  yield* host.install(service("b", C, [A], log), { intercept: [tag("W")] })
+  yield* host.install(service("b", C, [A], log), { interceptions: [tag("W")] })
   yield* host.install(service("d", D, [A], log))
   yield* host.awaitIdle()
   const seen = yield* recorder(host)

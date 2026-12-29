@@ -66,10 +66,10 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
     })
     return yield* new ChildNotAllowed({ parentId, childId, reason })
   })
-  const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, interceptions, realm: into = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
     checkNames(`plugin ${owner.registration.def.id} installs ${def.id}`, MOUNT, own)
     const { registration: parent, running } = owner, { override } = ownOf(config)
-    const wraps: Registration["intercept"] = intercept ? { source: "install", list: [...intercept] } : { source: "inherited", list: parent.intercept.list }
+    const wraps: Registration["interceptions"] = interceptions ? { source: "install", list: [...interceptions] } : { source: "inherited", list: parent.interceptions.list }
     const policy = policyWithin(parent.policy, own)
     const mounted: Origin = { correlationId: cause.correlationId, recordId: yield* nextRecordId }
     // Before it is there: it has to go also when the news of its mount is lost.
@@ -92,7 +92,7 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
         if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
         const digestRefused = refusalOf(refusalList, { def: named, realm: realm.id })
         if (digestRefused !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, refusedDigest(digestRefused), (w) => { turnAway(w, { def: named, realm }, digestRefused, cause) })
-        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
+        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, interceptions: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
         return under.commit((w) => Effect.sync(() => {
           note(w, "system-start", r, cause, {}, mounted.recordId)
           child = r

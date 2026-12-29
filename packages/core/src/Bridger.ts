@@ -74,13 +74,13 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
   readonly shared?: Keys
   /**
    * For every plugin of the host, whatever its realm and whoever mounted it, in this order, before those of its realm and
-   * those that came with its installation: such as a log of every query. The application's own `Host.use`, `useAll` and `lease` give the service without them; for a policy, use `mandatory`.
+   * those that came with its installation: such as a log of every query. The application's own `Host.use`, `useAll` and `lease` give the service without them; for a policy, use `mandatoryInterceptions`.
    */
-  readonly interceptors?: Interceptions
+  readonly interceptions?: Interceptions
   /** Around every service that the host gives to anybody, outside all else that wraps it. */
-  readonly mandatory?: MandatoryInterceptions
-  /** Those that an entry of a list for `Host.reconcile` can name in `mandatoryInterceptions`. They apply only where they are named. */
-  readonly mandatoryCatalog?: ReadonlyArray<NamedInterception<unknown>>
+  readonly mandatoryInterceptions?: MandatoryInterceptions
+  /** Those that an entry of a list for `Host.reconcile` can name in `mandatoryInterceptionIds`. They apply only where they are named. */
+  readonly interceptionCatalog?: ReadonlyArray<NamedInterception<unknown>>
   /** Refuses every definition without `meta.digest`, also as a child, as a `RefusalList` cannot name one. Default false. */
   readonly requireDigest?: boolean
   /** Where plugins' configuration comes from, for every realm that has no source of its own: a provider read under each plugin's id, or a function of the id and the realm. Default: the ambient `ConfigProvider`. */
@@ -127,7 +127,7 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
 }
 
 const OPTIONS: Names<BridgerOptions> = {
-  requires: true, base: true, shared: true, interceptors: true, mandatory: true, mandatoryCatalog: true,
+  requires: true, base: true, shared: true, interceptions: true, mandatoryInterceptions: true, interceptionCatalog: true,
   requireDigest: true, config: true, concurrency: true, buildTimeout: true, closeTimeout: true, drainTimeout: true,
   shutdownTimeout: true, onClose: true, attribution: true, auditTimeout: true, gateTimeout: true, fingerprintTimeout: true,
   resolutionTimeout: true, callLogTimeout: true, auditMessage: true, staleFailureLimit: true, eventBuffer: true, listenerConcurrency: true,
@@ -135,7 +135,7 @@ const OPTIONS: Names<BridgerOptions> = {
 }
 const ATTRIBUTION: Names<AttributionPolicy> = { require: true, requireReason: true }
 
-type Limits = Required<Omit<BridgerOptions, "requires" | "base" | "interceptors" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "requires" | "base" | "interceptions" | "mandatoryInterceptions" | "interceptionCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   requireDigest: [(v) => typeof v === "boolean", "true or false"],
@@ -164,8 +164,8 @@ const checkOptions = (options: BridgerOptions<unknown, ReadonlyArray<Port>>) => 
   const broken = options.base && keysProblem("provides", options.base.provides)
   if (broken !== undefined) return Effect.die(new Error(`BridgerOptions.base: ${broken}`))
   const named = new Set<string>()
-  for (const { id } of options.mandatoryCatalog ?? []) {
-    if (typeof id !== "string" || id === "" || named.has(id)) return Effect.die(new Error(`BridgerOptions.mandatoryCatalog must have an id of its own for each entry, and ${JSON.stringify(id)} is none`))
+  for (const { id } of options.interceptionCatalog ?? []) {
+    if (typeof id !== "string" || id === "" || named.has(id)) return Effect.die(new Error(`BridgerOptions.interceptionCatalog must have an id of its own for each entry, and ${JSON.stringify(id)} is none`))
     named.add(id)
   }
   // A misspelt name would switch the control off without a word.
@@ -216,9 +216,9 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     hostId,
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => withService(own, Host, host),
-    interceptors: [...options.interceptors ?? []],
-    mandatory: [...options.mandatory ?? []],
-    catalog: new Map((options.mandatoryCatalog ?? []).map((interception) => [interception.id, interception])),
+    interceptions: [...options.interceptions ?? []],
+    mandatoryInterceptions: [...options.mandatoryInterceptions ?? []],
+    catalog: new Map((options.interceptionCatalog ?? []).map((interception) => [interception.id, interception])),
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
