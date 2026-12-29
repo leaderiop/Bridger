@@ -23,8 +23,7 @@ import { about, up, type Transitions } from "./Transitions.js"
 export interface Builds {
   /**
    * Part of every change: begins what can begin, in order of becoming ready, then of registration (BEH-BR-034). A closing host
-   * has nothing left that waits or is queued. A build names what it follows from, so a change that makes a plugin ready is part
-   * of a request (`correlated`): without one its build dies before it has begun.
+   * has nothing left that waits or is queued. A build is part of the request that made its plugin ready, if there was one.
    */
   readonly startReady: (w: Writer) => Effect.Effect<void>
   /** That of a plugin that is about to be registered. */
@@ -133,7 +132,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
       become(w, r, building)
       w.event({ type: "build-started", ...about(r) })
-      w.after(Effect.updateContext(activate(r, building), () => madeReadyIn))
+      w.after(Effect.updateContext(correlated(undefined, nextId)(activate(r, building)), () => madeReadyIn))
     }))
   })
 

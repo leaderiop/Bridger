@@ -1,8 +1,8 @@
 // How a plugin starts, and what becomes of a build that nobody wants any more (BEH-BR-034, 039), without a host: what an operation wants is only noted.
 import { expect } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Layer } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Layer, Option } from "effect"
 import { Plugin } from "../src/index.js"
-import { correlated } from "../src/Attribution.js"
+import { CurrentCorrelation } from "../src/Attribution.js"
 import { makeBuilds, type Builds } from "../src/Builds.js"
 import type { Fail } from "../src/PluginRuntime.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
@@ -31,12 +31,11 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
       return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
     }
   })
-  /** As part of a request, as every change of a host is: a build names the one it follows from. */
-  const add = (def: Plugin.Any) => Effect.andThen(correlated("x", Effect.succeed("id"))(revisions.commit(() => Effect.sync(() => {
+  const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {
     const r: Registration = { def, realm: defaultRealm, intercept: { source: "install", list: [] }, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
     plugins.set(keyOf(nameOf(r)), r)
     return r
-  }))), (r) => Effect.as(settle, r))
+  })), (r) => Effect.as(settle, r))
   /** Has an operation wait for the build of `r`. */
   const ask = (r: Registration, operation: "disable" | "restart") => Effect.suspend(() => {
     const { status } = r, own = flight(r, { operation }, drive())
@@ -121,4 +120,12 @@ it.effect("BEH-BR-034: a build that has failed leaves its place at once, not whe
   yield* Deferred.succeed(cleaned, undefined)
   yield* settle
   expect(b.status).toMatchObject({ state: "failed", failure: { message: "lost" } })
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-034, 187: a build is part of the request that made its plugin ready, or of one of its own", () => Effect.gen(function* () {
+  const { add } = yield* made(), seen: Array<Option.Option<string>> = []
+  const telling = (name: string) => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.map(CurrentCorrelation.get, (id) => { seen.push(id) })) })
+  yield* CurrentCorrelation.with("request")(add(telling("a")))
+  const b = yield* add(telling("b"))
+  expect([seen, b.status.state]).toEqual([[Option.some("request"), Option.some("id")], "active"])
 }).pipe(Effect.scoped))

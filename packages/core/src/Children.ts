@@ -12,7 +12,7 @@ import { present } from "./internal/present.js"
 import { onItsOwn } from "./internal/rescued.js"
 import { reasonOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
-import { conflict, isBusy, isOver, leakOf, nameOf, type Activation, type Owner, type Registration } from "./Registration.js"
+import { conflict, isBusy, isOver, leakOf, nameOf, type Owner, type Registration } from "./Registration.js"
 import { checkInstall, fateOf, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
 import type { Revisions, Writer } from "./Revisions.js"
 import type { Stops } from "./Stops.js"
@@ -23,7 +23,7 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
-export const makeChildren = ({ builds, nextId, nextRecordId, register, registry, revisions, stops: { alone, awaitGone, beginStop }, transitions: { drop, note } }: {
+export const makeChildren = ({ builds, nextId, nextRecordId, register, registry, revisions, stops: { alone, seeOff }, transitions: { note } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -91,22 +91,13 @@ export const makeChildren = ({ builds, nextId, nextRecordId, register, registry,
     }
     const parent = present(r.parent, "the parent of a child"), { mounted } = parent, from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted
     yield* following(from)(revisions.locked(({ commit }) => stays() ? commit((w) => Effect.sync(() => {
-      const { status } = r, drive = alone(from)
+      const drive = alone(from)
       if (asked) {
         const { actor: { display, id, kind }, reason } = asked
         note(w, "unmount-requested", r, { ...from, recordId: mounted.recordId }, { requestedBy: { actor: { id, kind, ...only("display", display) }, ...only("reason", reason) } }, from.recordId)
       }
       parent.bond = { state: "leaving", by, drive }
-      const waitFor = (running: Activation) => { w.after(awaitGone(r, running, drive)) }
-      switch (status.state) {
-        case "waiting": case "disabled": return drop(w, r, from)
-        case "active": return beginStop(w, r, status, drive, true, { trigger: "system" })
-        // A build is left to end, and a stop that somebody else began too.
-        case "starting": return status.phase === "queued" ? drop(w, r, from) : waitFor(status.running)
-        case "stopping": return waitFor(status.running)
-        // `cleanAgain` drops it when it is through.
-        case "failed": return status.phase === "cleaning" ? undefined : drop(w, r, from)
-      }
+      seeOff(w, r, drive)
     })) : Effect.void))
     // A removal waits for no place, so neither does what follows it.
     yield* builds.lend(parent)(Stream.runDrain(Stream.takeUntil(revisions.changes, isDecided)))

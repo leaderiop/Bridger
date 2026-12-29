@@ -9,7 +9,7 @@ import { onItsOwn, rescued } from "./internal/rescued.js"
 import { noLeases, revoke } from "./Lease.js"
 import type { AtRest } from "./Legality.js"
 import { close, closeAgain, HOST_DIED, leakedWith, remainsOf, type Remains } from "./Lifecycle.js"
-import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
+import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
@@ -41,8 +41,8 @@ export interface Stops {
   readonly clear: (r: Registration, drive: Drive) => Effect.Effect<void>
   /** Ends a run that was built and that nobody wants: it stops before it was ever active. */
   readonly discard: (r: Registration, running: Activation, drive: Drive) => Effect.Effect<void>
-  /** Until the run is over, however it stops by now, or the host closes. Past the limit of `drive` it takes the leases back. */
-  readonly awaitGone: (r: Registration, running: Activation, drive: Drive) => Effect.Effect<void>
+  /** Has a child go whose bond is `leaving` under `drive`: at once, or when what still runs of it is over. Past the limit of `drive` it takes the leases back. */
+  readonly seeOff: (w: Writer, child: Registration, drive: Drive) => void
   /** The activation holds nothing any more, or has leaked. `why` it leaves its state, for whatever is not a leak. */
   readonly ended: (r: Registration, running: Activation, remains: Remains, why?: Why) => Effect.Effect<void>
   /**
@@ -315,7 +315,15 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
   }
   const discard = (r: Registration, running: Activation, drive: Drive) => following(drive.origin)(
     Effect.flatMap(traced("stop", nameOf(r), running.number)(Effect.andThen(clear(r, drive), closeStopped(r, running))), stopEnded(r, running)))
-  const awaitGone: Stops["awaitGone"] = (r, running, drive) => untilClosing(awaitDependent(r, running, drive))
+  const seeOff: Stops["seeOff"] = (w, child, drive) => {
+    const verdict = verdictOnRemoval(child.status)
+    switch (verdict.kind) {
+      case "forgets": return drop(w, child, drive.origin)
+      case "stops": return beginStop(w, child, verdict.status, drive, true, { trigger: "system" })
+      case "waits": return w.after(untilClosing(awaitDependent(child, verdict.running, drive)))
+      case "lets end": return
+    }
+  }
   const undo: Stops["undo"] = (w, back, origin) => {
     for (const [x, { built, running }] of back) {
       const pending = pendingOf(x)
@@ -353,5 +361,5 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
     }
     if (pending) settle(w, pending, Exit.fail(new HostClosed()))
   }
-  return { alone, beginStop, resume, takeOver, undo, closeDown, clear, discard, awaitGone, ended, giveUpOn, cleanAgain, told: { stopped, overran, forced } }
+  return { alone, beginStop, resume, takeOver, undo, closeDown, clear, discard, seeOff, ended, giveUpOn, cleanAgain, told: { stopped, overran, forced } }
 }
