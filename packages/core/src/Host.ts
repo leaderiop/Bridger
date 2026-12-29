@@ -23,9 +23,9 @@ import { makeOperations, type Operations } from "./Operations.js"
 import { DONE, done, makeOversight, NOOP, type Ask } from "./Oversight.js"
 import type { Asked } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
-import { CurrentTransition } from "./CodeContext.js"
+import { CurrentTransition, heldHere } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inspectionOf, outcomeOf, snapshotOf } from "./Observation.js"
+import { inspectionOf, isHeldUp, outcomeOf, snapshotOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
@@ -251,10 +251,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const handleOf = (r: Registration): PluginHandle => {
     const plugin = nameOf(r)
     // The last snapshot of a closing host settles every wait: by then a plugin is gone or has failed.
-    const settled = changes.pipe(Stream.map(() => outcomeOf(registry, r)), Stream.filter((x) => x !== "pending"), Stream.runHead, Effect.flatMap((end) => {
+    const settled = lendingHere(Effect.flatMap(heldHere, (held) => changes.pipe(Stream.map(() => {
+      const outcome = outcomeOf(registry, r)
+      return outcome === "pending" && isHeldUp(registry, held)(r) ? new WouldDeadlock(plugin) : outcome
+    }), Stream.filter((x) => x !== "pending"), Stream.runHead, Effect.flatMap((end) => {
       const x = Option.getOrThrow(end)
       return x === "up" ? Effect.void : Effect.fail(x)
-    }))
+    }))))
     return {
       plugin,
       state: Effect.sync(() => isInstalled(registry, r) ? r.status.state : "uninstalled"),
@@ -295,7 +298,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }), done))
   }
 
-  /** A build that waits for an operation gives its place back meanwhile: that may have to wait for another build (BEH-BR-124). */
+  /** A build that waits for an operation, or for a plugin, gives its place back meanwhile: another build may need it (BEH-BR-124). */
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
   }))
