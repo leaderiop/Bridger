@@ -71,7 +71,7 @@ it.effect("BEH-BR-049, 178: the fallback of a replace waits as an item for what 
   yield* host.install(service("a", A, []))
   yield* host.awaitIdle()
   yield* hold
-  const replacing = yield* fork(host.replace(broken("a"), { onFailure: { rollback: service("a", A, []) } }))
+  const replacing = yield* fork(host.replace(broken("a"), "source", { onFailure: { rollback: service("a", A, []) } }))
   yield* step("stop a")
   expect(yield* pending).toEqual(["a waits for a", "build a"])
   yield* step("build a")

@@ -223,7 +223,7 @@ it.effect("BEH-BR-197: with another definition the value may become another, so 
   const { host } = yield* stamped(installed([tunable()], { config: source }))
   const call = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: { n: 2 } })))
   yield* settle
-  yield* host.replace(tunable("2"))
+  yield* host.replace(tunable("2"), "source")
   yield* host.awaitIdle()
   const before = yield* host.snapshot
   yield* Deferred.succeed(open, undefined)

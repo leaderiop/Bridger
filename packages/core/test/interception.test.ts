@@ -80,7 +80,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   yield* host.restart({ id: "p", realm: "r" })
   yield* host.awaitIdle()
   expect(log.splice(0)).toEqual(["p: own2(realm1(a))"])
-  yield* inR.replace(reader("p", log))
+  yield* inR.replace(reader("p", log), "source")
   yield* host.awaitIdle()
   expect(log).toEqual(["p: own4(realm3(a))"])
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })

@@ -81,7 +81,7 @@ it.effect("BEH-BR-146: a realm refuses a plugin that would provide a service to 
   const inTenant = yield* host.defineRealm("tenant", { isolate: [A] })
   for (const disabled of [false, true]) expect(failureOf(yield* Effect.exit(inTenant.install(service("x", B, []), { disabled })))).toEqual(refused)
   yield* inTenant.install(service("x", A, []))
-  expect(failureOf(yield* Effect.exit(inTenant.replace(service("x", B, []))))).toMatchObject({ _tag: "ReplaceError", ...tenant("x"), cause: refused })
+  expect(failureOf(yield* Effect.exit(inTenant.replace(service("x", B, []), "source")))).toMatchObject({ _tag: "ReplaceError", ...tenant("x"), cause: refused })
   yield* inTenant.replace(named("x", "new"))
   yield* host.awaitIdle()
   expect(yield* inTenant.use(A, value)).toBe("new")
@@ -101,7 +101,7 @@ it.effect("BEH-BR-146: a host that says what tenants share refuses whatever else
     host.install(service("a", A, [])), host.install(service("a", A, []), { disabled: true }), host.install(user),
     inOpen.install(service("a", A, [])), inOpen.install(user)
   ]) expect(failureOf(yield* Effect.exit(install))).toMatchObject({ _tag: "InvalidDefinition", reason })
-  expect(failureOf(yield* Effect.exit(host.replace(service("b", B, [A]))))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "InvalidDefinition", reason } })
+  expect(failureOf(yield* Effect.exit(host.replace(service("b", B, [A]), "source")))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "InvalidDefinition", reason } })
   expect((yield* host.reconcile([{ plugin: user }], { prune: false })).rejected).toMatchObject([{ id: "user", realm: "default", reason: { _tag: "InvalidDefinition", reason } }])
   // What the realm itself refuses comes first: there, to isolate it is the way out.
   expect(failureOf(yield* Effect.exit(inTenant.install(service("d", D, []))))).toMatchObject({ reason: `non-isolated-provide-in-realm: ${D.key}` })
@@ -172,7 +172,7 @@ it.effect("BEH-BR-148: a cycle is one only where the services mean the plugins a
   yield* inTenant.install(service("a", A, [B]))
   expect(failureOf(yield* Effect.exit(host.install(service("a", A, [B]))))).toMatchObject({ _tag: "DependencyCycle", path: [{ id: "a", realm: "default" }, { id: "b", realm: "default" }] })
   yield* inTenant.install(service("c", C, [A]))
-  expect(failureOf(yield* Effect.exit(host.replace(service("b", B, [C]))))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [{ id: "b", realm: "default" }, tenant("c"), tenant("a")] } })
+  expect(failureOf(yield* Effect.exit(host.replace(service("b", B, [C]), "source")))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [{ id: "b", realm: "default" }, tenant("c"), tenant("a")] } })
   yield* close
 }))
 

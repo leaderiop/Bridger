@@ -64,7 +64,7 @@ it.effect("BEH-BR-130: a build that gets past the compiler to a service it does 
 it.effect("BEH-BR-132: whenAvailable takes only what this activation was given", () => Effect.gen(function* () {
   const { a, host } = yield* running([service("a", A, [])])
   let ran = false
-  yield* host.replace(feature(({ whenAvailable }) => whenAvailable({ a }, () => Effect.sync(() => { ran = true }))))
+  yield* host.replace(feature(({ whenAvailable }) => whenAvailable({ a }, () => Effect.sync(() => { ran = true }))), "source")
   yield* host.awaitIdle()
   expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { code: "BuildFailed", message: "plugin ui: whenAvailable was given test/A of another activation" } })
   expect(ran).toBe(false)
@@ -154,7 +154,7 @@ it.effect("BEH-BR-133: a provider may be exchanged under a run, which then uses 
   const log: Array<string> = []
   const { host } = yield* installed([service("a", A, [], log), feature(({ a, whenAvailable }) => whenAvailable({ a }, (x) => lit(log)(x.a)))])
   yield* settle
-  yield* host.replace({ ...service("a2", A, [], log), id: "a" })
+  yield* host.replace({ ...service("a2", A, [], log), id: "a" }, "source")
   yield* host.awaitIdle()
   yield* settle
   expect(log.filter((line) => /lit|dim/.test(line))).toEqual(["lit a", "dim a", "lit a2"])
@@ -174,7 +174,7 @@ it.effect("BEH-BR-134: a run that fails is the plugin's failure, unless it says 
     expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: "whenAvailable whenAvailable#1: no 1" } })
 
     runs = 0
-    yield* host.replace(failing("ignore"))
+    yield* host.replace(failing("ignore"), "source")
     yield* settle
     yield* pass("1 hour")
     expect([runs, states(yield* host.snapshot)]).toEqual([1, { a: "active", ui: "active" }])
@@ -186,7 +186,7 @@ it.effect("BEH-BR-134: a run that fails is the plugin's failure, unless it says 
     expect(runs).toBe(2)
 
     runs = 0
-    yield* host.replace(failing("restart"))
+    yield* host.replace(failing("restart"), "source")
     yield* settle
     for (const [seconds, total] of [[1, 2], [2, 3], [4, 4], [8, 5]] as const) {
       yield* pass(`${seconds * 1000 - 1} millis`)
@@ -217,7 +217,7 @@ it.effect("BEH-BR-134: being ended by the host is no failure, but losing another
     expect([runs, states(yield* host.snapshot)]).toEqual([2, { a: "active", b: "active", ui: "active" }])
 
     inside = host
-    yield* host.replace(feature(({ a, whenAvailable }) => whenAvailable({ a }, () => Effect.orDie(Effect.andThen(inside.lease({ B }), Effect.never)))))
+    yield* host.replace(feature(({ a, whenAvailable }) => whenAvailable({ a }, () => Effect.orDie(Effect.andThen(inside.lease({ B }), Effect.never)))), "source")
     yield* settle
     const other = yield* Effect.forkChild(host.remove("b", { force: true }))
     yield* pass("1 second")
@@ -257,7 +257,7 @@ it.effect("BEH-BR-132: a registration ends with the scope it was made in, and wi
   yield* Scope.close(scope, Exit.void)
   expect([log, (yield* host.inspect("ui")).whenAvailable]).toEqual([["lit a", "dim a"], []])
   log.length = 0
-  yield* host.replace(feature(({ a, whenAvailable }) => Effect.andThen(Effect.andThen(whenAvailable({ a }, (x) => lit(log)(x.a)), settle), Effect.die("broken")))).pipe(Effect.exit)
+  yield* host.replace(feature(({ a, whenAvailable }) => Effect.andThen(Effect.andThen(whenAvailable({ a }, (x) => lit(log)(x.a)), settle), Effect.die("broken"))), "source").pipe(Effect.exit)
   yield* host.awaitIdle()
   expect(log).toEqual(["lit a", "dim a"])
   expect(yield* host.inspect("a")).toMatchObject({ leases: 0 })

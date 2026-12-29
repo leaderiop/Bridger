@@ -11,7 +11,7 @@ import type { InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
-import { makeConfigurations, ownAsFound, ownFrom, ownOf, type ConfigSource, type Found } from "./Configuration.js"
+import { makeConfigurations, ownAsFound, ownFrom, ownOf, type ConfigFrom, type ConfigSource, type Found } from "./Configuration.js"
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
@@ -39,10 +39,7 @@ import { makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
 import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, PluginSnapshot, SettledPlugin } from "./Snapshot.js"
 
-/** `Raw` is the encoded form of the new definition's configuration. */
-export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
-  /** The plugin's own configuration from now on. Without it the host's source counts: what the old definition had is dropped. */
-  readonly config?: Raw
+export interface ReplaceOptions extends RemoveOptions {
   /**
    * What happens when the new definition fails to start. "stay-failed", the default: the plugin stays `failed`. `rollback`:
    * the call waits for the new build, and if that fails puts this definition in its place, once. That is a second
@@ -50,6 +47,8 @@ export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
    */
   readonly onFailure?: "stay-failed" | { readonly rollback: Plugin.Any }
 }
+
+type Replaced = Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>
 
 export interface ShutdownOptions extends OperationOptions {
   /** How long the whole close waits for leases before it takes them back. Default: the host's `shutdownTimeout`. */
@@ -78,10 +77,14 @@ export interface RealmOperations<Ref, E> {
    * for the new build. The definition and its configuration are checked before anything stops, that of the source for a plugin
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `onFailure` names it: then the call waits for the build, and fails with
-   * `ReplaceRolledBack` after a failed one. The plugin has the `config` given here, or none of its own; a rollback to the very
-   * definition that it had brings back what it was configured with. A disabled plugin stays disabled.
+   * `ReplaceRolledBack` after a failed one. The plugin's own configuration goes with the old definition, so the call says what the
+   * new one gets, as `reconfigure` does, unless it has no schema; a rollback to the very definition that the plugin had brings back
+   * what it was configured with. A disabled plugin stays disabled.
    */
-  readonly replace: <Raw>(plugin: Plugin.Configured<Raw>, options?: ReplaceOptions<NoInfer<Raw>>) => Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>
+  readonly replace: {
+    (plugin: Plugin.Configured<never>, to?: "source", options?: ReplaceOptions): Replaced
+    <Raw>(plugin: Plugin.Configured<Raw>, to: ConfigFrom<NoInfer<Raw>>, options?: ReplaceOptions): Replaced
+  }
   /**
    * Gives the plugin a `config` of its own, in the encoded form, or returns it to the host's "source". It is
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
@@ -89,7 +92,7 @@ export interface RealmOperations<Ref, E> {
    * `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is disabled
    * or waits gets the value when it next starts.
    */
-  readonly reconfigure: (ref: Ref, to: { readonly config: unknown } | "source", options?: OperationOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
+  readonly reconfigure: (ref: Ref, to: ConfigFrom, options?: OperationOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
   /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
   readonly restart: (ref: Ref, options?: RemoveOptions) => Effect.Effect<void, StopError>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
@@ -335,8 +338,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return {
       install: (def, options) => installs(oversight.byCaller(options), into, def, options),
       remove: (ref, options) => onNamed({ operation: "remove" }, idOf(ref), options),
-      replace: (def, { config, onFailure = "stay-failed", ...options } = {}) =>
-        onNamed({ operation: "replace", def, config: ownOf(config), ...(onFailure !== "stay-failed" && { fallback: { def: onFailure.rollback } }) }, idOf(def.id), options),
+      replace: (def: Plugin.Any, to: ConfigFrom = "source", { onFailure = "stay-failed", ...options }: ReplaceOptions = {}) =>
+        onNamed({ operation: "replace", def, config: ownFrom(to), ...(onFailure !== "stay-failed" && { fallback: { def: onFailure.rollback } }) }, idOf(def.id), options),
       reconfigure: (ref, to, options) => onNamed({ operation: "reconfigure", config: ownFrom(to) }, idOf(ref), options),
       restart: (ref, options) => onNamed({ operation: "restart" }, idOf(ref), options),
       disable: (ref, options) => onNamed({ operation: "disable" }, idOf(ref), options),

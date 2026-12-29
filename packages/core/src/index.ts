@@ -13,7 +13,7 @@ export type { ChildHandle, InstallOptions, PluginHandle, RemoveOptions } from ".
 export type { Host, RealmHandle, RealmOperations, ReplaceOptions, ShutdownOptions } from "./Host.js"
 export { IdGenerator } from "./IdGenerator.js"
 export { CurrentTransition } from "./CodeContext.js"
-export type { ConfigSource } from "./Configuration.js"
+export type { ConfigFrom, ConfigSource } from "./Configuration.js"
 export { Interception } from "./Interception.js"
 export { HeldPlugins, type UseOptions } from "./Lease.js"
 export { GateRefused, OperationGate, type OperationRequest } from "./OperationGate.js"

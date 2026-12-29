@@ -342,7 +342,7 @@ for (const [operation, end] of [["remove", undefined], ["disable", { state: "dis
     yield* host.install(plugin("a", (x) => Effect.andThen(Effect.sync(() => { builds++ }), Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), x.reportFailure(Cause.fail("broken"))))))
     yield* settle
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting" })
-    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.replace(plugin("a", () => Effect.void)) : host[operation]("a"))
+    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.replace(plugin("a", () => Effect.void), "source") : host[operation]("a"))
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting", activation: 1 })
     yield* Deferred.succeed(until, undefined)
     expect(yield* Fiber.join(calling)).toEqual(Exit.void)

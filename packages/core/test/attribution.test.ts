@@ -13,7 +13,7 @@ type Call = (host: Bridger.Host, options?: OperationOptions) => Effect.Effect<un
 const calls = {
   install: (host: Bridger.Host, options?: OperationOptions) => host.install(service("new", B, []), options),
   remove: (host: Bridger.Host, options?: OperationOptions) => host.remove("a", options),
-  replace: (host: Bridger.Host, options?: OperationOptions) => host.replace(service("a", A, []), options),
+  replace: (host: Bridger.Host, options?: OperationOptions) => host.replace(service("a", A, []), "source", options),
   reconfigure: (host: Bridger.Host, options?: OperationOptions) => host.reconfigure("a", "source", options),
   restart: (host: Bridger.Host, options?: OperationOptions) => host.restart("a", options),
   disable: (host: Bridger.Host, options?: OperationOptions) => host.disable("a", options),
@@ -155,7 +155,7 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
   const { host } = yield* closable()
   yield* host.install(plugin(Effect.fail("no")), correlate("one"))
   yield* host.awaitIdle()
-  yield* host.replace(plugin(Deferred.await(gate)), correlate("two"))
+  yield* host.replace(plugin(Deferred.await(gate)), "source", correlate("two"))
   yield* settle
   const removing = yield* Effect.forkChild(Effect.exit(host.disable("a", correlate("three"))))
   yield* settle

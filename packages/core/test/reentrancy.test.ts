@@ -20,7 +20,7 @@ it.effect("awaitIdle names the plugin whose code calls, not one that it uses", (
 
 it.effect("a replace with a rollback waits for a place to build in, which no lease takes", () => Effect.gen(function* () {
   const before = service("b", B, []), { host } = yield* installed([service("a", A, []), before])
-  expect(yield* host.use(A, () => errorOf(host.replace(broken("b"), { onFailure: { rollback: before } })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
+  expect(yield* host.use(A, () => errorOf(host.replace(broken("b"), "source", { onFailure: { rollback: before } })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
 }))
 
 const configured = (name: string) => Plugin.define({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.empty })
