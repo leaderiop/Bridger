@@ -108,6 +108,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)
+- 0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)
 - 0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)
 - 0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)
 - 0.29 (2026-12-28): `controls` is a value (CCR-BR-048)
@@ -844,6 +846,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.33 (2026-12-27): Source files of behaviours 03 to 06 that exist (CCR-BR-046)
 - 0.32 (2026-12-27): Source files of behaviours 01, 02 and 24 that exist (CCR-BR-045)
 - 0.31 (2026-12-27): REQ-BR-092 names inactive declarations (CCR-BR-043)
 - 0.30 (2026-12-27): BEH-BR-235, 236, ADR-BR-055 and REQ-BR-118 rows; the missing rows of checks 115–117; §5 range to check 118 (CCR-BR-042)

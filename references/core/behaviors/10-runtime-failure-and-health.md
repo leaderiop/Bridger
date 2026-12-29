@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-10                                               |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.25                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -27,7 +27,7 @@ file owns BEH-BR-089–096 and uses all eight.
 Source: `packages/core/src/PluginRuntime.ts`, with
 `packages/core/src/CodeContext.ts` for what the work sees, implements `background`
 (BEH-BR-090) and the health checks (BEH-BR-092, 093), and
-`packages/core/src/Host.ts` the runtime failure transition (BEH-BR-091, 094 to
+`packages/core/src/Builds.ts` the runtime failure transition (BEH-BR-091, 094 to
 096). `whenAvailable` (15) and `install` (14) exist too. Not
 implemented: every other member of `Plugin.Runtime`, and the `RefusalList`.
 

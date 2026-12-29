@@ -25,7 +25,7 @@ const made = (config: Effect.Effect<unknown>) => Effect.gen(function* () {
   const stops = makeStops({ registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => operations.fulfil(...end) })
   const ask: Ask = (_operation, _subject, change) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
   const operations: Operations = makeOperations({
-    registry, revisions, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, queued: () => ({ state: "starting", phase: "queued", activation: 2 }),
+    registry, revisions, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", activation: 2 }, { trigger }) },
     undoing: () => (operation, subject, change) => { log.push(`undoing by ${operation}`); return ask(operation, subject, change) },
     configurations: makeConfigurations({ source: () => config, buildTimeout: limits.buildTimeout, fingerprinter: undefined, fingerprintTimeout: Duration.seconds(5) })
   })
