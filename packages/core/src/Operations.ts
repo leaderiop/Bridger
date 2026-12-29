@@ -2,7 +2,7 @@
 import { Deferred, Effect, Equal, Exit, Fiber, Option, Stream, type Duration } from "effect"
 import type { Builds } from "./Builds.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
-import { asFound, keep, type Configurations, type Found } from "./Configuration.js"
+import { asFound, broughtBack, keep, moveOf, type Configurations, type Found } from "./Configuration.js"
 import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, type ConfigFingerprintUnavailable, type Conflict, type InstallError, type OperationError, type Refusal } from "./Errors.js"
 import type { StopOptions } from "./Handle.js"
 import { limitOf } from "./internal/duration.js"
@@ -41,7 +41,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Operations => {
   /** The definition that it brings; without one that of the plugin counts. */
-  const definitionOf = (request: Asked) => request.operation === "replace" ? request.def : undefined
+  const definitionOf = (request: Asked | Request) => request.operation === "replace" ? request.def : undefined
   /** Why a definition that it brings cannot take the place of the one that is there. */
   const unfit = (r: Registration, request: Asked) => {
     if (request.operation !== "replace") return undefined
@@ -174,9 +174,9 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       })
       case "overtakes": return carriedOut(under, asking, r, (w) => takeOver(w, verdict.flight, flightOf(asking, r, verdict.request)), ends)
       case "resumes": {
-        const { met, request, status } = verdict
+        const { met, request, status } = verdict, config = configOf(request), configFrom = config && moveOf(r, config, definitionOf(request))
         return carriedOut(under, asking, r, (w) => resume(w, r, status, { asked: "operator", flight: flightOf(asking, r, request) }),
-          Effect.map(ends, (outcome) => ({ ...outcome, resumes: met?.flight.origin.recordId, configChange: configOf(request)?.change })))
+          Effect.map(ends, (outcome) => ({ ...outcome, resumes: met?.flight.origin.recordId, configChange: config?.change, configFrom })))
       }
       case "cleans": return cleanupRetried(under, asking, r, verdict.status)
       case "refused": case "nothing": case "forgets": case "disables": case "enables": case "stores": case "starts": case "replaces": {
@@ -188,7 +188,8 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     }
   }
   const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
-    const request = asFound(given, call), { operation } = request
+    // What a rollback brings back keeps what was recorded of it when it was stored.
+    const request = by === "system" ? given : asFound(given, call), { operation } = request
     const asking: Asking = {
       call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),
       outcome: Deferred.makeUnsafe(), awaited: undefined, read: call.read, turn: undefined
@@ -250,7 +251,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       (outcome) => Effect.map(Effect.forkDetach(restOf(r, () => r.def === asked.def)), (rest) => ({ ...outcome, exit: Exit.map(outcome.exit, () => rest) })))
     // A change like any other, as the call that asked for it: else a `replace` that fails on purpose would bring in what no gate has seen.
     const back = yield* Effect.exit(Effect.flatMap(
-      undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.void : Effect.fail(new UnknownPlugin(target))) }, step),
+      undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.succeed(broughtBack(r, { override }, asked.def)) : Effect.fail(new UnknownPlugin(target))) }, step),
       Fiber.join))
     free()
     if (isClosing(registry)) return yield* new HostClosed()

@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, C, closable, settle, states, the, loaded, containing, matching } from "./support.js"
+import { A, B, C, closable, settle, states, the, loaded, containing, matching, based } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const noop = Layer.effectDiscard(Effect.void)
@@ -39,7 +39,7 @@ it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts 
 }))
 
 it.effect("BEH-BR-018 to 020: a definition error names its cause and registers nothing", () => Effect.gen(function* () {
-  const host = yield* Bridger.make({ base: Context.make(C, "base") })
+  const host = yield* Bridger.make({ base: based(C, "base") })
   yield* host.install(b)
   const before = yield* host.snapshot
   const refuse = (plugin: Plugin.Any) => Effect.flip(host.install(plugin))
@@ -346,7 +346,7 @@ it.effect("BEH-BR-105: plugins close before their providers and the base, and ma
     const used = yield* uses
     return yield* Effect.acquireRelease(Effect.succeed(value), () => Effect.andThen(value === "b" ? settle : Effect.void, Effect.sync(() => { log.push(`${value} closed, had ${used}`) })))
   }))
-  const { host, close } = yield* closable({ base: Layer.effect(C, Effect.acquireRelease(Effect.succeed("base"), () => Effect.sync(() => { log.push("base closed") }))) })
+  const { host, close } = yield* closable({ base: Bridger.base({ provides: [C], build: Layer.effect(C, Effect.acquireRelease(Effect.succeed("base"), () => Effect.sync(() => { log.push("base closed") }))) }) })
   yield* host.install(Plugin.define({ id: "a", requires: [C], provides: [A], build: service(A, "a", C) }))
   yield* host.install(Plugin.define({ id: "b", requires: [A], provides: [B], build: service(B, "b", A) }))
   yield* host.install(Plugin.define({ id: "waits", requires: [Context.Service<"none", string>("none")], provides: [], build: noop }))

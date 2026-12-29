@@ -29,7 +29,7 @@ export type Members = Readonly<Record<string, MethodSpec | LocalMember>>
 const REFERENCE = "~@bridger/core/Contract"
 /**
  * Says at which version, and with which methods, something is there: a contract itself, at its own version and with all it has, or
- * what `Contract.at` gives for less. For `provides`, `baseContracts` and `implements`. A range says no such thing.
+ * what `Contract.at` gives for less. For `provides` and `implements`. A range says no such thing.
  */
 export interface ContractClaim<out Self, out Shape> extends Context.Key<Self, Shape> {
   /** With the schemas of the claimant's own copy of the contract. */

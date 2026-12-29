@@ -7,7 +7,7 @@ import { optionalServicesOf } from "./internal/servicesOf.js"
 import { leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
-import { isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Registration.js"
+import { isUp, keysFor, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -21,11 +21,11 @@ const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 /** What a build gets for one key of `optional`. */
 const optionalOf = <S>(registration: Registration, leases: Leases, key: Context.Key<unknown, S>): Plugin.OptionalService<S> => ({
   key,
-  isThere: Effect.sync(() => leases.available([key])),
+  isThere: Effect.sync(() => leases.available(keysFor(registration, key))),
   use: (run, options) => Effect.suspend(() => {
     // `run` may itself fail because some other service is not there.
     let granted = false
-    return Effect.catchIf(Effect.asSome(leases.useAll([key], (get) => { granted = true; return run(wrappedFor(registration, key, get(key))) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
+    return Effect.catchIf(Effect.asSome(leases.useAll(keysFor(registration, key), (get) => { granted = true; return run(wrappedFor(registration, key, get(key))) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
   })
 })
 
@@ -80,11 +80,11 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
       })
     },
     whenAvailable: (given, run, { name, onFailure: policy = "fail-plugin" } = {}) => Effect.gen(function* () {
-      const named = { ...given }, services = Object.values(named), keys = services.map(({ key }) => key)
+      const named = { ...given }, services = Object.values(named), keys = services.flatMap(({ key }) => keysFor(registration, key))
       // One of another plugin or of an earlier run: this plugin would use what its definition does not say.
       const foreign = services.find((service) => !optionals.includes(service))
       if (foreign) return yield* Effect.die(new Error(`plugin ${def.id}: whenAvailable was given ${foreign.key.key} of another activation`))
-      const work = { name: name ?? `whenAvailable#${++registered}`, keys: keys.map(({ key }) => key), running: false }, what = `whenAvailable ${work.name}`
+      const work = { name: name ?? `whenAvailable#${++registered}`, keys: services.map(({ key }) => key.key), running: false }, what = `whenAvailable ${work.name}`
       running.reactive = [...running.reactive, work]
       yield* Effect.addFinalizer(() => Effect.sync(() => { running.reactive = running.reactive.filter((x) => x !== work) }))
       /** What failed as a run was made to end. */

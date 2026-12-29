@@ -230,7 +230,7 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
     return (realm: Realm): Effect.Effect<ReconcileReport, ReconcileError> => {
       const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune)
-      return byList<ReconcileReport, ReconcileError>(options, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
+      return byList<ReconcileReport, ReconcileError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
         const found = yield* between(() => Effect.sync(now))
         yield* list.reasonFor(operations(found))

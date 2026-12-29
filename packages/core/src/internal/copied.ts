@@ -10,6 +10,13 @@ export const emptyLike = (value: object): object => {
   Reflect.setPrototypeOf(empty, Reflect.getPrototypeOf(value))
   return empty
 }
+/** `value` without the fields of these names; itself when there are none to leave out. */
+export const without = (value: unknown, names: ReadonlyArray<string>): unknown => {
+  if (names.length === 0 || typeof value !== "object" || value === null) return value
+  const rest = emptyLike(value)
+  for (const [name, field] of Object.entries(Object.getOwnPropertyDescriptors(value))) if (!names.includes(name)) Object.defineProperty(rest, name, field)
+  return rest
+}
 /** A copy of plain data that later changes to the original do not reach. Anything with a class of its own is shared. */
 export const copied = (value: unknown, seen = new Map<unknown, unknown>()): unknown => {
   const isList = Array.isArray(value)

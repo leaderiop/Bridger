@@ -30,7 +30,11 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a configuration of another type": [
     `{ id: "mail", config: Settings }, () => Effect.asVoid(Plugin.Config<string>())`,
-    says(`"mail: make uses a Plugin.Config of another type than config decodes to"`)
+    says(`"mail: make uses a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"`)
+  ],
+  "a configuration that does not say which fields are volatile": [
+    `{ id: "mail", config: Settings, volatile: ["retries"] }, () => Effect.asVoid(Plugin.Config<typeof Settings.Type>())`,
+    says(`"mail: make uses a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"`)
   ],
   "a missing member": [
     `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send } })`,

@@ -2,7 +2,7 @@
 import { Context, Effect, Exit, Option, Schema, type Duration } from "effect"
 import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.js"
 import type { Actor } from "./Attribution.js"
-import type { ConfigChange } from "./Audit.js"
+import type { ConfigChange, ConfigMove } from "./Audit.js"
 import type { Refused } from "./Errors.js"
 import { detached } from "./internal/detached.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
@@ -19,6 +19,8 @@ export interface OperationRequest {
   readonly definition?: { readonly version?: string; readonly digest?: string }
   /** The fields of the configuration that would change, with the fingerprints that a `ConfigFingerprinter` gave. */
   readonly configChange?: ConfigChange
+  /** Of a `replace` and a `reconfigure`: where the configuration comes from now, and where it would. */
+  readonly configFrom?: ConfigMove
   /** The labels of the call whose key declares "gate". `authorize` runs with these alone. */
   readonly annotations: Annotations
   /** The host asks for this one, to take back a change that it asked about before: the fallback of a `replace` that failed. */

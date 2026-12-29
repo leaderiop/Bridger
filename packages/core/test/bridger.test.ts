@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { Bridger, HostControlsData, IdGenerator, Plugin } from "../src/index.js"
-import { containing } from "./support.js"
+import { containing, based, failureOf, untyped } from "./support.js"
 
 class Db extends Context.Service<Db, string>()("test/Db") {}
 
@@ -11,9 +11,9 @@ const snapshotOf = (options?: Bridger.BridgerOptions) => Effect.scoped(Effect.fl
 
 it.effect("BEH-BR-009: make and layer give the same host, under its exact key", () => Effect.gen(function* () {
   expect(Bridger.Host.key).toBe("@bridger/core/Host")
-  const made = yield* snapshotOf({ base: Context.make(Db, "x") }).pipe(Effect.provide(counter()))
+  const made = yield* snapshotOf({ base: based(Db, "x") }).pipe(Effect.provide(counter()))
   const layered = yield* Effect.flatMap(Bridger.Host, (host) => host.snapshot).pipe(
-    Effect.provide(Bridger.layer({ base: Context.make(Db, "x") }).pipe(Layer.provide(counter()))))
+    Effect.provide(Bridger.layer({ base: based(Db, "x") }).pipe(Layer.provide(counter()))))
   expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"], realms: [{ id: "default", isolatedServiceIds: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"] }], audit: { state: "unwired" } })
   expect(layered).toEqual(made)
 }))
@@ -28,7 +28,7 @@ it.effect("BEH-BR-016: without a generator each host has its own id, kept for it
 
 it.effect("BEH-BR-012: a Layer base lives exactly as long as the host", () => Effect.gen(function* () {
   const log: Array<string> = []
-  const base = Layer.effect(Db, Effect.acquireRelease(Effect.sync(() => { log.push("built"); return "x" }), () => Effect.sync(() => { log.push("released") })))
+  const base = Bridger.base({ provides: [Db], build: Layer.effect(Db, Effect.acquireRelease(Effect.sync(() => { log.push("built"); return "x" }), () => Effect.sync(() => { log.push("released") }))) })
   yield* Effect.scoped(Effect.gen(function* () {
     const host = yield* Bridger.make({ base })
     expect((yield* host.snapshot).availableServiceIds).toContain("test/Db")
@@ -38,7 +38,7 @@ it.effect("BEH-BR-012: a Layer base lives exactly as long as the host", () => Ef
 }))
 
 it.effect("BEH-BR-009: a base that fails to build fails both constructors with its own error", () => Effect.gen(function* () {
-  const base = Layer.effect(Db, Effect.fail("no database" as const))
+  const base = Bridger.base({ provides: [Db], build: Layer.effect(Db, Effect.fail("no database" as const)) })
   expect(yield* Effect.flip(Effect.scoped(Bridger.make({ base })))).toBe("no database")
   expect(yield* Effect.flip(Effect.scoped(Layer.build(Bridger.layer({ base }))))).toBe("no database")
 }))
@@ -51,11 +51,24 @@ it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode t
   expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false, gate: false, fingerprinter: false }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, gateTimeout: 60_000, fingerprintTimeout: 5_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
 })))
 
+it.effect("BEH-BR-011, 038: the base says which services it gives, and under which key objects", () => Effect.gen(function* () {
+  class Copy extends Context.Service<Copy, string>()("test/Db") {}
+  class Cache extends Context.Service<Cache, string>()("test/Cache") {}
+  const build = Layer.merge(Layer.succeed(Db, "x"), Layer.succeed(Cache, "y")), host = yield* Bridger.make({ base: Bridger.base({ provides: [Db], build }) })
+  const needs = (id: string, ...requires: Plugin.Keys): Plugin.Any => Plugin.define({ id, requires, provides: [], build: Layer.effectDiscard(Effect.void) })
+  for (const plugin of [needs("fits", Db), needs("other", Copy), needs("unlisted", Cache)]) yield* host.install(plugin)
+  expect((yield* host.awaitIdle()).plugins).toMatchObject([{ state: "active" }, { state: "failed", failure: { code: "KeyMismatch" } }, { state: "waiting", missingServiceIds: ["test/Cache"] }])
+  // As an untyped caller would hand it over.
+  const given = (provides: ReadonlyArray<unknown>) => Effect.map(Effect.exit(Bridger.make({ base: untyped<Bridger.Base>({ provides, build: Layer.succeed(Db, "x") }) })), failureOf)
+  expect(yield* given([Db, Cache])).toMatchObject({ message: "BridgerOptions.base did not build test/Cache" })
+  expect(yield* given([Db, Copy])).toMatchObject({ message: "BridgerOptions.base: provides lists test/Db twice" })
+}))
+
 it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls stay readable after it", () => Effect.gen(function* () {
   const log: Array<string> = []
   const logged = (name: string) => Effect.addFinalizer(() => Effect.sync(() => { log.push(name) }))
   const scope = yield* Scope.make()
-  const host = yield* Scope.provide(Bridger.make({ base: Layer.effect(Db, Effect.as(logged("base released"), "x")) }), scope)
+  const host = yield* Scope.provide(Bridger.make({ base: Bridger.base({ provides: [Db], build: Layer.effect(Db, Effect.as(logged("base released"), "x")) }) }), scope)
   yield* host.install(Plugin.define({ id: "p", requires: [Db], provides: [], build: Layer.effectDiscard(logged("plugin closed")) }))
   yield* host.awaitIdle()
   const { closed } = yield* host.controls
@@ -82,7 +95,7 @@ it.effect.each<readonly [string, unknown]>([
   ["closeTimeout", 0], ["closeTimeout", Infinity], ["gateTimeout", 0], ["gateTimeout", "never"], ["fingerprintTimeout", 0], ["fingerprintTimeout", "forever"]
 ])("BEH-BR-011 dies on %s: %s, naming the option, before the base is built", ([name, value]) => Effect.gen(function* () {
   let built = false
-  const base = Layer.effect(Db, Effect.sync(() => { built = true; return "x" }))
+  const base = Bridger.base({ provides: [Db], build: Layer.effect(Db, Effect.sync(() => { built = true; return "x" })) })
   const exit = yield* Effect.exit(snapshotOf({ base, [name]: value }))
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ message: containing(`BridgerOptions.${name} `) })
   expect(built).toBe(false)

@@ -1,7 +1,7 @@
 // What stands for a configuration value in a request and a record (references/core behaviours 22, step 4a of BEH-BR-188, and 23, BEH-BR-197).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Request, RequestResolver, Schema, type Duration } from "effect"
-import { NextConfig, ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Bridger } from "../src/index.js"
+import { NextConfig, type AuditRecord, ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Bridger } from "../src/index.js"
 import { A, audit, closable, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next, the, matching } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -214,8 +214,15 @@ it.effect("BEH-BR-197, 200: whoever carries on a parked reconfigure records its 
   yield* park({ n: 4, db: { host: "x", pool: 1 } }, second)
   yield* Deferred.succeed(second, undefined)
   yield* host.restart("a", by("resume"))
-  expect((yield* next(records)).filter((r) => r.correlationId === "resume" && r.phase === "completed").map((r) => r.configChange)).toEqual([{ paths: ["n"], fingerprints: [f("n", 4)] }])
+  expect((yield* next(records)).filter((r) => r.correlationId === "resume" && r.phase === "completed").map((r) => [r.configFrom, r.configChange])).toEqual([[{ before: "caller", after: "caller" }, { paths: ["n"], fingerprints: [f("n", 4)] }]])
   expect(asked).toEqual([])
+  // A definition that takes no configuration leaves none, also when its replace carries on a parked stop.
+  yield* host.awaitIdle()
+  const third = yield* Deferred.make<void>()
+  yield* park({ n: 5, db: { host: "x", pool: 1 } }, third)
+  yield* Deferred.succeed(third, undefined)
+  yield* host.replace(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }), NextConfig.source, by("plain"))
+  expect((yield* next(records)).filter((r) => r.correlationId === "plain" && r.phase !== "system").map((r) => [r.phase, r.resumes !== undefined, r.configFrom])).toEqual([["requested", false, { before: "caller", after: "none" }], ["completed", true, { before: "caller", after: "none" }]])
 }))
 
 it.effect("BEH-BR-197: with another definition the value may become another, so its fingerprints hold no longer", () => Effect.gen(function* () {
@@ -237,6 +244,49 @@ it.effect("BEH-BR-197: two fields with one name are not told apart by a fingerpr
   yield* host.reconfigure("a", NextConfig.value({ a: { b: 1 }, "a.b": 1 }))
   yield* host.awaitIdle()
   expect(yield* Effect.flip(host.reconfigure("a", NextConfig.value({ a: { b: 2 }, "a.b": 3 })))).toMatchObject({ message: "configuration fingerprints unavailable: ambiguous paths" })
+}))
+
+/** What a record says of the configuration. */
+const moves = (records: ReadonlyArray<AuditRecord>) => records.filter((r) => r.phase !== "system").map((r) => [r.phase, r.configFrom && `${r.configFrom.before} > ${r.configFrom.after}`, r.configChange])
+
+it.effect("BEH-BR-197: a replace is on record with where the configuration came from, where it comes from now, and which fields it drops", () => Effect.gen(function* () {
+  const { asked, host, records, requests } = yield* stampedHost(), given = { paths: ["n"], fingerprints: [f("n", 2)] }, other = { paths: ["n"], fingerprints: [f("n", 3)] }, dropped = { paths: ["n"] }
+  const recorded = (call: Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
+    yield* Effect.exit(call)
+    yield* host.awaitIdle()
+    return moves(yield* next(records))
+  })
+  const config = { n: 2, db: { host: "x", pool: 1 } }, own = NextConfig.value(config)
+  expect(yield* recorded(host.replace(tunable("2"), NextConfig.source))).toEqual([["requested", "source > source", undefined], ["completed", "source > source", undefined]])
+  expect(yield* recorded(host.replace(tunable("3"), own))).toEqual([["requested", "source > caller", given], ["completed", "source > caller", given]])
+  expect(yield* recorded(host.replace(tunable("4"), NextConfig.value({ ...config, n: 3 })))).toEqual([["requested", "caller > caller", other], ["completed", "caller > caller", other]])
+  yield* next(requests)
+  yield* next(asked)
+  expect(yield* recorded(host.replace(tunable("5"), NextConfig.source))).toEqual([["requested", "caller > source", dropped], ["completed", "caller > source", dropped]])
+  // The gate reads the same, and what the source holds is shown to nobody.
+  expect(requests).toMatchObject([{ configFrom: { before: "caller", after: "source" }, configChange: dropped }])
+  expect(asked).toEqual([])
+  // One that does not run has nothing to be read for, but its own is dropped all the same.
+  yield* recorded(Effect.andThen(host.reconfigure("a", own), host.disable("a")))
+  expect(yield* recorded(host.replace(tunable("6"), NextConfig.source))).toEqual([["requested", "caller > source", dropped], ["completed", "caller > source", dropped]])
+  expect(yield* recorded(host.replace(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }), NextConfig.source))).toEqual([["requested", "source > none", undefined], ["completed", "source > none", undefined]])
+}))
+
+it.effect.each<readonly [string, NextConfig, string, object]>([
+  ["the source", NextConfig.source, "source > caller", { paths: ["n", "db.pool"], fingerprints: [f("n", 2), f("db.pool", 9)] }],
+  ["the caller", NextConfig.value({ n: 3, db: { host: "x", pool: 9 } }), "caller > caller", { paths: ["n"], fingerprints: [f("n", 2)] }]
+])("BEH-BR-049, 197: the way back of a replace that has failed with a configuration from %s is on record with what it brings back", ([, to, move, change]) => Effect.gen(function* () {
+  const { host, records } = yield* stampedHost(), before = tunable(), broken: Plugin.Any = Plugin.define({ id: "a", requires: [], provides: [A], config: Config, build: Layer.effect(A, Effect.fail("broken")) })
+  yield* host.replace(before, NextConfig.value({ n: 2, db: { host: "x", pool: 9 } }))
+  yield* host.awaitIdle()
+  yield* next(records)
+  expect(yield* Effect.flip(host.replace(broken, to, { rollback: before }))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
+  yield* host.awaitIdle()
+  expect(moves((yield* next(records)).filter((r) => r.undoes !== undefined))).toEqual([["requested", move, change], ["completed", move, change]])
+  // What was recorded of it when it was stored still stands.
+  yield* host.reconfigure("a", NextConfig.source)
+  yield* host.awaitIdle()
+  expect(moves(yield* next(records)).at(-1)).toEqual(["completed", "caller > source", { paths: ["n", "db.pool"] }])
 }))
 
 it.effect("BEH-BR-054, 188, 197: a replace is approved and recorded with what its configuration changes, and refused for one that does not fit", () => Effect.gen(function* () {

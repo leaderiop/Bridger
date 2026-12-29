@@ -1,7 +1,7 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
 import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Origin } from "./Attribution.js"
-import type { ConfigChange } from "./Audit.js"
+import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { CleanupError, Conflict, type Leased, type OperationError } from "./Errors.js"
 import type { OnDrainTimeout } from "./Handle.js"
 import type { Interception, Interceptions } from "./Interception.js"
@@ -87,6 +87,7 @@ export interface Outcome<A, E> {
   readonly how?: { readonly as: "noop" } | { readonly as: "joined" | "overtaken"; readonly by: Origin }
   /** That of the parked request it carries on, when it brings none itself. */
   readonly configChange?: ConfigChange | undefined
+  readonly configFrom?: ConfigMove | undefined
   /** The record of the parked request that it carries on. */
   readonly resumes?: string | undefined
 }
@@ -441,6 +442,8 @@ export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArr
   ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
 ]
 const isFor = <S>(interception: Interception<unknown>, { key }: Context.Key<unknown, S>): interception is Interception<S> => interception.key.key === key
+/** All that the provider has to do for when `r` uses the service: the key of `r`, and that of each interception, whose `wrap` is given the service too. */
+export const keysFor = (r: Registration, key: Context.Key<unknown, unknown>): Plugin.Keys => [key, ...interceptionsOf(r).flatMap(({ interception }) => isFor(interception, key) ? [interception.key] : [])]
 /** The service as `r` gets it. Throws what a `wrap` throws. */
 export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, service: S): S => interceptionsOf(r).reduce((inner, { interception }) =>
   isFor(interception, key) ? interception.wrap(inner, { pluginId: r.def.id, realm: r.realm.id }) : inner, service)
@@ -448,10 +451,10 @@ export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, ser
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */
   readonly owner: "base" | Owner & { readonly leaving: Deferred.Deferred<void> }
-  /** As its definition lists it. Absent for a base service without a contract: a `Context` keeps the identifiers of its services, not their key objects. */
-  readonly key?: Context.Key<unknown, unknown>
+  /** As its definition, or that of the base, lists it. */
+  readonly key: Context.Key<unknown, unknown>
   /** What it provides, this service among it. */
   readonly services: Context.Context<never>
 }
-/** Whether the service was declared under another key object than this one of the same id, so that its type may be another (ADR-BR-011). Of a base service nobody can tell. */
-export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => declared !== undefined && !isSameKey(key, declared)
+/** Whether the service was declared under another key object than this one of the same id, so that its type may be another (ADR-BR-011). */
+export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => !isSameKey(key, declared)

@@ -1,6 +1,6 @@
 // Several implementations of one contract in one place: checked, called through one service, and asked for proposals (references/core BEH-BR-168, 233, 235 and 236).
 import { expect } from "@effect/vitest"
-import { Annotation, Broker, Contract, ContributionRegistry, ContributionUnavailable, CurrentActor, Plugin, Proposals } from "../src/index.js"
+import { Annotation, Bridger, Broker, Contract, ContributionRegistry, ContributionUnavailable, CurrentActor, Plugin, Proposals } from "../src/index.js"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect"
 import { ann, containing, closable, entry, errorOf, failureOf, field, fork, id, pass, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
@@ -109,7 +109,7 @@ it.effect("BEH-BR-233, 235: what makes no sense is a defect that names the regis
 
 // ---- one service over many
 it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one restarts nobody", () => Effect.gen(function* () {
-  const { registry, service } = yield* Broker.make(ordering), { host } = yield* closable({ base: Context.make(Order, service), baseContracts: [ordering] })
+  const { registry, service } = yield* Broker.make(ordering), { host } = yield* closable({ base: Bridger.base({ provides: [ordering], build: Layer.succeed(ordering, service) }) })
   const none = yield* errorOf(service.status("1"))
   expect(none).toMatchObject({ _tag: "ContributionUnavailable", id: "test/Order@2" })
   let starts = 0
@@ -185,7 +185,7 @@ const says = (...lines: ReadonlyArray<string>): ReviewShape => ({ review: () => 
 const reviewers = ContributionRegistry.make({ name: "reviews", contract: reviewing, withheld: [Db], drainTimeout: "1 minute" })
 
 it.effect("BEH-BR-235: whoever declares a way to write may not propose, nor may what it mounts", () => Effect.gen(function* () {
-  const registry = yield* reviewers, { host } = yield* closable({ base: Context.make(Db, "db").pipe(Context.add(Tx, "tx")), baseContracts: [transactions] })
+  const registry = yield* reviewers, { host } = yield* closable({ base: Bridger.base({ provides: [Db, transactions], build: Layer.merge(Layer.succeed(Db, "db"), Layer.succeed(Tx, "tx")) }) })
   const adding = (name: string) => Layer.effectDiscard(registry.add(name, says(name), yes))
   const proposer = (name: string, requires: Plugin.Keys, optional: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.define({ id: name, requires: [], provides: [], build: adding(name) }), requires, optional })
   for (const [name, requires, optional, barred] of [["db", [Db], [], "test/Db"], ["maybe", [], [Db], "test/Db"], ["tx", [transactions], [], "test/Tx@1"], ["range", [transactions.range("^1")], [], "test/Tx@1"], ["bare", [Tx], [], "test/Tx@1"]] as const) {

@@ -1,6 +1,6 @@
 // What records say of a change to the configuration (BEH-BR-197), as plain data: without a host, a port or a value that leaves.
 import { expect, it } from "@effect/vitest"
-import { Duration, Effect, Exit, Schema, SubscriptionRef } from "effect"
+import { Duration, Effect, Exit, Option, Schema, SubscriptionRef } from "effect"
 import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, NextConfig, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
 import { become, type Registration, type Status } from "../src/Registration.js"
@@ -77,10 +77,10 @@ it.effect("BEH-BR-101, 102: when it is decided a configuration is kept, taken ov
   expect(yield* settled(ownOf({ n: 1 }))).toMatchObject({ kind: "in place", isNoop: true })
   expect(yield* settled(ownOf({ n: 1, m: 2 }))).toEqual({ kind: "goes with the operation" })
   expect(yield* settled(ownOf({ n: 1, m: 2 }), true)).toMatchObject({ kind: "in place", isNoop: false })
-  // One that brings none has nothing to read; a `replace` has what the source holds read, of which the records say nothing.
+  // One that brings none has nothing to read; a `replace` has what the source holds read, of which the records say only where it comes from.
   expect([yield* of.prepare(a, { operation: "restart" }), of.settle(a, { operation: "restart" }, undefined, false)]).toEqual([{}, { kind: "goes with the operation" }])
   const request = { operation: "replace", def: a.def, config: ownOf(undefined) } as const, found = yield* of.prepare(a, request)
-  expect(found).toEqual({ read: { def: a.def, result: Exit.succeed({ n: 1 }) } })
+  expect(found).toEqual({ configFrom: { before: "caller", after: "source" }, against: { override: a.override, value: Option.some({ n: 1 }) }, read: { def: a.def, result: Exit.succeed({ n: 1 }) } })
   expect([of.settle(a, request, undefined, false).kind, of.settle(a, request, found.read, false).kind]).toEqual(["unread", "goes with the operation"])
 }))
 

@@ -4,7 +4,7 @@ import { Annotation, Bridger, ContributionRegistry, Plugin, type HostSnapshot } 
 import { Arbitrary, Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { TestHost } from "../src/testing/TestHost.js"
-import { closable, errorOf, failureOf, fork, id, installed, logged, matching, pass, settle, states } from "./support.js"
+import { closable, errorOf, failureOf, fork, id, installed, logged, matching, pass, settle, states, based } from "./support.js"
 import { it } from "./watched.js"
 
 type Registry = ContributionRegistry.Registry<string>
@@ -227,7 +227,7 @@ it.effect("BEH-BR-166: a callback has the caller's references, its own failure, 
 it.effect("BEH-BR-119, 163, 165, 168: what a plugin adds names it, there and in `inspect`, and goes with it in its place among what it acquired", () => Effect.gen(function* () {
   const menu = yield* ContributionRegistry.make<string>({ name: "menu" }), log: Array<string> = []
   yield* menu.add("app", "of the application")
-  const { close, host } = yield* installed([contributor("sales", ["orders", "quotes"], log)], { base: Context.make(Menu, menu) })
+  const { close, host } = yield* installed([contributor("sales", ["orders", "quotes"], log)], { base: based(Menu, menu) })
   expect((yield* menu.view).entries.map((x) => [x.id, x.owner])).toEqual([["app", undefined], ["orders", id("sales")], ["quotes", id("sales")]])
   expect((yield* host.inspect("sales")).contributions).toEqual([{ registry: "menu", id: "orders" }, { registry: "menu", id: "quotes" }])
   // A restart may add the same ids again.
@@ -252,13 +252,13 @@ it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and 
     const items = yield* Menu
     yield* items.add("orders", "1")
     yield* Scope.provide(items.add("offer", "2"), scope)
-  })) })], { base: Context.make(Menu, menu) })
+  })) })], { base: based(Menu, menu) })
   yield* Scope.close(scope, Exit.void)
   expect([(yield* host.inspect("sales")).contributions, yield* ids(menu)]).toEqual([[{ registry: "registry", id: "orders" }], ["orders"]])
 }))
 
 it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => Effect.gen(function* () {
-  const menu = yield* ContributionRegistry.make<string>(), { host } = yield* closable({ base: Context.make(Menu, menu) })
+  const menu = yield* ContributionRegistry.make<string>(), { host } = yield* closable({ base: based(Menu, menu) })
   yield* menu.add("orders", "taken")
   yield* host.install(contributor("sales", ["quotes", "orders"]))
   expect(states(yield* host.awaitIdle())).toEqual({ sales: "failed" })
@@ -266,7 +266,7 @@ it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => 
 }))
 
 it.effect("BEH-BR-088, 166: a callback that waits for the plugin of what it uses is refused at once, also from a hold of a scope", () => Effect.gen(function* () {
-  const menu = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds" }), { host } = yield* installed([contributor("sales", ["orders"])], { base: Context.make(Menu, menu) })
+  const menu = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds" }), { host } = yield* installed([contributor("sales", ["orders"])], { base: based(Menu, menu) })
   for (const waiting of [menu.use("orders", () => host.disable("sales")), menu.useAll(() => host.disable("sales")), Effect.scoped(Effect.andThen(menu.acquire("orders"), host.disable("sales")))])
     expect(yield* errorOf(waiting)).toMatchObject({ _tag: "WouldDeadlock", ...id("sales") })
   expect(states(yield* host.snapshot)).toEqual({ sales: "active" })
@@ -275,7 +275,7 @@ it.effect("BEH-BR-088, 166: a callback that waits for the plugin of what it uses
 
 const Name = Schema.Literals(["a", "b", "c"])
 it.effect.prop("BEH-BR-164, 160: whatever plugins came and went, in whatever order, the registry has what those there contribute", [Arbitrary.array(Arbitrary.schema(Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Name, step: Name })), { maxLength: 14 })], ([script]) => Effect.gen(function* () {
-  const scope = yield* Scope.make(), menu = yield* Scope.provide(ContributionRegistry.make<string>(), scope), host = yield* Scope.provide(TestHost.make({ base: Context.make(Menu, menu) }), scope)
+  const scope = yield* Scope.make(), menu = yield* Scope.provide(ContributionRegistry.make<string>(), scope), host = yield* Scope.provide(TestHost.make({ base: based(Menu, menu) }), scope)
   const plugins = { a: contributor("a", ["a1", "a2"]), b: contributor("b", ["b1"]), c: contributor("c", ["c1"]) }
   for (const { at, op, step } of script) {
     yield* fork<unknown, unknown, never>(op === "install" ? host.install(plugins[at]) : host[op](at))

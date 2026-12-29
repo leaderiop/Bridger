@@ -527,7 +527,7 @@ it.effect("BEH-BR-108: a scope that ends during a shutdown waits for the last re
 
 it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; nothing changes its last snapshot", () => Effect.gen(function* () {
   let broken = false
-  const { close, host } = yield* audited([service("a", A, [])], { auditTimeout: "1 second", base: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }, audit(() => broken ? Effect.fail(down()) : Effect.void))
+  const { close, host } = yield* audited([service("a", A, [])], { auditTimeout: "1 second", base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }) }, audit(() => broken ? Effect.fail(down()) : Effect.void))
   const retrying = yield* Effect.forkChild(Effect.exit(host.retry("a")))
   yield* Fiber.join(retrying)
   broken = true
@@ -541,7 +541,7 @@ it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; not
   yield* Effect.forkChild(close)
   yield* pass("1 minute")
   // Here it is only the outcome of the shutdown that comes too late, while the base is still being released.
-  const other = yield* audited([], { auditTimeout: "1 second", base: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }, audit((r) => r.operation === "shutdown" && r.phase === "completed" ? Effect.fail(down()) : Effect.void))
+  const other = yield* audited([], { auditTimeout: "1 second", base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }) }, audit((r) => r.operation === "shutdown" && r.phase === "completed" ? Effect.fail(down()) : Effect.void))
   yield* Effect.forkChild(other.close)
   yield* settle
   const last = yield* other.host.snapshot
@@ -610,6 +610,12 @@ it.effect("BEH-BR-190, 199: a stop names what drives it, not what waits for it, 
   }
 }))
 
+it.effect("BEH-BR-202: a list whose scope cannot be stored is on record without it", () => Effect.gen(function* () {
+  const { host, records } = yield* audited([], {}, audit((r) => r.list?.scope === "unstorable" ? Effect.fail(new AuditWriteFailed({ message: "no", permanent: true })) : Effect.void))
+  yield* host.reconcile([], { scope: "unstorable" })
+  expect((yield* next(records)).map((r) => [r.operation, r.phase, "list" in r, r.error?._tag])).toEqual([["reconcile", "requested", false, "UnrepresentableRecord"], ["reconcile", "completed", false, "UnrepresentableRecord"]])
+}))
+
 it.effect("BEH-BR-188, 197: a configuration is read once for a call; what it changes is told apart from what it repeats", () => Effect.gen(function* () {
   let source = { n: 1 }, reads = 0
   const plugin = (version: string) => Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), volatile: ["n"], meta: { version }, build: Layer.succeed(A, "a") })
@@ -618,7 +624,7 @@ it.effect("BEH-BR-188, 197: a configuration is read once for a call; what it cha
   for (const value of [{ n: 1 }, { n: 1 }, { n: 2 }]) yield* host.reconfigure("a", NextConfig.value(value))
   expect((yield* next(records)).filter((r) => r.phase === "completed").map(told)).toEqual(["reconfigure a completed {}", "reconfigure a completed noop {}", "reconfigure a completed {n}"])
   yield* host.replace(plugin("2"), NextConfig.source)
-  expect((yield* next(records)).filter((r) => r.phase === "requested").map(told)).toEqual(["replace a requested"])
+  expect((yield* next(records)).filter((r) => r.phase === "requested").map(told)).toEqual(["replace a requested {n}"])
   source = { n: 3 }
   reads = 0
   yield* host.reconfigure("a", NextConfig.source)

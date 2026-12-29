@@ -53,11 +53,12 @@ describe("definePlugin", () => {
   })
 
   it.effect("BEH-KT-001, BEH-KT-003: make gets the decoded configuration, and follows a volatile field without a restart", () => Effect.scoped(Effect.gen(function* () {
-    let starts = 0
+    let starts = 0, given: unknown
     const reader = definePlugin({
       id: "reader", provides: { reader: Reader }, config: Settings, volatile: ["max"]
     }, ({ config, current, changes }) => Effect.gen(function* () {
       starts += 1
+      given = config
       const first = yield* Stream.runHead(changes)
       return { reader: { read: Effect.map(current, ({ max }) => `${config.table} ${max} ${first._tag}`) } }
     }))
@@ -67,7 +68,7 @@ describe("definePlugin", () => {
     yield* host.reconfigure("reader", NextConfig.value({ table: "orders", max: 9 }))
     yield* host.awaitIdle()
     expect(yield* host.use(Reader, ({ read }) => read)).toBe("orders 9 Some")
-    expect(starts).toBe(1)
+    expect([starts, given]).toStrictEqual([1, { table: "orders" }])
   })))
 
   it.effect("make may acquire resources, use the runtime, and an optional service", () => Effect.scoped(Effect.gen(function* () {

@@ -1,6 +1,6 @@
 // What the configuration of a plugin comes to when a call brings one: read, compared, told, and then kept, taken over or a reason to start afresh (references/core behaviours 11 and 22; ADR-BR-018, 033 and 039). The host waits, publishes and stops.
 import { Cause, Config, Duration, Effect, Equal, Exit, Option, Schema, SchemaIssue, SubscriptionRef, type ConfigProvider } from "effect"
-import type { ConfigChange } from "./Audit.js"
+import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { runAs } from "./CodeContext.js"
 import { describeChange, type ConfigFingerprinter, type Entry } from "./ConfigFingerprinter.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid } from "./Errors.js"
@@ -39,6 +39,13 @@ export const keep = (r: Registration, { override }: Own) => {
   if (override) r.override = override
   else delete r.override
 }
+
+const originOf = ({ config }: Plugin.Any, override: Override | undefined): ConfigMove["before"] => {
+  if (override) return "caller"
+  return config ? "source" : "none"
+}
+/** What a record says of the plugin getting this for its own, with the definition that it then has. */
+export const moveOf = (r: Registration, { override }: Own, def = r.def): ConfigMove => ({ before: originOf(r.def, r.override), after: originOf(def, override) })
 
 /** What counts as the configuration of a plugin at one moment: the override stored for it, and the value that its run has. */
 export interface Configured { readonly override: Override | undefined; /** None when no run has read one. */ readonly value: Option.Option<unknown> }
@@ -159,11 +166,15 @@ interface Read { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, s
 export interface Found {
   /** What the records and the gate are told of it. */
   readonly configChange?: ConfigChange | undefined
+  readonly configFrom?: ConfigMove | undefined
   /** As it was decoded then. */
   readonly read?: Read | undefined
-  /** What the plugin had when `configChange` was worked out; absent when the call does not touch it. */
+  /** What the plugin had when that was worked out; absent when the call does not touch it. */
   readonly against?: Configured
 }
+/** What a rollback to `own` is on record with: the fields that the failed `replace` had changed, as they were told of when they were stored. */
+export const broughtBack = (r: Registration, own: Own, def: Plugin.Any): Found =>
+  ({ configChange: takenBack(r.override?.change ?? own.override?.change, own.override?.change), configFrom: moveOf(r, own, def) })
 /** What a call brings, with what the records say of it; as it is when nobody records or approves the call. */
 export const ownAsFound = (own: Own, { configChange: change }: Found): Own => change ? { override: own.override && { ...own.override, change }, change } : own
 /** The same for a request that brings a value or clears one. */
@@ -202,18 +213,18 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
     ofInstall: (target, { override }) => !override ? Effect.succeed({}) : Effect.map(describeChange(fingerprinter, fingerprintTimeout, { operation: "install", target, form: "raw" }, fieldsOf(override.raw)),
       (configChange) => ({ configChange })),
     prepare: (r, request) => Effect.gen(function* () {
-      if (!isBringing(request) || !isToCheck(r, request)) return {}
-      const { config: { override }, operation } = request, against = configuredOf(r), target = nameOf(r), found = yield* read(target, defOf(r, request), override)
-      if (Exit.isFailure(found.result)) return yield* misfit(r, found.result)
-      // It brings no value that the records could tell of.
-      if (operation === "replace" && !override) return { read: found }
-      // A cleared one names what it had been stored for: what the source holds is nobody's change.
+      if (!isBringing(request)) return {}
+      const { config, operation } = request, { override } = config, def = defOf(r, request), against = configuredOf(r), configFrom = moveOf(r, config, def), target = nameOf(r)
+      // One that is dropped for what the source has names what it had been stored for: that itself is nobody's change.
       let change: ConfigChange | undefined = against.override?.change && { paths: against.override.change.paths }
+      if (!isToCheck(r, request)) return { configChange: change, configFrom, against }
+      const found = yield* read(target, def, override)
+      if (Exit.isFailure(found.result)) return yield* misfit(r, found.result)
       if (override) {
         const now = Option.isSome(against.value) ? against.value.value : Option.getOrUndefined(Exit.getSuccess((yield* read(target, r.def, against.override)).result))
         change = yield* describeChange(fingerprinter, fingerprintTimeout, { operation, target, form: "decoded" }, changesBetween(now ?? {}, found.result.value))
       }
-      return { configChange: change, against, read: found }
+      return { configChange: change, configFrom, against, read: found }
     }),
     settle: (r, request, found, onlyStores) => {
       if (!isBringing(request) || !isToCheck(r, request)) return { kind: "goes with the operation" }

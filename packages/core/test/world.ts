@@ -14,7 +14,7 @@ export const drive = (): Drive => ({ expiry: Effect.never, over: Deferred.makeUn
 export const flight = (target: Registration, request: Request, of: Drive & Partial<Pick<Flight, "onDrainTimeout">>): Flight => ({ onDrainTimeout: "park", ...of, target, request, outcome: Deferred.makeUnsafe() })
 
 export const world = () => {
-  const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: Context.empty(), baseContracts: new Map(), realms: new Map([[DEFAULT, everywhere]]), shared: "anything", plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: { keys: new Map(), services: Context.empty() }, realms: new Map([[DEFAULT, everywhere]]), shared: "anything", plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   let runs = 0
   /** Adds an active plugin that provides `key`, with what it requires captured from those that are there. */
   const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere, scope }: { readonly parent?: Registration; readonly realm?: Realm; readonly scope?: string } = {}) => {

@@ -54,6 +54,31 @@ test("what may change while the plugin runs is not in `value`, and the build say
   expect(Plugin.define({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })).type.toBeAssignableTo<Plugin.Any>()
 })
 
+test("an optional volatile field does not slip through: `value` is not the whole configuration with the field not set", () => {
+  const Tuned = Schema.Struct({ port: Schema.Number, rate: Schema.optionalKey(Schema.Number), level: Schema.optional(Schema.String), key: Schema.String })
+  type Tuned = typeof Tuned.Type
+  type Value = Plugin.ConfigShape<Tuned, "rate" | "level" | "key">["value"]
+  expect<Value>().type.toBeAssignableTo<{ readonly port: number }>()
+  expect<Value>().type.not.toBeAssignableTo<{ readonly port: number; readonly rate?: number }>()
+  expect<Value>().type.not.toBeAssignableTo<{ readonly port: number; readonly level?: string | undefined }>()
+  expect<Value>().type.not.toHaveProperty("key")
+  expect<Value["rate"]>().type.not.toBeAssignableTo<number | undefined>()
+  expect<Plugin.ConfigShape<Tuned, "key">["value"]>().type.toBe<Omit<Tuned, "key">>()
+  // One of several forms has it as optional.
+  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n?: 1 } | { readonly b: 1; readonly n: 1 }, "n">["value"]>().type.not.toBeAssignableTo<{ readonly n?: 1 }>()
+})
+
+test("a field that an index signature covers cannot be volatile: `value` would still show it", () => {
+  const settings = <S extends Schema.Codec<unknown, unknown>>(config: S) => ({ id: "p", requires: [], provides: [], config, build: empty }) as const
+  expect(Plugin.define).type.not.toBeCallableWith({ ...settings(Schema.Record(Schema.String, Schema.Number)), volatile: ["rate"] })
+  expect(Plugin.define).type.not.toBeCallableWith({ ...settings(Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.String, Schema.Number)])), volatile: ["rate"] })
+  const Labelled = Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.TemplateLiteral(["x-", Schema.String]), Schema.Number)])
+  expect(Plugin.define).type.not.toBeCallableWith({ ...settings(Labelled), volatile: ["x-rate"] })
+  expect(Plugin.define).type.toBeCallableWith({ ...settings(Labelled), volatile: ["rate"] })
+  expect<Plugin.ConfigShape<typeof Labelled.Type, "rate">["value"]>().type.not.toHaveProperty("rate")
+  expect(Plugin.Config<{ readonly [x: string]: number }, never>).type.toBeCallableWith()
+})
+
 test("without a schema the configuration is void, also when the plugin is defined inside a call", () => {
   const install = (plugin: Plugin.Any) => plugin
   install(Plugin.define({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Plugin.Config<void>()) }))

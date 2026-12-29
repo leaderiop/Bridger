@@ -1,7 +1,7 @@
 // R13 (#91): what the registry gives to the authors of a menu, of its entries, and of an application with tenants.
 import { expect, it } from "@effect/vitest"
 import { Bridger, ContributionRegistry, Event, Plugin } from "@bridger/core"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, type Duration, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, type Duration, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { contributor, menu, Menu, shell, unseen, type MenuItem } from "./shell.js"
 
@@ -160,7 +160,7 @@ it.effect("an entry that removes its own plugin is refused at once, as a listene
 
 // ---- tenants
 it.effect("gap 3: a registry of the application is one for all tenants: the second one fails, and each sees the other", () => Effect.gen(function* () {
-  const host = yield* Bridger.make({ base: Context.make(Menu, yield* ContributionRegistry.make<MenuItem>({ name: "menu" })) })
+  const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.effect(Menu, ContributionRegistry.make<MenuItem>({ name: "menu" })) }) })
   for (const name of ["acme", "globex"]) yield* (yield* host.defineRealm(name, { isolate: [] })).install(contributor("orders"))
   yield* host.awaitIdle()
   expect(yield* states(host)).toEqual({ "acme:orders": "active", "globex:orders": "failed" })

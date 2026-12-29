@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect"
 import { NextConfig, GateRefused, Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, Plugin, ServiceUnavailable, UnknownRealm } from "../src/index.js"
-import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing, D } from "./support.js"
+import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing, D, based } from "./support.js"
 import { it } from "./watched.js"
 
 /** Says which provider it was built with. */
@@ -63,7 +63,7 @@ it.effect("BEH-BR-146: a service that the realm does not isolate is that of the 
 }))
 
 it.effect("BEH-BR-146: a realm that isolates a service of the application does not see the application's", () => Effect.gen(function* () {
-  const { close, host } = yield* closable({ base: Context.make(A, "base") })
+  const { close, host } = yield* closable({ base: based(A, "base") })
   const inTenant = yield* host.defineRealm("tenant", { isolate: [A, B] })
   const inOpen = yield* host.defineRealm("open", { isolate: [B], provideNonIsolated: "allow" })
   for (const realm of ["default", "tenant", "open"]) yield* (yield* host.realm(realm)).install(reader("b", A))
@@ -89,7 +89,7 @@ it.effect("BEH-BR-146: a realm refuses a plugin that would provide a service to 
 }))
 
 it.effect("BEH-BR-146: a host that says what tenants share refuses whatever else would be in the default realm, or be looked for there", () => Effect.gen(function* () {
-  const { close, host } = yield* closable({ base: Context.make(C, "base"), shared: [B] })
+  const { close, host } = yield* closable({ base: based(C, "base"), shared: [B] })
   const inTenant = yield* host.defineRealm("tenant", { isolate: [A] }), inOpen = yield* host.defineRealm("open", { isolate: [], provideNonIsolated: "allow" })
   const reason = `not-shared: ${A.key}`, user = Plugin.define({ id: "user", requires: [A], provides: [], build: Layer.empty })
   // Shared, the application's own, and the tenant's own.
@@ -120,7 +120,7 @@ it.effect("BEH-BR-146: a host that says what tenants share refuses whatever else
 }))
 
 it.effect("BEH-BR-146: tenants that share nothing have the application's own services in common, and no other", () => Effect.gen(function* () {
-  const { close, host } = yield* closable({ base: Context.make(C, "base"), shared: [] })
+  const { close, host } = yield* closable({ base: based(C, "base"), shared: [] })
   const inTenant = yield* host.defineRealm("tenant", { isolate: [A] })
   expect(failureOf(yield* Effect.exit(host.install(service("b", B, []))))).toMatchObject({ _tag: "InvalidDefinition", reason: `not-shared: ${B.key}` })
   yield* inTenant.install(service("a", A, [C]))
@@ -204,7 +204,7 @@ it.effect("BEH-BR-088, 147: a lease in one realm keeps no operation from the plu
 }))
 
 it.effect("BEH-BR-149: a snapshot shows what each realm isolates and what can be used in it", () => Effect.gen(function* () {
-  const { close, host } = yield* closable({ base: Context.make(C, "base") }), own = [Bridger.Events.key, Bridger.Host.key]
+  const { close, host } = yield* closable({ base: based(C, "base") }), own = [Bridger.Events.key, Bridger.Host.key]
   const inTenant = yield* host.defineRealm("tenant", { isolate: [C, A] })
   yield* host.install(service("b", B, []))
   yield* inTenant.install(service("a", A, []))

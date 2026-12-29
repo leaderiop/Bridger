@@ -2,7 +2,7 @@
 import { Cause, Deferred, Effect, Exit, Fiber, identity, Predicate, type Duration } from "effect"
 import { Annotations, recorded } from "./Annotations.js"
 import { Actor, checkAttribution, correlated, correlation, following, lacksReason, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
-import type { AuditRecord } from "./Audit.js"
+import type { AuditRecord, ListScope } from "./Audit.js"
 import { versionOf, type AuditWriter, type RecordDraft } from "./AuditWriter.js"
 import { isConfiguredAs, type Configured, type Found } from "./Configuration.js"
 import type { HostControls } from "./Controls.js"
@@ -70,8 +70,8 @@ export interface ListCall extends Call {
 export interface Oversight {
   /** Somebody asks for it. */
   readonly byCaller: (options: OperationOptions | undefined) => Ask
-  /** Somebody asks for a `reconcile`; `alsoFor` is what it would do now, for which a reason may be required. */
-  readonly byList: <A, E>(options: OperationOptions | undefined, alsoFor: () => ReadonlyArray<Mutation>, change: (list: ListCall) => Effect.Effect<Outcome<A, E>, E>) => Overseen<A, E>
+  /** Somebody asks for a `reconcile` of this list; `alsoFor` is what it would do now, for which a reason may be required. */
+  readonly byList: <A, E>(options: OperationOptions | undefined, list: ListScope, alsoFor: () => ReadonlyArray<Mutation>, change: (list: ListCall) => Effect.Effect<Outcome<A, E>, E>) => Overseen<A, E>
   /** The host takes back what this call has brought, in the name of whoever made it. */
   readonly undoing: (call: Call) => Ask
   /** The host's scope ends, and nobody asked for that. */
@@ -89,7 +89,7 @@ const rejection = ({ by, reason }: Refused | { readonly by: "host"; readonly rea
 /** How many of the changes of a `reconcile` have a record of their own. */
 interface Tally { children: number }
 /** What a call is to others: by itself, a `reconcile`, one of the changes of that, or the host's own undo. */
-type Role = { readonly as: "alone" } | { readonly as: "list"; readonly tally: Tally } | { readonly as: "entry"; readonly of: Origin; readonly tally: Tally } | { readonly as: "undo"; readonly of: Origin }
+type Role = { readonly as: "alone" } | { readonly as: "list"; readonly list: ListScope; readonly tally: Tally } | { readonly as: "entry"; readonly of: Origin; readonly tally: Tally } | { readonly as: "undo"; readonly of: Origin }
 /** The record that it follows from. */
 const causeOf = (role: Role): string | undefined => {
   switch (role.as) {
@@ -127,7 +127,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId }
     return {
       operation, def, installed, target, mine, role, labels, request, closes: operation === "shutdown", acknowledges: operation === "acknowledgeAuditDegraded",
-      common: { ...request, ...(audit && recorded(labels)), ...only("causationId", cause), ...only("undoes", role.as === "undo" ? cause : undefined) }
+      common: { ...request, ...(audit && recorded(labels)), ...only("causationId", cause), ...only("list", role.as === "list" ? role.list : undefined), ...only("undoes", role.as === "undo" ? cause : undefined) }
     }
   }
   type Overseeing = ReturnType<typeof overseeing>
@@ -141,7 +141,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     return trail?.state === "degraded" ? Effect.fail(new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${trail.why}` })) : Effect.void
   })
   /** What it brings, in the words of the request for the gate and of the first record. */
-  const presenting = ({ def, installed, operation, target }: Overseeing, { configChange }: Found) => ({ ...only("configChange", configChange), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
+  const presenting = ({ def, installed, operation, target }: Overseeing, { configChange, configFrom }: Found) => ({ ...only("configChange", configChange), ...only("configFrom", configFrom), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
   type Presented = ReturnType<typeof presenting>
   const asRequested = ({ common, installed }: Overseeing, presented: Presented) =>
     ({ ...common, ...presented, ...only("before", installed()?.shown) })
@@ -165,7 +165,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     if (!inTime && !closes) return yield* new AuditUnavailable({ operation, message: requested ? "the audit sink did not take the record of the request in time" : "too many records wait for the audit sink" })
   })
   /** The one record of how a call ended. */
-  const recordOutcome = (audit: AuditWriter, { common, installed, role }: Overseeing, { configChange, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
+  const recordOutcome = (audit: AuditWriter, { common, installed, role }: Overseeing, { configChange, configFrom, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
     const error = Exit.isFailure(exit) ? errorOf(exit.cause) : undefined, children = role.as === "list" ? role.tally.children : undefined
     const ending = (): Pick<RecordDraft, "phase" | "noop" | "causationId"> & { readonly correlationId?: string } => {
       switch (how?.as) {
@@ -175,7 +175,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
         case "noop": case undefined: return error ? { phase: "failed" } : { phase: "completed", ...only("noop", how || children === 0 ? true : undefined) }
       }
     }
-    yield* audit.add(() => ({ ...common, ...ending(), ...only("after", installed()?.shown), ...only("configChange", configChange), ...only("error", error), ...only("resumes", resumes), ...only("children", children) }))
+    yield* audit.add(() => ({ ...common, ...ending(), ...only("after", installed()?.shown), ...only("configChange", configChange), ...only("configFrom", configFrom), ...only("error", error), ...only("resumes", resumes), ...only("children", children) }))
   })
   /**
    * No change before it is approved and its request is written, and one record of how it ended, whatever becomes of the caller
@@ -195,7 +195,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
       const outcome: Outcome<A, E | AuditUnavailable> = Exit.isSuccess(end) ? end.value : { exit: Exit.failCause(end.cause) }
       // The trail of a host ends with the outcome of its shutdown.
       if (o.closes && outcome.how?.as !== "joined") yield* settledUp(over)
-      if (audit && requested && owing.has(over)) yield* recordOutcome(audit, o, { ...outcome, configChange: outcome.configChange ?? found.configChange })
+      if (audit && requested && owing.has(over)) yield* recordOutcome(audit, o, { ...outcome, configChange: outcome.configChange ?? found.configChange, configFrom: outcome.configFrom ?? found.configFrom })
       return yield* outcome.exit
     })
     const run = Effect.uninterruptibleMask((waits) => Effect.gen(function* () {
@@ -225,14 +225,14 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
 
   return {
     byCaller: (options) => (operation, subject, change) => attributed(operation, options, undefined, (who) => isWired ? overseen(operation, who, subject, change, { as: "alone" }) : plainly(operation, subject.target, change)),
-    byList: (options, alsoFor, change) => attributed("reconcile", options, alsoFor, (who) => {
+    byList: (options, list, alsoFor, change) => attributed("reconcile", options, alsoFor, (who) => {
       const tally: Tally = { children: 0 }
       return overseen("reconcile", who, {}, (call) => change({
         ...call,
         ask: (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "entry", of: call.origin, tally }) : plainly(operation, subject.target, change),
         mayGoOn: Effect.suspend((): Effect.Effect<void, HostClosed | AuditUnavailable> => isClosing(registry) ? Effect.fail(new HostClosed()) : intact("reconcile")),
         reasonFor: (operations) => Effect.suspend(() => lacksReason(attribution, who.reason, () => operations) ?? Effect.void)
-      }), { as: "list", tally })
+      }), { as: "list", list, tally })
     }),
     undoing: ({ origin, who }) => (operation, subject, change) => who ? overseen(operation, who, subject, change, { as: "undo", of: origin }) : plain(origin, change),
     closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly("shutdown", undefined, change)),
