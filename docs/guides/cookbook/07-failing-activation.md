@@ -1,20 +1,47 @@
 # Test a failing activation
 
-Use this when: You want to know what your plugin and its dependents do when a build fails.
+Use this when: you want to know what your plugin and those that depend on it do when a build fails.
 
-```ts
-// type-checked: test test/cookbook/07-failing-activation.test.ts
-// inject a build failure for one plugin id; the fault lasts as long as the scope it is injected into
-export const withFailingBuild = (host: Testing.TestHost, id: string) => Effect.gen(function* () {
-  const fault = yield* Scope.make()
-  yield* host.inject(Testing.Fault.buildFails(id)).pipe(Scope.provide(fault))
-  return fault
-})
+```ts product
+// failing.ts
+import { Plugin } from "@bridger/core"
+import { Fault, TestHost } from "@bridger/core/testing"
+import { Console, Context, Effect, References } from "effect"
+
+class Store extends Context.Service<Store, { readonly name: string }>()("example/Store") {}
+const store = Plugin.define({ id: "example/store", provides: { store: Store } }, () => Effect.succeed({ store: { name: "store" } }))
+const orders = Plugin.define({ id: "example/orders", requires: [Store] }, () => Effect.gen(function* () {
+  yield* Store
+}))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* TestHost.make()
+  const show = Effect.flatMap(host.snapshot, ({ plugins }) => Console.log(plugins.map(({ id, state }) => `${id} is ${state}`).join(", ")))
+  // The fault lasts as long as its scope
+  yield* Effect.scoped(Effect.gen(function* () {
+    yield* host.inject(Fault.buildFails("example/store"))
+    yield* host.reconcile([{ plugin: store }, { plugin: orders }])
+    yield* host.runUntilIdle
+    yield* show
+    yield* Console.log((yield* Effect.flip(host.requireActive(["example/orders"]))).message)
+  }))
+  yield* host.restart("example/store")
+  yield* host.runUntilIdle
+  yield* host.requireActive(["example/orders"])
+  yield* show
+})).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
 ```
 
-The test host injects `Fault.buildFails(id)` for as long as the scope it is injected into stays open. The plugin ends `failed` with phase `build`; closing the scope and restarting brings it back.
+```text output of failing.ts
+example/store is failed, example/orders is waiting
+plugin example/orders waits for example/Store, whose provider plugin example/store failed: injected fault: buildFails
+example/store is active, example/orders is active
+```
 
-The snippet is the `recipe` region of
-[`prototypes/host-core/test/cookbook/07-failing-activation.test.ts`](../../../prototypes/host-core/test/cookbook/07-failing-activation.test.ts),
-which runs with the prototype's suite; `doc-typecheck.sh` fails if this page and
-that region differ. See [core 21](../../../references/core/behaviors/21-testing-host.md) (BEH-BR-177 to 182).
+`TestHost` is a host with more to it: `inject` makes the build of one plugin
+fail, without a change to the plugin. Its builds and stops wait until the test
+gives the word, here with `runUntilIdle`. A plugin that depends on it waits, and
+starts by itself once the provider runs again. A failed plugin is not tried again
+until somebody calls `restart`, or replaces it.
+
+More: [core 21](../../../references/core/behaviors/21-testing-host.md).

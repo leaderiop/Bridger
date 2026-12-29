@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -211,21 +211,24 @@ plugin with `provides: []` would then have to build a layer providing
 `prototypes/host-core`).
 
 ```
-REQUIREMENT: A service that `build` does not need but that a method it
-             returns reaches at call time MUST still be declared in
-             `requires` by the author. Documentation MUST state that the
-             type-level check does not see such a requirement.
+REQUIREMENT: The context of a plugin MUST be that of its `build`. A method of
+             a service runs in the context of its caller, so an author MUST
+             get in `build` what a method needs. Documentation MUST say so,
+             and that `requires` does not give a service to a method.
 ```
 
 This is the only type-level guarantee Bridger offers, and it is stated
 narrowly so that nobody reads more into it. The constraint follows `RIn` and
 `ROut` of the Layer: a plugin that yields a key in `build` without declaring
-it fails to compile. A requirement hidden inside a returned method — a closure
-that calls `yield* Mailer` only when invoked — is invisible to the Layer's
-types. If the author omits it from `requires`, the plugin may start without
-its dependency and fail later inside a caller's operation. That is an author
-contract, and the specification says so rather than implying coverage it does
-not have.
+it fails to compile. A method that itself calls `yield* Mailer` is no `Effect`
+without requirements, so it does not fit the type of its service, unless that
+type admits the requirement. Then it is for the caller to provide, and a call
+through `Host.use` fails with a defect, `Service not found`, whether or not
+the plugin lists the key.
+
+**Settled here (CCR-BR-138).** Until then an author had to list such a service in
+`requires`. The plugin then started after its provider, and the call failed all
+the same.
 
 `Plugin.define` holds `make` to the same bounds, and says what is wrong in one
 line (BEH-BR-004).

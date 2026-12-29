@@ -152,8 +152,8 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   /** Overrides the host's `closeTimeout` for this plugin (BEH-BR-046). */
   readonly closeTimeout?: Duration.Input | "forever"
   /**
-   * A service that only a returned method reaches, at call time, is invisible to this type and must still be listed in
-   * `requires`: otherwise the plugin may start without it and fail inside a caller's operation.
+   * Gets its services while it builds. A method of what it provides runs in the context of whoever calls it, where they are not:
+   * one that asks for a service itself fails there, whatever `requires` lists.
    */
   readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<Optionals>>
 }
@@ -267,7 +267,7 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
  * gives them. Nothing runs, and nothing is registered or allocated, before a host starts the plugin; a module that exports one must
  * do nothing else when it is imported. For a `Layer` that you have already, there is `fromLayer`.
  * `make` stands beside the definition and not in it, as only then the compiler knows the types of the parameters of the methods that it returns.
- * A service that only a returned method reaches, at call time, is invisible to the compiler and must still be listed in `requires`.
+ * Get services in `make`. A method that it returns runs in the context of whoever calls it, where they are not, whatever `requires` lists.
  */
 export function define<const Id extends string, E, M, const P extends Provided = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never>(
   definition: PluginSpec<Id, Requires, P, C, Raw, Optionals, V>,

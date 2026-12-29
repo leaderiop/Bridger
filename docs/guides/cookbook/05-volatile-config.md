@@ -1,24 +1,51 @@
 # Add a volatile configuration field
 
-Use this when: A setting should change without restarting the plugin (a retry count, a log level).
+Use this when: a setting should change without a restart of the plugin, such as a retry count or a log level.
 
-```ts
-// type-checked: test test/cookbook/05-volatile-config.test.ts
-class Mailer extends Context.Service<Mailer, { readonly retries: Effect.Effect<number>; readonly host: string }>()("example/Mailer") {}
+```ts product
+// mailer.ts
+import { Bridger, NextConfig, Plugin } from "@bridger/core"
+import { Console, Context, Effect, References, Schema } from "effect"
 
-export const mailer = definePlugin({
+class Mailer extends Context.Service<Mailer, { readonly describe: Effect.Effect<string> }>()("example/Mailer") {}
+
+const mailer = Plugin.define({
   id: "example/mailer",
-  provides: Mailer,
+  provides: { mailer: Mailer },
   config: Schema.Struct({ host: Schema.String, retries: Schema.Number }),
-  volatile: ["retries"],                                   // a change to `retries` is applied in place; `host` restarts
-  // `config` is this activation's value; `current` follows volatile changes, typed as `config`
-  make: ({ config, current }) => Effect.succeed({ host: config.host, retries: Effect.map(current, (c) => c.retries) })
-})
+  volatile: ["retries"] // a change of `host` restarts the plugin
+}, ({ config, current }) => Effect.gen(function* () {
+  yield* Console.log("started")
+  return { mailer: { describe: Effect.map(current, ({ retries }) => `${config.host}, ${retries} tries`) } }
+}))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  const show = Effect.flatMap(host.use(Mailer, ({ describe }) => describe), Console.log)
+  const change = (config: { readonly host: string; readonly retries: number }) => host.reconfigure("example/mailer", NextConfig.value(config))
+  yield* host.install(mailer, { config: { host: "a.example", retries: 2 } })
+  yield* host.requireActive(["example/mailer"])
+  yield* show
+  yield* change({ host: "a.example", retries: 5 })
+  yield* show
+  yield* change({ host: "b.example", retries: 5 })
+  yield* host.requireActive(["example/mailer"])
+  yield* show
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
-Name the field in `volatile`. `config` is what the build saw; `current`, typed as `config`, follows changes. A change to any other field restarts the plugin and its dependents.
+```text output of mailer.ts
+started
+a.example, 2 tries
+a.example, 5 tries
+started
+b.example, 5 tries
+```
 
-The snippet is the `recipe` region of
-[`prototypes/host-core/test/cookbook/05-volatile-config.test.ts`](../../../prototypes/host-core/test/cookbook/05-volatile-config.test.ts),
-which runs with the prototype's suite; `doc-typecheck.sh` fails if this page and
-that region differ. See [core 11](../../../references/core/behaviors/11-configuration.md) (BEH-BR-097 to 103).
+`config` is what the plugin started with, and has no volatile fields. `current`
+gives the configuration as it is now: read it each time you need it. The stream
+`changes` tells you of each change. A change of any other field restarts the
+plugin and all that depend on it.
+
+More: [configuration](../plugin-author-guide.md#configuration),
+[core 11](../../../references/core/behaviors/11-configuration.md).

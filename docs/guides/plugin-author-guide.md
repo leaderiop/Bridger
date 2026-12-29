@@ -84,10 +84,11 @@ keys. A host cannot tell the two apart. Rules worth remembering:
 
 - **Never cast a definition.** Every defined plugin fits wherever a host or a
   list accepts one (`Plugin.Any`).
-- **List what your methods use, too.** The compiler checks what `make` uses
-  while it runs. A service that only a returned method reaches, with a
-  `yield* Key` of its own, is invisible to it, and must still be in `requires`.
-  Get your services in `make`, as above, and the question does not come up.
+- **Get your services in `make`, not in a method.** A method runs in the context
+  of whoever calls it, where the services of the plugin are not. So a method
+  with a `yield* Key` of its own does not compile, and `requires` does not help.
+  Where the type of the service admits such a need, it compiles, and the call
+  fails with `Service not found`.
 - **One shape per definition.** If `provides` would depend on a run-time flag,
   write two definitions and install the one you need.
 - **What `make` acquires is released when the plugin stops**, after all that
@@ -102,6 +103,7 @@ keys. A host cannot tell the two apart. Rules worth remembering:
 | ------- | ----------------------------- |
 | a service that `requires` does not list | `"example/store: make uses example/Database, which requires does not list"` |
 | a member is missing or has another type | `"example/mailer: make does not return example/Mailer as mailer: send is missing"` |
+| a method gets a service by itself | `"example/store: make does not return example/Reader as reader: read has another type"` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
 ## Configuration
@@ -162,6 +164,84 @@ what it acquired when the service begins to leave. For a single call,
 context of a plugin, and the build fails. For work
 beside the plugin, such as a loop, use `background` of `Plugin.Runtime`: it
 decides what a failure means, which a bare fork does not.
+
+## Versions of a service
+
+A service that others use from packages of their own needs a version. A
+`Contract` gives it one, and says what each method takes and gives. Here the
+provider is at 2.1.0, and the consumer was built with the contract of 2.0.0:
+
+```ts product
+// versions.ts
+import { Bridger, Contract, Plugin } from "@bridger/core"
+import { Console, Context, Effect, References, Schema } from "effect"
+
+// The contract as the consumer has it. The id ends with the major version
+class Pay extends Context.Service<Pay, {
+  readonly charge: (order: { readonly cents: number }) => Effect.Effect<string>
+}>()("example/Pay@2") {}
+const PayContract = Contract.make(Pay, {
+  version: "2.0.0",
+  methods: { charge: Contract.method({ payload: Schema.Struct({ cents: Schema.Number }), success: Schema.String }) }
+})
+const shop = Plugin.define({ id: "example/shop", requires: [PayContract.range("^2.0")] }, () => Effect.gen(function* () {
+  const { charge } = yield* Pay
+  yield* Console.log(yield* charge({ cents: 500 }))
+}))
+
+// The contract as the provider has it: `note` is new, and nobody has to give it
+class NewPay extends Context.Service<NewPay, {
+  readonly charge: (order: { readonly cents: number; readonly note?: string }) => Effect.Effect<string>
+}>()("example/Pay@2") {}
+const NewPayContract = Contract.make(NewPay, {
+  version: "2.1.0",
+  methods: { charge: Contract.method({ payload: Schema.Struct({ cents: Schema.Number, note: Schema.optionalKey(Schema.String) }), success: Schema.String }) }
+})
+const pay = Plugin.define({ id: "example/pay", provides: { pay: NewPayContract } }, () => Effect.succeed({
+  pay: { charge: ({ cents, note = "no note" }) => Effect.succeed(`${cents} cents, ${note}`) }
+}))
+
+// This one is wrong: `currency` is new, and required
+class WrongPay extends Context.Service<WrongPay, {
+  readonly charge: (order: { readonly cents: number; readonly currency: string }) => Effect.Effect<string>
+}>()("example/Pay@2") {}
+const WrongPayContract = Contract.make(WrongPay, {
+  version: "2.2.0",
+  methods: { charge: Contract.method({ payload: Schema.Struct({ cents: Schema.Number, currency: Schema.String }), success: Schema.String }) }
+})
+const wrongPay = Plugin.define({ id: "example/pay", provides: { pay: WrongPayContract } }, () => Effect.succeed({
+  pay: { charge: ({ cents, currency }) => Effect.succeed(`${cents} ${currency}`) }
+}))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.reconcile([{ plugin: pay }, { plugin: shop }])
+  yield* host.requireActive(["example/pay", "example/shop"])
+  yield* Console.log((yield* Effect.flip(host.replace(wrongPay))).message)
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of versions.ts
+500 cents, no note
+plugin example/pay is not replaced: plugin example/shop requires example/Pay@2 ^2.0, but plugin example/pay provides 2.2.0, with another charge
+```
+
+The host compares the two contracts at `install` and `replace`, before anything
+starts or stops. What a minor version may change:
+
+| Change | Allowed |
+| ------ | ------- |
+| add a method | yes |
+| add an optional field to what a method takes | yes |
+| add any field to what a method returns | yes |
+| remove a method | no |
+| add a required field to what a method takes; remove a field, change its type or make it required | no |
+| add a value to a fixed list, or change what a method fails with | no |
+
+Everything else needs a new major version. That is a new service: its id ends
+with `@3`, and one plugin may provide both. The host sees names and types, not meanings: euros in place of
+cents are a break that it cannot find. The full rules are in
+[core 26](../../references/core/behaviors/26-versioned-contracts.md).
 
 ## Hosting plugins in an application
 

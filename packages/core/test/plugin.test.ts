@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema } from "effect"
 import { Plugin } from "../src/index.js"
-import { loaded, problemOf } from "./support.js"
+import { containing, failureOf, installed, loaded, problemOf, untyped } from "./support.js"
 
 class A extends Context.Service<A, number>()("test/A") {}
 class B extends Context.Service<B, number>()("test/B") {}
@@ -57,3 +57,16 @@ it.each<[string, object, string]>([
   ["k", { optional: [Plugin.Config()] }, "optional lists @bridger/core/Plugin.Config, which the host"],
   ["k", { provides: [Plugin.Runtime] }, "provides lists @bridger/core/Plugin.Runtime, which the host"]
 ])("BEH-BR-003 (%s) refuses %o", (_, change, reason) => { expect(reasonOf(change)).toContain(reason) })
+
+/** The type of the service says what its method needs, so this compiles. */
+class Open extends Context.Service<Open, { readonly read: () => Effect.Effect<number, never, A> }>()("test/Open") {}
+it.effect("BEH-BR-002: a method runs in the context of its caller, so what the plugin requires is not there", () => Effect.gen(function* () {
+  const seen: Array<number> = []
+  const { host } = yield* installed([
+    Plugin.define({ id: "a", provides: { a: A } }, () => Effect.succeed({ a: 1 })),
+    Plugin.define({ id: "open", requires: [A], provides: { open: Open } }, () => Effect.succeed({ open: { read: () => Effect.map(A, (a) => a) } })),
+    Plugin.define({ id: "user", requires: [A, Open] }, () => Effect.gen(function* () { seen.push(yield* (yield* Open).read()) }))
+  ])
+  expect(seen).toEqual([1])
+  expect(failureOf(yield* Effect.exit(host.use(Open, ({ read }) => untyped<Effect.Effect<number>>(read()))))).toMatchObject({ message: containing("Service not found: test/A") })
+}))
