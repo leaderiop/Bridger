@@ -449,7 +449,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const children: Children = makeChildren({ registry, revisions, transitions, stops, builds, nextId: options.nextId, nextRecordId, register })
   const operations: Operations = makeOperations({ registry, revisions, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, lending: lendingHere })
   const reconcile = makeReconcile({
-    registry: () => registry, between: (read) => revisions.between(read), byList: oversight.byList, operate: operations.operate,
+    registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
     install: (ask, { realm }, def, options, scope) => installs(ask, { id: realm, realm: realmNamed(realm) }, def, options, scope)
   })
   yield* Effect.addFinalizer(() => Effect.suspend(() => {

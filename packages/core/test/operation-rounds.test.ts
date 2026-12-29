@@ -1,28 +1,19 @@
 // How an operation takes its turn and rolls back (BEH-BR-049, 072), without a host: nothing is built, and no call is recorded or approved.
 import { expect } from "@effect/vitest"
 import { Deferred, Duration, Effect, Exit, Fiber, identity, Schema } from "effect"
-import { ReplaceRolledBack, type HostEvent, type HostSnapshot } from "../src/index.js"
+import { ReplaceRolledBack } from "../src/index.js"
 import { makeConfigurations } from "../src/Configuration.js"
 import { makeOperations, type Operations } from "../src/Operations.js"
 import type { Ask } from "../src/Oversight.js"
 import type { Registration, Status } from "../src/Registration.js"
 import { find } from "../src/Resolver.js"
-import { makeRevisions } from "../src/Revisions.js"
-import { makeStops } from "../src/Stops.js"
-import { makeTransitions } from "../src/Transitions.js"
-import { A, brief, id, service, settle } from "./support.js"
+import { A, id, service, settle } from "./support.js"
 import { it } from "./watched.js"
-import { origin, world } from "./world.js"
+import { limits, wired } from "./wired.js"
+import { origin } from "./world.js"
 
 const made = (config: Effect.Effect<unknown>) => Effect.gen(function* () {
-  const { add, plugins, registry } = world(), log: Array<string> = [], limits = { buildTimeout: Duration.minutes(1), closeTimeout: Duration.seconds(30), drainTimeout: Duration.seconds(30) }
-  const revisions = yield* makeRevisions({
-    hostId: "h", eventBuffer: 16, audit: undefined, complete: () => Effect.void,
-    snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } }),
-    observe: (event: HostEvent) => Effect.sync(() => { log.push(brief(event)) })
-  })
-  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
-  const stops = makeStops({ registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => operations.fulfil(...end) })
+  const { add, log, registry, revisions, stops, transitions } = yield* wired({ fulfil: (_transitions, _log, ...end) => operations.fulfil(...end) })
   const ask: Ask = (_operation, _subject, change) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
   const operations: Operations = makeOperations({
     registry, revisions, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", activation: 2 }, { trigger }) },

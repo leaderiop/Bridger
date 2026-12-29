@@ -173,8 +173,7 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: 
 
 /** What it needs of the host. Each operation has its own approval and records, by `ask`. */
 export interface Hosting {
-  /** Asked for at each call: the host makes it after this. */
-  readonly registry: () => Registry
+  readonly registry: Registry
   readonly between: Revisions["between"]
   readonly byList: Oversight["byList"]
   /** Installs it as one of the plugins of `scope`. */
@@ -191,7 +190,7 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
   /** The operation that a caller would use for it. */
   const perform = (ask: Ask, target: PluginId, action: Action, scope: string, pruning: RemoveOptions): Effect.Effect<unknown, OperationError> => {
     // By now somebody else may have installed another one under that name, which is not the list's to change.
-    const own = () => { const r = find(registry(), target); return r?.scope === scope ? r : undefined }
+    const own = () => { const r = find(registry, target); return r?.scope === scope ? r : undefined }
     switch (action.do) {
       case "install": return install(ask, target, action.def, { config: action.config, disabled: action.disabled }, scope)
       case "replace": return operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target)
@@ -223,9 +222,9 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
   })
   return (given: ReadonlyArray<DesiredPlugin>, { prune = true, pruneDrain, pruneForce, scope = "default", ...options }: ReconcileOptions & OperationOptions = {}): Effect.Effect<ReconcileReport, ReconcileError> => {
     const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), pruning: RemoveOptions = { ...only("drain", pruneDrain), ...only("force", pruneForce) }
-    const now = () => diff(registry(), desired, scope, prune), operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
+    const now = () => diff(registry, desired, scope, prune), operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
     return byList<ReconcileReport, ReconcileError>(options, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
-      if (isClosing(registry())) return yield* new HostClosed()
+      if (isClosing(registry)) return yield* new HostClosed()
       const found = yield* between(() => Effect.sync(now))
       yield* list.reasonFor(operations(found))
       return done(yield* carryOut(list, found, scope, pruning))

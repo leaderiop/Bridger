@@ -1,38 +1,30 @@
 // How a plugin starts, and what becomes of a build that nobody wants any more (BEH-BR-034, 039), without a host: what an operation wants is only noted.
 import { expect } from "@effect/vitest"
-import { Cause, Context, Deferred, Duration, Effect, Exit, Layer } from "effect"
-import { Plugin, type HostEvent, type HostSnapshot } from "../src/index.js"
+import { Cause, Context, Deferred, Effect, Exit, Layer } from "effect"
+import { Plugin } from "../src/index.js"
 import { correlated } from "../src/Attribution.js"
 import { makeBuilds, type Builds } from "../src/Builds.js"
 import type { Fail } from "../src/PluginRuntime.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
 import { awaitBuild, isUnderway, nameOf, type Registration } from "../src/Registration.js"
-import { makeRevisions, type Revisions } from "../src/Revisions.js"
-import { makeStops, type Stops } from "../src/Stops.js"
-import { makeTransitions, type Transitions } from "../src/Transitions.js"
-import { A, B, C, brief, service, settle, the } from "./support.js"
+import { A, B, C, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
-import { drive, flight, world } from "./world.js"
+import { limits, wired } from "./wired.js"
+import { drive, flight } from "./world.js"
 
 const made = (concurrency = Infinity) => Effect.gen(function* () {
-  const { plugins, registry } = world(), log: Array<string> = [], failOf = new Map<string, Fail>(), closeTimeout = Duration.seconds(30)
-  const revisions: Revisions = yield* makeRevisions({
-    hostId: "h", eventBuffer: 16, audit: undefined, complete: (w) => builds.startReady(w),
-    snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } }),
-    observe: (event: HostEvent) => Effect.sync(() => { log.push(brief(event)) })
-  })
-  const transitions: Transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: (w, r, status) => { builds.follows(w, r, status) } })
-  const stops: Stops = makeStops({
-    registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, drainTimeout: Duration.seconds(30), closeTimeout,
-    fulfil: (w, r, { kind }) => {
+  const failOf = new Map<string, Fail>()
+  const { log, plugins, registry, revisions, stops, transitions }: Effect.Success<ReturnType<typeof wired>> = yield* wired({
+    complete: (w) => builds.startReady(w), follows: (w, r, status) => { builds.follows(w, r, status) },
+    fulfil: ({ move }, log, w, r, { kind }) => {
       log.push(`${r.def.id} ${kind}`)
-      if (kind === "disables") transitions.move(w, r, { state: "disabled" }, { trigger: "operator" })
+      if (kind === "disables") move(w, r, { state: "disabled" }, { trigger: "operator" })
       else builds.land(w, r, "operator")
       return Exit.void
     }
   })
   const builds: Builds = makeBuilds({
-    registry, revisions, transitions, stops, activationScopes: yield* Effect.scope, concurrency, closeTimeout, buildTimeout: Duration.seconds(30), config: () => Effect.undefined,
+    registry, revisions, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
     staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.undefined, isRecorded: false,
     runtimeOf: ({ registration }, _cause, fail) => {
       failOf.set(registration.def.id, fail)

@@ -2,32 +2,20 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Duration, Effect, Exit, Fiber, Option, type Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { DrainTimeout, Superseded, type HostEvent, type HostSnapshot } from "../src/index.js"
+import { DrainTimeout, Superseded } from "../src/index.js"
 import { leasing } from "../src/Lease.js"
 import { pendingOf, runOf, type Drive, type Flight, type Registration, type Request } from "../src/Registration.js"
-import { makeRevisions } from "../src/Revisions.js"
-import { makeStops } from "../src/Stops.js"
-import { makeTransitions } from "../src/Transitions.js"
-import { A, B, brief, id, pass, settle, the } from "./support.js"
+import { A, B, id, pass, settle, the } from "./support.js"
 import { it } from "./watched.js"
-import { drive, flight, world } from "./world.js"
+import { wired } from "./wired.js"
+import { drive, flight } from "./world.js"
 
 const made = Effect.gen(function* () {
-  const { add, plugins, registry } = world(), log: Array<string> = []
-  const revisions = yield* makeRevisions({
-    hostId: "h", eventBuffer: 16, audit: undefined, complete: () => Effect.void,
-    snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } }),
-    observe: (event: HostEvent) => Effect.sync(() => { log.push(brief(event)) })
-  })
-  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
-  const stops = makeStops({
-    registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, drainTimeout: Duration.seconds(30), closeTimeout: Duration.seconds(30),
-    fulfil: (w, r, { kind }) => {
-      log.push(`${r.def.id} ${kind}`)
-      transitions.move(w, r, { state: "disabled" }, { trigger: "operator" })
-      return Exit.void
-    }
-  })
+  const { add, log, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
+    log.push(`${r.def.id} ${kind}`)
+    move(w, r, { state: "disabled" }, { trigger: "operator" })
+    return Exit.void
+  } })
   const asked = (r: Registration, request: Request, limit: Duration.Input, more: Partial<Drive> = {}): Flight => flight(r, request, { ...drive(), expiry: Effect.sleep(limit), ...more })
   /** Begins what the operation asks of a plugin that runs. */
   const begin = (r: Registration, of: Flight) => Effect.andThen(revisions.commit((w) => Effect.sync(() => {

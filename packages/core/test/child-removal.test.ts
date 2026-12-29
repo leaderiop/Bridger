@@ -1,31 +1,19 @@
 // How a child comes and goes (BEH-BR-121), without a host: the plugins are plain data, and nothing is built.
 import { expect } from "@effect/vitest"
-import { Deferred, Duration, Effect, Exit, Fiber, identity, Scope } from "effect"
-import type { HostEvent, HostSnapshot, PluginHandle } from "../src/index.js"
+import { Deferred, Effect, Exit, Fiber, identity, Scope } from "effect"
+import type { PluginHandle } from "../src/index.js"
 import { makeChildren } from "../src/Children.js"
 import { leasing } from "../src/Lease.js"
 import { keyOf } from "../src/Realm.js"
 import { nameOf, runOf, type Registration } from "../src/Registration.js"
 import { isInstalled } from "../src/Resolver.js"
-import { makeRevisions } from "../src/Revisions.js"
-import { makeStops } from "../src/Stops.js"
-import { makeTransitions } from "../src/Transitions.js"
-import { A, B, ann, brief, fork, pass, service, settle, the } from "./support.js"
+import { A, B, ann, fork, pass, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
+import { wired } from "./wired.js"
 import { drive, flight, origin, world } from "./world.js"
 
 const made = Effect.gen(function* () {
-  const { add, plugins, registry } = world(), log: Array<string> = []
-  const revisions = yield* makeRevisions({
-    hostId: "h", eventBuffer: 16, audit: undefined, complete: () => Effect.void,
-    snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } }),
-    observe: (event: HostEvent) => Effect.sync(() => { log.push(brief(event)) })
-  })
-  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
-  const stops = makeStops({
-    registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, drainTimeout: Duration.seconds(30), closeTimeout: Duration.seconds(30),
-    fulfil: () => Exit.void
-  })
+  const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired()
   const { mount } = makeChildren({
     registry, revisions, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.undefined,
     // It is up at once, and no build has a place to lend.
