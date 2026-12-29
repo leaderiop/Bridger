@@ -17,6 +17,7 @@ import type { ConfigSource } from "./Configuration.js"
 import { referenceProblem, type Contract, type ContractProvision } from "./Contract.js"
 import type { Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
+import { RefusalList } from "./RefusalList.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
 
 /** Of this package. A manifest can ask for a range of it. */
@@ -49,6 +50,8 @@ export interface BridgerOptions<EBase = never> {
   readonly mandatoryCatalog?: ReadonlyArray<NamedInterception<unknown>>
   /** The versions of services in `base`, such as `Contract.make(…)` or `Contract.at(…)`: a plugin that requires one with a contract is only installed if its version fits. */
   readonly baseContracts?: ReadonlyArray<Contract<unknown, unknown> | ContractProvision<unknown, unknown>>
+  /** Refuses every definition without `meta.digest`, also as a child, as a `RefusalList` cannot name one. Default false. */
+  readonly requireDigest?: boolean
   /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
@@ -91,6 +94,7 @@ export interface BridgerOptions<EBase = never> {
 type Limits = Required<Omit<BridgerOptions, "base" | "baseContracts" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
+  requireDigest: [(v) => typeof v === "boolean", "true or false"],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   drainTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
@@ -127,7 +131,7 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
-  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter)
+  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), refusalList = yield* Effect.serviceOption(RefusalList), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
   const nextId = Effect.catchCause(next, (cause) => Effect.andThen(Effect.logError("Bridger: the IdGenerator failed; the default gives this identifier", cause), defaultIdGenerator.next))
@@ -144,7 +148,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     baseContracts,
     mandatory: [...options.mandatory ?? []],
@@ -161,6 +165,8 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     audit,
     gate: Option.getOrUndefined(gate),
     access: Option.getOrUndefined(access),
+    refusalList: Option.getOrUndefined(refusalList),
+    requireDigest: options.requireDigest ?? false,
     fingerprinter: Option.getOrUndefined(fingerprinter),
     auditMessage: options.auditMessage ?? ((message) => message),
     onClose: options.onClose ?? (() => Effect.void),

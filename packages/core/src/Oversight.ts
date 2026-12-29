@@ -13,6 +13,7 @@ import { ask, type OperationGate, type OperationRequest } from "./OperationGate.
 import type * as Plugin from "./Plugin.js"
 import type { Policy } from "./Policy.js"
 import { actingOwner, refOf } from "./Principal.js"
+import { logRefusal, refusalOf, refusedDigest, type RefusalListShape, type Startable } from "./RefusalList.js"
 import type { Outcome, Registration } from "./Registration.js"
 import { isClosing, untilClosing, type Registry } from "./Resolver.js"
 import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
@@ -58,6 +59,8 @@ export interface Subject<E> {
   readonly policy?: Policy
   /** What can be refused before the request is recorded, and what that found out. */
   readonly check?: Effect.Effect<Found | void, E>
+  /** What it would have start, if anything: the refusal list is asked about that before the gate is. */
+  readonly starts?: (found: Found) => Startable | undefined
 }
 type Overseen<A, E> = Effect.Effect<A, E | HostClosed | Refusal>
 /** Has a change attributed, approved and recorded, and answers with what became of it. */
@@ -102,10 +105,11 @@ const causeOf = (role: Role): string | undefined => {
   }
 }
 
-export const makeOversight = ({ attribution, audit, controls, fingerprinter, gate, nextId, redacted, registry }: {
+export const makeOversight = ({ attribution, audit, controls, fingerprinter, gate, nextId, redacted, refusalList, registry }: {
   readonly attribution: AttributionPolicy
   readonly audit: AuditWriter | undefined
   readonly gate: OperationGate["Service"] | undefined
+  readonly refusalList: RefusalListShape | undefined
   /** Only whether there is one matters here. */
   readonly fingerprinter: unknown
   readonly controls: Pick<HostControls, "auditTimeout" | "gateTimeout">
@@ -115,7 +119,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   readonly registry: Pick<Registry, "life" | "catalog">
 }): Oversight => {
   /** Otherwise a call can run in the fiber of its caller; not so a `reconcile`, of which an interruption would leave a part undone. */
-  const isWired = audit !== undefined || gate !== undefined || fingerprinter !== undefined
+  const isWired = audit !== undefined || gate !== undefined || fingerprinter !== undefined || refusalList !== undefined
   /** An error without a message of its own says what stood in the way in its fields, which are names and numbers. */
   const errorOf = (cause: Cause.Cause<unknown>): NonNullable<AuditRecord["error"]> => {
     if (Cause.hasInterruptsOnly(cause)) return { _tag: "Interrupted", message: "caller interrupted before its intent was recorded" }
@@ -127,11 +131,11 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     return { _tag, message: text("message") || fields.flatMap(([name, value]) => ["_tag", "message", "id", "realm"].includes(name) ? [] : [`${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`]).join(", ") || _tag }
   }
   /** What stays the same about one call that is put on record or before the gate. */
-  const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, policy, target }: Subject<unknown>, mine: string, role: Role) => {
+  const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, policy, starts = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {
     const { actor: { display, id, kind }, onBehalfOf, reason } = who, correlationId = who.correlationId || mine, labels = who.annotations ?? Annotations.empty, cause = causeOf(role)
     const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId, ...only("onBehalfOf", onBehalfOf) }
     return {
-      operation, def, installed, policy, target, mine, role, labels, request, closes: operation === "shutdown", forPlugin: onBehalfOf !== undefined, acknowledges: operation === "acknowledgeAuditDegraded",
+      operation, def, installed, policy, starts, target, mine, role, labels, request, closes: operation === "shutdown", forPlugin: onBehalfOf !== undefined, acknowledges: operation === "acknowledgeAuditDegraded",
       common: { ...request, ...(audit && recorded(labels)), ...only("causationId", cause), ...only("undoes", role.as === "undo" ? cause : undefined) }
     }
   }
@@ -161,12 +165,23 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     ({ ...common, ...presented, ...only("before", installed()?.shown) })
   /** It has a record of its own, which the `reconcile` that it is part of counts. */
   const counted = ({ role }: Overseeing) => { if (role.as === "entry") role.tally.children++ }
-  /** Asks the gate, if there is one. A refusal is on record before the caller hears of it. */
-  const approval = (o: Overseeing, presented: Presented, waits: Call["waits"]) => Effect.gen(function* () {
-    const { operation, target } = o
+  /** The refusal list comes first: the gate is not to approve a start that cannot be. */
+  const listed = ({ starts }: Overseeing, found: Found) => Effect.gen(function* () {
+    const subject = refusalList && starts(found), reason = subject && refusalOf(refusalList, subject)
+    if (!subject || reason === undefined) return undefined
+    yield* logRefusal(subject, reason)
+    return { by: "refusal-list", reason: refusedDigest(reason) } as const
+  })
+  const byGate = (o: Overseeing, presented: Presented, waits: Call["waits"]) => {
+    const { operation } = o
     // A list is no change in itself: each of its changes is asked about. The application may always close its host, and a plugin may not.
-    if (!gate || operation === "reconcile" || (o.closes && !o.forPlugin)) return
-    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
+    if (!gate || operation === "reconcile" || (o.closes && !o.forPlugin)) return Effect.undefined
+    return ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
+  }
+  /** Asks whoever can refuse the call. A refusal is on record before the caller hears of it. */
+  const approval = (o: Overseeing, found: Found, presented: Presented, waits: Call["waits"]) => Effect.gen(function* () {
+    const { operation, target } = o
+    const refused = (yield* listed(o, found)) ?? (yield* byGate(o, presented, waits))
     // It closes already, which is what a shutdown asks for.
     if (!refused || (o.closes && refused === "host-closed")) return
     const error = rejection(refused === "host-closed" ? { by: "host", reason: refused } : refused)
@@ -202,7 +217,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const answered = (found: Found, over: Deferred.Deferred<void>, waits: Call["waits"]) => Effect.gen(function* () {
       // As the gate is told of it: the definition that is installed now, the configuration as it was at the check.
       const approved: Approval | undefined = gate && { def: o.def ? { from: "call" } : { from: "plugin", installed: o.installed()?.def }, against: found.against }, presented = presenting(o, found)
-      yield* approval(o, presented, waits)
+      yield* approval(o, found, presented, waits)
       const requested = audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "requested" })))
       if (requested) counted(o)
       const call: Call = { origin: { correlationId: o.mine, recordId: requested?.recordId, request: { operation, ...only("target", o.target) } }, who, approved, waits, ...found }

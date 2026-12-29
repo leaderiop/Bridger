@@ -8,7 +8,7 @@ import { HostLink } from "../src/HostLink.js"
 import type { Fail } from "../src/PluginRuntime.js"
 import { UNBOUND } from "../src/Policy.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
-import { awaitBuild, isUnderway, nameOf, type Registration } from "../src/Registration.js"
+import { awaitBuild, isUnderway, nameOf, OFF, type Registration } from "../src/Registration.js"
 import { atOnce } from "../src/Scheduler.js"
 import { A, B, C, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
@@ -21,15 +21,15 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
     complete: (w) => Effect.andThen(Effect.map(CurrentOrigin, ({ recordId }) => { causes.push(recordId) }), builds.startReady(w)), follows: (w, r, status) => { builds.follows(w, r, status) },
     fulfil: ({ move }, log, w, r, { kind }) => {
       log.push(`${r.def.id} ${kind}`)
-      if (kind === "disables") move(w, r, { state: "disabled" }, { trigger: "operator" })
+      if (kind === "disables") move(w, r, OFF, { trigger: "operator" })
       else builds.land(w, r, "operator")
       return Exit.void
     }
   })
   const builds: Builds = makeBuilds({
     registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
-    staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
-    runtimeOf: ({ registration, running }, _cause, fail) => {
+    staleFailureLimit: 5, stallWarning: "never", refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
+    runtimeOf: ({ registration, running }, _cause, { fail }) => {
       failOf.set(registration.def.id, fail)
       return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })
     }

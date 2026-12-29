@@ -145,6 +145,8 @@ export interface Activation extends Held {
   reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
+  /** What the refusal list has said when work of the plugin was to run again: it stops for that as soon as it is active. */
+  refused?: string
 }
 
 /** The latest decoded configuration of a run. */
@@ -166,6 +168,8 @@ export type Course =
   | { readonly kind: "broken"; readonly failure: PluginFailure }
   /** Nobody has used or required it for so long that it becomes `dormant` again (BEH-BR-252). `woken`: what starts it anew once it is. */
   | { readonly kind: "idle"; readonly woken?: Woken }
+  /** The refusal list did not let its own work run again. */
+  | { readonly kind: "refused"; readonly reason: string }
 /** Why a dormant plugin starts, and the change that this follows from: one without a record for a root. */
 export interface Woken { readonly trigger: LazyTrigger; readonly cause: Origin; /** Of a root: for which plugin somebody asked. */ readonly onBehalfOf?: PrincipalRef }
 
@@ -231,6 +235,10 @@ export interface Broken { readonly state: "failed"; readonly phase: "broken"; re
 /** Its cleanup failed: `leaks` is what the run `of` it may still hold, never empty. */
 export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly of: Activation; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
 
+/** It does not start until a call says so. `reason` is what the refusal list has said. */
+export type TurnedOff = { readonly state: "disabled"; readonly by: "operator" } | { readonly state: "disabled"; readonly by: "refusal-list"; readonly reason: string }
+export const OFF: TurnedOff = { state: "disabled", by: "operator" }
+
 /** `state` is what a snapshot shows, `phase` what the host has to tell apart within it. */
 export type Status =
   /** Known by its manifest alone. `woken` is there only within a change, whose end starts it (`Lazy`). */
@@ -246,7 +254,7 @@ export type Status =
   | Leaked
   /** What failed in its cleanup runs again. `over` tells only that this has ended; every other operation waits for it. */
   | { readonly state: "failed"; readonly phase: "cleaning"; readonly of: Activation; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
-  | { readonly state: "disabled" }
+  | TurnedOff
 
 /** Whether a child lives as long as the run that mounted it, or the host removes it before. */
 export type Bond =
@@ -320,6 +328,14 @@ export const codeOf = ({ def, loaded }: Pick<Registration, "def" | "loaded">): P
 export const awaitBuild = (lock: Locked, build: { awaitedBy?: Flight | undefined }, flight: Flight) => {
   lock.assertLocked()
   build.awaitedBy = flight
+}
+
+/** Who has turned the plugin off, if it is. A call that turns off, replaces or lists a plugin treats one that only the refusal list keeps off like one that is on. */
+export const turnedOffBy = (status: Status): TurnedOff["by"] | undefined => {
+  switch (status.state) {
+    case "disabled": return status.by
+    case "dormant": case "waiting": case "starting": case "active": case "stopping": case "failed": return undefined
+  }
 }
 
 /** One run of one plugin. */

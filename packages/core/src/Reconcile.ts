@@ -16,7 +16,7 @@ import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, type Realm } from "./Realm.js"
-import { configOf, isSameConfig, nameOf, pendingOf, type Own, type Registration } from "./Registration.js"
+import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
@@ -81,7 +81,7 @@ const changeFor = (r: Registration, { config, plugin }: DesiredPlugin): Action |
   return isKept ? undefined : { do: "reconfigure", config: listed }
 }
 const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action> => {
-  const change = changeFor(r, entry), changes = change ? [change] : [], isOff = r.status.state === "disabled"
+  const change = changeFor(r, entry), changes = change ? [change] : [], isOff = turnedOffBy(r.status) === "operator"
   // Off first and on last, so that nothing is built that would stop again at once.
   if (entry.disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
   return isOff || pendingOf(r)?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
@@ -140,7 +140,7 @@ const rehearsal = (registry: Registry) => {
     }
     if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
     if (leaves === "nothing") plugins.delete(name)
-    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: { state: leaves.disabled ? "disabled" : "waiting" } })
+    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: leaves.disabled ? OFF : { state: "waiting" } })
     return undefined
   }
 }

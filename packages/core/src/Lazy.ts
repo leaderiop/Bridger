@@ -11,7 +11,7 @@ import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
 import { actingOwner, refOf } from "./Principal.js"
 import { DEFAULT, sharesSlot, type Realm } from "./Realm.js"
-import { become, isIdling, nameOf, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
+import { become, isIdling, nameOf, turnedOffBy, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
 import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
@@ -51,7 +51,7 @@ const statusOf = (r: Registration): DeclaredContribution["status"] | undefined =
     case "waiting": case "starting": return "waking"
     case "stopping": return isIdling(r) ? "idling" : "inactive"
     case "failed": return r.status.failure.phase === "load" ? "load-failed" : "inactive"
-    case "disabled": return "inactive"
+    case "disabled": return r.status.by === "refusal-list" ? "refused" : "inactive"
   }
 }
 /** What the manifests of the plugins that are not active say of a registry, by realm, plugin and id (BEH-BR-250). */
@@ -77,7 +77,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
   readonly revisions: Revisions
   readonly transitions: Transitions
   readonly stops: Stops
-  readonly builds: Pick<Builds, "rouse">
+  readonly builds: Pick<Builds, "rouse" | "turnsAway">
   readonly clock: Clock.Clock
   /** Forks what ends with the host. */
   readonly timers: <A>(timer: Effect.Effect<A>) => Effect.Effect<void>
@@ -109,7 +109,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
         }
         case "starts": {
           const woken = (r.status.state === "dormant" ? r.status.woken : undefined) ?? (yield* needOf(r))
-          if (!woken) break
+          if (!woken || builds.turnsAway(w, r, woken.cause)) break
           const from: Origin = { correlationId: woken.cause.correlationId, recordId: yield* nextRecordId }
           note(w, "lazy-triggered", r, woken.cause, { trigger: woken.trigger, ...only("onBehalfOf", woken.onBehalfOf) }, from.recordId)
           w.event({ type: "plugin-triggered", ...about(r), trigger: woken.trigger })
@@ -138,7 +138,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     const starting = named.filter((r) => verdictOnTrigger(r) === "starts")
     for (const r of named) if (verdictOnTrigger(r) === "starts later") yield* keep(under, r)
     if (starting.length > 0) yield* following(woken.cause)(under.commit((w) => Effect.forEach(starting, (r) => keep(w, r), { discard: true })))
-    return starting.map(nameOf)
+    return starting.filter(({ status }) => turnedOffBy(status) === undefined).map(nameOf)
   })
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
   const wake: Lazies["wake"] = (trigger, { correlationId, realm: id = DEFAULT } = {}) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {

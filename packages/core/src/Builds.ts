@@ -11,9 +11,10 @@ import { build, HOST_DIED, keeping, type BuildFailure } from "./Lifecycle.js"
 import { makePlaces } from "./Places.js"
 import * as Plugin from "./Plugin.js"
 import { mint, principalFor } from "./Principal.js"
-import { watchHealth, type Fail } from "./PluginRuntime.js"
+import { watchHealth, type Watch } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
-import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, pendingOf, type Activation, type Active, type Building, type Built, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
+import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, OFF, pendingOf, type Activation, type Active, type Building, type Built, type Course, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
+import { refusalOf, type RefusalListShape } from "./RefusalList.js"
 import { find, isClosing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -35,6 +36,8 @@ export interface Builds {
   readonly land: (w: Writer, r: Registration, trigger: Why["trigger"]) => void
   /** The same for one that is turned on or gets another definition: without its code it becomes `dormant`. */
   readonly enter: (w: Writer, r: Registration, trigger: Why["trigger"]) => void
+  /** Turns the plugin off if the refusal list does not let it start, which would have followed from `from`. */
+  readonly turnsAway: (w: Writer, r: Registration, from: Origin) => boolean
   /** Has a dormant plugin start, or wait for what it requires. Its start then follows from the record `from`. */
   readonly rouse: (w: Writer, r: Registration, from: Origin) => Effect.Effect<void>
   /** Sets going what a plugin needs in the state it has just come to. */
@@ -44,14 +47,14 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, letGo, move, note } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, refusalList, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, letGo, move, note, turnAway } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
   readonly stops: Stops
   readonly scheduler: Scheduler
-  /** What the build of a run gets of the host. `cause` is what the build follows from, `fail` how its code reports the run broken. */
-  readonly runtimeOf: (owner: Owner, cause: Origin, fail: Fail) => Context.Context<Plugin.Runtime>
+  /** What the build of a run gets of the host. `cause` is what the build follows from, `watch` what its own work is reported to. */
+  readonly runtimeOf: (owner: Owner, cause: Origin, watch: Watch) => Context.Context<Plugin.Runtime>
   /** The scope of each run is one of these. */
   readonly activationScopes: Scope.Scope
   readonly config: ConfigSource
@@ -64,6 +67,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   readonly nextId: Effect.Effect<string>
   /** Nothing when nobody records. */
   readonly nextRecordId: Effect.Effect<string | undefined>
+  readonly refusalList: RefusalListShape | undefined
 }): Builds => {
   const { plugins } = registry
   let activations = 0
@@ -104,21 +108,35 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   const follows: Builds["follows"] = (w, r, status) => {
     if (status.state === "waiting") w.after(watchForStall(r))
     if (status.state === "active") {
-      const { running } = status, { signal } = running
-      // Its own failure came while a stop ran that was then aborted.
-      w.after(signal ? revisions.locked((under) => breakDown(under, r, running, () => signal)) : checkingHealth(r, status))
+      const { running } = status, { refused, signal } = running
+      // Either came during its build, or while a stop ran that was then aborted.
+      if (signal) return w.after(revisions.locked((under) => breakDown(under, r, running, () => signal)))
+      w.after(refused === undefined ? checkingHealth(r, status) : revisions.locked((under) => endRefused(under, r, running, refused)))
     }
   }
 
   // ---- from ready to active, discarded or failed
   const queued = (madeReadyIn?: Context.Context<never>): Status => ({ state: "starting", phase: "queued", activation: ++activations, revision: revisions.current() + 1, ...only("madeReadyIn", madeReadyIn) })
   const contextAfter = (from: Origin) => following(from)(Effect.context<never>())
-  const firstStatus: Builds["firstStatus"] = (realm, def, disabled) => disabled ? { state: "disabled" } : Plugin.isLazy(def) ? { state: "dormant" } : missing(registry, realm, def).length > 0 ? { state: "waiting" } : queued()
+  const firstStatus: Builds["firstStatus"] = (realm, def, disabled) => {
+    if (disabled) return OFF
+    if (Plugin.isLazy(def)) return { state: "dormant" }
+    if (missing(registry, realm, def).length > 0) return { state: "waiting" }
+    const reason = refusalOf(refusalList, { def, realm: realm.id })
+    return reason === undefined ? queued() : { state: "disabled", by: "refusal-list", reason }
+  }
+  const turnsAway: Builds["turnsAway"] = (w, r, from) => {
+    const reason = refusalOf(refusalList, { def: r.def, realm: r.realm.id })
+    if (reason === undefined) return false
+    turnAway(w, r, reason, from)
+    move(w, r, { state: "disabled", by: "refusal-list", reason }, { trigger: "system" })
+    return true
+  }
   const land: Builds["land"] = (w, r, trigger) => {
     // A build that failed and was discarded ends its start; what follows is another one.
     if (isUnderway(r.status)) move(w, r, { state: "waiting" }, { trigger })
     if (missing(registry, r.realm, r.def).length > 0) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
-    else if (r.status.state !== "starting") move(w, r, queued(), { trigger })
+    else if (r.status.state !== "starting" && !turnsAway(w, r, w.origin())) move(w, r, queued(), { trigger })
   }
   const enter: Builds["enter"] = (w, r, trigger) => {
     if (codeOf(r)) return land(w, r, trigger)
@@ -135,7 +153,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       const provider = draft.type === "state-changed" && draft.to === "active" ? find(registry, draft.plugin) : undefined
       return provider !== undefined && isRequiredBy(provider, r)
     })
-    for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.realm, r.def).length === 0)
+    for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.realm, r.def).length === 0 && !turnsAway(w, r, r.status.since ?? w.origin()))
       move(w, r, queued(r.status.since && (yield* contextAfter(r.status.since))), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
     const here = yield* Effect.context<never>()
     const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, status: r.status }] : [])
@@ -199,7 +217,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, signal(r, running)), { config, buildTimeout, closeTimeout, deliver: toPlugin(registry, owner), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, buildTimeout, closeTimeout, deliver: toPlugin(registry, owner), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
@@ -215,18 +233,31 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   }))
 
   // ---- a plugin that breaks while it runs (behaviour 10)
-  /** Stops a plugin that reported itself broken, dependents first, unless another stop came before. `signalled` yields its signal, as part of the change. */
-  const breakDown = ({ commit }: UnderLock, r: Registration, running: Activation, signalled: (w: Writer) => NonNullable<Activation["signal"]>): Effect.Effect<void> => Effect.gen(function* () {
+  /** Stops a plugin for what has become of its own run, dependents first, unless another stop came before. `begun` puts that on record, as part of the change: as `root`, which all else follows from. */
+  const stopItself = ({ commit }: UnderLock, r: Registration, running: Activation, begun: (w: Writer, root: Origin) => readonly [Why, Course]): Effect.Effect<void> => Effect.gen(function* () {
     const { status } = r
     if (status.state !== "active" || status.running !== running) return
-    // A root: what follows names this very record.
-    const correlationId = yield* correlation, from: Origin = { correlationId, recordId: yield* nextRecordId }
-    yield* following(from)(commit((w) => Effect.sync(() => {
-      const { message, seq } = signalled(w), failure: PluginFailure = { phase: "runtime", code: "RuntimeFailed", message }
-      note(w, "runtime-failure", r, { correlationId }, failed(failure), from.recordId)
-      beginStop(w, r, status, alone(from), true, { trigger: "runtime-failure", ...only("causeSeq", seq) }, { kind: "broken", failure })
-    })))
+    const root: Origin = { correlationId: yield* correlation, recordId: yield* nextRecordId }
+    yield* following(root)(commit((w) => Effect.sync(() => { beginStop(w, r, status, alone(root), true, ...begun(w, root)) })))
   })
+  /** One that reported itself broken. `signalled` yields its signal. */
+  const breakDown = (under: UnderLock, r: Registration, running: Activation, signalled: (w: Writer) => NonNullable<Activation["signal"]>) => stopItself(under, r, running, (w, { correlationId, recordId }) => {
+    const { message, seq } = signalled(w), failure: PluginFailure = { phase: "runtime", code: "RuntimeFailed", message }
+    note(w, "runtime-failure", r, { correlationId }, failed(failure), recordId)
+    return [{ trigger: "runtime-failure", ...only("causeSeq", seq) }, { kind: "broken", failure }]
+  })
+  /** One whose own work the refusal list does not let run again. */
+  const endRefused = (under: UnderLock, r: Registration, running: Activation, reason: string) => stopItself(under, r, running, (w, { correlationId, recordId }) => {
+    turnAway(w, r, reason, { correlationId }, recordId)
+    return [{ trigger: "system" }, { kind: "refused", reason }]
+  })
+  /** Whether work of the plugin may run again after a failure. If not the plugin stops, as `disable` would have it. */
+  const mayRunAgain = (r: Registration, running: Activation): Effect.Effect<boolean> => correlated(undefined, nextId)(revisions.locked((under) => {
+    const reason = refusalOf(refusalList, { def: r.def, realm: r.realm.id })
+    if (reason === undefined) return Effect.succeed(true)
+    running.refused = reason
+    return Effect.as(endRefused(under, r, running, reason), false)
+  }))
   /** The first signal of an activation counts (BEH-BR-091). One that comes during the build fails it; one that comes during a stop changes nothing, unless that is aborted. */
   const signal = (r: Registration, running: Activation) => (message: string, cause: Cause.Cause<unknown>) => Effect.andThen(
     identified(nameOf(r))(Effect.logError(`Bridger: plugin ${r.def.id} failed: ${message}`, cause)),
@@ -242,7 +273,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     })))
 
   return {
-    startReady, firstStatus, land, enter, rouse, follows,
+    startReady, firstStatus, land, enter, turnsAway, rouse, follows,
     lend: (owner) => places.lend(() => buildOf(owner)),
     leave: (owner) => places.leave(() => buildOf(owner))
   }

@@ -72,7 +72,7 @@ export type Operation = typeof Operation.Type
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, that nothing has needed it for long, or the end of the host. */
-export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "shutdown"])
+export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "refused-digest", "shutdown"])
 export type StopReason = typeof StopReason.Type
 /** Where the plugin goes once it has stopped, as things are now. */
 export const StopNext = Schema.Literals(["dormant", "waiting", "starting", "failed", "disabled", "gone"])
@@ -100,7 +100,8 @@ export const PluginSnapshot = Schema.Union([
     parked: Schema.Boolean
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("failed"), failure: Failure, missingServiceIds: Strings }),
-  Schema.Struct({ ...Common, state: Schema.Literal("disabled") })
+  /** `reason`: the refusal list has kept it from starting. Without, a call turned it off. */
+  Schema.Struct({ ...Common, state: Schema.Literal("disabled"), reason: Schema.optionalKey(Schema.Literal("refused-digest")) })
 ])
 export type PluginSnapshot = typeof PluginSnapshot.Type
 

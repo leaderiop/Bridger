@@ -30,6 +30,8 @@ export interface Registry {
   readonly catalog: ReadonlyMap<string, NamedInterception<unknown>>
   /** What plugins may provide in the "default" realm (`BridgerOptions.shared`). */
   readonly shared: ReadonlySet<string> | "anything"
+  /** Whether a definition without a digest is refused (`BridgerOptions.requireDigest`). */
+  readonly requireDigest: boolean
   /** In registration order, by `keyOf`. */
   readonly plugins: ReadonlyMap<string, Registration>
   /** That of the host. Only `Close` changes it. */
@@ -162,6 +164,7 @@ const mayExist = ({ base, shared }: Registry, realm: Realm, serviceId: string) =
 const checkIn = (registry: Registry, { parent, realm }: Site, def: Installable): InvalidDefinition | IncompatibleEngine | undefined => {
   const invalid = checkDefinition(def, parent && nameOf(parent.registration).id)
   if (invalid) return invalid
+  if (registry.requireDigest && def.meta?.digest === undefined) return new InvalidDefinition({ id: def.id, reason: "digest required" })
   // Its parent runs already, and mounts what it needs.
   if (parent && isLazy(def)) return new InvalidDefinition({ id: def.id, reason: "a child cannot be lazy" })
   const forAll = realm.provideNonIsolated === "refuse" ? def.provides.find(({ key }) => !realm.isolated.has(key)) : undefined
@@ -193,8 +196,10 @@ export const checkAgain = (registry: Registry, site: Site, def: Installable, dis
 
 // ---- who goes with whom
 export const find = ({ plugins }: Registry, name: PluginId) => plugins.get(keyOf(name))
+/** What `r` is, in its place among the others. */
+export type Placed = Pick<Registration, "def" | "realm">
 /** Neither gone, nor followed by another installation of its name. */
-export const isInstalled = (registry: Registry, r: Registration) => find(registry, nameOf(r)) === r
+export const isInstalled = <P extends Placed>(registry: Registry, r: P | Registration): r is Registration => find(registry, nameOf(r)) === r
 export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).filter(({ parent }) => parent?.registration === r)
 /** Every activation that captured a service of `r`, or that `r` has mounted: built, building or stopping. */
 export const dependentsOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).flatMap((d) => {

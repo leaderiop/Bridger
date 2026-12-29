@@ -11,7 +11,7 @@ import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
 import { isSameKey } from "./Contract.js"
-import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken } from "./Registration.js"
+import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
 import type { Deliver } from "./Wrapping.js"
@@ -35,8 +35,8 @@ const closeLimit = (r: Registration, host: Duration.Duration) => {
   return own === undefined ? host : limitOf(own)
 }
 
-/** What an activation leaves behind: a plugin that may run again, one that nobody needs, one that has failed, or one that may still hold something. */
-export type Remains = { readonly state: "waiting" } | { readonly state: "dormant"; readonly woken?: Woken } | Broken | Leaked
+/** What an activation leaves behind: a plugin that may run again, one that nobody needs, one that may not start, one that has failed, or one that may still hold something. */
+export type Remains = { readonly state: "waiting" } | { readonly state: "dormant"; readonly woken?: Woken } | TurnedOff | Broken | Leaked
 /** What a snapshot and an error say when a step of the host has died; the log has the cause. */
 export const HOST_DIED = "a step of the host died"
 export const leakedWith = (of: Activation, failure: PluginFailure | undefined, leaks: readonly [Leak, ...ReadonlyArray<Leak>]): Leaked => ({ state: "failed", phase: "leaked", of, leaks, failure: {
@@ -50,6 +50,7 @@ export const remainsOf = (of: Activation, course: Course, leaks: ReadonlyArray<L
     case "asked": return { state: "waiting" }
     case "broken": return { state: "failed", phase: "broken", failure: course.failure }
     case "idle": return { state: "dormant", ...only("woken", course.woken) }
+    case "refused": return { state: "disabled", by: "refusal-list", reason: course.reason }
   }
 }
 

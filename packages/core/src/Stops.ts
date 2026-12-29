@@ -11,7 +11,7 @@ import { noLeases, revoke } from "./Lease.js"
 import { reasonOf } from "./Observation.js"
 import type { AtRest } from "./Legality.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type Remains } from "./Lifecycle.js"
-import { awaitBuild, become, cleanupError, configOf, define, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
+import { awaitBuild, become, cleanupError, configOf, define, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, OFF, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
 import type { Scheduler, StepOwner } from "./Scheduler.js"
@@ -156,7 +156,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     })))
   }
   const cleaned = (w: Writer, r: Registration, remains: Remains) => {
-    const verdict = verdictOnCleanup(registry, r, remains), rests = () => move(w, r, { state: "disabled" }, { trigger: "operator" })
+    const verdict = verdictOnCleanup(registry, r, remains), rests = () => move(w, r, OFF, { trigger: "operator" })
     switch (verdict.kind) {
       case "leaks": return become(w, r, verdict.left)
       case "leaks, then goes":

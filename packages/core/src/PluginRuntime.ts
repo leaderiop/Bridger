@@ -12,6 +12,12 @@ import { isUp, nameOf, type Activation, type Background, type Registration } fro
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
+/** What the host does about the plugin's own work. */
+export interface Watch {
+  readonly fail: Fail
+  /** Asked before each run that follows a failed one. When it says no, the plugin stops. */
+  readonly mayRunAgain: Effect.Effect<boolean>
+}
 /** Tells the host that the activation can no longer do its work. The cause goes to the log, the message to whoever watches. */
 export type Fail = (message: string, cause: Cause.Cause<unknown>) => Effect.Effect<void>
 
@@ -31,7 +37,7 @@ const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.Opt
 })
 
 /** The host's services for one activation: `Plugin.Runtime`, and `Plugin.Optional` for each key of `optional`. */
-export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
+export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
   /** Runs `work` until it ends, or this scope or the activation does. */
   const beside = <E>(work: Effect.Effect<void, E>) => Effect.gen(function* () {
     const fiber = yield* Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
@@ -71,7 +77,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
           work.state = "running"
           const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, messagesOf(end)))))
           work.state = "between restarts"
-          if (Exit.isSuccess(exit) || !(yield* handle(exit.cause))) return
+          if (Exit.isSuccess(exit) || !(yield* handle(exit.cause)) || !(yield* mayRunAgain)) return
           work.restarts++
         }
       }).pipe(Effect.ensuring(Effect.sync(() => { work.state = "over" })))
@@ -110,14 +116,19 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
       })
       yield* beside(Effect.gen(function* () {
         const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(RESTARTS), () => restarts)
+        let isRepeat = false
         while (true) {
           yield* Stream.runHead(Stream.filter(changes, () => leases.available(keys)))
+          if (isRepeat && !(yield* mayRunAgain)) return
+          isRepeat = false
           const { failure, left } = yield* once
           yield* logUnclean(what, messages)
           messages = []
           if (failure === undefined) continue
-          if (yield* handle(failure)) restarts++
-          else if (policy === "ignore") yield* left
+          if (yield* handle(failure)) {
+            restarts++
+            isRepeat = true
+          } else if (policy === "ignore") yield* left
           else return
         }
       }).pipe(Effect.onInterrupt(() => unclean(what, messages))))

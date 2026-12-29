@@ -5,7 +5,7 @@ import { HostClosed, type CleanupError } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
 import type { Remains } from "./Lifecycle.js"
-import { driveOf, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration } from "./Registration.js"
+import { driveOf, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type TurnedOff } from "./Registration.js"
 import { fateOf, isClosing, leavingProvider, type Fate, type Registry } from "./Resolver.js"
 import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
@@ -87,7 +87,7 @@ export type AfterRun =
   | { readonly kind: "fails the operation"; readonly left: Leaked; readonly flight: Flight }
   | { readonly kind: "carries out"; readonly flight: Flight; readonly verdict: AtRest }
   /** The stop was not the operation's own: only now does the operation meet the state it left, and reserved nothing before (BEH-BR-074). */
-  | { readonly kind: "meets"; readonly left: Leaked | { readonly state: "waiting" }; readonly flight: Flight; readonly verdict: AtRest }
+  | { readonly kind: "meets"; readonly left: Leaked | TurnedOff | { readonly state: "waiting" }; readonly flight: Flight; readonly verdict: AtRest }
 export interface EndOfRun {
   /** What it ends under by now: that may have been taken over since the end began. */
   readonly origin: Origin
@@ -109,7 +109,8 @@ const staysAs = (r: Registration, remains: Remains): AfterRun => {
     return isOwn ? { kind: "fails the operation", left: remains, flight } : { kind: "meets", left: remains, flight, verdict: verdictAfter(flight.request, remains) }
   }
   if (!flight) return { kind: "rests", as: remains }
-  const left = { state: "waiting" } as const
+  // One that would be dormant is not needed by then only because the operation has not come yet.
+  const left = remains.state === "disabled" ? remains : { state: "waiting" } as const
   return isOwn ? { kind: "carries out", flight, verdict: verdictAfter(flight.request, status) } : { kind: "meets", left, flight, verdict: verdictAfter(flight.request, left) }
 }
 const goesAs = (r: Registration, remains: Remains, drive: Drive): AfterRun => {

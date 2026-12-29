@@ -132,6 +132,11 @@ it("BEH-BR-074: abort names the provider that stops before the child that is gon
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "returns", back: new Map([[b, parked]]) })
 })
 
+it("BEH-BR-071: a plugin that the refusal list keeps off may be turned off by a call; all else is as for one that a call turned off", () => {
+  const all = [...STOPS, ...STARTS], cells = (standing: Standing) => Object.fromEntries(all.map((asked) => [asked, outcomeOf(given(standing), asked)]))
+  expect(cells("refused")).toEqual({ ...cells("disabled"), disable: "disables" })
+})
+
 it("BEH-BR-077, 154: only a removal in flight makes a plugin one that is leaving", () => {
   for (const operation of STOPS) expect([operation, isLeaving(...asArgs(given("draining", operation)))]).toEqual([operation, operation === "remove"])
   for (const standing of Struct.keys(PUT)) expect([standing, isLeaving(...asArgs(given(standing)))]).toEqual([standing, false])

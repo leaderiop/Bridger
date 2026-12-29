@@ -6,7 +6,7 @@ import { Mutation } from "./Snapshot.js"
 export const HostControlsData = Schema.Struct({
   hostId: Schema.String,
   /** The ports that were there when the host was made. */
-  wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean, fingerprinter: Schema.Boolean, accessPolicy: Schema.Boolean }),
+  wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean, fingerprinter: Schema.Boolean, accessPolicy: Schema.Boolean, refusalList: Schema.Boolean }),
   /** What is mandatory for every service of the host, without `realm`, and for the services of a realm. An installation can add to it: `PluginSnapshot.mandatoryServiceIds`. */
   mandatory: Schema.Array(Schema.Struct({ realm: Schema.optionalKey(Schema.String), serviceIds: Schema.Array(Schema.String) })),
   attribution: Schema.Struct({ require: Schema.Boolean, requireReason: Schema.Array(Mutation) }),

@@ -22,6 +22,8 @@ export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("Au
  */
 const Refused = Schema.Union([
   Schema.Struct({ by: Schema.Literal("gate"), reason: Schema.String }),
+  /** "refused-digest: " and what the list says. */
+  Schema.Struct({ by: Schema.Literal("refusal-list"), reason: Schema.String }),
   Schema.Struct({ by: Schema.Literal("host"), reason: Schema.Literals(["gate-timeout", "gate-defect", "caller-interrupted", "definition-changed", "config-changed"]) })
 ])
 export type Refused = typeof Refused.Type

@@ -32,6 +32,7 @@ export const reasonOf = (registry: Registry, r: Registration, stopping: Omit<Sto
     case "asked": return pendingIn(r, stopping)?.request.operation ?? "dependency-loss"
     case "broken": return "runtime-failure"
     case "idle": return "idle"
+    case "refused": return "refused-digest"
   }
 }
 const nextOf = (registry: Registry, r: Registration, { course, drive, system }: Stopping): StopNext => {
@@ -45,6 +46,7 @@ const nextOf = (registry: Registry, r: Registration, { course, drive, system }: 
   switch (course.kind) {
     case "broken": return "failed"
     case "idle": return "dormant"
+    case "refused": return "disabled"
     case "asked": break
   }
   const pending = system ? undefined : pendingOf(r)?.request.operation
@@ -66,7 +68,7 @@ export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimi
     case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(registry, r, status.running.providers), health: status.running.health }
     case "stopping": return { ...common, state: "stopping", reason: reasonOf(registry, r, status), next: nextOf(registry, r, status), parked: status.phase === "parked" }
     case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, r.realm, def) }
-    case "disabled": return { ...common, state: "disabled" }
+    case "disabled": return { ...common, state: "disabled", ...(status.by === "refusal-list" && { reason: "refused-digest" }) }
   }
 }
 /** What the code says of its contracts, once it is there: a manifest knows no more than their versions and methods. */

@@ -11,7 +11,7 @@ const Version = { version: Text, digest: Text }
 const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Natural })
 
 /** What the host does as a consequence, not because a call asked for that very thing. */
-export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle"])
+export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle", "start-refused"])
 export type SystemTransition = typeof SystemTransition.Type
 
 /** Which fields of the configuration a change concerns, as "db.pool.max", and what a `ConfigFingerprinter` gave for some of them. Never a value. */
@@ -63,7 +63,7 @@ export const AuditRecord = Schema.Struct({
     _tag: Schema.String,
     message: Schema.String,
     /** Of "OperationRejected", always: whose words `message` are. A gate can write what the host would. */
-    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host"]))
+    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host", "refusal-list"]))
   })),
   /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
   droppedSinceAck: Schema.optionalKey(Schema.Natural),

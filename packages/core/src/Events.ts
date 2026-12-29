@@ -40,7 +40,8 @@ export const HostEvent = Schema.Union([
   }),
   /** `staleFailureLimit` builds in a row failed and were discarded: the plugin itself is likely broken. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-flapping"), discardedFailures: Schema.Natural }),
-  Schema.Struct({ ...Change, to: Schema.Literals(["dormant", "waiting", "starting", "active", "disabled"]) }),
+  Schema.Struct({ ...Change, to: Schema.Literals(["dormant", "waiting", "starting", "active"]) }),
+  Schema.Struct({ ...Change, to: Schema.Literal("disabled"), reason: Schema.optionalKey(Schema.Literal("refused-digest")) }),
   Schema.Struct({ ...Change, to: Schema.Literal("stopping"), reason: StopReason }),
   Schema.Struct({ ...Change, to: Schema.Literal("failed"), failure: Failure }),
   /** The plugin broke: its background work or health check failed, or it said so. Once per activation; one that already stops goes where it was going. */

@@ -16,8 +16,9 @@ import { reasonOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { policyWithin } from "./Policy.js"
 import { conflict, isBusy, isOver, leakOf, nameOf, type Owner, type Registration } from "./Registration.js"
+import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
 import { checkInstall, fateOf, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
-import type { Revisions, UnderLock } from "./Revisions.js"
+import type { Revisions, UnderLock, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { PluginId } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
@@ -28,8 +29,9 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
-export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register } }: {
+export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecordId, refusalList, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register, turnAway } }: {
   readonly access: AccessPolicyShape | undefined
+  readonly refusalList: RefusalListShape | undefined
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -51,9 +53,12 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
     const definition = { ...only("version", child.meta?.version), ...only("digest", child.meta?.digest) }
     return Effect.map(decidedChild(access, owner, { childId: child.id, childRealm, definition }), (decision) => decision === "allow" ? undefined : decision.deny)
   }
-  const refused = ({ report }: UnderLock, parentId: PluginId, childId: PluginId, reason: string) => Effect.gen(function* () {
+  const refused = ({ report }: UnderLock, parentId: PluginId, childId: PluginId, reason: string, told: (w: Writer) => void = () => {}) => Effect.gen(function* () {
     yield* Effect.logWarning(`Bridger: plugin ${parentId.id} may not mount ${childId.id}`).pipe(identified(parentId))
-    yield* report((w) => { w.event({ type: "child-refused", plugin: parentId, childId }) })
+    yield* report((w) => {
+      told(w)
+      w.event({ type: "child-refused", plugin: parentId, childId })
+    })
     return yield* new ChildNotAllowed({ parentId, childId, reason })
   })
   const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
@@ -69,7 +74,7 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
       if (isOver(owner)) {
         // One that is gone keeps the status of its last stop.
         const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
-        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" ? "activation-over" : why))
+        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" || why === "refused-digest" ? "activation-over" : why))
       }
       const realm = registry.realms.get(into)
       if (!realm) return Effect.fail(new UnknownRealm({ id: into }))
@@ -79,6 +84,8 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
       if (error) return Effect.fail(error)
       return Effect.flatMap(forbids(owner, def.id, named, realm.id), (forbidden) => {
         if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
+        const digestRefused = refusalOf(refusalList, { def: named, realm: realm.id })
+        if (digestRefused !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, refusedDigest(digestRefused), (w) => { turnAway(w, { def: named, realm }, digestRefused, cause) })
         const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
         return under.commit((w) => Effect.sync(() => {
           note(w, "system-start", r, cause, {}, mounted.recordId)
