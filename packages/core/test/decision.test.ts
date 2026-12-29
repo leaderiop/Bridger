@@ -39,7 +39,7 @@ it.effect("a decision of several plugins, with who refused and why, needs no mor
   expect(yield* ask(35)).toEqual({ allowed: false, refusals: [{ plugin: "limit", code: "too-high" }, { plugin: "margin", code: "below-cost" }] })
   const asking = yield* Effect.forkChild(ask(50))
   yield* pass("2 seconds")
-  expect(yield* Fiber.join(asking)).toEqual({ allowed: false, refusals: [{ plugin: "limit", code: "too-high" }, { plugin: "margin", code: "below-cost" }, { plugin: "slow", code: "timeout" }, { plugin: "broken", code: "failed" }] })
+  expect(yield* Fiber.join(asking)).toEqual({ allowed: false, refusals: [{ plugin: "broken", code: "failed" }, { plugin: "limit", code: "too-high" }, { plugin: "margin", code: "below-cost" }, { plugin: "slow", code: "timeout" }] })
   // One that is removed while it decides gives no decision at all, which allows nothing.
   const cut = yield* Effect.forkChild(Effect.exit(ask(50)))
   yield* settle

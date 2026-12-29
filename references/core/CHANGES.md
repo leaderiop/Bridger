@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.77 (2026-12-29): CCR-BR-082 registered (CCR-BR-082)
+- 0.76 (2026-12-29): CCR-BR-081 registered (CCR-BR-081)
 - 0.75 (2026-12-29): CCR-BR-080 registered (CCR-BR-080)
 - 0.74 (2026-12-29): CCR-BR-079 registered (CCR-BR-079)
 - 0.73 (2026-12-29): CCR-BR-078 registered (CCR-BR-078)
@@ -195,6 +197,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.69 (2026-12-29): CCR-BR-079 row (CCR-BR-079)
+- 0.68 (2026-12-29): CCR-BR-078 row (CCR-BR-078)
 - 0.67 (2026-12-29): CCR-BR-077 row (CCR-BR-077)
 - 0.66 (2026-12-29): CCR-BR-076 row (CCR-BR-076)
 - 0.65 (2026-12-29): CCR-BR-075 row (CCR-BR-075)
@@ -658,6 +662,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)
 - 0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)
 - 0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)
 - 0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)

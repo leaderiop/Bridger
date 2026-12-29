@@ -136,6 +136,37 @@ it.effect("BEH-BR-140: by priority, then by registration, prepended ones first; 
   expect(yield* events.parallel(Asked, 1)).toEqual([])
 }))
 
+it.effect("BEH-BR-140: among equals the application goes first, then plugins by id, whenever each came or restarted", () => Effect.gen(function* () {
+  const add = (events: EventBus, name: string, options?: OrderOptions) => events.on(Asked, () => Effect.succeed(name), options)
+  const plugin = (name: string): Plugin.Any => listening(name, (events) => Effect.gen(function* () {
+    yield* add(events, `${name}1`)
+    yield* add(events, `${name}2`)
+    yield* add(events, `${name}3`, { prepend: true })
+    yield* add(events, `${name}4`, { prepend: true })
+  }))
+  const parent = Plugin.define({ id: "b", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const { install } = yield* Plugin.Runtime
+    yield* install(plugin("y"))
+    yield* install(plugin("x"))
+  })) })
+  const { events, host } = yield* bus({}, [plugin("c"), parent, plugin("a")])
+  yield* (yield* host.defineRealm("acme", { isolate: [] })).install(listening("a", (events) => add(events, "a of acme")))
+  yield* add(events, "app")
+  yield* host.awaitIdle()
+  const order = ["a4", "a3", "x4", "x3", "y4", "y3", "c4", "c3", "app", "a of acme", "a1", "a2", "x1", "x2", "y1", "y2", "c1", "c2"]
+  expect(yield* events.parallel(Asked, 1)).toEqual(order)
+  for (const name of ["a", "b", "c"]) {
+    yield* host.restart(name)
+    yield* host.awaitIdle()
+    expect(yield* events.parallel(Asked, 1), `after a restart of ${name}`).toEqual(order)
+  }
+  yield* host.replace(plugin("a"), NextConfig.source)
+  yield* host.remove("c")
+  yield* host.install(plugin("c"))
+  yield* host.awaitIdle()
+  expect(yield* events.parallel(Asked, 1)).toEqual(order)
+}))
+
 it.effect("BEH-BR-140, 141: a plugin hears events from its build on; its stop waits for what it is hearing, like for a lease", () => Effect.gen(function* () {
   const log: Array<string> = [], built = yield* Deferred.make<void>(), gate = yield* Deferred.make<void>()
   const { events, host } = yield* bus({}, [service("a", A, [], log)])
@@ -346,12 +377,12 @@ it.effect("BEH-BR-141: emit starts every listener, waits for none and hears of n
     expect(heard).toEqual(["slow"])
     const [p] = (yield* host.inspect("p")).listeners
     const failures = seen.filter((e) => e.type === "listener-failed")
-    expect(failures).toMatchObject([{ event: "test/told", listenerId: the(p).id, plugin: id("p"), activation: 1, message: "bad" }, { message: "it was interrupted" }, { message: "thrown" }])
-    expect(failures[1]).not.toHaveProperty("plugin")
+    expect(failures).toMatchObject([{ message: "it was interrupted" }, { message: "thrown" }, { event: "test/told", listenerId: the(p).id, plugin: id("p"), activation: 1, message: "bad" }])
+    expect(failures[0]).not.toHaveProperty("plugin")
     expect(yield* Schema.decodeUnknownEffect(Schema.Array(HostEvent))(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   }).pipe(Effect.provide(Logger.layer([Logger.make(({ fiber, logLevel }) => { if (logLevel === "Warn") of.push(fiber.getRef(References.CurrentLogAnnotations).plugin) })], { mergeWithExisting: true })), Effect.provide(layer))
-  expect(of).toEqual(["p", undefined, undefined])
-  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => line.split(",")[0])).toEqual(["bad", "it was interrupted", "thrown"].map((m) => `Warn Bridger: a listener of test/told failed: ${m}`))
+  expect(of).toEqual([undefined, undefined, "p"])
+  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => line.split(",")[0])).toEqual(["it was interrupted", "thrown", "bad"].map((m) => `Warn Bridger: a listener of test/told failed: ${m}`))
 }))
 
 it.effect("BEH-BR-141: calls beyond the bound are dropped, and told once when that begins and once when it ends", () => Effect.gen(function* () {
@@ -648,15 +679,15 @@ it.effect("BEH-BR-140: an event that says which realm it concerns is heard there
   yield* Effect.scoped(Effect.gen(function* () {
     yield* events.on(Every, () => Effect.succeed("application"))
     for (const [tenant, others] of [["acme", ["acme"]], ["globex", ["globex"]], ["default", []]] as const) {
-      expect(yield* events.parallel(Every, { tenant })).toEqual([...others, "default", "application"])
+      expect(yield* events.parallel(Every, { tenant })).toEqual(["application", ...[...others, "default"].sort()])
       expect(yield* events.ask(First, { tenant })).toEqual(Option.fromUndefinedOr(others[0]))
-      expect(yield* Effect.succeed("end").pipe(events.waterfall(Around, { tenant }))).toBe(others.reduceRight((x, realm) => `${realm}(${x})`, "default(end)"))
+      expect(yield* Effect.succeed("end").pipe(events.waterfall(Around, { tenant }))).toBe([...others, "default"].sort().reduceRight((x, realm) => `${realm}(${x})`, "end"))
       yield* events.emit(Emitted, { tenant })
       yield* settle
       expect(heard.splice(0).sort()).toEqual([...others, "default"].flatMap((realm) => [`${realm} emit ${tenant}`, `${realm} observe ${tenant}`]).sort())
     }
-    // One that does not say it is for every realm, as before.
-    expect(yield* events.parallel(Shared, { tenant: "acme" })).toEqual(["acme", "globex", "default"])
+    // One that does not say it is for every realm.
+    expect(yield* events.parallel(Shared, { tenant: "acme" })).toEqual(["acme", "default", "globex"])
   }))
 }))
 
