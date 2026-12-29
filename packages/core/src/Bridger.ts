@@ -16,6 +16,7 @@ import type { Interceptions, MandatoryInterceptions, NamedInterception } from ".
 import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { keysProblem } from "./internal/definition.js"
 import { isCount } from "./internal/isCount.js"
+import { checkNames, type Names } from "./internal/options.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./ConfigSource.js"
 import type { IdentifiersOf, Keys } from "./Plugin.js"
@@ -50,8 +51,18 @@ export interface Base<out E = never> extends Given<Keys, never, E>, Made {}
 /** The only way to one: here the compiler checks that `build` yields all that `provides` declares. */
 export const base = <const Provides extends Keys, E = never>(given: Given<Provides, IdentifiersOf<Provides>, E>): Base<E> => ({ provides: given.provides, build: given.build, ...made })
 
+const PORTS = [AccessPolicy, AuditSink, CallLog, CapabilityPolicy, ConfigFingerprinter, IdGenerator, OperationGate, RefusalList] as const
+/** What a host uses when it is there, and runs without when it is not. */
+export type Port = (typeof PORTS)[number]
+
 /** The other options of BEH-BR-011 arrive with the behaviours they bound. */
-export interface BridgerOptions<EBase = never> {
+export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Port> = readonly []> {
+  /**
+   * The ports that this application relies on: `[OperationGate, AuditSink]`. They become requirements of `make` and `layer`, so the
+   * compiler refuses a host that they do not reach. Without this, a host that finds no gate allows every change, and one that finds no sink records none:
+   * `Layer.mergeAll(Bridger.layer(), gate)` compiles, and the host never sees the gate.
+   */
+  readonly requires?: Requires
   /** The application's own services, available to every plugin, as `Bridger.base(…)` declares them. */
   readonly base?: Base<EBase>
   /**
@@ -115,7 +126,16 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-type Limits = Required<Omit<BridgerOptions, "base" | "interceptors" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+const OPTIONS: Names<BridgerOptions> = {
+  requires: true, base: true, shared: true, interceptors: true, mandatory: true, mandatoryCatalog: true,
+  requireDigest: true, config: true, concurrency: true, buildTimeout: true, closeTimeout: true, drainTimeout: true,
+  shutdownTimeout: true, onClose: true, attribution: true, auditTimeout: true, gateTimeout: true, fingerprintTimeout: true,
+  resolutionTimeout: true, callLogTimeout: true, auditMessage: true, staleFailureLimit: true, eventBuffer: true, listenerConcurrency: true,
+  emitDepthCap: true, stallWarning: true
+}
+const ATTRIBUTION: Names<AttributionPolicy> = { require: true, requireReason: true }
+
+type Limits = Required<Omit<BridgerOptions, "requires" | "base" | "interceptors" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   requireDigest: [(v) => typeof v === "boolean", "true or false"],
@@ -136,7 +156,9 @@ const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits
 }
 
 /** A misconfigured host is a programming error: it dies, and is never clamped to something nobody asked for. */
-const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => {
+const checkOptions = (options: BridgerOptions<unknown, ReadonlyArray<Port>>) => Effect.suspend(() => {
+  checkNames("BridgerOptions", OPTIONS, options)
+  checkNames("BridgerOptions.attribution", ATTRIBUTION, options.attribution)
   const isWrong = <K extends keyof Limits>(name: K, { [name]: value }: Partial<Limits>) => value !== undefined && !DOMAINS[name][0](value)
   for (const name of Struct.keys(DOMAINS)) if (isWrong(name, options)) return Effect.die(new Error(`BridgerOptions.${name} must be ${DOMAINS[name][1]}`))
   const broken = options.base && keysProblem("provides", options.base.provides)
@@ -152,6 +174,12 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
   return Effect.void
 })
 
+/** The types say this already, to whoever does not go around them. */
+const checkPorts = (requires: ReadonlyArray<Port>) => Effect.forEach(requires, (port) => Effect.gen(function* () {
+  if (!PORTS.some((known) => known === port)) return yield* Effect.die(new Error(`BridgerOptions.requires names ${port.key}, which is no port of the host`))
+  if (Option.isNone(yield* Effect.serviceOption(Context.Service<unknown>(port.key)))) return yield* Effect.die(new Error(`BridgerOptions.requires names ${port.key}, which nobody provides to the host`))
+}), { discard: true })
+
 const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices, E, Scope.Scope> => Effect.gen(function* () {
   const services = yield* Layer.build(build), keys = new Map(provides.map((key) => [key.key, key]))
   const absent = [...keys.keys()].filter((id) => !services.mapUnsafe.has(id)), unlisted = [...services.mapUnsafe.keys()].filter((id) => id !== Layer.CurrentMemoMap.key && !keys.has(id))
@@ -161,8 +189,9 @@ const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices,
 })
 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
-export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
+export const make = <EBase = never, const Requires extends ReadonlyArray<Port> = readonly []>(options: BridgerOptions<EBase, Requires> = {}): Effect.Effect<Host, EBase, Scope.Scope | IdentifiersOf<Requires>> => Effect.gen(function* () {
   yield* checkOptions(options)
+  yield* checkPorts(options.requires ?? [])
   const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), refusalList = yield* Effect.serviceOption(RefusalList), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter), capabilities = yield* Effect.serviceOption(CapabilityPolicy), callLog = yield* Effect.serviceOption(CallLog)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
@@ -219,4 +248,4 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
 })
 
 /** The primary constructor: `make`, owned by the layer's scope. */
-export const layer = <EBase = never>(options?: BridgerOptions<EBase>): Layer.Layer<Host, EBase> => Layer.effect(Host, make(options))
+export const layer = <EBase = never, const Requires extends ReadonlyArray<Port> = readonly []>(options?: BridgerOptions<EBase, Requires>): Layer.Layer<Host, EBase, Exclude<IdentifiersOf<Requires>, Scope.Scope>> => Layer.effect(Host, make(options))

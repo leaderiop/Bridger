@@ -9,6 +9,8 @@ import { HostLink } from "./HostLink.js"
 import type { EventMode } from "./internal/eventMode.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isCount } from "./internal/isCount.js"
+import { checkNames, type Names } from "./internal/options.js"
+import { RuleMissing } from "./Errors.js"
 import { giveUp, HeldPlugins, holdingAs, leasing, noLeases, reserve, revoke, ScopedPlugins, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
@@ -32,6 +34,8 @@ export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventM
   readonly concurrency?: number
   readonly failure?: "settle" | "fail-fast"
   readonly realm?: (...args: Args) => string
+  /** Of a `check` event with `requiredFrom`: those plugins, and the error for the ones that are missing. */
+  readonly required?: { readonly from: RuleOptions["requiredFrom"]; readonly missing: (plugins: RuleMissing["plugins"]) => E }
   readonly "~types"?: { readonly args: Types.Invariant<Args>; readonly result: Types.Invariant<Result>; readonly error: Types.Invariant<E> }
 }
 /** Of an event with a payload. */
@@ -53,8 +57,26 @@ export interface ParallelOptions {
   readonly failure?: "settle" | "fail-fast"
 }
 
+/** Of a rule that must not be passed over. */
+export interface RuleOptions {
+  /**
+   * The ids of the plugins whose rule has to take part. While one of them has no listener that hears the dispatch, because it is not
+   * installed, waits, has failed or is `dormant`, `check` fails with `RuleMissing` and asks nobody. Without this a rule that is not there lets everything pass.
+   */
+  readonly requiredFrom: readonly [plugin: string, ...others: ReadonlyArray<string>]
+}
+
 type OfRealm<Args extends EventArgs> = Pick<EventKey<Args, unknown, unknown>, "realm">
-const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, options?: ParallelOptions & OfRealm<Args>): EventKey<Args, Result, E, Mode> => Object.freeze({ ...options, id, mode })
+const OF_REALM: Names<OfRealm<[]>> = { realm: true }
+const RULE: Names<OfRealm<[]> & RuleOptions> = { ...OF_REALM, requiredFrom: true }
+/** `required` is what `check` makes of its `requiredFrom`. */
+const KEY: Readonly<Record<EventMode, Readonly<Record<string, true>>>> = {
+  emit: OF_REALM, ask: OF_REALM, waterfall: OF_REALM, check: { ...OF_REALM, required: true }, parallel: { ...OF_REALM, concurrency: true, failure: true }
+}
+const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, options?: ParallelOptions & OfRealm<Args> & Pick<EventKey<Args, Result, E>, "required">): EventKey<Args, Result, E, Mode> => {
+  checkNames(`event ${id}`, KEY[mode], options)
+  return Object.freeze({ ...options, id, mode })
+}
 
 // Overloads, not a conditional type: that would not resolve in code that is generic in its payload.
 function emit<_Payload extends void = void>(id: string): EventKey<[], unknown, unknown, "emit">
@@ -68,9 +90,17 @@ function parallel<Args extends EventArgs, Result, E>(id: string, options?: Paral
   return declare(id, "parallel", options)
 }
 
+function check<_Payload extends void = void, E = never>(id: string, options: RuleOptions): EventKey<[], unknown, E | RuleMissing, "check">
 function check<_Payload extends void = void, E = never>(id: string): EventKey<[], unknown, E, "check">
+function check<Payload, E = never>(id: string, options: RuleOptions & EventOptions<Payload>): EventKey<[payload: Payload], unknown, E | RuleMissing, "check">
 function check<Payload, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], unknown, E, "check">
-function check<Args extends EventArgs, E>(id: string, options?: OfRealm<Args>): EventKey<Args, unknown, E, "check"> { return declare(id, "check", options) }
+function check<Args extends EventArgs, E>(id: string, given: OfRealm<Args> & Partial<RuleOptions> = {}): EventKey<Args, unknown, E | RuleMissing, "check"> {
+  checkNames(`event ${id}`, RULE, given)
+  const { requiredFrom: from, ...options } = given
+  if (from === undefined) return declare(id, "check", options)
+  if (from.length === 0) throw new Error(`event ${id}: requiredFrom must name a plugin`)
+  return declare<Args, unknown, E | RuleMissing, "check">(id, "check", { ...options, required: { from, missing: (plugins) => new RuleMissing({ event: id, plugins }) } })
+}
 
 function ask<_Payload extends void, Answer, E = never>(id: string): EventKey<[], Option.Option<Answer>, E, "ask">
 function ask<Payload, Answer, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Option.Option<Answer>, E, "ask">
@@ -83,7 +113,7 @@ function waterfall<Args extends EventArgs, Result, E>(id: string, options?: OfRe
 /**
  * Declares an event, by the one way in which it is dispatched: `Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")`,
  * and for the others `Event.parallel<Payload, Result, E>(id)`, with the result and the error of each listener. `void` is no payload.
- * `Event.check<Payload, E>(id)` is a rule: each listener lets it pass, or fails. `Event.ask<Payload, Answer, E>(id)` is a question: each
+ * `Event.check<Payload, E>(id)` is a rule: each listener lets it pass, or fails; name those that it cannot do without in `requiredFrom`. `Event.ask<Payload, Answer, E>(id)` is a question: each
  * listener answers with `Option.some`, or passes it on with `Option.none()`.
  * An `emit` event states neither: its listeners may fail with anything, as whoever emits hears nothing of it.
  */
@@ -104,6 +134,7 @@ export interface ListenerOptions extends OrderOptions {
   readonly serialised?: boolean
 }
 
+const LISTENER: Names<ListenerOptions> = { priority: true, prepend: true, maxInFlight: true, serialised: true }
 /** Refuses the options of `emit` also where they come in a variable. */
 interface AwaitedOptions extends OrderOptions { readonly maxInFlight?: never; readonly serialised?: never }
 interface OnOptions { readonly emit: ListenerOptions; readonly parallel: AwaitedOptions; readonly check: AwaitedOptions; readonly ask: AwaitedOptions }
@@ -134,7 +165,7 @@ export interface EventBus {
   readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
   /** Every result, in the order of the listeners. */
   readonly parallel: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "parallel">, ...args: NoInfer<Args>) => Effect.Effect<ReadonlyArray<Result>, E>
-  /** One after the other, up to the first that fails. What a listener returns counts for nothing. */
+  /** One after the other, up to the first that fails. What a listener returns counts for nothing. With nobody to ask it succeeds, unless the event has `requiredFrom`. */
   readonly check: <Args extends EventArgs, E>(event: EventKey<Args, unknown, E, "check">, ...args: NoInfer<Args>) => Effect.Effect<void, E>
   /** One after the other, up to the first that answers with `Option.some`, or fails. `Option.none()` when nobody answers. */
   readonly ask: <Args extends EventArgs, Answer, E>(event: EventKey<Args, Option.Option<Answer>, E, "ask">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Answer>, E>
@@ -149,7 +180,7 @@ interface Chain { readonly events: ReadonlyArray<string>; readonly listeners: Re
 const CurrentDispatchChain = Context.Reference<Chain>("@bridger/core/CurrentDispatchChain", { defaultValue: () => ({ events: [], listeners: [] }) })
 
 /** What the bus reads of a key that it does not have to call. */
-interface Declared { readonly id: string; readonly mode: EventMode; readonly realm?: unknown }
+interface Declared { readonly id: string; readonly mode: EventMode; readonly realm?: unknown; readonly required?: unknown }
 interface Registered extends Held, ListenerOptions {
   readonly id: string
   readonly key: Declared
@@ -203,7 +234,7 @@ const heardUnderOtherKey = ({ key: { id }, owner }: Listener) =>
 const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, policy, scope, tell }: {
+export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, policy, scope, tell, unheard }: {
   readonly policy: AccessPolicyShape | undefined
   readonly link: HostLink
   /** Told of every dispatch, for the plugins that it wakes. */
@@ -214,6 +245,8 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   readonly isRealm: (id: string) => boolean
   readonly scope: Scope.Scope
   readonly tell: Tell
+  /** The plugins named `id` that would hear what concerns `realm`, of which none listens, and why; or that there is none. */
+  readonly unheard: (id: string, realm: string | undefined) => RuleMissing["plugins"]
 }): {
   readonly bus: EventBus
   /**
@@ -222,14 +255,15 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
    */
   readonly deliver: (running: Activation, event: HeldEvent) => Effect.Effect<void> | undefined
 } => {
-  const listeners = new Map<string, ReadonlyArray<Listener>>(), declared = new Map<string, { readonly mode: EventMode; readonly ofRealm: boolean }>()
+  const listeners = new Map<string, ReadonlyArray<Listener>>(), declared = new Map<string, { readonly mode: EventMode; readonly ofRealm: boolean; readonly hasRequired: boolean }>()
   let registered = 0
 
   /** The types say all this already, to whoever does not go around them. */
   const claim = (key: Declared, used: string, accepts: ReadonlyArray<EventMode>) => {
-    const { id, mode, realm } = key, ofRealm = realm !== undefined, known = declared.get(id) ?? { mode, ofRealm }, first = known.mode
+    const { id, mode, realm, required } = key, ofRealm = realm !== undefined, hasRequired = required !== undefined, known = declared.get(id) ?? { mode, ofRealm, hasRequired }, first = known.mode
     if (!accepts.includes(mode) || first !== mode) throw new Error(`event ${id} is of mode "${first}", not for ${used}${first === mode ? "" : ` with a key of mode "${mode}"`}`)
     if (known.ofRealm !== ofRealm) throw new Error(`event ${id} has two keys, and only one says which realm it concerns`)
+    if (known.hasRequired !== hasRequired) throw new Error(`event ${id} has two keys, and only one says whose rules it requires`)
     // Only those that listen now: a plugin that is loaded anew brings a key object of its own.
     const other = of(id).find((listener) => listener.key !== key)
     if (other) throw heardUnderOtherKey(other)
@@ -249,7 +283,9 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     return Effect.andThen(listener.owner ? identified(nameOf(listener.owner.registration))(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
 
-  const register = (key: Declared, used: Listener["by"], make: (registered: Registered) => Listener, { maxInFlight, prepend = false, priority = 0, serialised }: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  const register = (key: Declared, used: Listener["by"], make: (registered: Registered) => Listener, options: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
+    const { maxInFlight, prepend = false, priority = 0, serialised } = options
+    checkNames(`a listener of ${key.id}`, LISTENER, options)
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "check", "ask"] : ["waterfall"])
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
@@ -292,7 +328,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
     const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
     yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
-    return { dispatch, listeners }
+    return { dispatch, listeners, realm }
   })
   /** What one call of a listener holds: itself, and the run of its plugin. */
   const heldBy = (listener: Listener): Lease["on"] => {
@@ -363,8 +399,12 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
       return yield* Effect.failCause(first.cause)
     }),
     check: (event, ...args) => Effect.gen(function* () {
-      const { dispatch, listeners } = yield* begin(event, "check", args)
-      for (const listener of listeners.filter(isOn(event))) yield* invoke(dispatch, listener, () => listener.run(args))
+      const { dispatch, listeners: heard, realm } = yield* begin(event, "check", args), listeners = heard.filter(isOn(event))
+      if (event.required) {
+        const { from, missing } = event.required, plugins = from.flatMap((id) => listeners.some(({ owner }) => owner?.registration.def.id === id) ? [] : unheard(id, realm))
+        if (plugins.length > 0) return yield* Effect.fail(missing(plugins))
+      }
+      for (const listener of listeners) yield* invoke(dispatch, listener, () => listener.run(args))
     }),
     ask: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners } = yield* begin(event, "ask", args)

@@ -39,7 +39,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error; error (cause)* · origin: core · raised by: `install`, `replace`, `enable`; as the cause of a lazy plugin's failure in phase "load"
 
-- **Cause.** The definition is malformed (`id`, `reason`): bad id, duplicate key, key both required and provided, an invalid contract, or a manifest that does not agree with it (`reason` begins "manifest:"). Or it is in the wrong realm: it provides a service that its realm does not isolate ("non-isolated-provide-in-realm:"), or means a service of the default realm that `BridgerOptions.shared` does not list ("not-shared:"). For a lazy plugin, the loaded definition broke a rule that a manifest cannot carry — `volatile`, `health` or `handoff` — so the plugin is `failed` with phase "load" and the loaded definition is discarded (core BEH-BR-246, BEH-BR-346).
+- **Cause.** The definition is malformed (`id`, `reason`): bad id, duplicate key, key both required and provided, an invalid contract, or a manifest that does not agree with it (`reason` begins "manifest:"). Or it is in the wrong realm: it provides a service that its realm does not isolate ("non-isolated-provide-in-realm:"), or means a service of the default realm that `BridgerOptions.shared` does not list ("not-shared:"). In a list for `reconcile`, an entry has a field that nobody reads, such as `disable` for `disabled` (CCR-BR-131). For a lazy plugin, the loaded definition broke a rule that a manifest cannot carry — `volatile`, `health` or `handoff` — so the plugin is `failed` with phase "load" and the loaded definition is discarded (core BEH-BR-246, BEH-BR-346).
 - **Example.** A hand-written definition with `id: ""`; a lazily loaded definition whose `handoff` has an empty `version`.
 - **Fix.** Use `Plugin.define`, which reports most of these at compile time. For a load failure, fix the loaded definition, then `replace` or `retry`. For the wrong realm, install it through the handle of the right one, or add the service to that realm's `isolate`, or to `shared` if every tenant is to have it.
 
@@ -66,6 +66,22 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Cause.** The named plugins were not settled within the timeout; `ids` lists them.
 - **Example.** `host.awaitSettled(["example/db"], { timeout: "1 second" })` while the build of that plugin still runs.
 - **Fix.** Inspect the plugins in `ids` (`inspect`), provide what they wait for, or raise the timeout.
+
+### RuleMissing
+
+*error* · origin: core · raised by: `check` of an event with `requiredFrom` (BEH-BR-142)
+
+- **Cause.** A plugin whose rule the event requires has no listener that hears this dispatch. Nobody was asked. `plugins` says of each why.
+- **Example.** `events.check(Posting, invoice)`: "event billing/posting lacks a rule that it requires: plugin limits waits for app/Rates, which nobody provides".
+- **Fix.** Do what the message asks for. A plugin that "is starting" is on its way: try again.
+
+### NotActive
+
+*error* · origin: core · raised by: `requireActive` (BEH-BR-040); in `failed` of `ApplyRolledBack` and `PartialApply`
+
+- **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
+- **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
+- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first.
 
 ### ReplaceError
 
@@ -159,9 +175,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
 
-- **Cause.** No active provider for the key. `provider` names the plugin that would provide it and its `state`, when one is installed.
-- **Example.** `host.use(Greeter, …)` while `example/greeter` is `waiting`.
-- **Fix.** Check `bridger inspect <plugin>`; in tests add a provision.
+- **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end.
+- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
+- **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last.
 
 ### LeaseRevoked
 
@@ -215,9 +231,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `PluginHandle.awaitActive`
 
-- **Cause.** The plugin did not become active in time.
-- **Example.** `awaitActive({ timeout: "5 seconds" })` for a plugin that stays `waiting`.
-- **Fix.** Run `bridger inspect <plugin>` to see why it waits.
+- **Cause.** The plugin did not become active in time. `inactive` says why: the plugin itself, or the members of a group that are not active.
+- **Example.** `awaitActive({ timeout: "5 seconds" })`: "plugin tasks was not active after 5000 ms: plugin tasks waits for app/Store, whose provider plugin store failed: no disk".
+- **Fix.** Repair what the message names last; raise the timeout only when it says `is starting`.
 
 ### DuplicateRealm
 
@@ -536,7 +552,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/32 · raised by: `reconcile(desired, { atomic: true })`
 
-- **Cause.** An entry failed (`failed`) and every applied entry was undone (`undone`); also when the apply stopped — for any cause, the latch, an unwritten `requested` record or shutdown included — before any action completed, with `undone` empty (BEH-BR-324).
+- **Cause.** An entry failed, or its plugin waits for a service that nobody provides (`failed`), and every applied entry was undone (`undone`); also when the apply stopped — for any cause, the latch, an unwritten `requested` record or shutdown included — before any action completed, with `undone` empty (BEH-BR-324).
 - **Example.** The third of four entries fails to activate; the first two are undone in reverse.
 - **Fix.** Fix the failed entry's cause and run again; nothing stayed applied.
 

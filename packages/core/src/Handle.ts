@@ -5,6 +5,10 @@ import type { ActivationFailed, CleanupError, HostClosed, PluginRemoved, RemoveE
 import type { Interceptions } from "./Interception.js"
 import type { InstallPolicy } from "./Policy.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
+import type { Names } from "./internal/options.js"
+
+export const OPERATION: Names<OperationOptions> = { context: true }
+export const TIMEOUT: Names<{ readonly timeout?: Duration.Input }> = { timeout: true }
 
 /** `Raw` is the encoded form of the plugin's configuration. */
 export interface InstallOptions<Raw = unknown> extends OperationOptions, InstallPolicy {
@@ -36,12 +40,15 @@ export interface StopOptions extends OperationOptions {
   readonly onDrainTimeout?: OnDrainTimeout
 }
 
+export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
+export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, intercept: true, mandatory: true, allowChildren: true }
+
 /** Bound to one installation: it never speaks for a later plugin with the same id. */
 export interface PluginHandle {
   /** The name, for the host's own operations: those act on whatever plugin has it by then. */
   readonly plugin: PluginId
   readonly state: Effect.Effect<PluginState | "uninstalled">
-  /** Fails at once when the plugin fails, or as soon as it can only come up after the caller is done. Without `timeout` it waits as long as the plugin waits for a provider. */
+  /** Fails at once when the plugin fails, or as soon as it can only come up after the caller is done. Without `timeout` it waits as long as the plugin waits for a provider, is disabled, or is `dormant`: this wakes none. */
   readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout | WouldDeadlock>
   /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
   readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>

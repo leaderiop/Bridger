@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-008                                              |
-> | Revision       | 0.31                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.31 (2026-12-29): `ChangedSinceApply` is a class; `reconcile` with `atomic` can fail with `WouldDeadlock` (CCR-BR-122)<br>0.30 (2026-12-29): Every error has a message; `KeyMismatch` of a call (CCR-BR-113); `DrainTimeout.stop` (CCR-BR-109); `replace` with `rollback` (CCR-BR-110); `of` in `LeaseRevoked` and `LeaseTimeout`, `GenerationDrainTimeout` (CCR-BR-116); `ServiceUnavailable.provider`, `CleanupError.causes`<br>0.29 (2026-12-29): `IncompatibleContract`: `dependent`, `provider`; `ContributionUnavailable`: who raises it (CCR-BR-105)<br>0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)<br>0.27 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-BR-101)<br>0.26 (2026-12-29): `ConfigFingerprintUnavailable`: no selection outside the changed paths (CCR-BR-088)<br>0.25 (2026-12-29): `UnknownRealm`: who raises it (CCR-BR-086)<br>0.24 (2026-12-29): an audit record tells who refused (CCR-BR-083)<br>0.23 (2026-12-29): `GateRefused`; `failure`, `rollback` and `refusal` each one union (CCR-BR-081)<br>0.22 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.21 (2026-12-29): `ConfigInvalid` and `ConfigFingerprintUnavailable` also from `replace` (CCR-BR-076)<br>0.20 (2026-12-28): `ReplaceRolledBack` carries the realm (CCR-BR-052)<br>0.19 (2026-12-28): `ReplaceError` carries the realm (CCR-BR-050)<br>0.18 (2026-12-28): Errors that name a plugin carry `id` and `realm`; `DuplicateProvider.provider`; `ActivationFailed.code` (CCR-BR-047)<br>0.17 (2026-12-27): `ProposalsFailed` (CCR-BR-042)<br>0.16 (2026-11-11): `Conflict` lists `reason?` ("cold-mismatch") (CL5) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-adr-008) |
+> | Change History | 0.34 (2026-12-29): `RuleMissing` (CCR-BR-129)<br>0.33 (2026-12-29): `NotActive` (CCR-BR-128)<br>0.32 (2026-12-29): `ServiceUnavailable.provider` and `WaitTimeout.inactive` say why a plugin is not active (CCR-BR-127)<br>0.31 (2026-12-29): `ChangedSinceApply` is a class; `reconcile` with `atomic` can fail with `WouldDeadlock` (CCR-BR-122)<br>0.30 (2026-12-29): Every error has a message; `KeyMismatch` of a call (CCR-BR-113); `DrainTimeout.stop` (CCR-BR-109); `replace` with `rollback` (CCR-BR-110); `of` in `LeaseRevoked` and `LeaseTimeout`, `GenerationDrainTimeout` (CCR-BR-116); `ServiceUnavailable.provider`, `CleanupError.causes`<br>0.29 (2026-12-29): `IncompatibleContract`: `dependent`, `provider`; `ContributionUnavailable`: who raises it (CCR-BR-105)<br>0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)<br>0.27 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-BR-101)<br>0.26 (2026-12-29): `ConfigFingerprintUnavailable`: no selection outside the changed paths (CCR-BR-088)<br>0.25 (2026-12-29): `UnknownRealm`: who raises it (CCR-BR-086)<br>0.24 (2026-12-29): an audit record tells who refused (CCR-BR-083)<br>0.23 (2026-12-29): `GateRefused`; `failure`, `rollback` and `refusal` each one union (CCR-BR-081)<br>0.22 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.21 (2026-12-29): `ConfigInvalid` and `ConfigFingerprintUnavailable` also from `replace` (CCR-BR-076)<br>0.20 (2026-12-28): `ReplaceRolledBack` carries the realm (CCR-BR-052)<br>0.19 (2026-12-28): `ReplaceError` carries the realm (CCR-BR-050)<br>0.18 (2026-12-28): Errors that name a plugin carry `id` and `realm`; `DuplicateProvider.provider`; `ActivationFailed.code` (CCR-BR-047)<br>0.17 (2026-12-27): `ProposalsFailed` (CCR-BR-042)<br>0.16 (2026-11-11): `Conflict` lists `reason?` ("cold-mismatch") (CL5) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-adr-008) |
 
 ---
 
@@ -32,7 +32,7 @@ Every named error is a `Schema.TaggedError` (the v4 constructor name, as SPEC.md
 | `DuplicateProvider` | `serviceId`, `provider` (its `{ id, realm }`, or `"base"`; CCR-BR-047) | `install`, `replace`, `enable` |
 | `DependencyCycle` | `path` (plugins, each `{ id, realm }`; CCR-BR-037) | `install`, `replace`, `enable`; child install (`Plugin.Runtime.install`, `path` beginning with the child) |
 | `InvalidDefinition` | `id`, `reason` | `install`, `replace`, `enable` (BEH-BR-062); the cause of a lazy plugin's `load` failing with phase "load" when the loaded definition breaks a definition rule (BEH-BR-246) |
-| `UnknownRealm` | `id` | `Host.realm` of an undefined realm; `Plugin.Runtime.install` into one; `install`, `reconcile`, `awaitSettled`, `use`, `useAll`, `lease` of a `RealmHandle` whose realm was retired (CCR-BR-086, CCR-BR-112) |
+| `UnknownRealm` | `id` | `Host.realm` of an undefined realm; `Plugin.Runtime.install` into one; `install`, `reconcile`, `awaitSettled`, `requireActive`, `use`, `useAll`, `lease` of a `RealmHandle` whose realm was retired (CCR-BR-086, CCR-BR-112) |
 | `ReplaceError` | `id`, `realm` (CCR-BR-050), `cause` (an `InstallError` other than `UnknownRealm`) | `replace` |
 | `UnknownPlugin` | `id`, `realm` | every operation on an unknown ref |
 | `Conflict` | `id`, `realm`, `pending` (what stands in the way: the operation in flight, or "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "not-cleanup-failed" or "activation-over"), `reason?` ("cold-mismatch" on a join with a different `cold`, BEH-BR-072; CCR-BR-041) | illegal pairs ([ADR-BR-013](../decisions/013-total-operation-legality.md)); child install (`Plugin.Runtime.install`) once the parent's stop has begun |
@@ -46,14 +46,16 @@ Every named error is a `Schema.TaggedError` (the v4 constructor name, as SPEC.md
 | `ReplaceRolledBack` | `id`, `realm` (CCR-BR-052), `failure` (of the new definition), `rollback` (`restored`, or `failed` with a `message`; CCR-BR-081) | `replace` with `rollback`: the new build failed and the way back was tried ([07 — Replacement and reactivation](../behaviors/07-replacement-and-reactivation.md), BEH-BR-049) |
 | `WouldDeadlock` | `id`, `realm` (the refused plugin's identity; CCR-BR-036) | re-entrant waits ([ADR-BR-016](../decisions/016-reentrancy-detection.md)): `remove`, `replace`, `restart`, `disable`, `reconfigure`; `replace` with `rollback` from any build or finalizer, as it waits for the new build; `retry`, `enable` and `retryCleanup`, which can wait for a running system stop ([08 — Operation legality](../behaviors/08-operation-legality.md), BEH-BR-073); `awaitIdle` and `awaitSettled`; `PluginHandle.awaitActive` of a plugin that waits for the caller (CCR-BR-101); `shutdown` from a build, `load` or finalizer fiber, before its `requested` record ([12 — Shutdown and hosting](../behaviors/12-shutdown-and-hosting.md), BEH-BR-105); `ChildHandle.unmount`, at the call and writing no record, whenever the caller holds a lease in the child's removal set — the child or a plugin its removal stops first — or carries a plugin of that set in `CurrentTransition` ([14 — Children and groups](../behaviors/14-children-and-groups.md), BEH-BR-126; CCR-BR-038, CCR-BR-039, CCR-BR-040). A sub-scope finalizer never raises it (BEH-BR-121) |
 | `IdleTimeout` | `snapshot` | `awaitIdle` |
-| `ServiceUnavailable` | `serviceId`, `provider?` (the plugin that would provide it, `{ id, realm, state }`; absent when none is installed, and when the host closes) | `use`, `useAll`, `lease` |
+| `ServiceUnavailable` | `serviceId`, `provider?` (the plugin that would provide it, an `InactivePlugin`: `{ id, realm, state }`, with `failure` or `waitsFor`; CCR-BR-127; absent when none is installed, and when the host closes) | `use`, `useAll`, `lease` |
 | `LeaseRevoked` | `of` (`{ kind, id }`: what the lease was on, `kind` being "service", "contribution", "generation", "listener" or "plugin"; CCR-BR-116) | a call that uses a service, a contribution or a `Generation`, whose lease was taken back |
 | `LeaseTimeout` | `of?` (`{ kind, id }` of what the call asked for first; absent when it asked for no service, or for all contributions), `timeout` (in milliseconds) | per-call timeout |
 | `KeyMismatch` | `serviceId` | `use`, `useAll`, `lease`, `OptionalService.use`; activation failure cause, for a required service or an interception of one (CCR-BR-113; [ADR-BR-011](../decisions/011-serviceid-is-key-identity.md)) |
 | `AdmissionClosed` | `name` | `Generation.acquire`, `Generation.use` |
+| `RuleMissing` | `event`, `plugins` (each an `InactivePlugin`, or `{ id, realm, state: "uninstalled" | "active" }`; CCR-BR-129) | `check` of an event with `requiredFrom` ([16 — Event Bus](../behaviors/16-event-bus.md), BEH-BR-142) |
+| `NotActive` | `plugins` (each an `InactivePlugin`, or `{ id, realm, state: "uninstalled" }`; CCR-BR-128) | `requireActive`; in `failed` of `ApplyRolledBack` and `PartialApply` ([05 — Activation](../behaviors/05-activation.md), BEH-BR-040) |
 | `ActivationFailed` | `id`, `realm`, `failure` (the plugin's; CCR-BR-081) | `PluginHandle.awaitActive` |
 | `PluginRemoved` | `id`, `realm` | `PluginHandle.awaitActive` |
-| `WaitTimeout` | `id`, `realm`, `timeout` | `PluginHandle.awaitActive` |
+| `WaitTimeout` | `id`, `realm`, `timeout`, `inactive` (the plugins that were not active, each an `InactivePlugin`; CCR-BR-127) | `PluginHandle.awaitActive` |
 | `DuplicateRealm` | `id` | `defineRealm` |
 | `InvalidRealm` | `id`, `reason` (names the host-owned `ServiceId` the realm would isolate, or the segment or owner-actor rule an ephemeral realm breaks) | `defineRealm`, and through it `Realm.ephemeral` ([17 — Realms and interception](../behaviors/17-realms-and-interception.md), BEH-BR-145); `Realm.ephemeral` itself, before any host call, for a segment or owner actor `Actor.narrow` would refuse ([33 — Realm families](../behaviors/33-realm-families.md), BEH-BR-336) |
 | `DuplicateContribution` | `id` | `ContributionRegistry.add` |
@@ -118,7 +120,7 @@ Every named error is a `Schema.TaggedError` (the v4 constructor name, as SPEC.md
   | `Superseded` | "a later operation on plugin X took this one over" |
   | `DrainTimeout` | "plugin X still had 2 leases when the time was up: plugin Y goes on as before", or "is parked (<because>)"; with 0 leases "was still starting or stopping" |
   | `GenerationDrainTimeout` | "generation N still had 2 leases when the time was up" |
-  | `ServiceUnavailable` | "S is not available", with a provider ": plugin P, which provides it, is <state>" |
+  | `ServiceUnavailable` | "S is not available", with a provider ": plugin P, which provides it, <why>": "is <state>", "failed: <failure>", or "waits for T, whose provider plugin Q <why>", "waits for T, which nobody provides" |
   | `KeyMismatch` | "S: the provider declares it under another key object of the same id than the one it is used or intercepted with; is a package bundled twice?" |
   | `LeaseRevoked` | "service S had to go, so the callback was interrupted" |
   | `LeaseTimeout` | "the callback with service S was interrupted after 500 ms" |
@@ -126,9 +128,11 @@ Every named error is a `Schema.TaggedError` (the v4 constructor name, as SPEC.md
   | `ContributionUnavailable` | "there is no contribution C now" |
   | `AdmissionClosed` | "generation N takes no callers now" |
   | `HostClosed` | "the host is closing or closed" |
+  | `RuleMissing` | "event E lacks a rule that it requires: plugin X <why>; plugin Y does not listen" |
+  | `NotActive` | "plugin X <why>; plugin Y is not installed", as for `ServiceUnavailable` |
   | `ActivationFailed` | "plugin X failed: <failure>" |
   | `PluginRemoved` | "plugin X was removed" |
-  | `WaitTimeout` | "plugin X was not active after 500 ms" |
+  | `WaitTimeout` | "plugin X was not active after 500 ms: plugin X <why>", as for `ServiceUnavailable` |
   | `IdleTimeout` | "the host was not idle in time: plugin X is starting" |
   | `SettleTimeout` | "not settled in time: plugin X, plugin Y" |
   | `WouldDeadlock` | "this would wait for plugin X, which waits for the caller" |

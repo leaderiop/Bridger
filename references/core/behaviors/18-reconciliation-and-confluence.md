@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -135,6 +135,14 @@ REQUIREMENT: A list is that of one realm, the one `reconcile` is called on:
              kept elsewhere, as in a row or a manifest, is not taken for
              that of the plugin. Whoever turns such a row into an entry MUST
              compare the two (CCR-BR-079).
+```
+
+```
+REQUIREMENT: An entry with a field that is none of those above, and whose
+             value is not `undefined`, MUST be rejected with
+             `InvalidDefinition`, whose reason names the field, and the
+             plugin of its id in the realm, if installed, MUST be left
+             untouched and MUST NOT be pruned (CCR-BR-131).
 ```
 
 ```

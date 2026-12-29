@@ -60,6 +60,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.33 (2026-12-01): `InvalidContribution` row: package `@bridger/effect-ui`, also raised by `Ui.slot` (ADR-KT-006, CCR-KT-013)
 - 0.32 (2026-11-22): `AppendRefused` and `VersionConflict` rows (improvement report 06, S38-S41)
 - 0.31 (2026-11-22): `KeyVersionLimit` row (improvement report 06, S23)
 - 0.30 (2026-11-22): `ShredRefused` row (improvement report 06, S13)

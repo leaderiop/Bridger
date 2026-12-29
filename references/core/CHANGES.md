@@ -23,6 +23,12 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.87 (2026-12-29): CCR-BR-092 registered (CCR-BR-092)
+- 0.86 (2026-12-29): CCR-BR-091 registered (CCR-BR-091)
+- 0.85 (2026-12-29): CCR-BR-090 registered (CCR-BR-090)
+- 0.84 (2026-12-29): CCR-BR-089 registered (CCR-BR-089)
+- 0.83 (2026-12-29): CCR-BR-088 registered (CCR-BR-088)
+- 0.82 (2026-12-29): CCR-BR-087 registered (CCR-BR-087)
 - 0.81 (2026-12-29): CCR-BR-086 registered (CCR-BR-086)
 - 0.80 (2026-12-29): CCR-BR-085 registered (CCR-BR-085)
 - 0.79 (2026-12-29): CCR-BR-084 registered (CCR-BR-084)
@@ -205,6 +211,12 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.77 (2026-12-29): CCR-BR-086 row (CCR-BR-086)
+- 0.76 (2026-12-29): CCR-BR-085 row (CCR-BR-085)
+- 0.75 (2026-12-29): CCR-BR-084 row (CCR-BR-084)
+- 0.74 (2026-12-29): CCR-BR-083 row (CCR-BR-083)
+- 0.73 (2026-12-29): CCR-BR-082 row (CCR-BR-082)
+- 0.72 (2026-12-29): CCR-BR-081 row (CCR-BR-081)
 - 0.71 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-BR-081)
 - 0.70 (2026-12-29): CCR-BR-080 row (CCR-BR-080)
 - 0.69 (2026-12-29): CCR-BR-079 row (CCR-BR-079)
@@ -404,6 +416,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)
+- 0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)
+- 0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)
 - 0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)
 - 0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)
 - 0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)
@@ -544,6 +559,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)
 - 0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)
 - 0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)
 - 0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)
@@ -624,6 +640,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)
 - 0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)
 - 0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)
 - 0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)
@@ -722,6 +739,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)
 - 0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)
 - 0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)
@@ -756,6 +774,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)
+- 0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)
 - 0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)
 - 0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)
 - 0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)
@@ -909,6 +929,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.12 (2026-11-11): BEH-BR-267 the loader's kill switch stops a revoked running plugin with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.11 (2026-11-11): BEH-BR-263 `ChildNotAllowed.parentId`/`childId` and `child-refused.childId` are `{ id, realm }` records, the `child` access request gains `childRealm` (C5); BEH-BR-267 step 4b keys its cell on an operator operation in flight (BEH-BR-072, whatever the state), then a system stop (BEH-BR-073), then the state (BEH-BR-071) (C6) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.10 (2026-11-11): BEH-BR-267 step 4b submits exactly the calls able to start, decided by the cell of BEH-BR-071 or, for `stopping`, BEH-BR-072 or BEH-BR-073, so `Conflict` cells of BEH-BR-072 and joins are not submitted; check 104 aligned (C9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.9 (2026-11-10): BEH-BR-267 step 4b skips `Conflict` cells as well as no-op cells, `enable` of `failed` listed as not submitted; check 104 aligned (C6, C7); a `whenAvailable` re-run under "restart" is a consult point and counts as a background restart (C11) (CCR-BR-036)
@@ -947,6 +968,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)
 - 0.8 (2026-11-10): BEH-BR-319 `expect` also compares each entry's `incoming` version and digest and its `consentDiff`, and configuration values are stated to be outside a plan (H2); BEH-BR-324 `notUndone` is never empty, an apply stopped before any action completed fails with `ApplyRolledBack` (audit round 2, Low); BEH-BR-325 `children` counts the actions that wrote a record of their own (audit round 2, Low); REQ-BR-083 extended (H2); BEH-BR-326 and REQ-BR-100: a latch or shutdown before any forward action completed yields `ApplyRolledBack`, as BEH-BR-324 (review of CCR-BR-034) (CCR-BR-034)
 - 0.7 (2026-11-09): BEH-BR-318 a plan rejection's `_tag` is the concrete tag of the error, an `InstallError` member's own tag, never the union's name (C-07) (CCR-BR-033)
 - 0.6 (2026-11-08): BEH-BR-318 and BEH-BR-319 `expect` compares `pruneDrain` and `pruneForce` only when `prune` or `atomic` is true (host-core prototype finding G-P23), BEH-BR-326 aligned; BEH-BR-323 a two-action undo step that stops halfway is one `notUndone` entry (G-P24); checks REQ-BR-083 and REQ-BR-099 amended (CCR-BR-030)

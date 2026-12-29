@@ -1,5 +1,6 @@
 // The list of plugins that an application wants, and how lists are put together (references/core behaviour 18). Asks no host.
 import { emptyLike, isRecord } from "./internal/copied.js"
+import type { Names } from "./internal/options.js"
 import type * as Plugin from "./Plugin.js"
 
 interface DesiredFields<Raw = unknown> {
@@ -19,6 +20,8 @@ export interface DesiredPlugin<Raw = unknown> extends DesiredFields<NoInfer<Raw>
   readonly plugin: Plugin.Configured<Raw> | Plugin.Lazy
   readonly id?: never
 }
+/** What an entry can have. */
+export const ENTRY: Names<Omit<DesiredPlugin, "id" | "realm">> = { plugin: true, config: true, disabled: true, mandatoryInterceptions: true, allowChildren: true }
 /** Changes the entry of that name, whatever its plugin. */
 export interface DesiredChange extends DesiredFields {
   readonly id: string

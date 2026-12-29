@@ -2,23 +2,24 @@
 import { Cause, Effect, Exit, Option, Semaphore } from "effect"
 import type { Origin } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
-import { idOf, type DesiredPlugin } from "./Desired.js"
-import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
-import type { InstallOptions, StopOptions } from "./Handle.js"
+import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
+import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, NotActive, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
+import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
+import { notOneOf, unknownName, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { isLeaving, type Asked } from "./Legality.js"
-import { withMembers } from "./Observation.js"
+import { isAsListed, withMembers } from "./Observation.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry, standing } from "./Resolver.js"
+import { checkAgain, checkInstall, childrenOf, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry, standing } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -29,14 +30,15 @@ export interface ReconcileOptions extends StopOptions {
   /** Removes the plugins of the scope that the list does not name. Default: true. */
   readonly prune?: boolean
   /**
-   * All of the list or nothing. The call also waits until the listed plugins have started, or wait for a service that nobody is about to
-   * bring. When a change is not possible, or one of them fails, every change is taken back, the last one first, and the call fails:
+   * All of the list or nothing. The call also waits until the listed plugins have started. When a change is not possible, or one of them
+   * fails or waits for a service that nobody is about to bring, every change is taken back, the last one first, and the call fails:
    * `ApplyRolledBack`, or `PartialApply` when that did not work for all. Each step back is an ordinary change, with its own approval and records,
    * and leaves alone what another call has changed meanwhile. It is no transaction: others see the steps, plugins start afresh, and
    * what they did outside the program stays done. Default: false.
    */
   readonly atomic?: boolean
 }
+export const RECONCILE: Names<ReconcileOptions> = { ...STOP, scope: true, prune: true, atomic: true }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
 /** What a call with `atomic` fails with besides. `WouldDeadlock`: its caller holds a plugin, or is a build or a finalizer of one, and the call would wait for that; nothing changed. */
@@ -44,7 +46,7 @@ export type ApplyError = ApplyRolledBack | PartialApply | WouldDeadlock
 /** What a call can fail with, by its `atomic`. */
 export type ReconcileFailure<Atomic extends boolean> = ReconcileError | (Atomic extends true ? ApplyError : never)
 export type EntryError = Exclude<OperationError, ReconcileError | ReplaceError | ReplaceRolledBack | UnknownRealm> | Superseded | PolicyMismatch
-/** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. Whether one that was started also runs is its state, not part of this. */
+/** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. It tells what was changed, not what runs: `installed` also has a plugin whose build then fails. For that ask `requireActive`, or use `atomic`. */
 export interface ReconcileReport {
   readonly installed: ReadonlyArray<PluginId>
   readonly replaced: ReadonlyArray<PluginId>
@@ -170,6 +172,9 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
   const refusalOf = (entry: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
     // The types rule it out, but a list may come from a file: taken for one of this realm, it would run for the wrong tenant.
     if (entry.realm !== undefined) return new InvalidDefinition({ id: target.id, reason: "a list is that of one realm, and its entries name none: give each realm its own, by `reconcile` of its handle" })
+    // `disable` for `disabled` would start it.
+    const unknown = unknownName({ ...ENTRY, realm: true }, entry)
+    if (unknown !== undefined) return new InvalidDefinition({ id: target.id, reason: `in its entry ${notOneOf(ENTRY, unknown)}` })
     if ((listed.get(target.id) ?? 0) > 1) return new InvalidDefinition({ id: target.id, reason: "the list names it more than once" })
     if (r && !isOwn(r)) return new DuplicatePlugin(target)
     return checkDefinition(entry.plugin) ?? misnamed(registry, entry, target) ?? (r && mismatched(r, entry, target)) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
@@ -265,6 +270,10 @@ const isOfList = (reason: { readonly _tag: string }): reason is ReconcileError |
 const isFailureOf = <Atomic extends boolean>(atomic: Atomic | undefined, error: ReconcileError | ApplyError): error is ReconcileFailure<Atomic> => atomic === true || isOfList(error)
 /** Any other error is a fault of the host, not an answer that the caller could expect. */
 export const failingFor = <Atomic extends boolean>(atomic: Atomic | undefined) => (error: ReconcileError | ApplyError): Effect.Effect<never, ReconcileFailure<Atomic>> => isFailureOf(atomic, error) ? Effect.fail(error) : Effect.die(error)
+const whyNotIn = (registry: Registry) => (r: Registration): ActivationFailed | NotActive => {
+  const x = present(inactiveOf(registry, r), "a plugin that is not active")
+  return x.state === "failed" ? new ActivationFailed(x) : new NotActive({ plugins: [x] })
+}
 /** The change did not come about, and yet the plugin is not as it was: its stop is parked, or it has failed to close. Somebody has to deal with that. */
 const isHalfDone = (reason: ApplyRolledBack["failed"][number]["reason"]) => reason._tag === "CleanupError" || (reason._tag === "DrainTimeout" && reason.stop.state === "parked")
 /** `reconcile` of a realm, but for the place of a build that calls it. */
@@ -333,9 +342,10 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
   const applyWhole = (list: ListCall, found: Diff, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>) => Effect.gen(function* () {
     const wrong = [...found.rejected, ...refusedStarts(found, domain.realm)]
     if (wrong.length > 0) return yield* new ApplyRolledBack({ failed: wrong, undone: [] })
-    const applied: Array<Applied> = [], statuses = () => watched.flatMap((x) => { const r = find(registry, x); return r ? withMembers(registry, r) : [] })
-    // One that had failed before, and that the call leaves alone, is no fault of the list.
-    const earlier = new Set(statuses().map(({ status }) => status))
+    const applied: Array<Applied> = [], listed = () => watched.flatMap((x) => { const r = find(registry, x); return r ? withMembers(registry, r) : [] })
+    const earlier = new Set(listed().map(({ status }) => status))
+    /** One that did not run before, and that the call leaves alone, is no fault of the list. */
+    const isLeftAlone = ({ def, status }: Registration) => earlier.has(status) && !applied.some(({ target }) => target.id === def.id)
     const giveUp = (failed: ApplyRolledBack["failed"], halfDone: PartialApply["notUndone"] = []) => Effect.gen(function* () {
       const { notUndone, undone } = yield* takeBack(list, applied, domain, limits), left = [...halfDone, ...notUndone]
       if (left.length === 0) return yield* new ApplyRolledBack({ failed, undone })
@@ -358,7 +368,7 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
     }
     const lost = yield* Effect.flip(Effect.andThen(settled(watched), list.mayGoOn)).pipe(Effect.option), last = applied.at(-1)
     if (Option.isSome(lost)) return yield* last ? giveUp([{ ...last.target, reason: lost.value }]) : lost.value
-    const failed = yield* between(() => Effect.sync(() => statuses().flatMap((r) => r.status.state === "failed" && !earlier.has(r.status) ? [{ ...nameOf(r), reason: new ActivationFailed({ ...nameOf(r), failure: r.status.failure }) }] : [])))
+    const failed = yield* between(() => Effect.sync(() => listed().flatMap((r) => isAsListed(r) || isLeftAlone(r) ? [] : [{ ...nameOf(r), reason: whyNotIn(registry)(r) }])))
     if (failed.length > 0) return yield* giveUp(failed)
     const report = reportOf(found)
     for (const { action, target } of applied) report[LISTS[action.do]].push(target)

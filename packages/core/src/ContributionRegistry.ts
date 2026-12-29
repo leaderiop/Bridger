@@ -5,6 +5,7 @@ import { isLocal, mismatchOf, rangeProblem, referenceProblem, satisfies, undecla
 import { AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type Leased, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
 import { contributors } from "./internal/contributors.js"
 import { checkLimits, limitOf } from "./internal/duration.js"
+import { withNames, checkNames, type Names } from "./internal/options.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
 import { callingOwner } from "./Principal.js"
@@ -120,6 +121,8 @@ export interface ContractOptions<Self, Shape> extends RegistryOptions {
 }
 
 const contributionOf = (id: string): Leased => ({ kind: "contribution", id })
+const ADD: Names<ImplementationOptions<unknown>> = { priority: true, implements: true }
+const REGISTRY: Names<ContractOptions<unknown, unknown>> = { name: true, drainTimeout: true, revokeTimeout: true, contract: true, range: true, withheld: true }
 interface Contribution<Entry> extends Held {
   readonly entry: Entry
   /** Whose run added it. None for one of the application. */
@@ -202,7 +205,9 @@ const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds"
   }
 
   /** `entered` makes the entry of that plugin, or of the application, or refuses it. */
-  const put = <E>(id: string, value: A, { priority = 0 }: AddOptions, entered: (plugin: Owner | undefined, entry: RegistryEntry<A>) => Effect.Effect<Entry, E>) => Effect.uninterruptible(Effect.gen(function* () {
+  const put = <E>(id: string, value: A, options: AddOptions, entered: (plugin: Owner | undefined, entry: RegistryEntry<A>) => Effect.Effect<Entry, E>) => Effect.uninterruptible(Effect.gen(function* () {
+    const { priority = 0 } = options
+    checkNames(`registry ${name}, ${id}`, ADD, options)
     if (!Number.isFinite(priority)) throw new Error(`registry ${name}: the priority of ${id} must be a finite number`)
     const adder = yield* callingOwner, plugin = Option.getOrUndefined(yield* ActivePlugin), owner = plugin && nameOf(plugin.registration)
     yield* permitted(policy, { kind: "contribute", registry: name, id })
@@ -261,6 +266,6 @@ const implementing = <A>({ contract, range, withheld, ...options }: ContractOpti
 export function make<Self, Shape>(options: ContractOptions<Self, Shape>): Effect.Effect<ContractRegistry<Shape>, never, Scope.Scope>
 export function make<A>(options?: RegistryOptions): Effect.Effect<Registry<A>, never, Scope.Scope>
 export function make<A>(options: RegistryOptions & Partial<ContractOptions<unknown, A>> = {}): Effect.Effect<Registry<A> | ContractRegistry<A>, never, Scope.Scope> {
-  const { contract } = options
-  return contract ? implementing({ ...options, contract }) : plain(options)
+  const { contract } = options, checked = withNames("ContributionRegistry.make", REGISTRY, options)
+  return contract ? checked(implementing({ ...options, contract })) : checked(plain(options))
 }

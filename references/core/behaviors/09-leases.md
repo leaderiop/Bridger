@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-29): BEH-BR-085, 086: `onDrainTimeout` in place of `force`, one limit for the whole call, and a call that runs out of time is undone; BEH-BR-088: a plugin that drains for a call the caller holds up; BEH-BR-081, 082, 087: `KeyMismatch`, what an error says of the provider and of the lease (CCR-BR-110, CCR-BR-113); who uses a contribution holds its plugin (CCR-BR-116) (CCR-BR-109)<br>0.32 (2026-12-29): BEH-BR-088: `awaitActive` (CCR-BR-101)<br>0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)<br>0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.35 (2026-12-29): BEH-BR-088: `requireActive` waits like `awaitSettled` (CCR-BR-128)<br>0.34 (2026-12-29): BEH-BR-081: `provider` is an `InactivePlugin` (CCR-BR-127)<br>0.33 (2026-12-29): BEH-BR-085, 086: `onDrainTimeout` in place of `force`, one limit for the whole call, and a call that runs out of time is undone; BEH-BR-088: a plugin that drains for a call the caller holds up; BEH-BR-081, 082, 087: `KeyMismatch`, what an error says of the provider and of the lease (CCR-BR-110, CCR-BR-113); who uses a contribution holds its plugin (CCR-BR-116) (CCR-BR-109)<br>0.32 (2026-12-29): BEH-BR-088: `awaitActive` (CCR-BR-101)<br>0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)<br>0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -62,9 +62,19 @@ REQUIREMENT: `use` MUST admit a lease only on a provider that is `active` in
              realm for `Host`, its own for a `RealmHandle` (17 — Realms and
              Interception, BEH-BR-147). When no such provider exists it MUST fail with
              `ServiceUnavailable { serviceId, provider? }` and MUST NOT run
-             `run`. `provider` MUST be `{ id, realm, state }` of the
-             installed plugin that would provide the service, when there is
-             one.
+             `run`. `provider` MUST be the installed plugin that would provide
+             the service, when there is one, as an `InactivePlugin`.
+```
+
+```
+REQUIREMENT: An `InactivePlugin` MUST be `{ id, realm, state }`, with
+             `failure` when the plugin is `failed`, and with `waitsFor` when
+             it is `waiting`: one `{ serviceId, provider? }` for each service
+             that keeps it waiting in the end. Where the provider of a
+             missing service waits itself, those of that provider MUST
+             stand in its place, each service once. `provider` is absent
+             when none is installed that would provide the service
+             (CCR-BR-127).
 ```
 
 ```
@@ -647,7 +657,7 @@ REQUIREMENT: From a fiber that carries P in `HeldPlugins` or in
              stopping would first stop P, or of any plugin that drains for a
              call about such a provider, or about P itself, as it stops only
              once P has drained (08, BEH-BR-079); `awaitIdle`; and
-             `awaitSettled` as long as a plugin it waits for waits for P in
+             `awaitSettled` and `requireActive` as long as a plugin it waits for waits for P in
              one of these ways.
 ```
 
@@ -723,7 +733,7 @@ REQUIREMENT: A fiber that P's build, `load` or finalizer forks without
              `Effect.forkDaemon` — inherits P in `CurrentTransition` and
              keeps it for its whole life, since the host does not track it
              (10 — Runtime Failure and Health, BEH-BR-090). Its guarded
-             calls on P, its `awaitActive` as far as it waits for P, its `awaitIdle`, its `awaitSettled` and its `shutdown` MUST fail with
+             calls on P, its `awaitActive` as far as it waits for P, its `awaitIdle`, its `awaitSettled`, its `requireActive` and its `shutdown` MUST fail with
              `WouldDeadlock` after the step has returned as well, although
              no cycle remains. This false positive is a documented limit,
              carried by no step token (RSK-BR-011; CCR-BR-036): work that

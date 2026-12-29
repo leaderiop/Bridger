@@ -2,7 +2,7 @@
 import { Schema } from "effect"
 import { Route } from "./Capability.js"
 import { LazyTrigger } from "./internal/manifest.js"
-import { Failure, ListOperation, Operation, PluginId, PluginState, StopReason, StopLeft } from "./Snapshot.js"
+import { Blocker, Failure, ListOperation, Operation, PluginId, PluginState, StopReason, StopLeft } from "./Snapshot.js"
 
 const Common = {
   hostId: Schema.String,
@@ -48,7 +48,8 @@ export const HostEvent = Schema.Union([
   /** The plugin broke: its background work or health check failed, or it said so. Once per activation; one that already stops goes where it was going. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("runtime-failure"), message: Schema.String }),
   /** Once for each time the plugin waits longer than `stallWarning`. */
-  Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String) }),
+  /** `missingServiceIds`: what it requires itself. `waitsFor`: what keeps it waiting in the end, which may be the provider of its provider. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String), waitsFor: Schema.Array(Blocker) }),
   /** A call gave up waiting for the leases, or the running build, of `plugin`. `target`: the plugin the call named, when another. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }),
   /** One for each stop that call left unfinished. */

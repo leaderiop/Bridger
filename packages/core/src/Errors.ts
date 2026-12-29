@@ -1,7 +1,7 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 // `message` is for people and its text may change; programs read `_tag` and the fields.
 import { Schema } from "effect"
-import { Causes, DEFAULT, Failure, HostSnapshot, isMoving, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+import { type Blocker, Causes, DEFAULT, Failure, HostSnapshot, InactivePlugin, isMoving, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -15,6 +15,13 @@ const doing = (kind: "listen" | "emit" | "contribute") => {
     case "emit": return "emit"
     case "contribute": return "contribute"
   }
+}
+const howItIs = (x: Exclude<InactivePlugin, { readonly state: "waiting" }> | Extract<Blocker["provider"], { readonly state: "waiting" }>) => x.state === "failed" ? `failed: ${x.failure.message}` : `is ${x.state}`
+const blockedBy = ({ provider, serviceId }: Blocker) => `${serviceId}, ${provider ? `whose provider ${named(provider)} ${howItIs(provider)}` : "which nobody provides"}`
+/** Why a plugin does not run, after its name. */
+export const whyInactive = (x: InactivePlugin): string => {
+  if (x.state !== "waiting") return howItIs(x)
+  return x.waitsFor.length === 0 ? "is waiting" : `waits for ${x.waitsFor.map(blockedBy).join("; and for ")}`
 }
 /** What kept a plugin from stopping in time. */
 const heldUpBy = (leases: number) => {
@@ -175,13 +182,13 @@ export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeo
   override get message(): string { return `${named(this)} ${heldUpBy(this.leases)} when the time was up: ${named(this.target ?? this)} ${leftAs(this.stop)}` }
 }
 /**
- * No active plugin provides the service now. `provider`: the plugin that would, and its state at that moment. Absent when none
+ * No active plugin provides the service now. `provider`: the plugin that would, and why it was not active at that moment. Absent when none
  * is installed that provides it to the realm of the caller, whatever other realms have, and when the host closes.
  */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", {
-  ...Service, provider: Schema.optionalKey(Schema.Struct({ ...Plugin, state: Schema.Literals(["dormant", "waiting", "starting", "stopping", "failed", "disabled"]) }))
+  ...Service, provider: Schema.optionalKey(InactivePlugin)
 }) {
-  override get message() { return `${this.serviceId} is not available${this.provider ? `: ${named(this.provider)}, which provides it, is ${this.provider.state}` : ""}` }
+  override get message() { return `${this.serviceId} is not available${this.provider ? `: ${named(this.provider)}, which provides it, ${whyInactive(this.provider)}` : ""}` }
 }
 /**
  * The service is there, but its provider declares it under another key object of the same id: usually a package that is
@@ -233,9 +240,27 @@ export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("Ac
 export class PluginRemoved extends Schema.TaggedError<PluginRemoved>()("PluginRemoved", Plugin) {
   override get message() { return `${named(this)} was removed` }
 }
-/** `timeout` in milliseconds. */
-export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Finite }) {
-  override get message() { return `${named(this)} was not active after ${this.timeout} ms` }
+const listed = (plugins: ReadonlyArray<InactivePlugin>) => plugins.map((x) => `${named(x)} ${whyInactive(x)}`).join("; ")
+/** `timeout` in milliseconds. `inactive`: the plugin itself, or the members of a group that were still not active. */
+export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Finite, inactive: Schema.Array(InactivePlugin) }) {
+  override get message() { return `${named(this)} was not active after ${this.timeout} ms: ${listed(this.inactive)}` }
+}
+const Uninstalled = Schema.Struct({ ...Plugin, state: Schema.Literal("uninstalled") })
+const whyAbsent = (x: InactivePlugin | typeof Uninstalled.Type) => x.state === "uninstalled" ? "is not installed" : whyInactive(x)
+/** Not all of the named plugins are active. `plugins`: those that are not, and why; for a group its members. "uninstalled": there is none of that name. */
+export class NotActive extends Schema.TaggedError<NotActive>()("NotActive", {
+  plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])).check(Schema.isMinLength(1))
+}) {
+  override get message() { return this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ") }
+}
+/**
+ * Nobody was asked, and nothing is allowed: the event has `requiredFrom`, and these plugins have no rule that hears the dispatch.
+ * "active": the plugin runs, but does not listen. One that was `dormant` has been woken by the dispatch, and is on its way: a later one may find it.
+ */
+export class RuleMissing extends Schema.TaggedError<RuleMissing>()("RuleMissing", {
+  event: Schema.String, plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled, Schema.Struct({ ...Plugin, state: Schema.Literal("active") })])).check(Schema.isMinLength(1))
+}) {
+  override get message() { return `event ${this.event} lacks a rule that it requires: ${this.plugins.map((x) => `${named(x)} ${x.state === "active" ? "does not listen" : whyAbsent(x)}`).join("; ")}` }
 }
 export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {
   override get message() { return `the host was not idle in time: ${this.snapshot.plugins.filter(isMoving).map((plugin) => `${named(plugin)} is ${plugin.state}`).join(", ") || "it is now"}` }
@@ -261,7 +286,7 @@ export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("
 /** Why one plugin of a list is not as the list wants it, or not as it was before. */
 const EntryReason = Schema.Union([
   Unattributed, ReasonRequired, AuditUnavailable, OperationRejected, HostClosed, UnknownRealm, UnknownPlugin, Conflict, Superseded, CleanupError, DrainTimeout, WouldDeadlock, PolicyMismatch, ConfigInvalid, ConfigFingerprintUnavailable,
-  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, ChangedSinceApply
+  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, NotActive, ChangedSinceApply
 ])
 const Applied = Schema.Struct({ ...Plugin, action: ListOperation })
 const OfApply = {

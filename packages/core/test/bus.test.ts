@@ -1,4 +1,4 @@
-import { expect } from "@effect/vitest"
+import { describe, expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, NextConfig, type OrderOptions, Plugin } from "../src/index.js"
@@ -794,3 +794,59 @@ it.effect("BEH-BR-144: events that set each other off end at the cap, with the c
 it.effect("BEH-BR-008: the bounds of the bus must be positive integers", () => Effect.gen(function* () {
   for (const options of [{ listenerConcurrency: 0 }, { listenerConcurrency: 1.5 }, { emitDepthCap: 0 }]) expect(defect(yield* Effect.exit(closable(options)))).toContain(`BridgerOptions.${Object.keys(options)[0]} must be a positive integer`)
 }))
+
+describe("BEH-BR-142: a rule with requiredFrom", () => {
+  const Rule = Event.check<{ readonly realm: string }, string>("test/guarded", { requiredFrom: ["limits", "period"], realm: ({ realm }) => realm })
+  const ruling = (name: string, seen: Array<string> = []) => listening(name, (events) => events.on(Rule, ({ realm }) => realm === "no" ? Effect.fail("closed") : Effect.sync(() => { seen.push(name) })))
+  const main = { realm: "default" }
+
+  it.effect("asks nobody while one of them is not there, and says why", () => Effect.gen(function* () {
+    const seen: Array<string> = [], { events, host } = yield* bus({}, [ruling("period", seen)])
+    const missing = yield* Effect.flip(events.check(Rule, main))
+    expect(missing).toMatchObject({ _tag: "RuleMissing", event: "test/guarded", plugins: [{ ...id("limits"), state: "uninstalled" }] })
+    expect(String(missing)).toContain("event test/guarded lacks a rule that it requires: plugin limits is not installed")
+    const why = Effect.map(Effect.flip(events.check(Rule, main)), (error) => typeof error === "string" ? error : error.message.split("requires: ")[1])
+    yield* host.install(ruling("limits", seen))
+    yield* host.awaitIdle()
+    yield* events.check(Rule, main)
+    expect(seen).toEqual(["limits", "period"])
+    yield* host.disable("limits")
+    expect(yield* why).toBe("plugin limits is disabled")
+    yield* host.remove("limits")
+    yield* host.install(listening("limits", () => Effect.void, [A]))
+    expect(yield* why).toBe("plugin limits waits for test/A, which nobody provides")
+    yield* host.install(service("a", A, []))
+    yield* host.awaitIdle()
+    expect(yield* why).toBe("plugin limits does not listen")
+    yield* host.remove("period")
+    expect(yield* why).toBe("plugin limits does not listen; plugin period is not installed")
+    expect(seen).toEqual(["limits", "period"])
+  }))
+  it.effect("counts the plugins that hear the realm of the dispatch", () => Effect.gen(function* () {
+    const { events, host } = yield* bus({}, [ruling("period")]), acme = yield* host.defineRealm("acme", { isolate: [] })
+    yield* host.defineRealm("globex", { isolate: [] })
+    yield* acme.install(ruling("limits"))
+    yield* host.awaitIdle()
+    yield* events.check(Rule, { realm: "acme" })
+    expect(yield* Effect.flip(events.check(Rule, { realm: "globex" }))).toMatchObject({ plugins: [{ id: "limits", realm: "globex", state: "uninstalled" }] })
+    expect(yield* Effect.flip(events.check(Rule, main))).toMatchObject({ plugins: [{ ...id("limits"), state: "uninstalled" }] })
+  }))
+  it.effect("refuses while one of them is dormant, and wakes it", () => Effect.gen(function* () {
+    const { build, ...rest } = ruling("limits"), limits = Plugin.lazy({
+      manifest: { manifestVersion: 1, id: "limits", version: "1.0.0", provides: [], requires: [{ serviceId: Bridger.Events.key }], activation: [{ _tag: "OnEvent", eventId: Rule.id }] },
+      load: Effect.succeed({ ...rest, build, meta: { version: "1.0.0" } })
+    })
+    const { events, host } = yield* bus({}, [ruling("period")])
+    yield* host.install(limits)
+    expect(yield* Effect.flip(events.check(Rule, main))).toMatchObject({ plugins: [{ ...id("limits"), state: "starting" }] })
+    yield* host.awaitIdle()
+    yield* events.check(Rule, main)
+  }))
+  it.effect("is one key: it names a plugin, and another key of its id does not drop that", () => Effect.gen(function* () {
+    const { events } = yield* bus()
+    // @ts-expect-error it has to name one
+    expect(() => Event.check("x/y", { requiredFrom: [] })).toThrow("event x/y: requiredFrom must name a plugin")
+    yield* Effect.exit(events.check(Rule, main))
+    expect(defect(yield* Effect.exit(events.check(Event.check<{ readonly realm: string }>(Rule.id, { realm: ({ realm }) => realm }), main)))).toContain("only one says whose rules it requires")
+  }))
+})

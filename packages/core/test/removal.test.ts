@@ -196,15 +196,21 @@ it.effect("BEH-BR-081: a service that is not there names the plugin that would p
   const { close, host } = yield* closable({ drainTimeout: "1 second" }), gate = yield* Deferred.make<void>()
   const why = Effect.map(Effect.flip(host.use(B, Effect.succeed)), (error) => [error._tag === "ServiceUnavailable" && error.provider, error.message])
   const nobody = [undefined, "test/B is not available"], b = (state: string) => [{ ...id("b"), state }, `test/B is not available: plugin b, which provides it, is ${state}`]
+  const needsA = "test/B is not available: plugin b, which provides it, waits for test/A, "
   expect(yield* why).toEqual(nobody)
   yield* host.install(service("b", B, [A]))
-  expect(yield* why).toEqual(b("waiting"))
+  expect(yield* why).toEqual([{ ...id("b"), state: "waiting", waitsFor: [{ serviceId: "test/A" }] }, `${needsA}which nobody provides`])
+  // The provider is there, but will not come up: something else has to be done about that.
+  yield* host.install({ ...broken("a"), provides: [A] })
+  yield* host.awaitIdle()
+  expect((yield* why)[1]).toBe(`${needsA}whose provider plugin a failed: broken`)
+  yield* host.remove("a")
   yield* host.disable("b")
   expect(yield* why).toEqual(b("disabled"))
   // One that is disabled holds nothing: whoever would really provide it is named.
   yield* host.install({ ...broken("b2"), provides: [B] })
   yield* host.awaitIdle()
-  expect(yield* why).toEqual([{ ...id("b2"), state: "failed" }, "test/B is not available: plugin b2, which provides it, is failed"])
+  expect(yield* why).toEqual([{ ...id("b2"), state: "failed", failure: { phase: "build", code: "BuildFailed", message: "broken" } }, "test/B is not available: plugin b2, which provides it, failed: broken"])
   yield* host.remove("b2")
   yield* host.install(service("a", A, []))
   yield* host.enable("b")

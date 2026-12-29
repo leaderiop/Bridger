@@ -63,6 +63,22 @@ export type CleanupFailure = typeof CleanupFailure.Type
 export const Failure = Schema.Union([PluginFailure, CleanupFailure])
 export type Failure = typeof Failure.Type
 
+/** A plugin that does not run, and why, as far as that is its own. */
+const Halted = [
+  Schema.Struct({ ...Id, state: Schema.Literals(["dormant", "starting", "stopping", "disabled"]) }),
+  Schema.Struct({ ...Id, state: Schema.Literal("failed"), failure: Failure })
+] as const
+/** A service that is not there, and the plugin that would provide it. Without one, none is installed that would. */
+export const Blocker = Schema.Struct({
+  serviceId: Schema.String,
+  /** "waiting" only for a child whose parent has to come back first: any other that waits has blockers of its own. */
+  provider: Schema.optionalKey(Schema.Union([...Halted, Schema.Struct({ ...Id, state: Schema.Literal("waiting") })]))
+})
+export type Blocker = typeof Blocker.Type
+/** A plugin that is not active. `waitsFor` leads through every provider that waits itself, to what somebody has to deal with. */
+export const InactivePlugin = Schema.Union([...Halted, Schema.Struct({ ...Id, state: Schema.Literal("waiting"), waitsFor: Schema.Array(Blocker) })])
+export type InactivePlugin = typeof InactivePlugin.Type
+
 const Declared = { requires: Strings, optional: Strings, provides: Strings }
 const Common = {
   ...Id,

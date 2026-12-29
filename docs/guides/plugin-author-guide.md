@@ -189,7 +189,7 @@ const program = Effect.scoped(Effect.gen(function* () {
     { plugin: notifier },
     { plugin: mailer, config: { host: "smtp.example", retries: 2 } }
   ], { scope: "app", context }).pipe(CurrentCorrelation.with("release-1.4"))
-  yield* host.awaitIdle()
+  yield* host.requireActive(report.installed)
   yield* Console.log(`${report.installed.length} installed, ${report.rejected.length} rejected`)
 
   yield* host.use(Writer, ({ write }) => write("a-1", "two chairs"))
@@ -233,12 +233,14 @@ of the list does not matter for what starts when. It reports a rejected entry
 in `rejected` and goes on with the others.
 
 A plugin whose build fails is installed all the same, so it is in `installed`.
-Look at the snapshot after `awaitIdle` to see that everything is `active`.
+`awaitIdle` does not tell you either: it succeeds with failed plugins. That is
+what `requireActive` above is for: it succeeds when all of the plugins run.
+Otherwise it fails with `NotActive`, and the message says why, as in "plugin example/mailer failed: no route to host".
 
 With `atomic: true` the list is applied as a whole or not at all. Use it when
 one plugin takes over from another, as when `sqlite-db` leaves the list and
 `pg-db` comes. The call waits until the listed plugins have started. If one
-fails, it takes every change back, so the old provider and what needs it run
+fails, or needs a service that nobody provides, it takes every change back, so the old provider and what needs it run
 again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
 be taken back. Plugins that had stopped start afresh, and what one has done
 outside the program, such as a migration, stays done.
@@ -264,6 +266,49 @@ export const messaging = Plugin.group("messaging", [
 That `config` holds wherever the group is installed. For settings that differ
 from host to host or between tenants, leave it out: the member then asks the
 configuration source under its own id, here `messaging/example/mailer`.
+
+### Letting other plugins refuse
+
+A `check` event is a rule. Each plugin that listens lets the action pass, or
+fails, and then it does not happen:
+
+```ts product
+// posting.ts
+import { Effect, Layer, References } from "effect"
+import { Bridger, Event, Plugin } from "@bridger/core"
+
+export const Posting = Event.check<{ readonly total: number }, string>("example/posting", { requiredFrom: ["example/limits"] })
+
+export const limits = Plugin.fromLayer({
+  id: "example/limits",
+  requires: [Bridger.Events],
+  provides: [],
+  build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) =>
+    events.on(Posting, ({ total }) => total > 250 ? Effect.fail("over the limit of 250") : Effect.void)))
+})
+
+const post = (host: Bridger.Host, total: number) => host.use(Bridger.Events, (events) => events.check(Posting, { total })).pipe(
+  Effect.match({ onSuccess: () => `${total} is posted`, onFailure: (why) => typeof why === "string" ? why : why.message }))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  console.log(yield* post(host, 100))
+  yield* host.install(limits)
+  yield* host.requireActive(["example/limits"])
+  console.log(yield* post(host, 100))
+  console.log(yield* post(host, 300))
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of posting.ts
+event example/posting lacks a rule that it requires: plugin example/limits is not installed
+100 is posted
+over the limit of 250
+```
+
+`requiredFrom` names the plugins that the event cannot do without. **Leave it
+out and a rule that is not running lets everything pass:** `check` succeeds
+when nobody objects. For rules that may or may not be installed that is right.
 
 ### Wrapping a service for every plugin
 
@@ -324,6 +369,23 @@ a change without an actor fails with `Unattributed`. `CurrentActor` and
 With an `AuditSink`, the changes yield records in a sequence, so that gaps can
 be detected. With an `OperationGate`, the gate can refuse a change before it
 happens. Both are services that the program provides to `Bridger.make`.
+
+**Name the ones that you rely on in `requires`.** The host runs without them,
+so a gate that is wired beside the host instead of into it refuses nothing, and
+nobody notices. With `requires` that program does not compile:
+
+```ts product
+// guarded.ts
+import { Effect, Layer } from "effect"
+import { Bridger, OperationGate } from "@bridger/core"
+
+const gate = Layer.succeed(OperationGate, { authorize: () => Effect.void })
+
+export const app: Layer.Layer<Bridger.Host> = Bridger.layer({ requires: [OperationGate] }).pipe(Layer.provide(gate))
+```
+
+`Layer.mergeAll(Bridger.layer({ requires: [OperationGate] }), gate)` still needs
+an `OperationGate`, and the compiler says so.
 
 What Bridger does **not** do: store records, establish who an actor is, sign
 anything, or make a system compliant. Those obligations stay with a companion
