@@ -21,6 +21,6 @@ export const wired = ({ complete = () => Effect.void, follows = () => {}, fulfil
     snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } })
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows })
-  const stops = makeStops({ registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => fulfil(transitions, log, ...end) })
+  const stops = makeStops({ registry, revisions, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => fulfil(transitions, log, ...end) })
   return { add, log, plugins, registry, revisions, stops, transitions }
 })

@@ -10,7 +10,7 @@ import { noLeases, revoke } from "./Lease.js"
 import type { AtRest } from "./Legality.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type Remains } from "./Lifecycle.js"
 import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
-import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, type Registry } from "./Resolver.js"
+import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced, type Telemetry } from "./Telemetry.js"
@@ -57,7 +57,7 @@ export interface Stops {
   /** What the report of the close needs and the last snapshot does not show. `overran`: with the leases that were still in use. */
   readonly told: { readonly stopped: ReadonlyArray<PluginId>; readonly overran: ReadonlyMap<Registration, number>; readonly forced: ReadonlySet<Registration> }
 }
-export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, nextRecordId, registry, revisions, telemetry, transitions: { drop, failed, move, note, unregister } }: {
+export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, registry, revisions, telemetry, transitions: { drop, failed, move, note, unregister } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -66,8 +66,6 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
   readonly closeTimeout: Duration.Duration
   /** Nothing when nobody records. */
   readonly nextRecordId: Effect.Effect<string | undefined>
-  /** Done when the close of the host begins. */
-  readonly closeBegun: Effect.Effect<void>
   /** Does what the operation in flight comes to, now that nothing of the plugin runs. `unchecked`: that operation, if it meets a state which it was not checked against. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }): Stops => {
@@ -270,11 +268,11 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
   const clear = (r: Registration, drive: Drive) => Effect.gen(function* () {
     if (childrenOf(registry, r).length === 0) return
     yield* revisions.locked(({ commit }) => isClosing(registry) ? Effect.void : commit((w) => Effect.sync(() => { cascade(w, r, drive) })))
-    yield* untilClosing(alongside(r, drive))
+    yield* orClosing(alongside(r, drive))
     // The shutdown has begun to stop them, under a limit of its own.
     for (const child of childrenOf(registry, r)) yield* untilAtRest(child)
   })
-  const untilClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, closeBegun)
+  const orClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, untilClosing(registry))
 
   /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
   const stopOnce = (r: Registration, running: Activation, drive: Drive, closes: () => void): Effect.Effect<void> => Effect.gen(function* () {
@@ -338,7 +336,7 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
     switch (verdict.kind) {
       case "forgets": return drop(w, child, drive.origin)
       case "stops": return beginStop(w, child, verdict.status, drive, true, { trigger: "system" })
-      case "waits": return w.after(untilClosing(awaitDependent(child, verdict.running, drive)))
+      case "waits": return w.after(orClosing(awaitDependent(child, verdict.running, drive)))
       case "lets end": return
     }
   }

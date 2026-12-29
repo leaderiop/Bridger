@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.60 (2026-12-28): CCR-BR-065 registered (CCR-BR-065)
+- 0.59 (2026-12-28): CCR-BR-064 registered (CCR-BR-064)
 - 0.58 (2026-12-28): CCR-BR-063 registered; what `packages/core` implements (CCR-BR-063)
 - 0.57 (2026-12-28): CCR-BR-062 registered; what `packages/core` implements (CCR-BR-062)
 - 0.56 (2026-12-28): CCR-BR-061 registered; what `packages/core` implements (CCR-BR-061)
@@ -850,6 +852,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.35 (2026-12-28): `Controls.ts` exists (CCR-BR-048)
+- 0.34 (2026-12-28): `Events.ts` exists; `inspect` is in `Host.ts` (CCR-BR-047)
 - 0.33 (2026-12-27): Source files of behaviours 03 to 06 that exist (CCR-BR-046)
 - 0.32 (2026-12-27): Source files of behaviours 01, 02 and 24 that exist (CCR-BR-045)
 - 0.31 (2026-12-27): REQ-BR-092 names inactive declarations (CCR-BR-043)
