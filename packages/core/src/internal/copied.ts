@@ -15,7 +15,8 @@ export const copied = (value: unknown, seen = new Map<unknown, unknown>()): unkn
   const isList = Array.isArray(value)
   if (!isList && !isRecord(value)) return value
   if (seen.has(value)) return seen.get(value)
-  const copy: object = isList ? new Array<unknown>(value.length) : emptyLike(value)
+  // The length alone: a list with gaps keeps them.
+  const copy: object = isList ? Object.assign([], { length: value.length }) : emptyLike(value)
   seen.set(value, copy)
   for (const name of Reflect.ownKeys(value)) if (Object.prototype.propertyIsEnumerable.call(value, name)) Object.defineProperty(copy, name, { value: copied(Reflect.get(value, name), seen), configurable: true, enumerable: true, writable: true })
   return copy
