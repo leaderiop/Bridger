@@ -57,7 +57,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
   let registered = 0
 
   const runtime: Plugin.RuntimeShape = {
-    install,
+    plugin: nameOf(registration), install,
     reportFailure: (cause) => fail(messageOf(cause), cause),
     background: (name, effect, { onFailure = "fail-plugin" } = {}) => {
       const policy = typeof onFailure === "string" ? onFailure : "restart", restart = typeof onFailure === "string" ? RESTARTS : onFailure.restart

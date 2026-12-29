@@ -29,7 +29,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
     staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration }, _cause, fail) => {
       failOf.set(registration.def.id, fail)
-      return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
+      return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {
