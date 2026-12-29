@@ -24,7 +24,7 @@ export const reasonOf = (registry: Registry, r: Registration, { drive, failure }
   if (fate.kind === "host-closes") return "shutdown"
   if (fate.kind === "removed" && fate.drive === drive) return "remove"
   if (failure) return "runtime-failure"
-  return r.pending ? r.pending.operation : "dependency-loss"
+  return r.pending ? r.pending.request.operation : "dependency-loss"
 }
 const nextOf = (registry: Registry, r: Registration, { drive, failure, system }: Stopping): StopNext => {
   const fate = fateOf(registry, r)
@@ -35,9 +35,9 @@ const nextOf = (registry: Registry, r: Registration, { drive, failure, system }:
     case "stays": break
   }
   if (failure) return "failed"
-  if (!system && r.pending?.operation === "remove") return "gone"
-  if (!system && r.pending?.operation === "disable") return "disabled"
-  return missing(registry, r.realm, incoming(r) ?? r.def).length > 0 ? "waiting" : "starting"
+  if (!system && r.pending?.request.operation === "remove") return "gone"
+  if (!system && r.pending?.request.operation === "disable") return "disabled"
+  return missing(registry, r.realm, incoming(r)?.def ?? r.def).length > 0 ? "waiting" : "starting"
 }
 export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimit: number): PluginSnapshot => {
   const { def, status, discardedFailures } = r
@@ -59,7 +59,7 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
     parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
     interceptions: interceptionsOf(r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
-    listeners: Array.from(running?.listeners ?? [], ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })), ...(r.pending && { pending: { operation: r.pending.operation, correlationId: r.pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
+    listeners: Array.from(running?.listeners ?? [], ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })), ...(r.pending && { pending: { operation: r.pending.request.operation, correlationId: r.pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
 }
 /** What there is to tell whoever waits for it. A group is up when all its members are, and fails with the first that does. */
 export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up" | ActivationFailed | PluginRemoved => {

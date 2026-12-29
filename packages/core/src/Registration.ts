@@ -9,7 +9,7 @@ import type { Placed } from "./Places.js"
 import type * as Plugin from "./Plugin.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
-import type { CleanupFailure, Health, Operation, PluginFailure, PluginId } from "./Snapshot.js"
+import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot.js"
 
 /** What leases can be held on: an activation, or a listener of the event bus. */
 export interface Held {
@@ -47,14 +47,36 @@ export interface Drive {
 export interface Override { readonly raw: unknown; /** What a record said of it when it was stored. */ readonly change?: ConfigChange }
 /** None, for the source, is not the same as one that is `undefined`. */
 export const isSameConfig = (a: Override | undefined, b: Override | undefined) => a && b ? Equal.equals(a.raw, b.raw) : a === b
-/** What an operation brings along. It takes effect only when the operation does, so one that is ended leaves nothing to undo. */
-export interface Change {
-  /** What a `replace` puts in place. */
-  readonly def?: Plugin.Any
+/** The configuration that an operation gives the plugin for its own. Without `override` the source counts again. */
+export interface Own { readonly override: Override | undefined; /** What it changes; absent when nobody records or approves it, and when it clears nothing. */ readonly change?: ConfigChange | undefined }
+/** An operation that stops the plugin, with what it brings. That takes effect only when the operation does, so one that is ended leaves nothing to undo. */
+export type Request =
+  | { readonly operation: "remove" | "disable" }
+  /** `config`: that of a `reconfigure` which has joined it. */
+  | { readonly operation: "restart"; readonly config?: Own }
+  | { readonly operation: "reconfigure"; readonly config: Own }
+  | Replacing
+export interface Replacing {
+  readonly operation: "replace"
+  /** What it puts in place. */
+  readonly def: Plugin.Any
   /** What takes its place again should it fail. Made once for each call, so that it tells one `replace` from another by the same definition. */
   readonly fallback?: { readonly def: Plugin.Any }
-  /** Without `override` the source counts again. A `reconfigure` that joins an operation in flight sets it there. */
-  config?: { readonly override: Override | undefined; /** What it changes; absent when nobody records or approves it, and when it clears nothing. */ readonly change?: ConfigChange | undefined }
+  readonly config: Own
+}
+/** The configuration that the plugin gets with it; nothing when it keeps the one it has. */
+export const configOf = (request: Request): Own | undefined => {
+  switch (request.operation) {
+    case "remove": case "disable": return undefined
+    case "restart": case "reconfigure": case "replace": return request.config
+  }
+}
+/** What `first`, in flight, has to do once `later` has joined it: the same, but for a value that `later` brings. */
+export const joinedBy = (first: Request, later: Request): Request => {
+  switch (first.operation) {
+    case "restart": case "reconfigure": return later.operation === "reconfigure" ? { ...first, config: later.config } : first
+    case "remove": case "disable": case "replace": return first
+  }
 }
 /** How a change ended: what the caller gets, and what only the record of it tells. */
 export interface Outcome<A, E> {
@@ -67,10 +89,11 @@ export interface Outcome<A, E> {
   readonly resumes?: string | undefined
 }
 /** An operation in flight on a plugin. */
-export interface Flight extends Drive, Change {
+export interface Flight extends Drive {
   /** The plugin the call named. */
   readonly target: Registration
-  readonly operation: Operation
+  /** Another one once a `reconfigure` has joined it. */
+  request: Request
   /** For its callers; the one who began it adds what it carried on. */
   readonly outcome: Deferred.Deferred<Outcome<void, OperationError>>
 }
@@ -193,7 +216,7 @@ export interface Registration {
   readonly scope?: string
   override?: Override
   /** Held for a `replace` that still waits to see whether `def` starts. */
-  fallback?: { readonly asked: NonNullable<Change["fallback"]>; readonly override: Override | undefined }
+  fallback?: { readonly asked: NonNullable<Replacing["fallback"]>; readonly override: Override | undefined }
   /** Written by `become` alone. */
   readonly status: Status
   lastBuildMs?: number
@@ -302,8 +325,9 @@ export const leakOf = (r: Registration): CleanupError | undefined => {
   }
 }
 export const cleanupError = (r: Registration, { causes, message }: CleanupFailure) => new CleanupError({ ...nameOf(r), message, causes })
-/** The definition that a `replace` will put in place, unless it waits for a stop that is not its own (BEH-BR-074). */
-export const incoming = ({ pending, status }: Registration): Plugin.Any | undefined => status.state === "stopping" && status.system ? undefined : pending?.def
+/** The `replace` that will put its definition in place, unless it waits for a stop that is not its own (BEH-BR-074). */
+export const incoming = ({ pending, status }: Registration): Replacing | undefined =>
+  pending?.request.operation !== "replace" || (status.state === "stopping" && status.system) ? undefined : pending.request
 
 /** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
 export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [

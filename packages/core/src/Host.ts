@@ -30,11 +30,11 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
-import { ActivePlugin, become, buildOf, cleanupError, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Change, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Owner, type Registration, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Fate, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Draft, type Revisions, type UnderLock, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
-import type { CloseReport, Failure, Health, HostSnapshot, Operation, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
+import type { CloseReport, Failure, Health, HostSnapshot, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
 
 /** `Raw` is the encoded form of the new definition's configuration. */
 export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
@@ -436,7 +436,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const hasLeaked = (remains: Remains): remains is Leaked => remains.state === "failed" && remains.phase === "leaked"
   /** Tells whoever asked something of a child that is gone: only a `remove` has got what it wanted (BEH-BR-073). */
   const answerGone = (w: Writer, r: Registration, pending: Flight | undefined, exit: Exit.Exit<void, CleanupError>) => {
-    if (pending) settle(w, pending, pending.operation === "remove" ? exit : Exit.fail(new UnknownPlugin(nameOf(r))))
+    if (pending) settle(w, pending, pending.request.operation === "remove" ? exit : Exit.fail(new UnknownPlugin(nameOf(r))))
   }
   const recordEnding = (w: Writer, { pending, r, remains, stop }: Ending, fate: Fate, origin: Origin, recordId: string | undefined) => {
     const leak = hasLeaked(remains) ? remains.failure : undefined, failure = remains.state === "failed" ? remains.failure : undefined
@@ -453,7 +453,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // One that has leaked is shown as failed first, and forgotten in the next revision.
     if (hasLeaked(remains)) return
     // A stop that somebody else began has a record of its own, which is not that of the removal.
-    if (stop && (stop.drive.origin === origin || pending?.operation === "remove")) unregister(w, r)
+    if (stop && (stop.drive.origin === origin || pending?.request.operation === "remove")) unregister(w, r)
     else drop(w, r, origin)
     answerGone(w, r, pending, Exit.void)
   }
@@ -467,7 +467,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (leak && !system) return settle(w, pending, Exit.fail(leak))
     // The stop was not the operation's own: only now does the operation meet the state it left, and reserved nothing before (BEH-BR-074).
     if (system && !leak) move(w, r, { state: "waiting" }, why)
-    const refused = system ? unfit(r, pending) : undefined, step = refused ?? changeFor(r, verdictAfter(pending, r.status), pending, "system")
+    const refused = system ? unfit(r, pending.request) : undefined, step = refused ?? changeFor(r, verdictAfter(pending.request, r.status), "system")
     if (typeof step === "function") step(w)
     settle(w, pending, step === undefined || typeof step === "function" ? Exit.void : Exit.fail(step))
   }
@@ -551,8 +551,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
    * What a record says of a parked operation that will not be carried out, and of the configuration it does not bring: the
    * fields go back to what they were, so the fingerprints are those of the override that stays.
    */
-  const endOf = ({ config, origin, target }: Flight) => {
-    const paths = config?.change?.paths, fingerprints = target.override?.change?.fingerprints?.filter(({ path }) => paths?.includes(path))
+  const endOf = ({ origin, request, target }: Flight) => {
+    const paths = configOf(request)?.change?.paths, fingerprints = target.override?.change?.fingerprints?.filter(({ path }) => paths?.includes(path))
     return { ...only("endsIntentOf", origin.recordId), ...concerns(paths && { paths, ...only("fingerprints", fingerprints?.length ? fingerprints : undefined) }) }
   }
   /** Takes a parked stop up again. Only a call for this very plugin, its `flight`, keeps an operation alive (BEH-BR-080). */
@@ -560,7 +560,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const flight = by.asked === "operator" ? by.flight : undefined, drive = by.asked === "operator" ? by.flight : by.drive
     const fate = fateOf(registry, r), who = fate.kind === "removed" && fate.drive === drive ? fate.by : by.asked
     if (!flight && r.pending) note(w, "intent-ended", r, drive.origin, endOf(r.pending))
-    w.event({ type: "stop-resumed", ...about(r), by: who, ...(!flight && r.pending && { endsIntent: r.pending.operation }) })
+    w.event({ type: "stop-resumed", ...about(r), by: who, ...(!flight && r.pending && { endsIntent: r.pending.request.operation }) })
     if (flight) r.pending = flight
     else delete r.pending
     become(w, r, { ...status, phase: "draining", system: status.system || !flight, drive })
@@ -813,15 +813,19 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   // ---- operations (behaviours 07 and 08)
   const conflict = (r: Registration, pending: Conflict["pending"]) => new Conflict({ ...nameOf(r), pending })
-  const unfit = (r: Registration, { def, fallback }: Change) => {
-    const check = (def: Plugin.Any | undefined) => def && checkAgain(registry, r, def, r.status.state === "disabled")
-    const cause = check(def) ?? (fallback && fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback?.def))
+  /** The definition that it brings; without one that of the plugin counts. */
+  const definitionOf = (request: Asked) => request.operation === "replace" ? request.def : undefined
+  /** Why a definition that it brings cannot take the place of the one that is there. */
+  const unfit = (r: Registration, request: Asked) => {
+    if (request.operation !== "replace") return undefined
+    const { def, fallback } = request, check = (def: Plugin.Any) => checkAgain(registry, r, def, r.status.state === "disabled")
+    const cause = check(def) ?? (fallback && (fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback.def)))
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
   /** What a call brings; without a value the source counts again. A copy, so that it stays what is checked, approved and recorded. */
-  const ownConfig = (raw: unknown): NonNullable<Change["config"]> => ({ override: raw === undefined ? undefined : { raw: copied(raw) } })
-  const configure = (r: Registration, config: Change["config"]) => {
-    if (config?.override) r.override = config.override
+  const ownConfig = (raw: unknown): Own => ({ override: raw === undefined ? undefined : { raw: copied(raw) } })
+  const configure = (r: Registration, { override }: Own) => {
+    if (override) r.override = override
     else delete r.override
   }
   /** To `starting` when all it requires is there, else to `waiting` (BEH-BR-057). */
@@ -832,22 +836,23 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     else if (r.status.state !== "starting") move(w, r, queued(), { trigger })
   }
   /** Carries out what an operation comes to when nothing of the plugin runs: the refusal, a change to make, or nothing to do. */
-  const changeFor = (r: Registration, verdict: AtRest, { config, def, fallback }: Change, trigger: StateChange["trigger"]): Conflict | InstallError | ((w: Writer) => void) | undefined => {
+  const changeFor = (r: Registration, verdict: AtRest, trigger: StateChange["trigger"]): Conflict | InstallError | ((w: Writer) => void) | undefined => {
     switch (verdict.kind) {
       case "refused": return conflict(r, verdict.pending)
       case "nothing": return undefined
       case "forgets": return (w) => forget(w, r)
       case "disables": return (w) => move(w, r, { state: "disabled" }, { trigger })
       case "enables": return checkAgain(registry, r, r.def, false) ?? ((w) => land(w, r, trigger))
-      case "stores": return () => configure(r, config)
+      case "stores": return () => configure(r, verdict.config)
       case "starts": return (w) => {
-        if (config) configure(r, config)
+        if (verdict.config) configure(r, verdict.config)
         land(w, r, trigger)
       }
       case "replaces": return (w) => {
+        const { config, def, fallback } = verdict.request
         if (fallback) r.fallback = { asked: fallback, override: fallback.def === r.def ? r.override : undefined }
         else delete r.fallback
-        r.def = present(def, "the definition of a replace")
+        r.def = def
         r.discardedFailures = 0
         configure(r, config)
         if (r.status.state !== "disabled") land(w, r, trigger)
@@ -889,8 +894,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** One call of an operation while it is being decided, which can take several rounds: each wait begins another one. */
   interface Asking {
     readonly call: Call
-    readonly operation: Asked
-    readonly change: Change
+    readonly request: Asked
     readonly limits: Required<Pick<RemoveOptions, "drain" | "force">>
     readonly by: "operator" | "system"
     /** The plugin whose build or finalizer makes the call. */
@@ -916,21 +920,21 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     asking.turn = undefined
   }
   /** Nothing of that name is installed. A child that this call has waited for went with its parent, which is what a removal wanted. */
-  const notThere = ({ awaited, operation }: Asking, asked: PluginId): Decided => {
-    if (operation !== "remove" || !awaited?.parent) return Effect.fail(new UnknownPlugin(asked))
+  const notThere = ({ awaited, request }: Asking, asked: PluginId): Decided => {
+    if (request.operation !== "remove" || !awaited?.parent) return Effect.fail(new UnknownPlugin(asked))
     const leak = leakOf(awaited)
     return leak ? Effect.fail(leak) : Effect.succeed(Effect.succeed(NOOP))
   }
   /** What is wrong with the call itself, whatever the plugin does just now. */
-  const refusalOf = ({ change, step }: Asking, r: Registration): OperationError | undefined => {
-    const refused = unfit(r, change)
+  const refusalOf = ({ request, step }: Asking, r: Registration): OperationError | undefined => {
+    const refused = unfit(r, request)
     if (refused) return refused
     // It waits for a build, which may need the place that the build around this call takes.
-    return change.fallback && Option.isSome(step) ? new WouldDeadlock(step.value) : undefined
+    return request.operation === "replace" && request.fallback && Option.isSome(step) ? new WouldDeadlock(step.value) : undefined
   }
   /** Reads the configuration that the call brings, once for each definition, and refuses one that does not fit. Nothing when it does. */
-  const tried = ({ report }: UnderLock, asking: Asking, r: Registration, config: NonNullable<Change["config"]>, again: Attempt): Decided | undefined => {
-    const { call, change: { def = r.def }, read } = asking
+  const tried = ({ report }: UnderLock, asking: Asking, r: Registration, config: Own, again: Attempt): Decided | undefined => {
+    const { call, read, request } = asking, def = definitionOf(request) ?? r.def
     if (read?.def !== def) {
       if (config.change?.fingerprints) return Effect.fail(new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }))
       const done = Deferred.makeUnsafe<void>()
@@ -943,7 +947,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.andThen(report((w) => { w.event({ type: "config-rejected", ...about(r), message }) }), Effect.fail(new ConfigInvalid({ ...nameOf(r), message })))
   }
   /** Applies a configuration that fits if nothing has to stop for that. Nothing when the plugin has to start afresh. */
-  const reconfigured = ({ report }: UnderLock, { read }: Asking, r: Registration, config: NonNullable<Change["config"]>, verdict: Verdict): Decided | undefined => {
+  const reconfigured = ({ report }: UnderLock, { read }: Asking, r: Registration, config: Own, verdict: Verdict): Decided | undefined => {
     const { status } = r, value = Exit.getSuccess(present(read, "the configuration that was tried").result)
     // Nothing that a snapshot shows changes.
     if (verdict.kind === "stores") return Effect.sync(() => { configure(r, config); return Effect.succeed(DONE) })
@@ -966,42 +970,41 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.as(Effect.forkDetach(cleanAgain(r, leaks, cleaned, outcome)), Deferred.await(outcome))
   }
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
-  const accepted = ({ call, change: { def, fallback }, limits }: Asking, r: Registration, then: Attempt): Decided => {
-    if (!fallback || !def) return Effect.succeed(then)
+  const accepted = ({ call, limits, request }: Asking, r: Registration, then: Attempt): Decided => {
+    const fallback = request.operation === "replace" ? request.fallback : undefined
+    if (!fallback) return Effect.succeed(then)
     const guarded = Effect.flatMap(then, (outcome) => Exit.isFailure(outcome.exit) ? Effect.succeed(outcome) : Effect.map(Effect.exit(guard(call, r, fallback, limits)), (exit) => ({ ...outcome, exit })))
     return Effect.map(Effect.forkDetach(guarded), Fiber.join)
   }
   const carriedOut = ({ commit }: UnderLock, asking: Asking, r: Registration, write: (w: Writer) => void, then: Attempt): Decided => Effect.andThen(commit((w) => Effect.sync(() => write(w))), accepted(asking, r, then))
-  const flightOf = ({ call, change, limits: { drain, force }, outcome }: Asking, r: Registration, operation: Operation, config = change.config): Flight =>
-    ({ operation, origin: call.origin, target: r, ...change, ...(config && { config }), expiry: Effect.sleep(limitOf(drain)), force, outcome, over: Deferred.makeUnsafe(), settled: false })
+  const flightOf = ({ call, limits: { drain, force }, outcome }: Asking, r: Registration, request: Request): Flight =>
+    ({ request, origin: call.origin, target: r, expiry: Effect.sleep(limitOf(drain)), force, outcome, over: Deferred.makeUnsafe(), settled: false })
   /** The verdict brings what each case needs. */
   const byVerdict = (under: UnderLock, asking: Asking, r: Registration, verdict: Exclude<Verdict, { readonly kind: "going" | "waits" }>): Decided => {
-    const { by, change, outcome } = asking, { config } = change, ends = Deferred.await(outcome)
+    const { by, outcome } = asking, ends = Deferred.await(outcome)
     switch (verdict.kind) {
       case "stops": return carriedOut(under, asking, r, (w) => {
-        const flight = r.pending = flightOf(asking, r, verdict.operation)
+        const flight = r.pending = flightOf(asking, r, verdict.request)
         beginStop(w, r, verdict.status, flight, false, { trigger: "operator" })
       }, ends)
-      case "awaits build": return Effect.suspend(() => { r.pending = flightOf(asking, r, verdict.operation); return accepted(asking, r, ends) })
+      case "awaits build": return Effect.suspend(() => { r.pending = flightOf(asking, r, verdict.request); return accepted(asking, r, ends) })
       case "joins": return Effect.sync(() => {
         const { flight } = verdict
-        if (config) flight.config = config
+        flight.request = verdict.request
         return Effect.map(Deferred.await(flight.outcome), ({ exit }) => ({ exit, how: { as: "joined", by: flight.origin } }))
       })
       case "overtakes": return carriedOut(under, asking, r, (w) => {
-        const flight = r.pending = flightOf(asking, r, verdict.operation)
+        const flight = r.pending = flightOf(asking, r, verdict.request)
         takeOver(w, verdict.flight, flight)
       }, ends)
       case "resumes": {
-        const { met, operation, status } = verdict
-        // Unless it brings a value itself, it goes on with that of the operation it joins.
-        const brought = config ?? (met?.kind === "joins" ? met.flight.config : undefined)
-        return carriedOut(under, asking, r, (w) => resume(w, r, status, { asked: "operator", flight: flightOf(asking, r, operation, brought) }),
-          Effect.map(ends, (outcome) => ({ ...outcome, resumes: met?.flight.origin.recordId, configChange: brought?.change })))
+        const { met, request, status } = verdict
+        return carriedOut(under, asking, r, (w) => resume(w, r, status, { asked: "operator", flight: flightOf(asking, r, request) }),
+          Effect.map(ends, (outcome) => ({ ...outcome, resumes: met?.flight.origin.recordId, configChange: configOf(request)?.change })))
       }
       case "cleans": return cleanupRetried(under, asking, r, verdict.status)
       case "refused": case "nothing": case "forgets": case "disables": case "enables": case "stores": case "starts": case "replaces": {
-        const next = changeFor(r, verdict, change, by)
+        const next = changeFor(r, verdict, by)
         if (typeof next === "function") return carriedOut(under, asking, r, next, Effect.succeed(DONE))
         if (next) return Effect.fail(next)
         return Effect.succeed(Effect.succeed(NOOP))
@@ -1012,10 +1015,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
    * `find` is asked again after every wait: by then the plugin may be gone, or be another installation. `E` is what the
    * tables of behaviour 08 leave possible for the operation, which the compiler cannot read from them.
    */
-  const operate = (call: Call, operation: Asking["operation"], find: () => Registration | undefined, asked: PluginId, { drain = options.drainTimeout, force = false }: RemoveOptions = {}, brings: Change = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
-    const config = call.config ?? brings.config
+  const operate = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = options.drainTimeout, force = false }: RemoveOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
+    const request = asFound(given, call), { operation } = request
     const asking: Asking = {
-      call, operation, change: { ...brings, ...(config && { config }) }, limits: { drain, force }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),
+      call, request, limits: { drain, force }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),
       outcome: Deferred.makeUnsafe(), awaited: undefined, read: call.read, turn: undefined
     }
     const attempt: Attempt = Effect.flatten(revisions.locked((under): Decided => {
@@ -1025,17 +1028,17 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (r === undefined) return notThere(asking, asked)
       if (call.approved && call.approved.def !== r.def) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason: "definition-changed" } }))
       if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(call.waits(Deferred.await(r.configuring)), attempt))
-      const verdict = verdictOn(registry, r, operation, config)
+      const verdict = verdictOn(registry, r, request)
       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))
       const refused = refusalOf(asking, r)
       if (refused) return Effect.fail(refused)
       // What a rollback brings back the plugin has had before.
-      const unread = config && by === "operator" ? tried(under, asking, r, config, attempt) : undefined
+      const config = toTry(request), unread = config && by === "operator" ? tried(under, asking, r, config, attempt) : undefined
       if (unread) return unread
-      const inPlace = operation === "reconfigure" && config ? reconfigured(under, asking, r, config, verdict) : undefined
+      const inPlace = request.operation === "reconfigure" ? reconfigured(under, asking, r, request.config, verdict) : undefined
       if (inPlace) return inPlace
       // One that stops nothing waits only for a step that already runs.
-      if ((isStop(operation) || verdict.kind === "waits") && asking.waitsForCaller(r)) return Effect.fail(new WouldDeadlock(nameOf(r)))
+      if ((isStop(request) || verdict.kind === "waits") && asking.waitsForCaller(r)) return Effect.fail(new WouldDeadlock(nameOf(r)))
       if (verdict.kind !== "waits") return byVerdict(under, asking, r, verdict)
       asking.awaited = r
       const { status } = verdict, over = status.state === "stopping" ? stepOf(r, status.running) : Deferred.await(status.over)
@@ -1043,15 +1046,30 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }))
     return yield* Effect.ensuring(attempt, Effect.sync(() => endTurn(asking)))
   })
+  /** With its value as the check before the record found it, and what the records say of that. */
+  const asFound = (request: Asked, { config }: Found): Asked => {
+    switch (request.operation) {
+      case "reconfigure": case "replace": return config ? { ...request, config } : request
+      case "remove": case "disable": case "restart": case "enable": case "retry": case "retryCleanup": return request
+    }
+  }
+  /** The configuration that has to fit before anything stops. A `replace` without a value leaves the source to the start of its definition. */
+  const toTry = (request: Asked): Own | undefined => {
+    switch (request.operation) {
+      case "reconfigure": return request.config
+      case "replace": return request.config.override && request.config
+      case "remove": case "disable": case "restart": case "enable": case "retry": case "retryCleanup": return undefined
+    }
+  }
   const fingerprinted = (query: FingerprintQuery, changes: ReturnType<typeof changesBetween>) => describeChange(fingerprinter, options.controls.fingerprintTimeout, query, changes)
   /** What a call can be refused for before its request is recorded (BEH-BR-188, step 4). All of it is asked again when the call is decided. */
-  const checked = (find: () => Registration | undefined, asked: PluginId, change: Change): Effect.Effect<Found, OperationError> => Effect.gen(function* () {
+  const checked = (find: () => Registration | undefined, asked: PluginId, request: Asked): Effect.Effect<Found, OperationError> => Effect.gen(function* () {
     const r = find()
     if (r === undefined) return yield* new UnknownPlugin(asked)
-    const { config } = change, refused = unfit(r, change)
+    const config = toTry(request), refused = unfit(r, request)
     if (refused) return yield* refused
     if (!config) return {}
-    const { override } = r, def = change.def ?? r.def, read = { def, result: yield* tryConfig(nameOf(r), def, config.override, options) }
+    const { override } = r, def = definitionOf(request) ?? r.def, read = { def, result: yield* tryConfig(nameOf(r), def, config.override, options) }
     if (Exit.isFailure(read.result)) {
       const message = Option.getOrThrow(Exit.findErrorOption(read.result))
       yield* revisions.report((w) => { w.event({ type: "config-rejected", ...about(r), message }) })
@@ -1061,7 +1079,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     let described: ConfigChange | undefined = override?.change && { paths: override.change.paths }
     if (config.override) {
       const current = runOf(r)?.config, now = current ? yield* SubscriptionRef.get(current) : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(nameOf(r), r.def, override, options)))
-      described = yield* fingerprinted({ operation: change.def ? "replace" : "reconfigure", target: asked, form: "decoded" }, changesBetween(now ?? {}, read.result.value))
+      described = yield* fingerprinted({ operation: request.operation === "replace" ? "replace" : "reconfigure", target: asked, form: "decoded" }, changesBetween(now ?? {}, read.result.value))
     }
     return { configChange: described, read, config: { change: described, override: config.override && { ...config.override, ...only("change", described) } } }
   })
@@ -1069,23 +1087,25 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
     onNone: () => wait, onSome: (owner) => places.lend(() => buildOf(owner))(wait)
   }))
-  const asked = <O extends Asked>(ask: Ask, operation: O, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions, change: Change = {}) =>
-    lendingHere(ask(operation, { target, installed: installedAs(find), ...(change.def && { def: change.def }), check: checked(find, target, change) }, (call) => operate(call, operation, find, target, options, change))).pipe(failingAs(operation))
-  const on = <O extends Asked>(operation: O, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions, change?: Change) => asked(oversight.byCaller(options), operation, find, target, options, change)
-  const onRef = <O extends Asked>(operation: O, ref: PluginRef, options?: RemoveOptions, change?: Change) => on(operation, () => find(registry, parse(ref)), parse(ref), options, change)
+  const asked = <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions) => {
+    const operation: R["operation"] = request.operation, def = definitionOf(request)
+    return lendingHere(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request) }, (call) => operate(call, request, find, target, options))).pipe(failingAs(operation))
+  }
+  const on = <R extends Asked>(request: R, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions) => asked(oversight.byCaller(options), request, find, target, options)
+  const onRef = <R extends Asked>(request: R, ref: PluginRef, options?: RemoveOptions) => on(request, () => find(registry, parse(ref)), parse(ref), options)
   /** Where the plugin comes to rest with this definition: its failure, if it is one. Also ends when the plugin gets another one, or goes. */
   const restOf = (r: Registration, isStill: () => boolean): Effect.Effect<Failure | undefined> => changes.pipe(
     Stream.filter(() => !isInstalled(registry, r) || !isStill() || !(r.status.state === "starting" || r.status.state === "stopping")), Stream.runHead,
     Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
-  const guard = (call: Call, r: Registration, asked: NonNullable<Change["fallback"]>, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
+  const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
     const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* restOf(r, isMine)
     const free = () => { if (isMine()) delete r.fallback }
     if (isClosing(registry)) return yield* new HostClosed()
     if (!failure) return free()
     // Only while it is still this failure: what others have done to the plugin meanwhile stands.
     const target = nameOf(r), find = () => isInstalled(registry, r) && isMine() && r.status.state === "failed" ? r : undefined
-    const step = (call: Call) => operate(call, "replace", find, target, limits, { def: asked.def, config: { override } }, "system")
+    const step = (call: Call) => operate(call, { operation: "replace", def: asked.def, config: { override } }, find, target, limits, "system")
     // A change like any other, as the call that asked for it: else a `replace` that fails on purpose would bring in what no gate has seen.
     const back = yield* Effect.exit(Effect.andThen(
       oversight.undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.void : Effect.fail(new UnknownPlugin(target))) }, step),
@@ -1114,7 +1134,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (verdict.kind === "refused") return Effect.fail(conflict(r, verdict.pending))
     for (const [x, stopped] of verdict.back) {
       if (x.pending) note(w, "intent-ended", x, origin, endOf(x.pending))
-      w.event({ type: "stop-aborted", ...about(x), ...(x.pending && { endsIntent: x.pending.operation }) })
+      w.event({ type: "stop-aborted", ...about(x), ...(x.pending && { endsIntent: x.pending.request.operation }) })
       delete x.pending
       move(w, x, up(stopped.running, stopped.services), { trigger: "operator" })
     }
@@ -1197,8 +1217,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       state: Effect.sync(() => isInstalled(registry, r) ? r.status.state : "uninstalled"),
       awaitActive: ({ timeout } = {}) => timeout === undefined ? settled
         : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => Effect.fail(new WaitTimeout({ ...plugin, timeout: Duration.toMillis(timeout) })) }),
-      remove: (options) => on("remove", () => isInstalled(registry, r) ? r : undefined, plugin, options),
-      restart: (options) => on("restart", () => isInstalled(registry, r) ? r : undefined, plugin, options)
+      remove: (options) => on({ operation: "remove" }, () => isInstalled(registry, r) ? r : undefined, plugin, options),
+      restart: (options) => on({ operation: "restart" }, () => isInstalled(registry, r) ? r : undefined, plugin, options)
     }
   }
 
@@ -1242,10 +1262,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const own = () => { const r = find(registry, target); return r?.scope === scope ? r : undefined }
     switch (action.do) {
       case "install": return installs(ask, action.def, { config: action.config, disabled: action.disabled, realm: realm.id }, scope)
-      case "replace": return asked(ask, "replace", own, target, {}, { def: action.def, ...(action.config !== undefined && { config: ownConfig(action.config) }) })
-      case "reconfigure": return asked(ask, "reconfigure", own, target, {}, { config: ownConfig(action.config) })
-      case "disable": case "enable": return asked(ask, action.do, own, target)
-      case "remove": return asked(ask, "remove", own, target, pruning)
+      case "replace": return asked(ask, { operation: "replace", def: action.def, config: ownConfig(action.config) }, own, target)
+      case "reconfigure": return asked(ask, { operation: "reconfigure", config: ownConfig(action.config) }, own, target)
+      case "disable": case "enable": return asked(ask, { operation: action.do }, own, target)
+      case "remove": return asked(ask, { operation: "remove" }, own, target, pruning)
     }
   }
   const carryOut = ({ ask, mayGoOn }: ListCall, { rejected, steps, unchanged }: Diff, scope: string, pruning: RemoveOptions) => Effect.gen(function* () {
@@ -1293,16 +1313,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return oversight.byCaller(asked)("defineRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<void, InvalidRealm | DuplicateRealm | HostClosed> =>
         isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm) }))), done))
     },
-    remove: (ref, options) => onRef("remove", ref, options),
+    remove: (ref, options) => onRef({ operation: "remove" }, ref, options),
     replace: (def, { config, onFailure = "stay-failed", realm = DEFAULT, ...options } = {}) =>
-      on("replace", () => find(registry, { id: def.id, realm }), { id: def.id, realm }, options, { def, ...(config !== undefined && { config: ownConfig(config) }), ...(onFailure !== "stay-failed" && { fallback: { def: onFailure.rollback } }) }),
-    reconfigure: (ref, to, options) => onRef("reconfigure", ref, options, { config: { override: to === "source" ? undefined : { raw: copied(to.config) } } }),
-    restart: (ref, options) => onRef("restart", ref, options),
-    disable: (ref, options) => onRef("disable", ref, options),
-    enable: (ref, options) => onRef("enable", ref, options),
-    retry: (ref, options) => onRef("retry", ref, options),
+      on({ operation: "replace", def, config: ownConfig(config), ...(onFailure !== "stay-failed" && { fallback: { def: onFailure.rollback } }) }, () => find(registry, { id: def.id, realm }), { id: def.id, realm }, options),
+    reconfigure: (ref, to, options) => onRef({ operation: "reconfigure", config: { override: to === "source" ? undefined : { raw: copied(to.config) } } }, ref, options),
+    restart: (ref, options) => onRef({ operation: "restart" }, ref, options),
+    disable: (ref, options) => onRef({ operation: "disable" }, ref, options),
+    enable: (ref, options) => onRef({ operation: "enable" }, ref, options),
+    retry: (ref, options) => onRef({ operation: "retry" }, ref, options),
     abort,
-    retryCleanup: (ref, options) => onRef("retryCleanup", ref, options),
+    retryCleanup: (ref, options) => onRef({ operation: "retryCleanup" }, ref, options),
     use: (key, run, options) => inRealm(options?.realm ?? DEFAULT, (realm) => leasesIn(realm).useAll([key], (get) => run(get(key)), options)),
     useAll: (keys, run, options) => inRealm(options?.realm ?? DEFAULT, (realm) => leasesIn(realm).useAll(Object.values(keys), (get) => run(servicesOf(keys, get)), options)),
     lease: (keys, options) => inRealm(options?.realm ?? DEFAULT, (realm) => Effect.map(leasesIn(realm).lease(Object.values(keys)), (get) => servicesOf(keys, get))),
