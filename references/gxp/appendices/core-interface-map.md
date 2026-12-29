@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-APP-01                                            |
-> | Revision       | 0.64                                                         |
+> | Revision       | 0.65                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Appendix                                                     |
-> | Change History | 0.64 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-084 (CCR-GX-055)<br>0.63 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-083; BEH-BR-195, 220 rows (CCR-GX-054)<br>0.62 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-082 (CCR-GX-053)<br>0.61 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-081 (CCR-GX-052)<br>0.60 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-080 (CCR-GX-051)<br>0.59 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-079 (CCR-GX-050)<br>0.58 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-078 (CCR-GX-049)<br>0.57 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-077 (CCR-GX-048)<br>0.56 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-076 (CCR-GX-047)<br>0.55 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-075 (CCR-GX-046)<br>0.54 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-074 (CCR-GX-045)<br>0.53 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-073 (CCR-GX-044)<br>0.52 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-072 (CCR-GX-043)<br>0.51 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-071 (CCR-GX-042)<br>0.50 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-070 (CCR-GX-041)<br>0.49 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-069 (CCR-GX-040)<br>0.48 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-068 (CCR-GX-039)<br>0.47 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-067 (CCR-GX-038)<br>0.46 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-066 (CCR-GX-037)<br>0.45 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-065 (CCR-GX-036)<br>0.44 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-064 (CCR-GX-035)<br>0.43 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-063 (CCR-GX-034)<br>0.42 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-062 (CCR-GX-033)<br>0.41 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-061 (CCR-GX-032)<br>0.40 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-060 (CCR-GX-031)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
+> | Change History | 0.65 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-085 (CCR-GX-056)<br>0.64 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-084 (CCR-GX-055)<br>0.63 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-083; BEH-BR-195, 220 rows (CCR-GX-054)<br>0.62 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-082 (CCR-GX-053)<br>0.61 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-081 (CCR-GX-052)<br>0.60 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-080 (CCR-GX-051)<br>0.59 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-079 (CCR-GX-050)<br>0.58 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-078 (CCR-GX-049)<br>0.57 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-077 (CCR-GX-048)<br>0.56 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-076 (CCR-GX-047)<br>0.55 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-075 (CCR-GX-046)<br>0.54 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-074 (CCR-GX-045)<br>0.53 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-073 (CCR-GX-044)<br>0.52 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-072 (CCR-GX-043)<br>0.51 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-071 (CCR-GX-042)<br>0.50 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-070 (CCR-GX-041)<br>0.49 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-069 (CCR-GX-040)<br>0.48 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-068 (CCR-GX-039)<br>0.47 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-067 (CCR-GX-038)<br>0.46 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-066 (CCR-GX-037)<br>0.45 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-065 (CCR-GX-036)<br>0.44 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-064 (CCR-GX-035)<br>0.43 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-063 (CCR-GX-034)<br>0.42 (2026-12-28): §6 re-pinned and §8 assesses CCR-BR-062 (CCR-GX-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
 
 ---
 
@@ -157,7 +157,7 @@ documents that rely on the identifier; it is a guide, not a complete index.
 ## 6. Core and audit-chain document revisions relied on
 
 The companion is specified against these revisions of core documents and of
-the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-084
+the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-085
 assessed in §8; audit-chain through CCR-AC-011, assessed in §8 by
 CCR-GX-005 to CCR-GX-052). Every core document this map
 links is pinned. A later revision of any of them is assessed under the
@@ -167,7 +167,7 @@ current Document Control.
 
 | Document | Document ID | Revision |
 | -------- | ----------- | -------- |
-| `core/README.md` | BRIDGER-00 | 0.79 |
+| `core/README.md` | BRIDGER-00 | 0.80 |
 | `core/behaviors/02-host-construction.md` | BRIDGER-BEH-02 | 0.33 |
 | `core/behaviors/11-configuration.md` | BRIDGER-BEH-11 | 0.18 |
 | `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.28 |
@@ -336,6 +336,7 @@ way the companion relies on.
 | CCR-BR-082 | A definition cannot list a key that the host itself gives to each activation | CCR-GX-053: no record or request changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-083 | An audit record tells who refused an operation | CCR-GX-054: BEH-GX-039 reads `error.refusedBy`. Re-pinned the core documents it touched (§6) |
 | CCR-BR-084 | The type of `acknowledgeAuditDegraded` asks for a `reason` | CCR-GX-055: no record or request changes. Re-pinned the core documents it touched (§6) |
+| CCR-BR-085 | A realm refuses by default a plugin that provides a service it does not isolate | CCR-GX-056: no record or request changes. Re-pinned the core documents it touched (§6) |
 
 Finding C-08 (a `superseded` record's `causationId` names the superseding
 call's `requested` record, not its own, so the companion's pairing on read

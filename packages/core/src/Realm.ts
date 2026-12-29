@@ -15,8 +15,8 @@ export interface RealmOptions {
   /** The services that only plugins of this realm provide to it, and to nobody else. Any other is that of the "default" realm. */
   readonly isolate: Keys
   /**
-   * Of a plugin in this realm that provides a service which `isolate` does not list. "allow", the default: it provides it to
-   * the "default" realm. "refuse": it cannot be installed, so that a service forgotten in `isolate` does not reach every realm.
+   * Of a plugin in this realm that provides a service which `isolate` does not list. "refuse", the default: it cannot be
+   * installed, so that a service forgotten in `isolate` does not reach every realm. "allow": it provides it to the "default" realm.
    */
   readonly provideNonIsolated?: "allow" | "refuse"
   /** For every plugin of this realm, in this order, before those that came with its installation. */
@@ -30,7 +30,9 @@ export interface Realm {
   readonly interceptors: Interceptions
 }
 /** Read at once, so that it stays what it was whatever becomes of the caller's object. */
-export const realmOf = (id: string, { interceptors = [], isolate, provideNonIsolated = "allow" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptors: [...interceptors] })
+export const realmOf = (id: string, { interceptors = [], isolate, provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptors: [...interceptors] })
+/** The one that every host has. All that its plugins provide is for every realm. */
+export const defaultRealm = realmOf(DEFAULT, { isolate: [], provideNonIsolated: "allow" })
 
 /** The realm whose provider the service means for a plugin of `realm`, and for which such a plugin provides it. */
 export const scopeOf = ({ id, isolated }: Realm, serviceId: string): string => isolated.has(serviceId) ? id : DEFAULT

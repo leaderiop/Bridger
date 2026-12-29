@@ -28,7 +28,7 @@ import { inspectionOf, outcomeOf, reasonOf, snapshotOf } from "./Observation.js"
 import { makePlaces } from "./Places.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
-import { DEFAULT, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
+import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
 import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Fate, type Life, type Registry } from "./Resolver.js"
@@ -200,7 +200,7 @@ const isPlain = (x: unknown): x is Readonly<Record<string, unknown>> => typeof x
 const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
-  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, realmOf(DEFAULT, { isolate: [] })]]), telemetry = makeTelemetry(yield* Effect.context<never>())
+  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>())
   let activations = 0
   const { audit, fingerprinter } = options, closeBegun = Deferred.makeUnsafe<void>()
   /** The audit state as the latest snapshot shows it. */

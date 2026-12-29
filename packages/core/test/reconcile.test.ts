@@ -131,7 +131,7 @@ it.effect("BEH-BR-156: what stops goes first, dependents before providers; then 
 
 it.effect("BEH-BR-156: a provider moves from one plugin to another in one go, and realms keep their services apart", () => Effect.gen(function* () {
   const { records, wired } = audit(), { host } = yield* wired(closable())
-  yield* host.defineRealm("tenant", { isolate: [A] })
+  yield* host.defineRealm("tenant", { isolate: [A], provideNonIsolated: "allow" })
   yield* host.reconcile([listing(a), listing(a, { realm: "tenant" })])
   records.length = 0
   // In the tenant, b waits for the A of the tenant alone.

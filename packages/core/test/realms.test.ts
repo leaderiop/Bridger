@@ -50,7 +50,7 @@ it.effect("BEH-BR-145: a realm is defined once, and cannot isolate what belongs 
 
 it.effect("BEH-BR-146: a service that the realm does not isolate is that of the default realm, for its users and its providers", () => Effect.gen(function* () {
   const { close, host } = yield* closable()
-  yield* host.defineRealm("tenant", { isolate: [B] })
+  yield* host.defineRealm("tenant", { isolate: [B], provideNonIsolated: "allow" })
   yield* host.install(service("a", A, []), { realm: "tenant" })
   yield* host.install(reader("b", A), { realm: "tenant" })
   yield* host.install(reader("b", A))
@@ -64,7 +64,7 @@ it.effect("BEH-BR-146: a service that the realm does not isolate is that of the 
 it.effect("BEH-BR-146: a realm that isolates a service of the application does not see the application's", () => Effect.gen(function* () {
   const { close, host } = yield* closable({ base: Context.make(A, "base") })
   yield* host.defineRealm("tenant", { isolate: [A, B] })
-  yield* host.defineRealm("open", { isolate: [B] })
+  yield* host.defineRealm("open", { isolate: [B], provideNonIsolated: "allow" })
   for (const realm of ["default", "tenant", "open"]) yield* host.install(reader("b", A), { realm })
   yield* host.awaitIdle()
   expect(where(yield* host.snapshot)).toEqual({ "b@default": "active", "b@tenant": "waiting", "b@open": "active" })
@@ -75,9 +75,9 @@ it.effect("BEH-BR-146: a realm that isolates a service of the application does n
   yield* close
 }))
 
-it.effect("BEH-BR-146: a realm can refuse a plugin that would provide a service to every realm", () => Effect.gen(function* () {
-  const { close, host } = yield* closable(), refused = new InvalidDefinition({ id: "x", reason: "non-isolated-provide-in-realm" })
-  yield* host.defineRealm("tenant", { isolate: [A], provideNonIsolated: "refuse" })
+it.effect("BEH-BR-146: a realm refuses a plugin that would provide a service to every realm, unless it is defined to allow that", () => Effect.gen(function* () {
+  const { close, host } = yield* closable(), refused = new InvalidDefinition({ id: "x", reason: `non-isolated-provide-in-realm: ${B.key}` })
+  yield* host.defineRealm("tenant", { isolate: [A] })
   for (const disabled of [false, true]) expect(failureOf(yield* Effect.exit(host.install(service("x", B, []), { realm: "tenant", disabled })))).toEqual(refused)
   yield* host.install(service("x", A, []), { realm: "tenant" })
   expect(failureOf(yield* Effect.exit(host.replace(service("x", B, []), { realm: "tenant" })))).toMatchObject({ _tag: "ReplaceError", ...tenant("x"), cause: refused })
@@ -104,7 +104,7 @@ it.effect("BEH-BR-147: a realm that is not defined is a mistake of the caller, a
 
 it.effect("BEH-BR-148: a cycle is one only where the services mean the plugins along it", () => Effect.gen(function* () {
   const { close, host } = yield* closable()
-  yield* host.defineRealm("tenant", { isolate: [A] })
+  yield* host.defineRealm("tenant", { isolate: [A], provideNonIsolated: "allow" })
   yield* host.install(service("b", B, [A]))
   // Its B is that of `b`, but the A of `b` is not that of the tenant.
   yield* host.install(service("a", A, [B]), { realm: "tenant" })
