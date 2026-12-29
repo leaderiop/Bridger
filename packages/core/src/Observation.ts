@@ -87,7 +87,7 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
     parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
     interceptions: interceptionsOf(registry, r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
-    listeners: Array.from(running?.listeners ?? [], ({ dropped, event, id, priority }) => ({ event, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], ({ id, policed, registry }) => ({ registry, id, policed })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
+    listeners: Array.from(running?.listeners ?? [], ({ dropped, id, key, priority }) => ({ event: key.id, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], ({ id, policed, registry }) => ({ registry, id, policed })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
 }
 /** What there is to tell whoever waits for it. A group is up when all its members are, and fails with the first that does. */
 export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up" | ActivationFailed | PluginRemoved => {

@@ -1,7 +1,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, type OrderOptions, Plugin } from "../src/index.js"
+import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, NextConfig, type OrderOptions, Plugin } from "../src/index.js"
 import { A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -51,6 +51,46 @@ it.effect("BEH-BR-138: an event has one mode, also for whoever goes around the t
   for (const options of [{ priority: Number.NaN }, { maxInFlight: 0 }, { maxInFlight: 1.5 }]) expect(yield* refused(events.on(Told, () => Effect.void, options))).toContain("event test/told:")
   for (const concurrency of [0, 1.5]) expect(() => Event.parallel("x/y", { concurrency })).toThrow("event x/y: concurrency must be a positive integer")
   expect(Object.isFrozen(Told)).toBe(true)
+}))
+
+it.effect("BEH-BR-138: a second key of the same id is refused, also when only the payloads differ", () => Effect.gen(function* () {
+  const heard: Array<unknown> = [], hear = (x: unknown) => Effect.sync(() => { heard.push(x) })
+  const Other = Event.emit<{ readonly total: number }>("test/told"), OtherWrap = Event.waterfall<string, string, string>("test/wrapped")
+  const { events, host } = yield* bus({}, [listening("p", (events) => Effect.andThen(events.on(Told, hear), events.around(Wrapped, (_, next) => next)))])
+  const refused = (effect: Effect.Effect<unknown, unknown, Scope.Scope>) => Effect.map(Effect.exit(Effect.scoped(effect)), defect)
+  const message = (event: string, whose: string) => `Error: event ${event} has two keys, which may differ in their payload: ${whose} listens with another one than this; is a package bundled twice?`
+  expect(yield* refused(events.on(Other, hear))).toBe(message("test/told", "plugin p"))
+  expect(yield* refused(events.emit(Other, { total: 1 }))).toBe(message("test/told", "plugin p"))
+  expect(yield* refused(events.around(OtherWrap, (_, next) => next))).toBe(message("test/wrapped", "plugin p"))
+  expect(yield* refused(events.observe(OtherWrap, () => Effect.void))).toBe(message("test/wrapped", "plugin p"))
+  expect(yield* refused(Effect.succeed("x").pipe(events.waterfall(OtherWrap, "y")))).toBe(message("test/wrapped", "plugin p"))
+  yield* events.emit(Told, 1)
+  yield* settle
+  expect(heard).toEqual([1])
+  // Nobody is left who could misread it: a plugin that is loaded anew brings a key of its own.
+  yield* host.disable("p")
+  yield* Effect.scoped(Effect.gen(function* () {
+    yield* events.on(Other, hear)
+    yield* events.emit(Other, { total: 2 })
+    yield* settle
+    expect(yield* refused(events.emit(Told, 3))).toBe(message("test/told", "the application"))
+  }))
+  yield* events.emit(Told, 4)
+  yield* settle
+  expect(heard).toEqual([1, { total: 2 }])
+}))
+
+it.effect("BEH-BR-138: a plugin can be replaced by one that brings its own copy of the key", () => Effect.gen(function* () {
+  const heard: Array<string> = [], version = (n: number) => {
+    const Own = Event.emit<number>("test/own")
+    return listening("p", (events) => Effect.andThen(events.on(Own, (x) => Effect.sync(() => { heard.push(`v${n}: ${x}`) })), events.emit(Own, n)))
+  }
+  const { host } = yield* bus({}, [version(1)])
+  yield* settle
+  yield* host.replace(version(2), NextConfig.source)
+  yield* host.awaitIdle()
+  yield* settle
+  expect(heard).toEqual(["v1: 1", "v2: 2"])
 }))
 
 // ---- who listens, and in which order

@@ -392,6 +392,17 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     yield* settle
     expect([first, heard]).toEqual([[1], [["ear"]]])
   }))
+  it.effect("does not reach a listener under another key of its id, which is reported", () => Effect.gen(function* () {
+    const heard: Array<unknown> = [], Other = Event.emit<string>("test/ping")
+    const ear = Plugin.define({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Other, (x) => Effect.sync(() => { heard.push(x) })))) })
+    const { emit, events, host } = yield* hearing({ load: ({ meta }) => Effect.succeed({ ...ear, ...(meta && { meta }) }) })
+    yield* emit(1)
+    yield* host.awaitIdle()
+    yield* settle
+    expect((yield* host.inspect("ear")).listeners).toMatchObject([{ event: "test/ping" }])
+    expect(heard).toEqual([])
+    expect((yield* told(events)).filter((x) => x.startsWith("listener-failed"))).toEqual(["listener-failed ear"])
+  }))
   it.effect("of a dispatch that waits, delays nothing and changes no answer", () => Effect.gen(function* () {
     const heard: Array<number> = [], Sum = Event.parallel<number, string, never>("test/sum"), { bus, host } = yield* hearing()
     yield* host.install(lazily(Plugin.define({ id: "sum", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Sum, (n) => Effect.sync(() => { heard.push(n); return "late" })))) }), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/sum" }] } }).plugin)
