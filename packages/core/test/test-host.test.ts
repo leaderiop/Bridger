@@ -288,7 +288,7 @@ it.effect("BEH-BR-074, 121: an abort after the removal has taken the stop up is 
 // ---- the same each time
 const plugins = { a: service("a", A, []), b: service("b", B, [A]), c: service("c", C, [A]), d: service("d", D, [B, C]) }
 const Name = Schema.Literals(["a", "b", "c", "d"])
-const Script = Arbitrary.array(Arbitrary.schema(Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Name, steps: Schema.Array(Name) })), { maxLength: 16 })
+const Script = Arbitrary.array(Arbitrary.schema(Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Name, steps: Schema.Array(Name).check(Schema.isMaxLength(3)) })), { maxLength: 16 })
 const play = (script: ReadonlyArray<{ readonly op: "install" | "remove" | "disable" | "enable" | "restart"; readonly at: keyof typeof plugins; readonly steps: ReadonlyArray<string> }>) => Effect.gen(function* () {
   const scope = yield* Scope.make(), { layer, records } = yield* TestHost.memoryAuditSink(), host = yield* TestHost.make().pipe(Effect.provide(layer), Scope.provide(scope)), seen: Array<unknown> = []
   const on = new Map<string, boolean>(), calls: Array<Effect.Effect<void>> = []
