@@ -183,7 +183,8 @@ export const PluginInspection = Schema.Struct({
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
   listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Finite, dropped: Schema.Natural })),
   /** What it has added to registries of the application, by the name of each, while it is there or being removed. */
-  contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String })),
+  /** `policed`: whether its registry was made with an `AccessPolicy`. */
+  contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String, policed: Schema.Boolean })),
   /** Of its keys that have a version. `bound`: the version it got, while it runs. */
   contracts: Schema.Struct({
     requires: Schema.Array(Schema.Struct({ serviceId: Schema.String, range: Schema.String, bound: Schema.optionalKey(Schema.String) })),

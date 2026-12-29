@@ -25,12 +25,15 @@ const forged = (claimed: unknown) => {
   const error = new PrincipalForged({ id: Predicate.hasProperty(claimed, "id") ? String(claimed.id) : "unknown" })
   return Effect.andThen(Effect.logError(`Bridger: ${error.message}`), Effect.die(error))
 }
+/** The run that a principal stands for, which may be over. */
+export const ownerOf = (claimed: unknown): Effect.Effect<Owner> => {
+  const owner = Predicate.isObject(claimed) ? minted.get(claimed) : undefined
+  return owner ? Effect.succeed(owner) : forged(claimed)
+}
 /** The run on whose behalf the fiber runs, which may be over. Nothing for the application's own code. */
 export const callingOwner: Effect.Effect<Owner | undefined> = Effect.flatMap(Carried, (carried) => {
   const claimed = claimedBy(carried)
-  if (claimed === undefined) return Effect.undefined
-  const owner = Predicate.isObject(claimed) ? minted.get(claimed) : undefined
-  return owner ? Effect.succeed(owner) : forged(claimed)
+  return claimed === undefined ? Effect.undefined : ownerOf(claimed)
 })
 /** Nobody acts for a run that is over. */
 export const acting = (owner: Owner): Effect.Effect<Owner> => mayAct(owner) ? Effect.succeed(owner) : Effect.die(new PrincipalRetired({ id: owner.running.principal.id }))

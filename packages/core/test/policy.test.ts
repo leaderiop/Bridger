@@ -129,7 +129,7 @@ describe("BEH-BR-263: whether a plugin may mount others", () => {
     expect(yield* errorOf(mount)).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app"), childId: id("app/a"), reason: "allowChildren: false" })
     expect(yield* next(events)).toMatchObject([{ type: "child-refused", plugin: id("app"), childId: id("app/a") }])
     expect([yield* next(records), states(yield* host.snapshot), (yield* host.snapshot).revision]).toEqual([[], { app: "active" }, revision])
-    expect(lines).toEqual(["Warn Bridger: plugin app may not mount app/a: allowChildren: false"])
+    expect(lines).toEqual(["Warn Bridger: plugin app may not mount app/a"])
     // What is wrong with the child is told first.
     expect(yield* errorOf(Effect.scoped(the(runtimes[0]).install(service(" ", A, []))))).toMatchObject({ _tag: "InvalidDefinition" })
   }))

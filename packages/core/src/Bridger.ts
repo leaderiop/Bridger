@@ -1,5 +1,6 @@
 // How a host comes into existence (references/core behaviour 02).
 import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, Struct, type Scope } from "effect"
+import { AccessPolicy } from "./AccessPolicy.js"
 import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
@@ -126,7 +127,7 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
-  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter)
+  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
   const nextId = Effect.catchCause(next, (cause) => Effect.andThen(Effect.logError("Bridger: the IdGenerator failed; the default gives this identifier", cause), defaultIdGenerator.next))
@@ -143,7 +144,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     baseContracts,
     mandatory: [...options.mandatory ?? []],
@@ -159,6 +160,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     attribution: options.attribution ?? {},
     audit,
     gate: Option.getOrUndefined(gate),
+    access: Option.getOrUndefined(access),
     fingerprinter: Option.getOrUndefined(fingerprinter),
     auditMessage: options.auditMessage ?? ((message) => message),
     onClose: options.onClose ?? (() => Effect.void),

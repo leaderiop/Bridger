@@ -6,6 +6,9 @@ import type { Realm } from "./Realm.js"
 import { nameOf, type Owner, type Registration } from "./Registration.js"
 import type { Registry } from "./Resolver.js"
 
+/** The services that they wrap, each once. */
+export const serviceIdsOf = (mandatory: MandatoryInterceptions): ReadonlyArray<string> => [...new Set(mandatory.map(({ key }) => key.key))].sort()
+
 type Mandatory = Pick<Registry, "mandatory">
 type Ordinary = { readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }
 type Layer = Ordinary | { readonly source: "mandatory"; readonly interception: MandatoryInterception<unknown> }

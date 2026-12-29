@@ -146,8 +146,12 @@ export class PrincipalForged extends Schema.TaggedError<PrincipalForged>()("Prin
 export class PrincipalRetired extends Schema.TaggedError<PrincipalRetired>()("PrincipalRetired", { id: Schema.String }) {
   override get message() { return `code acts for a run of plugin ${this.id} that is over` }
 }
-/** A defect: the plugin may not do this. `subject` is "<registry>/<id>" for what it wanted to add. */
-export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literal("contribute"), subject: Schema.String, reason: Schema.String }) {
+/** A defect: the caller may not do this. `subject` is the event, or "<registry>/<id>" for what it wanted to add; `principal` the plugin that it runs for. */
+export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literals(["listen", "emit", "contribute"]), subject: Schema.String, principal: Schema.optionalKey(Schema.String), reason: Schema.String }) {
+  override get message() { return `${this.subject}: ${this.reason}` }
+}
+/** What a companion fails with that asked `AccessPolicy.ask` and was denied. */
+export class AccessRefused extends Schema.TaggedError<AccessRefused>()("AccessRefused", { kind: Schema.Literals(["listen", "emit"]), subject: Schema.String, reason: Schema.String }) {
   override get message() { return `${this.subject}: ${this.reason}` }
 }
 

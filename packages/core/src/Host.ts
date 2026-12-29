@@ -1,5 +1,6 @@
 // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
 import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
+import type { AccessPolicyShape } from "./AccessPolicy.js"
 import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, ReplaceError, ReplaceRolledBack, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
@@ -42,7 +43,7 @@ import { makeStops, type Stops } from "./Stops.js"
 import { makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
 import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
-import { toCaller, toPlugin } from "./Wrapping.js"
+import { serviceIdsOf, toCaller, toPlugin } from "./Wrapping.js"
 
 /** `Raw` is the encoded form of the new definition's configuration. */
 export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
@@ -193,7 +194,7 @@ export interface Host extends RealmOperations<PluginRef, never> {
 
 export interface HostConfig {
   readonly hostId: string
-  readonly controls: HostControls
+  readonly controls: Omit<HostControls, "mandatory" | "auditPosition">
   readonly base: (host: Host) => Context.Context<never>
   readonly baseContracts: Registry["baseContracts"]
   readonly shared: Registry["shared"]
@@ -210,6 +211,7 @@ export interface HostConfig {
   readonly attribution: AttributionPolicy
   readonly audit: AuditWriter | undefined
   readonly gate: OperationGate["Service"] | undefined
+  readonly access: AccessPolicyShape | undefined
   readonly fingerprinter: ConfigFingerprinter["Service"] | undefined
   readonly auditMessage: (message: string) => string
   readonly onClose: (report: CloseReport) => Effect.Effect<void>
@@ -389,7 +391,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     })),
     controls: Effect.sync(() => {
       const trail = audit?.trail()
-      return { ...options.controls, ...(trail && { auditPosition: { lastWritten: trail.lastWritten, lastNumbered: trail.lastNumbered } }) }
+      const mandatory = [{ serviceIds: serviceIdsOf(options.mandatory) }, ...Array.from(realms.values(), ({ id, mandatory }) => ({ realm: id, serviceIds: serviceIdsOf(mandatory) }))].filter(({ serviceIds }) => serviceIds.length > 0)
+      return { ...options.controls, mandatory, ...(trail && { auditPosition: { lastWritten: trail.lastWritten, lastNumbered: trail.lastNumbered } }) }
     }),
     awaitIdle: ({ timeout } = {}) => Effect.gen(function* () {
       // Any of them would do; the one whose code runs says most.
@@ -406,7 +409,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
-  const { bus, deliver } = makeBus({ ...options, link, scope: busScope, dispatched: (event) => lazies.dispatched(event), tell: (event) => revisions.report((w) => { w.event(event) }) })
+  const { bus, deliver } = makeBus({ ...options, policy: options.access, link, scope: busScope, dispatched: (event) => lazies.dispatched(event), tell: (event) => revisions.report((w) => { w.event(event) }) })
   const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), baseContracts: options.baseContracts, realms, mandatory: options.mandatory, catalog: options.catalog, shared: options.shared, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   const oversight = makeOversight({ ...options, redacted, registry })
   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
@@ -427,7 +430,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     runtimeOf: (owner, cause, fail) => makeRuntime(owner.registration, owner.running, fail, leasesIn(owner.registration.realm, toPlugin(registry, owner)), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })
   const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
-  const children: Children = makeChildren({ link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
+  const children: Children = makeChildren({ access: options.access, link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
   const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,

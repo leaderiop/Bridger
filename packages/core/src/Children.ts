@@ -1,5 +1,6 @@
 // The plugins that a plugin mounts: how a child comes, and how it goes before its parent does (references/core behaviour 14). `fateOf` says whether it has to go, and `Stops` stops it.
 import { Effect, Scope, Stream } from "effect"
+import { decidedChild, type AccessPolicyShape } from "./AccessPolicy.js"
 import { correlated, correlation, following, type OperationContext, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
 import { heldHere } from "./CodeContext.js"
@@ -27,12 +28,8 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
-/** Why `parent` may not mount a plugin of that id, if it may not. */
-const forbids = ({ def: { manifest }, policy }: Registration, id: string): string | undefined => {
-  if (!policy.allowChildren) return "allowChildren: false"
-  return manifest && !manifest.mounts?.includes(id) ? "undeclared child" : undefined
-}
-export const makeChildren = ({ builds, handleOf, link, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register } }: {
+export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register } }: {
+  readonly access: AccessPolicyShape | undefined
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -45,8 +42,17 @@ export const makeChildren = ({ builds, handleOf, link, nextId, nextRecordId, reg
   readonly link: HostLink
   readonly handleOf: (r: Registration) => PluginHandle
 }): Children => {
+  /** Why a plugin may not mount one that its code calls `id`, and the host `child`, if it may not. */
+  const forbids = (owner: Owner, id: string, child: Plugin.Any, childRealm: string): Effect.Effect<string | undefined> => {
+    const { def: { manifest }, policy } = owner.registration
+    if (!policy.allowChildren) return Effect.succeed("allowChildren: false")
+    if (manifest && !manifest.mounts?.includes(id)) return Effect.succeed("undeclared child")
+    if (!access) return Effect.undefined
+    const definition = { ...only("version", child.meta?.version), ...only("digest", child.meta?.digest) }
+    return Effect.map(decidedChild(access, owner, { childId: child.id, childRealm, definition }), (decision) => decision === "allow" ? undefined : decision.deny)
+  }
   const refused = ({ report }: UnderLock, parentId: PluginId, childId: PluginId, reason: string) => Effect.gen(function* () {
-    yield* Effect.logWarning(`Bridger: plugin ${parentId.id} may not mount ${childId.id}: ${reason}`).pipe(identified(parentId))
+    yield* Effect.logWarning(`Bridger: plugin ${parentId.id} may not mount ${childId.id}`).pipe(identified(parentId))
     yield* report((w) => { w.event({ type: "child-refused", plugin: parentId, childId }) })
     return yield* new ChildNotAllowed({ parentId, childId, reason })
   })
@@ -71,15 +77,16 @@ export const makeChildren = ({ builds, handleOf, link, nextId, nextRecordId, reg
       if (invalid) return Effect.fail(invalid)
       const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkInstall(registry, { realm, parent: owner }, named, disabled)
       if (error) return Effect.fail(error)
-      const forbidden = forbids(parent, def.id)
-      if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
-      const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
-      return under.commit((w) => Effect.sync(() => {
-        note(w, "system-start", r, cause, {}, mounted.recordId)
-        child = r
-        register(w, r)
-        return { handle: handleOf(r), r }
-      }))
+      return Effect.flatMap(forbids(owner, def.id, named, realm.id), (forbidden) => {
+        if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
+        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
+        return under.commit((w) => Effect.sync(() => {
+          note(w, "system-start", r, cause, {}, mounted.recordId)
+          child = r
+          register(w, r)
+          return { handle: handleOf(r), r }
+        }))
+      })
     }))
     return { ...handle, awaitActive: (options) => builds.leave(owner)(handle.awaitActive(options)), unmount: unmount(r) }
   }))

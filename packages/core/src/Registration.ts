@@ -136,7 +136,7 @@ export interface Activation extends Held {
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** What it has added to registries, until that is removed. */
-  readonly contributions: Set<{ readonly registry: string; readonly id: string }>
+  readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean }>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */

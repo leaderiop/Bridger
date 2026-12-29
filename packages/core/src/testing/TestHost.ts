@@ -1,5 +1,6 @@
 // `@bridger/core/testing`: the host of production, whose steps go on when a test says so, with faults to inject and stand-ins for the ports (references/core behaviour 21). For tests only.
 import { Cause, Deferred, Effect, Equal, Fiber, Layer, Option, Stream, type Scope } from "effect"
+import { AccessPolicy, type AccessDecision, type AccessRequest } from "../AccessPolicy.js"
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
 import * as Bridger from "../Bridger.js"
@@ -260,6 +261,11 @@ export const TestHost: {
     readonly layer: Layer.Layer<OperationGate>
     readonly requests: Effect.Effect<ReadonlyArray<OperationRequest>>
   }>
+  /** TEST FIXTURE. As `scriptedGate`, for the `AccessPolicy`: there is none that allows all. A `decide` that throws has denied. */
+  readonly scriptedAccessPolicy: (decide: (request: AccessRequest, index: number) => AccessDecision) => Effect.Effect<{
+    readonly layer: Layer.Layer<AccessPolicy>
+    readonly requests: Effect.Effect<ReadonlyArray<AccessRequest>>
+  }>
 } = {
   make,
   layer: (options) => Layer.effect(Bridger.Host, make(options)),
@@ -295,5 +301,9 @@ export const TestHost: {
       }
     })
     return { layer: Layer.succeed(OperationGate, { authorize }), requests: Effect.sync(() => [...requests]) }
+  }),
+  scriptedAccessPolicy: (decide) => Effect.sync(() => {
+    const requests: Array<AccessRequest> = []
+    return { layer: Layer.succeed(AccessPolicy, { decide: (request) => decide(request, requests.push(request) - 1) }), requests: Effect.sync(() => [...requests]) }
   })
 }
