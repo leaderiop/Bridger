@@ -9,8 +9,7 @@ the real one exists. No line here is a promise of a date.
 
 | What | Status |
 | ---- | ------ |
-| `Plugin.lazy`, manifests, `host.wake` and the state `dormant` ([core 27](../../references/core/behaviors/27-manifest-and-lazy-activation.md)) | Prototype only. A host loads nothing: import a plugin before you install it. |
-| `HookPoint` ([core 31](../../references/core/behaviors/31-hook-points.md)) and `HostLink` | Prototype only. For one decision by several plugins there is `Event.waterfall` with `events.around`, without policies or roles that can veto. |
+| `HookPoint` ([core 31](../../references/core/behaviors/31-hook-points.md)) | Prototype only. For one decision by several plugins, collect their answers with `Event.parallel`: [`decision.test.ts`](../../packages/core/test/decision.test.ts) has a recipe. |
 | `host.plan`, and `atomic` for `reconcile` ([core 32](../../references/core/behaviors/32-generic-gate-and-plan.md)) | Prototype only. `reconcile` applies entry by entry and undoes nothing. |
 | `handoff`, state that a replacement takes over ([core 34](../../references/core/behaviors/34-state-handoff.md)) | Prototype only. A replacement starts empty. |
 | `it.plugin`, `PluginTest` and the rest of `@bridger/kit/testing` ([kit 02](../../references/kit/behaviors/02-plugin-test.md)) | Prototype only. `TestHost` itself is there, in `@bridger/core/testing`. |
@@ -19,3 +18,5 @@ the real one exists. No line here is a promise of a date.
 
 The [cookbook](./cookbook/README.md) shows the prototype, too: its recipes come
 from tests there.
+
+Change log: 2026-12-29 — lazy plugins, manifests, `host.wake` and `HostLink` are in `packages/core`, so they are no longer listed.
