@@ -1,7 +1,7 @@
 // What a running plugin does beside answering calls, and how it fails (references/core behaviour 10).
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
-import { NextConfig, Bridger, CurrentTransition, HeldPlugins, Plugin } from "../src/index.js"
+import { Bridger, CurrentTransition, HeldPlugins, NextConfig, Plugin, type PluginId } from "../src/index.js"
 import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, the } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -281,9 +281,9 @@ it.effect("BEH-BR-046, 090: work that fails to clean up after itself is a failed
 }))
 
 it.effect("BEH-BR-090: restarts follow the schedule and touch nothing but the work; when it gives up, the plugin fails", () => Effect.gen(function* () {
-  for (const [restart, delays] of [[undefined, [1, 2, 4, 8, 16]], [Schedule.upTo(Schedule.spaced("3 seconds"), { times: 2 }), [3, 3]]] as const) {
+  for (const [given, delays] of [[{}, [1, 2, 4, 8, 16]], [{ schedule: Schedule.upTo(Schedule.spaced("3 seconds"), { times: 2 }) }, [3, 3]]] as const) {
     let runs = 0
-    const { host } = yield* installed([working(({ background }) => background("loop", Effect.suspend(() => Effect.andThen(Effect.sleep("1 second"), ++runs % 2 ? Effect.fail("lost") : Effect.die("lost"))), { onFailure: restart ? { restart } : "restart" }))])
+    const { host } = yield* installed([working(({ background }) => background("loop", Effect.suspend(() => Effect.andThen(Effect.sleep("1 second"), ++runs % 2 ? Effect.fail("lost") : Effect.die("lost"))), { onFailure: "restart", ...given }))])
     const { revision } = yield* host.snapshot
     for (const [restarts, delay] of delays.entries()) {
       yield* pass("1 second")
@@ -503,4 +503,18 @@ it.effect("BEH-BR-075, 092: a closing host ends the checks and the work", () => 
   yield* close
   expect(ended).toBe(2)
   expect((yield* host.snapshot).plugins).toEqual([])
+}))
+
+// ---- who it is
+it.effect("a plugin knows its own name, as the host shows it: also a child, a member of a group, and one in another realm", () => Effect.gen(function* () {
+  const told: Array<PluginId> = []
+  const who = (name: string, then: Run = () => Effect.void) => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => { told.push(runtime.plugin); return then(runtime) })) })
+  const { host } = yield* closable(), tenant = yield* host.defineRealm("tenant", { isolate: [] })
+  yield* host.install(who("app", ({ install }) => Effect.andThen(install(who("kid")), install(who("guest"), { realm: "tenant" }))))
+  yield* tenant.install(Plugin.group("suite", [who("one", ({ install }) => install(who("deep")))]))
+  yield* host.awaitIdle()
+  const names = (all: ReadonlyArray<PluginId>) => all.map((x) => `${x.realm} ${x.id}`).toSorted()
+  expect(names(told)).toEqual(["default app", "default app/kid", "tenant app/guest", "tenant suite/one", "tenant suite/one/deep"])
+  // The same as anywhere else: it finds the plugin, and compares by value.
+  for (const plugin of told) expect(yield* host.inspect(plugin)).toMatchObject({ ...plugin, state: "active" })
 }))

@@ -1,6 +1,7 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
 import type { Conflict, HostClosed, InstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
+import type { PluginId } from "./Snapshot.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
 
@@ -11,15 +12,15 @@ export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 /** Distributive, so that an empty tuple yields `never` (BEH-BR-002). */
 export type IdentifiersOf<K extends Keys> = K[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? I : never) : never
 
-export interface BackgroundOptions {
-  /**
-   * After a failure, a defect, or an interruption because the host took back a lease the work held. "fail-plugin", the
-   * default: the plugin stops and is `failed`. "restart": the work runs again, up to five times, after 1, 2, 4, 8 and 16 seconds.
-   * `restart`: as this schedule says. Either way one schedule counts for the whole activation, and once it gives up the plugin fails.
-   * "ignore": it is logged.
-   */
-  readonly onFailure?: "fail-plugin" | "restart" | { readonly restart: Schedule.Schedule<unknown, unknown> } | "ignore"
-}
+/**
+ * What becomes of the plugin after a failure, a defect, or an interruption because the host took back a lease the work held.
+ * "fail-plugin", the default: it stops and is `failed`. "ignore": it goes on, and the failure is logged. "restart": the work runs again
+ * as `schedule` says, by default up to five times, after 1, 2, 4, 8 and 16 seconds. One schedule counts for the whole activation, and
+ * once it gives up the plugin fails.
+ */
+export type BackgroundOptions =
+  | { readonly onFailure?: "fail-plugin" | "ignore"; readonly schedule?: never }
+  | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown> }
 export interface WhenAvailableOptions {
   /** What `inspect` calls it. Default: "whenAvailable#1", and so on. */
   readonly name?: string
@@ -33,6 +34,8 @@ export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "
 }
 /** The host's services for one activation; the members of behaviour 28 arrive with it. */
 export interface RuntimeShape {
+  /** The plugin itself, by the name that the host knows it by: for a child that is "<parent>/<child>", and the realm is the one it was installed into. */
+  readonly plugin: PluginId
   /**
    * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
    * before the plugin's resources close. Each run has a scope of its own. Use this rather than `Effect.forkScoped`, whose failures nobody sees.

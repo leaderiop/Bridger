@@ -99,7 +99,7 @@ it.effect("`run` says what holds a call up, where a bare call would only time ou
   yield* TestClock.adjust("1 minute")
   yield* Fiber.join(caller)
 }))
-it.effect.fails("gap: a fault for a plugin that nobody installs is reported", () => Effect.gen(function* () {
+it.effect("a fault for a plugin that nobody installs is reported", () => Effect.gen(function* () {
   const host = yield* TestHost.make({ base }), exit = yield* Effect.exit(Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.buildFails("invoice"))
     yield* host.install(invoices)
@@ -107,7 +107,7 @@ it.effect.fails("gap: a fault for a plugin that nobody installs is reported", ()
   })))
   expect(Exit.isFailure(exit)).toBe(true)
 }))
-it.effect.fails("gap: a fault reaches a plugin that another one mounts", () => Effect.gen(function* () {
+it.effect("a fault reaches a plugin that another one mounts", () => Effect.gen(function* () {
   const host = yield* TestHost.make({ base })
   yield* host.inject(Fault.buildFails("app/invoices"))
   yield* host.install(Plugin.group("app", [invoices]))

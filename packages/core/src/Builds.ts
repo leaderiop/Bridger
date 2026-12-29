@@ -15,6 +15,7 @@ import type { Realm } from "./Realm.js"
 import { become, buildOf, isBuilding, isQueued, isUnderway, isUp, nameOf, pendingOf, type Activation, type Active, type Building, type Built, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { find, isClosing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
+import type { Injection } from "./Injection.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { Health, PluginFailure } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
@@ -38,7 +39,7 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, layerOf, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -46,6 +47,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   readonly scheduler: Scheduler
   /** What the build of a run gets of the host. `cause` is what the build follows from, `fail` how its code reports the run broken. */
   readonly runtimeOf: (owner: Owner, cause: Origin, fail: Fail) => Context.Context<Plugin.Runtime>
+  readonly layerOf: Injection["layerOf"]
   /** The scope of each run is one of these. */
   readonly activationScopes: Scope.Scope
   readonly config: ConfigSource
@@ -180,7 +182,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, signal(r, running)), { config, buildTimeout, closeTimeout }))
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, signal(r, running)), { config, layerOf, buildTimeout, closeTimeout }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)

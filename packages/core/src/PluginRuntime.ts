@@ -57,14 +57,13 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
   let registered = 0
 
   const runtime: Plugin.RuntimeShape = {
-    install,
+    plugin: nameOf(registration), install,
     reportFailure: (cause) => fail(messageOf(cause), cause),
-    background: (name, effect, { onFailure = "fail-plugin" } = {}) => {
-      const policy = typeof onFailure === "string" ? onFailure : "restart", restart = typeof onFailure === "string" ? RESTARTS : onFailure.restart
+    background: (name, effect, { onFailure: policy = "fail-plugin", schedule = RESTARTS } = {}) => {
       const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
       // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
       const supervise = Effect.gen(function* () {
-        const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(restart), () => work.restarts)
+        const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(schedule), () => work.restarts)
         while (true) {
           const fiber = yield* Effect.forkChild(Effect.scoped(effect))
           work.state = "running"

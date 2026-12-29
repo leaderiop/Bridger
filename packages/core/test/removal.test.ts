@@ -779,7 +779,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         const runtime = yield* Plugin.Runtime
         yield* runtime.background("loop", Effect.ensuring(
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
-          Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), { onFailure: the((["fail-plugin", { restart: Schedule.upTo(Schedule.spaced(50), { times: 2 }) }, "ignore"] as const)[pick(3)]) })
+          Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), the(([{ onFailure: "fail-plugin" }, { onFailure: "restart", schedule: Schedule.upTo(Schedule.spaced(50), { times: 2 }) }, { onFailure: "ignore" }] as const)[pick(3)]))
         // It uses what it likes while that is there: now and then, and for as long as it lasts.
         const liked = the(likes[n]), way = yield* Plugin.Optional(the(keys[liked])), liking = (work: Effect.Effect<void, string>) => Effect.acquireUseRelease(Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} uses p${liked} while one is closed`); count(users, liked, 1) }),
           () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); count(users, liked, -1) })))

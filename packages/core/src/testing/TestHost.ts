@@ -1,12 +1,11 @@
 // `@bridger/core/testing`: the host of production, whose steps go on when a test says so, with faults to inject and stand-ins for the ports (references/core behaviour 21). For tests only.
-import { Cause, Deferred, Effect, Equal, Fiber, Layer, Option, Stream, type Scope } from "effect"
+import { Cause, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Scope } from "effect"
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
 import * as Bridger from "../Bridger.js"
-import { NextConfig } from "../Configuration.js"
-import type { UnknownRealm } from "../Errors.js"
-import type { Host, RealmHandle, RealmOperations, ReplaceOptions } from "../Host.js"
+import type { Host } from "../Host.js"
 import { IdGenerator } from "../IdGenerator.js"
+import { CurrentInjection, type Injection } from "../Injection.js"
 import { GateRefused, OperationGate, type OperationRequest } from "../OperationGate.js"
 import * as Plugin from "../Plugin.js"
 import { keyOf } from "../Realm.js"
@@ -34,8 +33,8 @@ export type Fault = { readonly kind: "buildFails" | "stopFails" | "holdLease" | 
 const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plugin: idOf(ref) })
 /**
  * What `TestHost.inject` can do to a plugin. It takes the way of the real failure, and its message begins with "injected fault".
- * It reaches what was installed through the `TestHost` or one of its realms; not a child that a plugin mounts, nor a plugin
- * that another one installs.
+ * It reaches the plugin of that name in this host whoever installed it: the test, a list, or a plugin that mounts it, whose
+ * child is "<parent>/<child>".
  */
 export const Fault = {
   /** Every build fails. */
@@ -47,7 +46,7 @@ export const Fault = {
   /** It reports itself broken once: now, or when it is next active. */
   runtimeFailure: faultOf("runtimeFailure")
 }
-const injected = ({ kind }: Fault) => new Error(`injected fault: ${kind}`)
+const injected = (kind: Fault["kind"]) => new Error(`injected fault: ${kind}`)
 
 /**
  * The host of production, except that nothing goes on by itself: a call records what it wants, and every build, stop and wait
@@ -71,7 +70,10 @@ export interface TestHost extends Host {
   readonly runUntilIdle: Effect.Effect<HostSnapshot>
   /** Dies when something still can after `maxSteps` steps; `runUntilIdle` allows 1000. */
   readonly runUntilIdleWith: (options: { readonly maxSteps?: number }) => Effect.Effect<HostSnapshot>
-  /** The fault lasts until the scope closes. */
+  /**
+   * The fault lasts until the scope closes. If no plugin of its name was in the host until then, that dies: the test would
+   * else pass although it has tested nothing. When what ran in the scope has failed already, only that is told.
+   */
   readonly inject: (fault: Fault) => Effect.Effect<void, never, Scope.Scope>
 }
 
@@ -108,65 +110,61 @@ const makeSteps = () => {
   }
 }
 
-/** The faults, and the definitions that they can reach. */
-const makeFaults = (host: Host) => {
-  const active = new Set<Fault>()
+/** Puts the faults into the plugins of a host; `within` then is that host. */
+const makeFaults = () => {
+  /** Each with whether the host has had its plugin since it was injected. */
+  const active = new Set<{ readonly fault: Fault; hasFound: boolean }>()
   /** The latest build of each plugin. */
   const builds = new Map<string, { readonly provides: Plugin.Keys; readonly runtime: Plugin.RuntimeShape }>()
-  /** One for each definition and realm: to a `reconcile` and a rollback, another object is another definition. */
-  const reachable = new WeakMap<Plugin.Any, Map<string, Plugin.Any>>()
-  const failing = (kind: Fault["kind"], plugin: PluginId) => Array.from(active).find((fault) => fault.kind === kind && Equal.equals(fault.plugin, plugin))
-  const reach = (def: Plugin.Any, realm: string): Plugin.Any => {
-    // The host refuses what is no definition, and says why.
-    if (!Layer.isLayer(def?.build)) return def
-    const known = reachable.get(def) ?? new Map<string, Plugin.Any>()
-    reachable.set(def, known)
-    const reached = known.get(realm) ?? { ...def, build: buildOf(def, { id: def.id, realm }) }
-    known.set(realm, reached)
-    return reached
-  }
-  const buildOf = (def: Plugin.Any, plugin: PluginId) => Layer.unwrap(Effect.gen(function* () {
-    const broken = failing("buildFails", plugin)
-    if (broken) return yield* Effect.fail(injected(broken))
-    builds.set(keyOf(plugin), { provides: def.provides, runtime: yield* Plugin.Runtime })
-    // Added first, so it runs after those of the plugin.
-    yield* Effect.addFinalizer(() => Effect.suspend(() => {
-      const stuck = failing("stopFails", plugin)
-      return stuck ? Effect.die(injected(stuck)) : Effect.void
+  const failing = (kind: Fault["kind"], plugin: PluginId) => Array.from(active).some(({ fault }) => fault.kind === kind && Equal.equals(fault.plugin, plugin))
+  const injection: Injection = {
+    isHere: (plugin) => { for (const x of active) if (Equal.equals(x.fault.plugin, plugin)) x.hasFound = true },
+    layerOf: (plugin, { build, provides }) => Layer.unwrap(Effect.gen(function* () {
+      if (failing("buildFails", plugin)) return yield* Effect.fail(injected("buildFails"))
+      builds.set(keyOf(plugin), { provides, runtime: yield* Plugin.Runtime })
+      // Added first, so it runs after those of the plugin.
+      yield* Effect.addFinalizer(() => Effect.suspend(() => failing("stopFails", plugin) ? Effect.die(injected("stopFails")) : Effect.void))
+      return build
     }))
-    return def.build
-  }))
-  /** Its latest build, at each snapshot in which it is active. */
-  const ups = (plugin: PluginId) => host.changes.pipe(
-    Stream.filter(({ plugins }) => plugins.some((x) => x.id === plugin.id && x.realm === plugin.realm && x.state === "active")),
-    Stream.flatMap(() => Stream.fromIterable(Option.toArray(Option.fromUndefinedOr(builds.get(keyOf(plugin)))))))
-  /** In a fiber of its own, which a revocation interrupts. */
-  const hold = (plugin: PluginId, provides: Plugin.Keys) => Effect.flatMap(Effect.forkChild(Effect.scoped(
-    host.realm(plugin.realm).pipe(Effect.flatMap((realm) => realm.lease(Object.fromEntries(provides.map((key) => [key.key, key])))), Effect.andThen(Effect.never))
-  )), Fiber.await)
-  const inject: TestHost["inject"] = (fault) => {
-    const { kind, plugin } = fault
-    switch (kind) {
-      case "buildFails": case "stopFails": return Effect.acquireRelease(
-        Effect.sync(() => { const mine = { ...fault }; active.add(mine); return mine }), (mine) => Effect.sync(() => { active.delete(mine) })).pipe(Effect.asVoid)
-      // The next snapshot is looked at once the lease is gone.
-      case "holdLease": return Effect.asVoid(Effect.forkScoped(Stream.runForEach(ups(plugin), ({ provides }) => hold(plugin, provides))))
-      case "runtimeFailure": return Effect.asVoid(Effect.forkScoped(Stream.runForEach(Stream.take(ups(plugin), 1), ({ runtime }) => runtime.reportFailure(Cause.fail(injected(fault))))))
-    }
   }
-  return { reach, inject }
+  const within = (host: Host): TestHost["inject"] => {
+    /** Its latest build, at each snapshot in which it is active. */
+    const ups = (plugin: PluginId) => host.changes.pipe(
+      Stream.filter(({ plugins }) => plugins.some((x) => x.id === plugin.id && x.realm === plugin.realm && x.state === "active")),
+      Stream.flatMap(() => Stream.fromIterable(Option.toArray(Option.fromUndefinedOr(builds.get(keyOf(plugin)))))))
+    /** In a fiber of its own, which a revocation interrupts. */
+    const hold = (plugin: PluginId, provides: Plugin.Keys) => Effect.flatMap(Effect.forkChild(Effect.scoped(
+      host.realm(plugin.realm).pipe(Effect.flatMap((realm) => realm.lease(Object.fromEntries(provides.map((key) => [key.key, key])))), Effect.andThen(Effect.never))
+    )), Fiber.await)
+    /** What it does by itself for as long as it lasts, beside what `injection` does. */
+    const acting = ({ kind, plugin }: Fault): Effect.Effect<void> => {
+      switch (kind) {
+        case "buildFails": case "stopFails": return Effect.void
+        // The next snapshot is looked at once the lease is gone.
+        case "holdLease": return Stream.runForEach(ups(plugin), ({ provides }) => hold(plugin, provides))
+        case "runtimeFailure": return Stream.runForEach(Stream.take(ups(plugin), 1), ({ runtime }) => runtime.reportFailure(Cause.fail(injected(kind))))
+      }
+    }
+    return (fault) => Effect.gen(function* () {
+      const { kind, plugin } = fault
+      const mine = { fault, hasFound: (yield* host.snapshot).plugins.some(({ id, realm }) => Equal.equals({ id, realm }, plugin)) }
+      yield* Effect.acquireRelease(Effect.sync(() => { active.add(mine) }), (_, exit) => Effect.suspend(() => {
+        active.delete(mine)
+        // What has failed already says more than this would.
+        return mine.hasFound || Exit.isFailure(exit) ? Effect.void : Effect.die(new Error(`Fault.${kind}: no plugin ${JSON.stringify(plugin.id)} was in realm ${JSON.stringify(plugin.realm)} while the fault lasted`))
+      }))
+      yield* Effect.forkScoped(acting(fault))
+    })
+  }
+  return { injection, within }
 }
 
-/** The calls that take definitions, whatever the realm. */
-type Taking<E> = Pick<RealmOperations<PluginRef, E>, "install" | "reconcile" | "replace">
-
 const make = <EBase = never>(options?: Bridger.BridgerOptions<EBase>): Effect.Effect<TestHost, EBase, Scope.Scope> => Effect.gen(function* () {
-  const { endHolding, held, letGo, scheduler, stopOf } = makeSteps()
+  const { endHolding, held, letGo, scheduler, stopOf } = makeSteps(), { injection, within } = makeFaults()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
-  const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentScheduler, scheduler), Effect.provideService(IdGenerator, ids))
+  const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentScheduler, scheduler), Effect.provideService(CurrentInjection, injection), Effect.provideService(IdGenerator, ids))
   // Added after those of the host, so it runs before them: nobody can step the end of a scope.
   yield* Effect.addFinalizer(() => endHolding)
-  const { inject, reach } = makeFaults(host)
 
   const sight = Effect.map(host.snapshot, ({ revision }) => ({ revision, held: held.map((item) => ({ item, canGoOn: item.canGoOn() })) }))
   const settled = Effect.gen(function* () {
@@ -196,21 +194,10 @@ const make = <EBase = never>(options?: Bridger.BridgerOptions<EBase>): Effect.Ef
       yield* letGo(item)
     }
   })
-  /** The operations of one realm that take definitions, with the faults that are injected into those. */
-  const reaching = <E>({ install, reconcile, replace }: Taking<E>, realm: string): Taking<E> => ({
-    install: (def, options) => install(reach(def, realm), options),
-    replace: (def: Plugin.Any, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions = {}) =>
-      replace(reach(def, realm), next, { ...options, ...(rollback && { rollback: reach(rollback, realm) }) }),
-    reconcile: (desired, options) => reconcile(desired.map((entry) => ({ ...entry, plugin: reach(entry.plugin, realm) })), options)
-  })
-  const reachingRealm = (realm: RealmHandle): RealmHandle => ({ ...realm, ...reaching<UnknownRealm>(realm, realm.id) })
   return {
-    ...host, inject, pending, runUntilIdleWith, runUntilIdle: runUntilIdleWith({}),
+    ...host, inject: within(host), pending, runUntilIdleWith, runUntilIdle: runUntilIdleWith({}),
     step: advance(),
-    stepPlugin: (ref) => advance(({ plugin }) => Equal.equals(plugin, idOf(ref))),
-    ...reaching<never>(host, DEFAULT),
-    defineRealm: (id, options, operation) => Effect.map(host.defineRealm(id, options, operation), reachingRealm),
-    realm: (id) => Effect.map(host.realm(id), reachingRealm)
+    stepPlugin: (ref) => advance(({ plugin }) => Equal.equals(plugin, idOf(ref)))
   }
 })
 

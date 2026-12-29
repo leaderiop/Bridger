@@ -87,7 +87,9 @@ test("background work is given a scope of its own and nothing else; the scope it
   const start = (runtime: Plugin.RuntimeShape) => runtime.background("loop", Effect.scope)
   expect(start).type.toBe<(runtime: Plugin.RuntimeShape) => Effect.Effect<void, never, Scope.Scope>>()
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Db)
-  expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.void, { onFailure: { restart: Schedule.forever } })
+  expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.void, { onFailure: "restart", schedule: Schedule.forever })
+  expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { onFailure: "ignore", schedule: Schedule.forever })
+  expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { schedule: Schedule.forever })
   // Alone it would say nothing of whether the work runs again.
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { restart: Schedule.forever })
   expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.provideService(Db, Db, { url: "db" }))

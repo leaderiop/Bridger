@@ -7,6 +7,7 @@ import { makeBuilds, type Builds } from "../src/Builds.js"
 import type { Fail } from "../src/PluginRuntime.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
 import { awaitBuild, isUnderway, nameOf, type Registration } from "../src/Registration.js"
+import { nothingInjected } from "../src/Injection.js"
 import { atOnce } from "../src/Scheduler.js"
 import { A, B, C, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
@@ -25,11 +26,11 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
     }
   })
   const builds: Builds = makeBuilds({
-    registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
+    registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined, layerOf: nothingInjected.layerOf,
     staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration }, _cause, fail) => {
       failOf.set(registration.def.id, fail)
-      return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
+      return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {

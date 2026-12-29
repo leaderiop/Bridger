@@ -53,10 +53,10 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### ReplaceRolledBack
 
-*error* · origin: core · raised by: `replace` with `onFailure: { rollback }` (BEH-BR-049)
+*error* · origin: core · raised by: `replace` with `rollback` (BEH-BR-049)
 
 - **Cause.** The new build failed and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
-- **Example.** `host.replace(broken, { onFailure: { rollback: working } })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
+- **Example.** `host.replace(broken, NextConfig.source, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
 - **Fix.** Fix the new definition's build; read `rollback.state` to know whether the old one is serving.
 
 ### SettleTimeout

@@ -2,7 +2,7 @@
 import { Cause, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
 import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
-import type { Registry, RegistryEntry } from "./ContributionRegistry.js"
+import type { ContractRegistry, RegistryEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
@@ -72,8 +72,8 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
  * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the
  * proposals went by is still so.
  */
-export const collect = <A, K extends keyof A & string>(registry: Registry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
-  const { contract, name } = registry, spec = contract?.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
+export const collect = <A, K extends keyof A & string>(registry: ContractRegistry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
+  const { contract, name } = registry, spec = contract.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
   if (!gives<SuccessOf<A[K]>>(spec)) throw new Error(`proposals: registry ${name} has no proposal contract with a method ${method}`)
   if (!isPositiveFinite(timeout)) throw new Error("proposals: timeout must be a positive finite duration")
   if (!isCount(concurrency)) throw new Error("proposals: concurrency must be a positive integer")
