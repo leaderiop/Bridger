@@ -60,18 +60,21 @@ export interface RuntimeShape {
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()("@bridger/core/Plugin.Runtime") {}
 
 declare const ConfigTypeId: unique symbol
-/** The identifier of a plugin's decoded configuration, by its type. */
-export interface Config<in out C> { readonly [ConfigTypeId]: (_: C) => C }
-export interface ConfigShape<C> {
-  /** Decoded at the start of the activation; never changes during it (BEH-BR-100). */
-  readonly value: C
-  /** The latest decoded value; differs from `value` only in volatile fields. */
+/** The identifier of a plugin's decoded configuration, by its type and the names of its volatile fields. */
+export interface Config<in out C, in out Volatile extends string = never> { readonly [ConfigTypeId]: (_: [C, Volatile]) => [C, Volatile] }
+/** Distributive, so that each of several forms loses its own fields. */
+type Fixed<C, Volatile extends string> = [Volatile] extends [never] ? C : C extends unknown ? Omit<C, Volatile> : never
+export interface ConfigShape<C, Volatile extends string = never> {
+  /** Decoded at the start of the activation; never changes during it (BEH-BR-100). So it has no volatile field: read that from `current` whenever it is used. */
+  readonly value: Fixed<C, Volatile>
+  /** The latest decoded value, with its volatile fields. */
   readonly current: Effect.Effect<C>
   /** The current value first, then every change, latest-wins. */
   readonly changes: Stream.Stream<C>
 }
-/** `yield* Plugin.Config<C>()` in a build. `define` refuses a `C` that is not the decoded type of `config`. */
-export const Config = <C>(): Context.Key<Config<C>, ConfigShape<C>> => Context.Service<Config<C>, ConfigShape<C>>("@bridger/core/Plugin.Config")
+/** `yield* Plugin.Config<C>()` in a build, or `Plugin.Config<C, "rate" | "level">()` with every field that `volatile` lists. `define` refuses any other `C` than the decoded type of `config`, and any other list. */
+export const Config = <C, Volatile extends keyof C & string = never>(): Context.Key<Config<C, Volatile>, ConfigShape<C, Volatile>> =>
+  Context.Service<Config<C, Volatile>, ConfigShape<C, Volatile>>("@bridger/core/Plugin.Config")
 
 declare const OptionalTypeId: unique symbol
 /** The identifier of a plugin's way to the optional service `I`. */
@@ -103,14 +106,14 @@ export interface HealthCheck<R> {
 }
 
 /** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
-export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly []> {
+export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> {
   readonly id: string
   readonly requires: Requires
   readonly provides: Provides
   /** Decoded before each build (behaviour 11). */
   readonly config?: Schema.Codec<C, Raw>
-  /** Top-level `config` fields that may change without a restart. */
-  readonly volatile?: ReadonlyArray<keyof NoInfer<C> & string>
+  /** Top-level `config` fields that may change without a restart. The build names them too, in `Plugin.Config<C, Volatile>()`. */
+  readonly volatile?: ReadonlyArray<Volatile & keyof NoInfer<C>>
   /** Used when present, through `Plugin.Optional`; never holds back activation (behaviour 15). */
   readonly optional?: Optionals
   readonly meta?: Meta
@@ -122,14 +125,14 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
    * A service that only a returned method reaches, at call time, is invisible to this type and must still be listed in
    * `requires`: otherwise the plugin may start without it and fail inside a caller's operation.
    */
-  readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>> | OptionalsOf<Optionals>>
+  readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<Optionals>>
 }
 
 interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
 const defined = Brand.nominal<Defined>()({})
 
 /** A definition that went through `define`. The brand exists in the types only. */
-export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optionals extends Keys = readonly []> = PluginDefinition<Requires, Provides, E, C, Raw, Optionals> & Defined
+export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> = PluginDefinition<Requires, Provides, E, C, Raw, Optionals, Volatile> & Defined
 
 /** Any defined plugin, whatever its type arguments: what lists and loaders hold. */
 export interface Any extends Defined {
@@ -155,9 +158,9 @@ export interface Configured<Raw> extends Any { readonly config?: Schema.Codec<un
  * returns the definition unchanged: nothing is built, registered or allocated. A module that exports a plugin must do
  * nothing else when it is imported; its runtime work belongs in `build`, the only part a host can undo.
  */
-export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optionals extends Keys = readonly []>(
-  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optionals>
-): Plugin<Requires, Provides, E, NoInfer<C>, Raw, Optionals> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
+export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optionals extends Keys = readonly [], const Volatile extends string = never>(
+  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optionals, Volatile>
+): Plugin<Requires, Provides, E, NoInfer<C>, Raw, Optionals, NoInfer<Volatile>> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone, and Volatile from `volatile`
 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext

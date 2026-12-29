@@ -24,10 +24,34 @@ test("an undeclared requirement and a missing provision are refused", () => {
 
 test("a build reads the runtime and the configuration type the schema decodes to", () => {
   const reads = <C>() => Layer.effectDiscard(Effect.andThen(Plugin.Runtime, Plugin.Config<C>()))
-  expect(Plugin.define).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["port"], build: reads<{ readonly port: number }>() })
+  expect(Plugin.define).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, build: reads<{ readonly port: number }>() })
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, build: reads<{ readonly port: string }>() })
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], build: reads<{ readonly port: number }>() })
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["host"], build: empty })
+  expect(Plugin.define).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["port"], build: empty })
+})
+
+test("what may change while the plugin runs is not in `value`, and the build says which fields those are", () => {
+  const Tuned = Schema.Struct({ port: Schema.Number, rate: Schema.Number })
+  type Tuned = typeof Tuned.Type
+  const tuned = { id: "p", requires: [], provides: [], config: Tuned, volatile: ["rate"] } as const
+  expect(Plugin.define).type.not.toBeCallableWith({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) })
+  expect(Plugin.define).type.toBeCallableWith({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })
+  expect(Plugin.define).type.not.toBeCallableWith({ ...tuned, volatile: [], build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })
+  const loose = (plugin: Plugin.Any) => plugin
+  // Also where the plugin is defined inside a call, whose parameter knows no names.
+  loose(Plugin.define({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) }))
+  // Here the build does not say that `rate` may change.
+  // @ts-expect-error "rate"
+  loose(Plugin.define({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) }))
+  type Shape = Plugin.ConfigShape<Tuned, "rate">
+  expect<Shape["value"]>().type.toBe<Omit<Tuned, "rate">>()
+  expect<Effect.Success<Shape["current"]>>().type.toBe<Tuned>()
+  expect<Plugin.ConfigShape<Tuned>["value"]>().type.toBe<Tuned>()
+  // A configuration that is no object, or one of several, stays what it is.
+  expect<Plugin.ConfigShape<string>["value"]>().type.toBe<string>()
+  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n: 1 } | { readonly b: 1; readonly n: 1 }, "n">["value"]>().type.toBe<{ readonly a: 1 } | { readonly b: 1 }>()
+  expect(Plugin.define({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })).type.toBeAssignableTo<Plugin.Any>()
 })
 
 test("without a schema the configuration is void, also when the plugin is defined inside a call", () => {
