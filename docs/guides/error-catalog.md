@@ -67,6 +67,14 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Example.** `host.awaitSettled(["example/db"], { timeout: "1 second" })` while the build of that plugin still runs.
 - **Fix.** Inspect the plugins in `ids` (`inspect`), provide what they wait for, or raise the timeout.
 
+### RuleMissing
+
+*error* · origin: core · raised by: `check` of an event with `requiredFrom` (BEH-BR-142)
+
+- **Cause.** A plugin whose rule the event requires has no listener that hears this dispatch. Nobody was asked. `plugins` says of each why.
+- **Example.** `events.check(Posting, invoice)`: "event billing/posting lacks a rule that it requires: plugin limits waits for app/Rates, which nobody provides".
+- **Fix.** Do what the message asks for. A plugin that "is starting" is on its way: try again.
+
 ### NotActive
 
 *error* · origin: core · raised by: `requireActive` (BEH-BR-040); in `failed` of `ApplyRolledBack` and `PartialApply`

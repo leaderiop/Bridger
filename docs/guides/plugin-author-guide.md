@@ -267,6 +267,49 @@ That `config` holds wherever the group is installed. For settings that differ
 from host to host or between tenants, leave it out: the member then asks the
 configuration source under its own id, here `messaging/example/mailer`.
 
+### Letting other plugins refuse
+
+A `check` event is a rule. Each plugin that listens lets the action pass, or
+fails, and then it does not happen:
+
+```ts product
+// posting.ts
+import { Effect, Layer, References } from "effect"
+import { Bridger, Event, Plugin } from "@bridger/core"
+
+export const Posting = Event.check<{ readonly total: number }, string>("example/posting", { requiredFrom: ["example/limits"] })
+
+export const limits = Plugin.fromLayer({
+  id: "example/limits",
+  requires: [Bridger.Events],
+  provides: [],
+  build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) =>
+    events.on(Posting, ({ total }) => total > 250 ? Effect.fail("over the limit of 250") : Effect.void)))
+})
+
+const post = (host: Bridger.Host, total: number) => host.use(Bridger.Events, (events) => events.check(Posting, { total })).pipe(
+  Effect.match({ onSuccess: () => `${total} is posted`, onFailure: (why) => typeof why === "string" ? why : why.message }))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  console.log(yield* post(host, 100))
+  yield* host.install(limits)
+  yield* host.requireActive(["example/limits"])
+  console.log(yield* post(host, 100))
+  console.log(yield* post(host, 300))
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of posting.ts
+event example/posting lacks a rule that it requires: plugin example/limits is not installed
+100 is posted
+over the limit of 250
+```
+
+`requiredFrom` names the plugins that the event cannot do without. **Leave it
+out and a rule that is not running lets everything pass:** `check` succeeds
+when nobody objects. For rules that may or may not be installed that is right.
+
 ### Wrapping a service for every plugin
 
 An interception gives each plugin its own view of a service. Give it to the

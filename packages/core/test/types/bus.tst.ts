@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of the event bus.
 import { Context, Effect, Exit, Option, Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Event, type EventBus, type EventKey, type ListenerOptions } from "../../src/index.js"
+import { Event, type EventBus, type EventKey, type ListenerOptions, type RuleMissing } from "../../src/index.js"
 
 const Told = Event.emit<{ readonly id: string; readonly n: number }>("a/told")
 const Asked = Event.parallel<string, number, "no">("a/asked", { concurrency: 2, failure: "settle" })
@@ -69,6 +69,12 @@ test("a question is answered with an Option; what a rule returns is nobody's bus
   expect(events.on).type.toBeCallableWith(Rule, (x: string) => x === "" ? Effect.fail("no" as const) : Effect.void)
   expect(events.on).type.not.toBeCallableWith(Rule, () => Effect.fail("other" as const))
   expect(events.check(Rule, "x")).type.toBe<Effect.Effect<void, "no">>()
+  const Guarded = Event.check<string, "no">("a/guarded", { requiredFrom: ["limits"], realm: (tenant) => tenant })
+  expect(events.check(Guarded, "x")).type.toBe<Effect.Effect<void, "no" | RuleMissing>>()
+  expect(events.on(Guarded, () => Effect.fail("no"))).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
+  expect(events.check(Event.check("a/bare", { requiredFrom: ["limits"] }))).type.toBe<Effect.Effect<void, RuleMissing>>()
+  expect(Event.check).type.not.toBeCallableWith("a/b", { requiredFrom: [] })
+  expect(Event.ask).type.not.toBeCallableWith("a/b", { requiredFrom: ["limits"] })
 })
 test("only a listener of emit has a bound and an order of its own", () => {
   expect(events.on).type.toBeCallableWith(Told, () => Effect.void, { maxInFlight: 1, serialised: true, priority: 1 })

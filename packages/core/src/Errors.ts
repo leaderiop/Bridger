@@ -245,11 +245,22 @@ const listed = (plugins: ReadonlyArray<InactivePlugin>) => plugins.map((x) => `$
 export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Finite, inactive: Schema.Array(InactivePlugin) }) {
   override get message() { return `${named(this)} was not active after ${this.timeout} ms: ${listed(this.inactive)}` }
 }
+const Uninstalled = Schema.Struct({ ...Plugin, state: Schema.Literal("uninstalled") })
+const whyAbsent = (x: InactivePlugin | typeof Uninstalled.Type) => x.state === "uninstalled" ? "is not installed" : whyInactive(x)
 /** Not all of the named plugins are active. `plugins`: those that are not, and why; for a group its members. "uninstalled": there is none of that name. */
 export class NotActive extends Schema.TaggedError<NotActive>()("NotActive", {
-  plugins: Schema.Array(Schema.Union([InactivePlugin, Schema.Struct({ ...Plugin, state: Schema.Literal("uninstalled") })])).check(Schema.isMinLength(1))
+  plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])).check(Schema.isMinLength(1))
 }) {
-  override get message() { return this.plugins.map((x) => `${named(x)} ${x.state === "uninstalled" ? "is not installed" : whyInactive(x)}`).join("; ") }
+  override get message() { return this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ") }
+}
+/**
+ * Nobody was asked, and nothing is allowed: the event has `requiredFrom`, and these plugins have no rule that hears the dispatch.
+ * "active": the plugin runs, but does not listen. One that was `dormant` has been woken by the dispatch, and is on its way: a later one may find it.
+ */
+export class RuleMissing extends Schema.TaggedError<RuleMissing>()("RuleMissing", {
+  event: Schema.String, plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled, Schema.Struct({ ...Plugin, state: Schema.Literal("active") })])).check(Schema.isMinLength(1))
+}) {
+  override get message() { return `event ${this.event} lacks a rule that it requires: ${this.plugins.map((x) => `${named(x)} ${x.state === "active" ? "does not listen" : whyAbsent(x)}`).join("; ")}` }
 }
 export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {
   override get message() { return `the host was not idle in time: ${this.snapshot.plugins.filter(isMoving).map((plugin) => `${named(plugin)} is ${plugin.state}`).join(", ") || "it is now"}` }
