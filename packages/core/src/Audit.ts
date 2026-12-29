@@ -58,7 +58,12 @@ export const AuditRecord = Schema.Struct({
   annotationsOmitted: Schema.optionalKey(Schema.Array(Schema.String)),
   /** On "requested" and "rejected" for a plugin: what the call would install, or acts on. Empty when that declares neither. */
   definition: Schema.optionalKey(Schema.Struct(Version)),
-  error: Schema.optionalKey(Schema.Struct({ _tag: Schema.String, message: Schema.String })),
+  error: Schema.optionalKey(Schema.Struct({
+    _tag: Schema.String,
+    message: Schema.String,
+    /** Of "OperationRejected", always: whose words `message` are. A gate can write what the host would. */
+    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host"]))
+  })),
   /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
   droppedSinceAck: Schema.optionalKey(Schema.Natural),
   /** Of "intent-ended": the request, parked until now, that will not be carried out. */

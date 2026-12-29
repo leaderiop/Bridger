@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.51 (2026-12-28): CCR-BR-056 registered; what `packages/core` implements (CCR-BR-056)
+- 0.50 (2026-12-28): CCR-BR-055 registered; what `packages/core` implements (CCR-BR-055)
 - 0.49 (2026-12-28): CCR-BR-054 registered; what `packages/core` implements (CCR-BR-054)
 - 0.48 (2026-12-28): CCR-BR-053 registered; what `packages/core` implements (CCR-BR-053)
 - 0.47 (2026-12-28): CCR-BR-052 registered; what `packages/core` implements (CCR-BR-052)
@@ -147,6 +149,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.39 (2026-12-28): CCR-BR-049 row; the current state names what `packages/core` implements (CCR-BR-049)
+- 0.38 (2026-12-28): CCR-BR-048 row (CCR-BR-048)
 - 0.37 (2026-12-28): CCR-BR-047 row (CCR-BR-047)
 - 0.36 (2026-12-27): CCR-BR-046 row (CCR-BR-046)
 - 0.35 (2026-12-27): CCR-BR-045 row (CCR-BR-045)
@@ -266,6 +270,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.12 (2026-11-11): The `DuplicateProvider`, `DependencyCycle`, `CleanupError`, `DrainTimeout` and `IncompatibleContract` rows name plugins with their realm (C2) (SPEC-AUDIT-05); `HookRegistrationRefused` row lists every cause of 31 (CL17); `NoImplementation` row names the chosen id leaving the view before the hold (CL18); `InvalidRealm` row: `Realm.ephemeral` itself, before any host call (C7) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.11 (2026-11-10): The `WouldDeadlock` row carries `realm` beside `id` (C1); the `FamilyEvictionError` row carries the outcome, the step and the error of the step that stopped the eviction, not only `DrainTimeout` or a reconcile rejection (CL5); the `FamilyMemberUnavailable` and `HostClosed` rows name `Realm.ephemeral` (CL4) (CCR-BR-036)
 - 0.10 (2026-11-10): The `WouldDeadlock` row names `shutdown` from a build, `load` or finalizer fiber, and the consequences name it as `shutdown`'s other error (H2) (CCR-BR-035)
 - 0.9 (2026-11-10): The error table is completed with every error and defect later decisions added, each citing its behaviour, and is again called complete; it points to the overview's grouping; record-only tag `DigestRefused` (C23) (CCR-BR-034)
