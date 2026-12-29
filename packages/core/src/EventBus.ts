@@ -16,6 +16,12 @@ export type EventMode = "emit" | "parallel" | "serial" | "waterfall"
 /** What a dispatch passes to each listener: one payload, or nothing. */
 export type EventArgs = [] | [payload: unknown]
 
+/**
+ * What a listener of `serial` gives: `Option.some(answer)` ends the dispatch, and nothing passes the question on. An answer has to say
+ * that it is one, as an effect of type `void` may well return a value: `Effect.sync(() => seen.push(x))` returns a number.
+ */
+export type Answered<Answer> = Option.Option<Answer> | void
+
 /** One kind of event. Its owner exports the key, and whoever listens or dispatches imports it. */
 export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventMode = EventMode> {
   /** "domain/action". It alone matches listeners to dispatches: a change of the types needs a new id. */
@@ -49,8 +55,8 @@ function parallel<Args extends EventArgs, Result, E>(id: string, options?: Paral
   return declare(id, "parallel", options)
 }
 
-function serial<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "serial">
-function serial<Payload, Result = void, E = never>(id: string): EventKey<[payload: Payload], Result, E, "serial">
+function serial<_Payload extends void = void, Answer = never, E = never>(id: string): EventKey<[], Answered<Answer>, E, "serial">
+function serial<Payload, Answer = never, E = never>(id: string): EventKey<[payload: Payload], Answered<Answer>, E, "serial">
 function serial<Args extends EventArgs, Result, E>(id: string): EventKey<Args, Result, E, "serial"> { return declare(id, "serial") }
 
 function waterfall<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "waterfall">
@@ -59,7 +65,8 @@ function waterfall<Args extends EventArgs, Result, E>(id: string): EventKey<Args
 
 /**
  * Declares an event, by the one way in which it is dispatched: `Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")`,
- * and for the others `Event.serial<Payload, Result, E>(id)`, with the result and the error of each listener. `void` is no payload.
+ * and for the others `Event.parallel<Payload, Result, E>(id)`, with the result and the error of each listener. `void` is no payload.
+ * `Event.serial<Payload, Answer, E>(id)` states what a listener may answer; by default nothing, for rules that only pass or fail.
  * An `emit` event states neither: its listeners may fail with anything, as whoever emits hears nothing of it.
  */
 export const Event = { emit, parallel, serial, waterfall }
@@ -105,8 +112,8 @@ export interface EventBus {
   readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
   /** Every result, in the order of the listeners. */
   readonly parallel: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "parallel">, ...args: NoInfer<Args>) => Effect.Effect<ReadonlyArray<Result>, E>
-  /** One after the other, up to the first that returns something other than `undefined`. */
-  readonly serial: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "serial">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Exclude<Result, undefined | void>>, E>
+  /** One after the other, up to the first that answers with `Option.some`. */
+  readonly serial: <Args extends EventArgs, Answer, E>(event: EventKey<Args, Answered<Answer>, E, "serial">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Answer>, E>
   /** `post.pipe(events.waterfall(Posting, { invoiceId }))` runs `post` inside the listeners, the first outermost. `events.waterfall(...)(post)` is the same, and infers literals in `post`. */
   readonly waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.Effect<Result, E>
 }
@@ -139,7 +146,7 @@ type Listener = On<never, unknown, unknown> | Around<never, unknown, unknown>
 // The id alone tells the types of an event (see `EventKey`), and `claim` keeps the two kinds apart.
 const isOn = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.event === id
 const isAround = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.event === id
-const isGiven = <A>(result: A): result is Exclude<A, undefined | void> => result !== undefined
+const isAnswer = <Answer>(result: Answered<Answer>): result is Option.Some<Answer> => Option.isOption(result) && Option.isSome(result)
 interface Dispatch { readonly mode: EventMode; readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 /** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
 class Removed extends Error {
@@ -279,7 +286,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       const { dispatch, listeners } = yield* begin(event, "serial")
       for (const listener of listeners.filter(isOn(event))) {
         const result = yield* invoke(dispatch, listener, () => listener.run(args))
-        if (isGiven(result)) return Option.some(result)
+        if (isAnswer(result)) return result
       }
       return Option.none()
     }),
