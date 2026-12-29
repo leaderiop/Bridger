@@ -11,5 +11,5 @@ export interface InstallPolicy {
 export interface Policy extends Required<InstallPolicy> {}
 /** Of what nobody has mounted. */
 export const UNBOUND: Policy = { mandatory: [], allowChildren: true }
-/** That of a plugin which `parent` mounts: it can add to its parent's, and take nothing away. */
-export const policyWithin = (parent: Policy, { allowChildren = true, mandatory = [] }: InstallPolicy): Policy => ({ mandatory: [...parent.mandatory, ...mandatory], allowChildren: parent.allowChildren && allowChildren })
+/** That of a plugin which `parent` mounts: it can add to its parent's, and take nothing away. A parent that allows no children mounts none. */
+export const policyWithin = (parent: Policy, { allowChildren = true, mandatory = [] }: InstallPolicy): Policy => ({ mandatory: [...parent.mandatory, ...mandatory], allowChildren })

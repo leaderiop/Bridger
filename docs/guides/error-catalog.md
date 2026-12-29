@@ -352,7 +352,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/28 · raised by: `Plugin.Runtime.install`
 
-- **Cause.** `allowChildren: false`, the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
+- **Cause.** `allowChildren: false`, the parent's manifest does not name the child in `mounts` ("undeclared child"), the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
 - **Example.** A plugin calls `Plugin.Runtime.install(child)` though the integrator set `allowChildren: false`.
 - **Fix.** Ask the integrator to allow children for this plugin; for "refused-digest", mount a child whose digest is not revoked.
 
@@ -414,7 +414,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### AccessDenied
 
-*defect* · origin: core/28 · raised by: bus listen or emit, registry contribute, child mount
+*defect* · origin: core/28 · raised by: bus listen or emit, registry contribute
 
 - **Cause.** A wired `AccessPolicy` denied the request (`kind`, `subject`, `principal`, `reason`), or a plugin that declares a local contract or a withheld key contributed to a registry with a proposal contract (BEH-BR-235); nothing was registered.
 - **Example.** A plugin emits an event the policy reserves for another plugin.
@@ -490,7 +490,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 - **Cause.** A desired entry's `mandatoryInterceptions` or `allowChildren` differ from the installed registration (`id`, `realm`, `fields`); no action is taken for it and it is never retried.
 - **Example.** A manifest adds a mandatory interception to a plugin that is already installed without it.
-- **Fix.** Replace the plugin through an operator call with the new policy, or restore the desired entry.
+- **Fix.** Remove the plugin and install it with the new policy (a `replace` keeps the old one), or restore the desired entry.
 
 ### AccessRefused
 

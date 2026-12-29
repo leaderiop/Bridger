@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "@effect/vitest"
 import { Schema, Struct } from "effect"
-import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
+import { isLeaving, letsStart, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
 import { become, type Request } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service, the } from "./support.js"
@@ -135,6 +135,24 @@ it("BEH-BR-074: abort names the provider that stops before the child that is gon
 it("BEH-BR-071: a plugin that the refusal list keeps off may be turned off by a call; all else is as for one that a call turned off", () => {
   const all = [...STOPS, ...STARTS], cells = (standing: Standing) => Object.fromEntries(all.map((asked) => [asked, outcomeOf(given(standing), asked)]))
   expect(cells("refused")).toEqual({ ...cells("disabled"), disable: "disables" })
+})
+
+it("BEH-BR-267: a call lets something start unless it is refused, joins another one or changes nothing", () => {
+  const starting = (standing: Standing, inFlight?: Request["operation"]) => [...STOPS, ...STARTS].filter((name) => {
+    const { r, registry } = given(standing, inFlight, "same"), asked = askedOf(name, "same")
+    return letsStart(r, asked, verdictOn(registry, r, asked))
+  })
+  const stops = ["replace", "restart", "reconfigure"]
+  const EXPECTED: Readonly<Record<Standing, ReadonlyArray<string>>> = {
+    dormant: ["replace"], waiting: ["replace"], queued: ["replace"], building: stops, clearing: stops, active: stops, broken: [...stops, "retry"], leaked: [], disabled: ["enable"], refused: ["replace", "enable"],
+    // What waits for a stop of the host's own meets what that leaves; after a cleanup the plugin stays off.
+    draining: [...stops, "enable", "retry"], closing: [...stops, "enable", "retry"], parked: stops, cleaning: []
+  }
+  for (const standing of Struct.keys(EXPECTED)) expect([standing, starting(standing)]).toEqual([standing, EXPECTED[standing]])
+  for (const standing of ["building", "draining", "parked"] as const) {
+    expect(starting(standing, "restart")).toEqual(["replace"])
+    for (const last of ["disable", "remove"] as const) expect(starting(standing, last)).toEqual([])
+  }
 })
 
 it("BEH-BR-077, 154: only a removal in flight makes a plugin one that is leaving", () => {

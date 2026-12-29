@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
 import { Contract, ContributionRegistry, CurrentPlugin, GateRefused, Plugin, Proposals, type HostEvent } from "../src/index.js"
-import { A, B, audit, because, by, closable, digested, entry, errorOf, failureOf, fingerprints, fork, gate, installed, next, recorder, service, settle, the } from "./support.js"
+import { A, B, audit, because, by, closable, digested, entry, errorOf, failureOf, fingerprints, fork, gate, installed, logged, next, recorder, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
 
 const acting = Effect.map(CurrentPlugin.get, (who) => Option.match(who, { onNone: () => "-", onSome: ({ id }) => id }))
@@ -70,7 +70,7 @@ it.effect("BEH-BR-258: a method runs for whoever calls it, and for its own plugi
 }))
 
 it.effect("BEH-BR-257: a principal that no host has made is a defect of whoever reads it, and never nobody", () => Effect.gen(function* () {
-  const { records, wired } = audit(), runtimes: Array<Plugin.RuntimeShape> = []
+  const { records, wired } = audit(), runtimes: Array<Plugin.RuntimeShape> = [], { layer, lines } = logged()
   const { host } = yield* wired(installed([leaky(runtimes)])), { principal } = the(runtimes[0])
   yield* next(records)
   for (const claim of [{ ...principal }, { id: "leaky" }, "leaky"]) {
@@ -79,6 +79,8 @@ it.effect("BEH-BR-257: a principal that no host has made is a defect of whoever 
     expect(failureOf(yield* Effect.exit(claiming(claim)(CurrentPlugin.require)))).toMatchObject(forged)
     expect(failureOf(yield* Effect.exit(claiming(claim)(host.remove("leaky"))))).toMatchObject(forged)
   }
+  yield* Effect.exit(claiming("leaky")(CurrentPlugin.get)).pipe(Effect.provide(layer))
+  expect(lines).toEqual([expect.stringMatching(/^Error Bridger: .*unknown/)])
   expect([yield* next(records), (yield* host.snapshot).plugins.length]).toEqual([[], 1])
 }))
 
