@@ -1,8 +1,8 @@
 // How a build, a run and a repeated cleanup end for their plugin: no host, no clock and no fibers.
 import { describe, expect, it } from "@effect/vitest"
-import { Exit, Struct } from "effect"
+import { Effect, Exit, Struct, SubscriptionRef } from "effect"
 import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
-import { leakedWith, remainsOf } from "../src/Lifecycle.js"
+import { leakedWith, remainsOf, verdictOnConfig } from "../src/Lifecycle.js"
 import { become, driveOf, runOf, verdictOnClose, type AtClose, type Request } from "../src/Registration.js"
 import type { Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
@@ -184,5 +184,34 @@ describe("BEH-BR-105, 106: a close of the host", () => {
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} a plugin that is ${standing}`, () => {
     const kind = EXPECTED[standing], { status } = given(standing, "stays").kid, brings = kind === "stops" || kind === "takes over" || kind === "resumes" || kind === "lets close"
     expect(verdictOnClose(status)).toEqual({ kind, ...(brings && { status }) })
+  })
+})
+
+describe("BEH-BR-102: a configuration that fits", () => {
+  const before = { host: "a", pool: 1, tries: 2 }
+  /** `kid` runs with `before`, and can take two of the fields over while it does. */
+  const running = () => {
+    const { kid } = given("active", "stays")
+    if (kid.status.state === "active") Effect.runSync(SubscriptionRef.set(kid.status.built.config, before))
+    kid.def = { ...kid.def, volatile: ["pool", "tries"] }
+    kid.override = { raw: before }
+    return kid
+  }
+  const verdict = (value: unknown, raw: unknown = value) => verdictOnConfig(running(), { override: { raw } }, value)
+
+  it("is taken over while the plugin runs when every field that changes allows it", () => {
+    expect(verdict({ ...before, pool: 5 })).toMatchObject({ kind: "updates", paths: ["pool"] })
+    expect(verdict({ ...before, pool: 5, tries: 3 })).toMatchObject({ kind: "updates", paths: ["pool", "tries"] })
+  })
+  it("needs a fresh start for any other field, and for a difference that no field accounts for", () => {
+    for (const value of [{ ...before, host: "b" }, { ...before, host: "b", pool: 5 }, { pool: 1, tries: 2 }, "text", undefined]) expect(verdict(value)).toEqual({ kind: "restarts" })
+  })
+  it("changes nothing only when it is also written the same: else a later start would read another one", () => {
+    expect(verdict({ ...before })).toEqual({ kind: "changes nothing" })
+    expect(verdict({ ...before }, { ...before, pool: "1" })).toEqual({ kind: "stores" })
+    expect(verdictOnConfig(running(), { override: undefined }, before)).toEqual({ kind: "stores" })
+  })
+  it("needs a fresh start of whatever does not run", () => {
+    for (const standing of Struct.keys(PUT)) if (standing !== "active") expect(verdictOnConfig(given(standing, "stays").kid, { override: { raw: before } }, before)).toEqual({ kind: "restarts" })
   })
 })

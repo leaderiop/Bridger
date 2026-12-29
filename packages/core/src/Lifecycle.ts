@@ -7,7 +7,7 @@ import { limitOf } from "./internal/duration.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { nameOf, type Activation, type Broken, type Building, type Built, type Leaked, type Leak, type Override, type Registration, wrappedFor } from "./Registration.js"
+import { isSameConfig, nameOf, type Activation, type Broken, type Building, type Built, type Leaked, type Leak, type Override, type Own, type Registration, type RunConfig, wrappedFor } from "./Registration.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
 
@@ -69,6 +69,28 @@ export const changedFields = (before: unknown, after: unknown): ReadonlyArray<st
   if (typeof before !== "object" || typeof after !== "object" || !before || !after) return undefined
   const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => !Equal.equals(Reflect.get(before, name), Reflect.get(after, name)))
   return fields.length > 0 ? fields : undefined
+}
+
+/** What becomes of a configuration that fits. All but "restarts" keep it for the plugin's own. */
+export type AfterReconfigure =
+  /** Nothing runs with another value. */
+  | { readonly kind: "stores" }
+  /** It has this one already. */
+  | { readonly kind: "changes nothing" }
+  /** The run takes these fields over, all of them `volatile`. */
+  | { readonly kind: "updates"; readonly config: RunConfig; readonly paths: ReadonlyArray<string> }
+  /** Something has to stop first, as the plugin cannot take it over while it runs. */
+  | { readonly kind: "restarts" }
+/** `value` is what `config` decodes to. */
+export const verdictOnConfig = ({ def, override, status }: Registration, config: Own, value: unknown): AfterReconfigure => {
+  switch (status.state) {
+    case "waiting": case "starting": case "stopping": case "failed": case "disabled": return { kind: "restarts" }
+    case "active": break
+  }
+  const current = status.built.config, paths = changedFields(SubscriptionRef.getUnsafe(current), value)
+  if (!paths?.every((name) => def.volatile?.includes(name))) return { kind: "restarts" }
+  if (paths.length > 0) return { kind: "updates", config: current, paths }
+  return isSameConfig(override, config.override) ? { kind: "changes nothing" } : { kind: "stores" }
 }
 
 /** Every field that differs, as "db.pool.max", and what it becomes; under "" the whole value, when no field of it accounts for the difference. */

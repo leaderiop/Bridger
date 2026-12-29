@@ -22,7 +22,7 @@ import type { OperationGate } from "./OperationGate.js"
 import { done, makeOversight, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { answerAfterCleanup, hasLeaked, lostTo, unwantedOf, verdictOnBuild, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
-import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, close, closeAgain, keeping, leakedWith, partOfChange, remainsOf, tryConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
+import { awaitWithin, build, type AfterReconfigure, type BuildFailure, changesBetween, close, closeAgain, keeping, leakedWith, partOfChange, remainsOf, tryConfig, verdictOnConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
 import { inspectionOf, outcomeOf, reasonOf, snapshotOf } from "./Observation.js"
@@ -31,7 +31,7 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
-import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type UnderLock, type Why, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
@@ -933,21 +933,22 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
   /** Applies a configuration that fits if nothing has to stop for that. Nothing when the plugin has to start afresh. */
   const reconfigured = ({ report }: UnderLock, { read }: Asking, r: Registration, config: Own, verdict: Verdict): Decided | undefined => {
-    const { status } = r, value = Exit.getSuccess(present(read, "the configuration that was tried").result)
+    const value = Option.getOrUndefined(Exit.getSuccess(present(read, "the configuration that was tried").result))
+    const next: AfterReconfigure = verdict.kind === "stores" ? { kind: "stores" } : verdictOnConfig(r, config, value)
     // Nothing that a snapshot shows changes.
-    if (verdict.kind === "stores") return Effect.sync(() => { configure(r, config); return Effect.succeed(DONE) })
-    if (status.state !== "active") return undefined
-    const current = status.built.config, paths = changedFields(SubscriptionRef.getUnsafe(current), Option.getOrUndefined(value))
-    if (!paths?.every((name) => r.def.volatile?.includes(name))) return undefined
-    return Effect.gen(function* () {
-      const isSame = paths.length === 0 && isSameConfig(r.override, config.override)
-      configure(r, config)
-      if (paths.length > 0) {
-        yield* SubscriptionRef.set(current, Option.getOrUndefined(value))
-        yield* report((w) => { w.event({ type: "config-updated", ...about(r), paths }) })
-      }
-      return Effect.succeed(isSame ? NOOP : DONE)
-    })
+    const kept = (outcome: Outcome<void, never>) => Effect.sync(() => { configure(r, config); return Effect.succeed(outcome) })
+    switch (next.kind) {
+      case "restarts": return undefined
+      case "stores": return kept(DONE)
+      // What the records say of the value may still differ.
+      case "changes nothing": return kept(NOOP)
+      case "updates": return Effect.gen(function* () {
+        configure(r, config)
+        yield* SubscriptionRef.set(next.config, value)
+        yield* report((w) => { w.event({ type: "config-updated", ...about(r), paths: next.paths }) })
+        return Effect.succeed(DONE)
+      })
+    }
   }
   const cleanupRetried = (lock: UnderLock, { outcome }: Asking, r: Registration, { failure, leaks }: Leaked): Decided => {
     const cleaned = Deferred.makeUnsafe<void>()
