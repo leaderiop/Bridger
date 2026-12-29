@@ -47,7 +47,7 @@ const Common = {
   ...Id,
   /** Of a child: the plugin that mounted it, and with whose activation it goes. */
   parentId: Schema.optionalKey(PluginId),
-  /** The `scope` of the `Host.reconcile` that installed it: only that one changes or removes it by its list. */
+  /** The `scope` of the `reconcile` that installed it: only a list of that scope in its realm changes or removes it. */
   scope: Schema.optionalKey(Schema.String),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,

@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, identity } from "effect"
 import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceError, ReplaceRolledBack, UnknownPlugin, type DesiredPlugin, type Plugin } from "../src/index.js"
 import type { OperationError } from "../src/Errors.js"
-import { realmOf } from "../src/Realm.js"
+import { defaultRealm, realmOf } from "../src/Realm.js"
 import { makeReconcile, type Hosting } from "../src/Reconcile.js"
 import { become, incoming, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
@@ -13,20 +13,21 @@ import { ask, drive, origin, stop, unlocked, world } from "./world.js"
 const ours = { scope: "default" }
 const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
 /** `becomes` is what follows from an operation, by its name; `mayGoOn` is asked before each and after the last. */
-const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unknown, OperationError> = () => Effect.void, mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable> = Effect.void) => {
+const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unknown, OperationError> = () => Effect.void, mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable> = Effect.void, realm = defaultRealm) => {
   const calls: Array<string> = [], given: Array<unknown> = []
   const call = (name: string, what: unknown) => Effect.suspend(() => { calls.push(name); given.push(what); return becomes(name) })
   const hosting: Hosting = {
     registry, between: (read) => read(0),
     byList: (_, __, change) => Effect.flatMap(change({ origin, waits: identity, ask: () => Effect.die("asked by the list itself"), mayGoOn, reasonFor: () => Effect.void }), ({ exit }) => exit),
-    install: (_, target, __, options, scope) => call(`install ${target.id}`, { ...options, scope }),
+    install: (_, { scope }, def, options) => call(`install ${def.id}`, { ...options, scope }),
     operate: (_, request, find, target, options) => Effect.suspend(() => find() ? call(`${request.operation} ${target.id}`, { request, options }) : Effect.fail(new UnknownPlugin(target)))
   }
-  return { calls, given, reconcile: makeReconcile(hosting) }
+  const reconcile = makeReconcile(hosting)
+  return { calls, given, reconcile: (...list: Parameters<typeof reconcile>) => reconcile(...list)(realm) }
 }
 /** What it asks for, and the ids that it leaves alone or refuses. */
-const planned = (registry: Registry, list: ReadonlyArray<DesiredPlugin>) => {
-  const { calls, reconcile } = making(registry), { rejected, unchanged } = Effect.runSync(reconcile(list))
+const planned = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm = defaultRealm) => {
+  const { calls, reconcile } = making(registry, undefined, undefined, realm), { rejected, unchanged } = Effect.runSync(reconcile(list))
   return { calls, ...(unchanged.length > 0 && { unchanged: unchanged.map((x) => x.id) }), ...(rejected.length > 0 && { rejected: rejected.map((x) => `${x.id} ${x.reason._tag}`) }) }
 }
 
@@ -60,18 +61,21 @@ it("BEH-BR-154, 156: off first and on last; what stops goes before what comes, d
   expect(planned(world().registry, [listing(c.def), listing(b.def), listing(a.def)])).toEqual({ calls: ["install a", "install b", "install c"] })
 })
 
-it("BEH-BR-156: in the order, a service means its provider in the realm where it is asked for", () => {
-  const { registry } = world(), realm = realmOf("t", { isolate: [A], provideNonIsolated: "allow" }), realms = new Map([...registry.realms, ["t", realm]])
-  const list = [listing(service("b", B, [A]), { realm: "t" }), listing(service("own", A, []), { realm: "t" }), listing(service("a", A, []))]
-  // Not `a` before `b`: that is of another realm.
-  expect(planned({ ...registry, realms }, list)).toEqual({ calls: ["install own", "install b", "install a"] })
+it("BEH-BR-153, 156: a list is about its own realm, but what stops goes before its provider also through a plugin of another", () => {
+  const { add, registry } = world(), tenant = realmOf("t", { isolate: [D], provideNonIsolated: "allow" })
+  add("a", A, [], ours)
+  add("b", B, [A], { ...ours, realm: tenant })
+  add("c", C, [B], ours)
+  add("a", D, [], { ...ours, realm: tenant })
+  expect(planned(registry, [])).toEqual({ calls: ["remove c", "remove a"] })
+  expect(planned(registry, [listing(service("b", B, [A])), listing(service("d", D, [A]))], tenant)).toEqual({ calls: ["remove a", "replace b", "install d"] })
 })
 
 it("BEH-BR-153, 155: an entry that cannot be is refused, and what others have installed is left alone", () => {
   const { add, registry } = world(), theirs = add("theirs", A, [], { scope: "other" }), nobodys = add("nobodys", B)
-  const twice = service("twice", C, []), lost = service("lost", D, []), second = service("second", A, [])
-  expect(planned(registry, [listing(theirs.def), listing(nobodys.def), listing(twice), listing(twice), listing(lost, { realm: "nowhere" }), listing(second)])).toEqual({
-    calls: [], rejected: ["theirs DuplicatePlugin", "nobodys DuplicatePlugin", "twice InvalidDefinition", "twice InvalidDefinition", "lost UnknownRealm", "second DuplicateProvider"]
+  const twice = service("twice", C, []), second = service("second", A, [])
+  expect(planned(registry, [listing(theirs.def), listing(nobodys.def), listing(twice), listing(twice), listing(second)])).toEqual({
+    calls: [], rejected: ["theirs DuplicatePlugin", "nobodys DuplicatePlugin", "twice InvalidDefinition", "twice InvalidDefinition", "second DuplicateProvider"]
   })
 })
 

@@ -6,6 +6,7 @@ import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, ty
 declare const host: Bridger.Host
 declare const handle: PluginHandle
 declare const realm: RealmHandle
+declare const placed: { readonly plugin: Plugin.Any; readonly realm: string }
 declare const row: { readonly id: string; readonly plugin: Plugin.Any }
 
 test("the host's key names its type, and what `make` and the key yield", () => {
@@ -85,6 +86,9 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.lease).type.not.toBeCallableWith({ log: Log }, { realm: "tenant" })
   expect(host.install).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
   expect(host.replace).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
+  expect(host.reconcile).type.not.toBeCallableWith([placed])
+  expect(Desired.overlay).type.not.toBeCallableWith([], [placed])
+  expect(effectOf(realm.reconcile([{ plugin: row.plugin }])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | UnknownRealm>()
 })
 
 test("an operation fails only with what its row of the legality tables allows", () => {

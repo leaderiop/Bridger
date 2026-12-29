@@ -54,14 +54,17 @@ it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last 
   // One entry for each plugin: which of two providers of one service would win depends on who came first.
   const entries = lists.map((list) => [...new Map(list.map((x) => [x.at, x])).values()].map(({ at, disabled, realm, version }) => ({ id: at, realm, disabled, version })))
   // The generated name stays beside the entry: that of a plugin is any string.
-  const listed = (list: (typeof entries)[number]) => list.map(({ disabled, id, realm, version }) => ({ realm, disabled, plugin: { ...defs[id], meta: { version, digest: version } } }))
+  const listed = (list: (typeof entries)[number]) => Effect.forEach(["default", "tenant"], (realm) => Effect.flatMap(host.realm(realm), ({ reconcile }) =>
+    reconcile(list.filter((x) => x.realm === realm).map(({ disabled, id, version }) => ({ disabled, plugin: { ...defs[id], meta: { version, digest: version } } })))))
   for (const list of entries) {
-    expect((yield* host.reconcile(listed(list))).rejected).toEqual([])
+    // A provider for both realms can move to the one whose list comes first: there is room for it only once the other has let it go.
+    yield* listed(list)
+    expect((yield* listed(list)).flatMap(({ rejected }) => rejected)).toEqual([])
     if (wait) yield* rests(host.awaitIdle())
   }
   yield* rests(host.awaitIdle())
   const last = entries.at(-1) ?? [], before = yield* host.snapshot
-  expect((yield* host.reconcile(listed(last))).unchanged).toEqual(last.map(({ id, realm }) => ({ id, realm })))
+  expect((yield* listed(last)).flatMap(({ unchanged }) => unchanged)).toEqual(["default", "tenant"].flatMap((realm) => last.flatMap((x) => x.realm === realm ? [{ id: x.id, realm }] : [])))
   expect((yield* host.snapshot).revision).toBe(before.revision)
   const desired: Desired = last.map(({ disabled, id, realm }) => ({ enabled: !disabled, reg: { id, realm, requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
   expect(shown(before.plugins)).toEqual(shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })))

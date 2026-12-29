@@ -119,6 +119,18 @@ export interface RealmOperations<Ref, E> {
    * this; where that is unacceptable use `use`, which runs its callback in a fiber of its own.
    */
   readonly lease: <const K extends Plugin.NamedKeys>(keys: K) => Effect.Effect<Plugin.ServicesOf<K>, E | ServiceUnavailable, Scope.Scope>
+  /**
+   * Makes the plugins of this realm match the list: installs what is missing, replaces and reconfigures what differs, turns on
+   * or off, and removes what the list no longer names. It speaks for this realm alone, and there for what a list of the same
+   * `scope` has installed: never for another realm, nor for what others installed. With tenants, each has a list of its own; the
+   * realms that are there, for one that no list names any more, are those of the snapshot. Each change is an
+   * operation of its own, with its own approval and records; one that fails is in the report and does not stop the others.
+   * Ends when all are made, not when the plugins run. Definitions count as equal when they are one object, or have the same
+   * `meta.version` and `meta.digest`: without those, a list whose modules are loaded anew replaces every plugin each time.
+   * Calls for one realm run one after another. Interrupting the caller does not stop one that has begun. So do not call it from a build or
+   * a finalizer of a plugin that a list may stop: the two would wait for each other until `buildTimeout` or `closeTimeout`.
+   */
+  readonly reconcile: (desired: ReadonlyArray<DesiredPlugin>, options?: ReconcileOptions & OperationOptions) => Effect.Effect<ReconcileReport, ReconcileError | E>
   readonly inspect: (ref: Ref) => Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
 }
 
@@ -140,16 +152,6 @@ export interface Host extends RealmOperations<PluginRef, never> {
   readonly defineRealm: (id: string, options: RealmOptions, operation?: OperationOptions) => Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed | Refusal>
   /** What `defineRealm` gave for the realm, for code that was not there. */
   readonly realm: (id: string) => Effect.Effect<RealmHandle, UnknownRealm>
-  /**
-   * Makes the plugins of one `scope` match the list: installs what is missing, replaces and reconfigures what differs, turns on
-   * or off, and removes what the list no longer names. Those that others installed are never touched. Each change is an
-   * operation of its own, with its own approval and records; one that fails is in the report and does not stop the others.
-   * Ends when all are made, not when the plugins run. Definitions count as equal when they are one object, or have the same
-   * `meta.version` and `meta.digest`: without those, a list whose modules are loaded anew replaces every plugin each time.
-   * Calls run one after another. Interrupting the caller does not stop one that has begun. So do not call it from a build or
-   * a finalizer of a plugin that a list may stop: the two would wait for each other until `buildTimeout` or `closeTimeout`.
-   */
-  readonly reconcile: (desired: ReadonlyArray<DesiredPlugin>, options?: ReconcileOptions & OperationOptions) => Effect.Effect<ReconcileReport, ReconcileError>
   readonly snapshot: Effect.Effect<HostSnapshot>
   /** The current snapshot, then every later one, latest-wins, until the host closes. A state feed, not an audit trail. */
   readonly changes: Stream.Stream<HostSnapshot>
@@ -324,6 +326,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       use: (key, run, options) => Effect.flatMap(leases, (from) => from.useAll([key], (get) => run(get(key)), options)),
       useAll: (keys, run, options) => Effect.flatMap(leases, (from) => from.useAll(Object.values(keys), (get) => run(servicesOf(keys, get)), options)),
       lease: (keys) => Effect.flatMap(leases, (from) => Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get))),
+      reconcile: (desired, options) => {
+        // Read now, not when the effect runs.
+        const list = reconcile(desired, options)
+        return Effect.flatMap(into.realm, (realm) => lendingHere(list(realm)))
+      },
       inspect: (ref) => revisions.between((revision): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed> => {
         if (isClosing(registry)) return Effect.fail(new HostClosed())
         const plugin = idOf(ref), r = find(registry, plugin)
@@ -336,7 +343,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   const host: Host = {
     ...operationsIn({ id: DEFAULT, realm: Effect.succeed(defaultRealm) }),
-    reconcile: (desired, options) => lendingHere(reconcile(desired, options)),
     defineRealm: (id, given, asked) => {
       const realm = realmOf(id, given)
       const check = Effect.suspend((): Effect.Effect<void, InvalidRealm | DuplicateRealm> => {
@@ -401,7 +407,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
-    install: (ask, { realm }, def, options, scope) => installs(ask, { id: realm, realm: realmNamed(realm) }, def, options, scope)
+    install: (ask, { realm, scope }, def, options) => installs(ask, { id: realm.id, realm: Effect.succeed(realm) }, def, options, scope)
   })
   yield* Effect.addFinalizer(() => Effect.suspend(() => {
     const begun = close.reported() ? Effect.void : oversight.closing(({ origin }) => close.shutdown(origin, options.shutdownTimeout, true))
