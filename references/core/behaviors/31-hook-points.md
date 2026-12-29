@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-31                                               |
-> | Revision       | 0.19                                                         |
+> | Revision       | 0.20                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-12-29): BEH-BR-307: a `Selector` beside the `Broker` of 19 (CCR-BR-116)<br>0.19 (2026-12-29): BEH-BR-299: a dispatch holds the plugins of its contributions, whose stop waits for it (CCR-BR-116)<br>0.18 (2026-12-29): `DeclaredContribution.owner` (CCR-BR-106)<br>0.17 (2026-12-27): BEH-BR-309 a declared veto of any plugin that is not active is decided, never absent; status "inactive"; Settled (5) closes URS gap G64 (CCR-BR-043)<br>0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
+> | Change History | 0.20 (2026-12-29): BEH-BR-299: the bus orders by id as well (CCR-BR-121)<br>0.19 (2026-12-29): BEH-BR-307: a `Selector` beside the `Broker` of 19 (CCR-BR-116)<br>0.19 (2026-12-29): BEH-BR-299: a dispatch holds the plugins of its contributions, whose stop waits for it (CCR-BR-116)<br>0.18 (2026-12-29): `DeclaredContribution.owner` (CCR-BR-106)<br>0.17 (2026-12-27): BEH-BR-309 a declared veto of any plugin that is not active is decided, never absent; status "inactive"; Settled (5) closes URS gap G64 (CCR-BR-043)<br>0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
 
 ---
 
@@ -413,7 +413,7 @@ REQUIREMENT: The decision record (BEH-BR-305) MUST carry the registry
              revision of the view the dispatch used.
 ```
 
-Priority then id, rather than the bus's priority then registration order,
+Priority then id, as on the bus (16, BEH-BR-140; CCR-BR-121),
 makes the order a function of what is registered, not of when: two hosts
 that activate the same plugins in a different order dispatch a hook point
 identically. That is the property the confluence rule of

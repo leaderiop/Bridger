@@ -7,6 +7,7 @@ import { runAs } from "./CodeContext.js"
 import type { HostEvent } from "./Events.js"
 import { HostLink } from "./HostLink.js"
 import type { EventMode } from "./internal/eventMode.js"
+import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isCount } from "./internal/isCount.js"
 import { HeldPlugins, holdingAs, leasing, noLeases, revoke, ScopedPlugins } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -88,10 +89,11 @@ function waterfall<Args extends EventArgs, Result, E>(id: string, options?: OfRe
  */
 export const Event = { emit, parallel, check, ask, waterfall }
 
+/** Among those that ask for the same, the application goes first, then plugins by their id. So it does not matter when each one started. */
 export interface OrderOptions {
   /** The lower runs first. Default 0. */
   readonly priority?: number
-  /** First among those of the same priority, instead of last. */
+  /** Before those of the same priority that do not ask for it, and before what the same plugin has prepended until now. */
   readonly prepend?: boolean
 }
 /** Of a listener that nobody waits for: one of `emit`, or one that observes. The others hold up the dispatch, so that nothing piles up. */
@@ -153,8 +155,9 @@ interface Registered extends Held, ListenerOptions {
   readonly key: Declared
   readonly owner: Owner | undefined
   readonly priority: number
-  /** Among those of its priority. */
-  readonly rank: number
+  readonly prepend: boolean
+  /** Counts up with each registration. */
+  readonly number: number
   removed: boolean
   /** Of one that nobody waits for: the calls that run or wait, those dropped since it was last below its bound, and those dropped ever. */
   inFlight: number
@@ -172,6 +175,14 @@ type Listener = On<never, unknown, unknown> | Around<never, unknown, unknown> | 
 const isOn = <Args extends EventArgs, Result, E>(key: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.key === key
 const isAround = <Args extends EventArgs, Result, E>(key: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.key === key
 const isObserve = <Args extends EventArgs, Result, E>(key: EventKey<Args, Result, E>) => (x: Listener): x is Observe<Args, Result, E> => x.by === "observe" && x.key === key
+/** No plugin has the empty name that this gives the application. */
+const whoListens = ({ owner }: Listener) => owner ? nameOf(owner.registration) : { id: "", realm: "" }
+/** Of what is there, and not of when it came: only listeners of one plugin are told apart by that. */
+const inOrder = (a: Listener, b: Listener) => {
+  const x = whoListens(a), y = whoListens(b)
+  return a.priority - b.priority || Number(b.prepend) - Number(a.prepend) || byCodeUnit(x.id, y.id) || byCodeUnit(x.realm, y.realm)
+    || (a.prepend ? b.number - a.number : a.number - b.number)
+}
 interface Dispatch { readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 /** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
 class Removed extends Error {
@@ -242,10 +253,10 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     yield* permitted(policy, { kind: "listen", event: key.id, style: used })
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
     const listener = make({
-      id: String(n), key, owner, priority, rank: prepend ? -n : n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
+      id: String(n), key, owner, priority, prepend, number: n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
       ...(serialised && { serialised }), ...(maxInFlight !== undefined && { maxInFlight })
     })
-    listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort((a, b) => a.priority - b.priority || a.rank - b.rank))
+    listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort(inOrder))
     owner?.running.listeners.add(listener)
     yield* Effect.addFinalizer((exit) => Effect.gen(function* () {
       // Its plugin is over: a stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.

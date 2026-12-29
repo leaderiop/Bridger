@@ -91,6 +91,9 @@ cannot tell the two apart. Rules worth remembering:
   write two definitions and install the one you need.
 - **What `make` acquires is released when the plugin stops**, after all that
   depend on it. It may use `Effect.acquireRelease` and `Effect.addFinalizer`.
+- **Give a listener a `priority` when its place matters.** The lower runs first.
+  Of equal priority, those of the application run first, then those of plugins
+  by plugin id, whenever each plugin started.
 
 ### What the compiler says
 
