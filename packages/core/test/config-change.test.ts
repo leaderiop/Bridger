@@ -1,7 +1,7 @@
 // What records say of a change to the configuration (BEH-BR-197), as plain data: without a host, a port or a value that leaves.
 import { expect, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Schema, SubscriptionRef } from "effect"
-import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
+import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, NextConfig, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
 import { become, type Registration, type Status } from "../src/Registration.js"
 import { A, id, stamp } from "./support.js"
@@ -39,7 +39,7 @@ const running = Effect.gen(function* () {
 const valueOf = ({ status }: Registration) => status.state === "active" ? SubscriptionRef.getUnsafe(status.built.config) : undefined
 
 it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and approved first, and applied only when it is decided", () => Effect.gen(function* () {
-  const { a, of } = yield* running, asked = { operation: "reconfigure", config: ownFrom({ config: { n: 2 } }) } as const, before = { override: undefined, value: valueOf(a) }
+  const { a, of } = yield* running, asked = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2 })) } as const, before = { override: undefined, value: valueOf(a) }
   const found = yield* of.prepare(a, asked), change = { paths: ["n"], fingerprints: [{ path: "n", fingerprint: stamp(2) }] }, request = asFound(asked, found)
   expect(found.configChange).toEqual(change)
   expect({ override: a.override, value: valueOf(a) }).toEqual(before)
@@ -50,13 +50,13 @@ it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and app
   expect([a.override, valueOf(a)]).toEqual([{ raw: { n: 2 }, change }, { n: 2 }])
   expect(found.against && isConfiguredAs(a, found.against)).toBe(false)
   // A field that no run takes over goes with the restart, and one that does not fit goes nowhere.
-  const other = { operation: "reconfigure", config: ownFrom({ config: { n: 2, m: 3 } }) } as const
+  const other = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2, m: 3 })) } as const
   expect(of.settle(a, other, (yield* of.prepare(a, other)).read, false)).toEqual({ kind: "goes with the operation" })
-  expect(yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom({ config: {} }) }))).toBeInstanceOf(ConfigInvalid)
+  expect(yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom(NextConfig.value({})) }))).toBeInstanceOf(ConfigInvalid)
 }))
 
 it.effect("BEH-BR-188: a configuration is read again for another definition, unless its fingerprints were made for the first", () => Effect.gen(function* () {
-  const { a, of } = yield* running, plain = { operation: "reconfigure", config: ownFrom({ config: { n: 2 } }) } as const
+  const { a, of } = yield* running, plain = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2 })) } as const
   const found = yield* of.prepare(a, plain)
   a.def = { ...a.def }
   expect(of.settle(a, asFound(plain, found), found.read, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
@@ -103,7 +103,7 @@ it.effect("BEH-BR-050, 054: a replace has the source read only for a plugin with
 
 it.effect("an `undefined` that is given is a value of its own; one that is left out leaves the source", () => Effect.gen(function* () {
   const { a, of } = yield* running
-  expect([ownOf(undefined), ownFrom("source"), ownFrom({ config: undefined })]).toEqual([{ override: undefined }, { override: undefined }, { override: { raw: undefined } }])
+  expect([ownOf(undefined), ownFrom(NextConfig.source), ownFrom(NextConfig.value(undefined))]).toEqual([{ override: undefined }, { override: undefined }, { override: { raw: undefined } }])
   expect(yield* of.ofInstall(id("a"), ownOf(undefined))).toEqual({})
-  expect((yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom({ config: undefined }) })))._tag).toBe("ConfigInvalid")
+  expect((yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom(NextConfig.value(undefined)) })))._tag).toBe("ConfigInvalid")
 }))

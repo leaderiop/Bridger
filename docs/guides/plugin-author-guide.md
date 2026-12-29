@@ -167,7 +167,7 @@ decides what a failure means, which a bare fork does not.
 
 ```ts product
 // main.ts
-import { Bridger, CurrentCorrelation, type Actor } from "@bridger/core"
+import { Bridger, CurrentCorrelation, NextConfig, type Actor } from "@bridger/core"
 import { Console, Effect, References } from "effect"
 import { mailer } from "./mailer.js"
 import { notifier } from "./notifier.js"
@@ -196,7 +196,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* Console.log(yield* host.use(Reader, ({ read }) => read("a-1")))
   yield* host.use(Bridger.Events, (events) => events.parallel(OrderPlaced, { id: "a-1" }))
 
-  yield* host.reconfigure("example/mailer", { config: { host: "smtp.example", retries: 5 } }, { context })
+  yield* host.reconfigure("example/mailer", NextConfig.value({ host: "smtp.example", retries: 5 }), { context })
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("bob")))
 
   yield* host.remove("example/logger", { context })

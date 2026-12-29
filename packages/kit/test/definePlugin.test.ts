@@ -1,5 +1,5 @@
 // BEH-KT-001: what `definePlugin` makes is what the same plugin written with `Plugin.define` is.
-import { Bridger, Plugin } from "@bridger/core"
+import { Bridger, NextConfig, Plugin } from "@bridger/core"
 import { describe, expect, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema, Stream } from "effect"
 import { definePlugin } from "../src/index.js"
@@ -65,7 +65,7 @@ describe("definePlugin", () => {
     const host = yield* Bridger.make()
     yield* host.install(reader, { config: { table: "orders", max: 1 } })
     yield* host.awaitIdle()
-    yield* host.reconfigure("reader", { config: { table: "orders", max: 9 } })
+    yield* host.reconfigure("reader", NextConfig.value({ table: "orders", max: 9 }))
     yield* host.awaitIdle()
     expect(yield* host.use(Reader, ({ read }) => read)).toBe("orders 9 Some")
     expect(starts).toBe(1)

@@ -1,7 +1,7 @@
 // Faults that a review of the whole core found, each as the caller sees it.
 import { expect } from "@effect/vitest"
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
-import { Bridger, Event, IdGenerator, Plugin, type PluginHandle } from "../src/index.js"
+import { NextConfig, Bridger, Event, IdGenerator, Plugin, type PluginHandle } from "../src/index.js"
 import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, the, loaded, changed, including } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -138,7 +138,7 @@ it.effect("BEH-BR-218: an approval given while nothing was installed holds for n
   const { host } = yield* guarded(closable({ config: () => source }))
   yield* host.install(tunable("1"), { disabled: true })
   source = Deferred.await(read)
-  const calling = yield* fork(host.reconfigure("a", "source"))
+  const calling = yield* fork(host.reconfigure("a", NextConfig.source))
   yield* host.remove("a")
   decide = Deferred.await(open)
   yield* Deferred.succeed(read, "two")
@@ -254,11 +254,11 @@ it.effect("BEH-BR-197, 219: a new value without fields is a change, and the fing
   const { host } = yield* port.stamped(sink.wired(installed([Plugin.define({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.empty })], { config: () => Effect.succeed("one") })))
   yield* settle
   sink.records.length = 0
-  yield* host.reconfigure("a", { config: "two" })
+  yield* host.reconfigure("a", NextConfig.value("two"))
   yield* settle
   expect(sink.records.filter((r) => r.operation === "reconfigure").map((r) => r.configChange)).toEqual([1, 2].map(() => ({ paths: [""], fingerprints: [{ path: "", fingerprint: "fp:_two_" }] })))
   sink.records.length = 0
-  yield* host.reconfigure("a", { config: "two" })
+  yield* host.reconfigure("a", NextConfig.value("two"))
   yield* settle
   expect(sink.records.map(told)).toEqual(["reconfigure a requested {}", "reconfigure a completed noop {}"])
 }))
@@ -342,7 +342,7 @@ for (const [operation, end] of [["remove", undefined], ["disable", { state: "dis
     yield* host.install(plugin("a", (x) => Effect.andThen(Effect.sync(() => { builds++ }), Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), x.reportFailure(Cause.fail("broken"))))))
     yield* settle
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting" })
-    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.replace(plugin("a", () => Effect.void), "source") : host[operation]("a"))
+    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.replace(plugin("a", () => Effect.void), NextConfig.source) : host[operation]("a"))
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting", activation: 1 })
     yield* Deferred.succeed(until, undefined)
     expect(yield* Fiber.join(calling)).toEqual(Exit.void)

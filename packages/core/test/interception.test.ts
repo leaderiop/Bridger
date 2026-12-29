@@ -1,7 +1,7 @@
 // A plugin's own view of a service (references/core behaviour 17, BEH-BR-151 and 152).
 import { expect } from "@effect/vitest"
 import { type Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
-import { Interception, Plugin, PluginInspection } from "../src/index.js"
+import { NextConfig, Interception, Plugin, PluginInspection } from "../src/index.js"
 import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the } from "./support.js"
 import { it } from "./watched.js"
 
@@ -80,7 +80,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   yield* host.restart({ id: "p", realm: "r" })
   yield* host.awaitIdle()
   expect(log.splice(0)).toEqual(["p: own2(realm1(a))"])
-  yield* inR.replace(reader("p", log), "source")
+  yield* inR.replace(reader("p", log), NextConfig.source)
   yield* host.awaitIdle()
   expect(log).toEqual(["p: own4(realm3(a))"])
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })

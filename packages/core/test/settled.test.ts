@@ -1,7 +1,7 @@
 // What became of chosen plugins, once they have come to rest (references/core BEH-BR-040).
 import { expect } from "@effect/vitest"
 import { type Context, Deferred, Effect, Fiber, Layer } from "effect"
-import { Bridger, HostClosed, Plugin, SettleTimeout, type SettledPlugin } from "../src/index.js"
+import { NextConfig, Bridger, HostClosed, Plugin, SettleTimeout, type SettledPlugin } from "../src/index.js"
 import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, service, settle } from "./support.js"
 import { it } from "./watched.js"
 
@@ -47,7 +47,7 @@ it.effect("BEH-BR-040: a provider that fails settles those that wait for it", ()
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(until, undefined)
   expect(shown(yield* yield* Fiber.join(waiting))).toEqual(["b waiting"])
-  yield* host.replace(service("a", A, []), "source")
+  yield* host.replace(service("a", A, []), NextConfig.source)
   expect(shown(yield* host.awaitSettled(["a", "b"]))).toEqual(["a active", "b active"])
 }))
 
@@ -55,7 +55,7 @@ it.effect("BEH-BR-040: a service that a replacement in flight will bring counts 
   const { host } = yield* installed([service("a", A, []), service("c", C, [B])]), until = yield* Deferred.make<void>()
   yield* Effect.forkChild(host.use(A, () => Deferred.await(until)))
   yield* settle
-  const replacing = yield* fork(host.replace(service("a", B, []), "source")), waiting = yield* fork(host.awaitSettled(["c"]))
+  const replacing = yield* fork(host.replace(service("a", B, []), NextConfig.source)), waiting = yield* fork(host.awaitSettled(["c"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(until, undefined)
   expect(shown(yield* yield* Fiber.join(waiting))).toEqual(["c active"])

@@ -11,7 +11,7 @@ import type { InstallOptions, PluginHandle, StopOptions } from "./Handle.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
-import { makeConfigurations, ownAsFound, ownFrom, ownOf, type ConfigFrom, type ConfigSource, type Found } from "./Configuration.js"
+import { makeConfigurations, ownAsFound, ownFrom, ownOf, NextConfig, type ConfigSource, type Found } from "./Configuration.js"
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
@@ -51,8 +51,8 @@ type Replaced = Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack
 
 /** A plugin that is known to have no schema needs no second argument. */
 export interface Replace {
-  (plugin: Plugin.Configured<never>, to?: "source", options?: ReplaceOptions): Replaced
-  <Raw>(plugin: Plugin.Configured<Raw>, to: ConfigFrom<NoInfer<Raw>>, options?: ReplaceOptions): Replaced
+  (plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions): Replaced
+  <Raw>(plugin: Plugin.Configured<Raw>, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions): Replaced
 }
 
 export interface ShutdownOptions extends OperationOptions {
@@ -88,13 +88,13 @@ export interface RealmOperations<Ref, E> {
    */
   readonly replace: Replace
   /**
-   * Gives the plugin a `config` of its own, in the encoded form, or returns it to the host's "source". It is
+   * Gives the plugin a configuration of its own, in the encoded form, or returns it to the host's source. It is
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
    * any other restarts it. After a `DrainTimeout` the change is dropped if the stop was undone. If that is parked the change waits
    * with it: a `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is
    * disabled or waits gets the value when it next starts.
    */
-  readonly reconfigure: (ref: Ref, to: ConfigFrom, options?: StopOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
+  readonly reconfigure: (ref: Ref, next: NextConfig, options?: StopOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
   /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
   readonly restart: (ref: Ref, options?: StopOptions) => Effect.Effect<void, StopError>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
@@ -339,9 +339,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return {
       install: (def, options) => installs(oversight.byCaller(options), into, def, options),
       remove: (ref, options) => onNamed({ operation: "remove" }, idOf(ref), options),
-      replace: (def: Plugin.Any, to: ConfigFrom = "source", { rollback, ...options }: ReplaceOptions = {}) =>
-        onNamed({ operation: "replace", def, config: ownFrom(to), ...(rollback && { fallback: { def: rollback } }) }, idOf(def.id), options),
-      reconfigure: (ref, to, options) => onNamed({ operation: "reconfigure", config: ownFrom(to) }, idOf(ref), options),
+      replace: (def: Plugin.Any, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions = {}) =>
+        onNamed({ operation: "replace", def, config: ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, idOf(def.id), options),
+      reconfigure: (ref, next, options) => onNamed({ operation: "reconfigure", config: ownFrom(next) }, idOf(ref), options),
       restart: (ref, options) => onNamed({ operation: "restart" }, idOf(ref), options),
       disable: (ref, options) => onNamed({ operation: "disable" }, idOf(ref), options),
       enable: (ref, options) => onNamed({ operation: "enable" }, idOf(ref), options),

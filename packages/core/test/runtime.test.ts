@@ -1,7 +1,7 @@
 // What a running plugin does beside answering calls, and how it fails (references/core behaviour 10).
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
-import { Bridger, CurrentTransition, HeldPlugins, Plugin } from "../src/index.js"
+import { NextConfig, Bridger, CurrentTransition, HeldPlugins, Plugin } from "../src/index.js"
 import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, the } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -186,7 +186,7 @@ it.effect("BEH-BR-091: a signal during the build fails the activation, and nothi
 
 it.effect("BEH-BR-049, 091: a replacement that breaks during its build is rolled back like one that does not build", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  expect(yield* Effect.flip(host.replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), "source", { rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
+  expect(yield* Effect.flip(host.replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), NextConfig.source, { rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
 }))
 
 it.effect("BEH-BR-039, 091: a build that is discarded anyway takes its signal with it", () => Effect.gen(function* () {

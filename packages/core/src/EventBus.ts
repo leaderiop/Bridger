@@ -12,16 +12,10 @@ import { DEFAULT } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */
-export type EventMode = "emit" | "parallel" | "serial" | "waterfall"
+export type EventMode = "emit" | "parallel" | "check" | "ask" | "waterfall"
 
 /** What a dispatch passes to each listener: one payload, or nothing. */
 export type EventArgs = [] | [payload: unknown]
-
-/**
- * What a listener of `serial` gives: `Option.some(answer)` ends the dispatch, and nothing passes the question on. An answer has to say
- * that it is one, as an effect of type `void` may well return a value: `Effect.sync(() => seen.push(x))` returns a number.
- */
-export type Answered<Answer> = Option.Option<Answer> | void
 
 /** One kind of event. Its owner exports the key, and whoever listens or dispatches imports it. */
 export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventMode = EventMode> {
@@ -67,9 +61,13 @@ function parallel<Args extends EventArgs, Result, E>(id: string, options?: Paral
   return declare(id, "parallel", options)
 }
 
-function serial<_Payload extends void = void, Answer = never, E = never>(id: string): EventKey<[], Answered<Answer>, E, "serial">
-function serial<Payload, Answer = never, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Answered<Answer>, E, "serial">
-function serial<Args extends EventArgs, Result, E>(id: string, options?: OfRealm<Args>): EventKey<Args, Result, E, "serial"> { return declare(id, "serial", options) }
+function check<_Payload extends void = void, E = never>(id: string): EventKey<[], unknown, E, "check">
+function check<Payload, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], unknown, E, "check">
+function check<Args extends EventArgs, E>(id: string, options?: OfRealm<Args>): EventKey<Args, unknown, E, "check"> { return declare(id, "check", options) }
+
+function ask<_Payload extends void, Answer, E = never>(id: string): EventKey<[], Option.Option<Answer>, E, "ask">
+function ask<Payload, Answer, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Option.Option<Answer>, E, "ask">
+function ask<Args extends EventArgs, Answer, E>(id: string, options?: OfRealm<Args>): EventKey<Args, Option.Option<Answer>, E, "ask"> { return declare(id, "ask", options) }
 
 function waterfall<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "waterfall">
 function waterfall<Payload, Result = void, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Result, E, "waterfall">
@@ -78,10 +76,11 @@ function waterfall<Args extends EventArgs, Result, E>(id: string, options?: OfRe
 /**
  * Declares an event, by the one way in which it is dispatched: `Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")`,
  * and for the others `Event.parallel<Payload, Result, E>(id)`, with the result and the error of each listener. `void` is no payload.
- * `Event.serial<Payload, Answer, E>(id)` states what a listener may answer; by default nothing, for rules that only pass or fail.
+ * `Event.check<Payload, E>(id)` is a rule: each listener lets it pass, or fails. `Event.ask<Payload, Answer, E>(id)` is a question: each
+ * listener answers with `Option.some`, or passes it on with `Option.none()`.
  * An `emit` event states neither: its listeners may fail with anything, as whoever emits hears nothing of it.
  */
-export const Event = { emit, parallel, serial, waterfall }
+export const Event = { emit, parallel, check, ask, waterfall }
 
 export interface OrderOptions {
   /** The lower runs first. Default 0. */
@@ -99,7 +98,7 @@ export interface ListenerOptions extends OrderOptions {
 
 /** Refuses the options of `emit` also where they come in a variable. */
 interface AwaitedOptions extends OrderOptions { readonly maxInFlight?: never; readonly serialised?: never }
-interface OnOptions { readonly emit: ListenerOptions; readonly parallel: AwaitedOptions; readonly serial: AwaitedOptions }
+interface OnOptions { readonly emit: ListenerOptions; readonly parallel: AwaitedOptions; readonly check: AwaitedOptions; readonly ask: AwaitedOptions }
 
 /**
  * A listener lives as long as the scope it is registered in; one of a plugin hears events while the plugin starts and runs. While it
@@ -109,7 +108,7 @@ interface OnOptions { readonly emit: ListenerOptions; readonly parallel: Awaited
  * can refuse or change what the host does; that is for the `OperationGate`.
  */
 export interface EventBus {
-  readonly on: <Args extends EventArgs, Result, E, Mode extends "emit" | "parallel" | "serial">(
+  readonly on: <Args extends EventArgs, Result, E, Mode extends Exclude<EventMode, "waterfall">>(
     event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Takes part in the outcome. `next`, after the payload, runs the rest of the chain, at most once; without it the listener answers in place of the rest. */
@@ -127,8 +126,10 @@ export interface EventBus {
   readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
   /** Every result, in the order of the listeners. */
   readonly parallel: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "parallel">, ...args: NoInfer<Args>) => Effect.Effect<ReadonlyArray<Result>, E>
-  /** One after the other, up to the first that answers with `Option.some`. */
-  readonly serial: <Args extends EventArgs, Answer, E>(event: EventKey<Args, Answered<Answer>, E, "serial">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Answer>, E>
+  /** One after the other, up to the first that fails. What a listener returns counts for nothing. */
+  readonly check: <Args extends EventArgs, E>(event: EventKey<Args, unknown, E, "check">, ...args: NoInfer<Args>) => Effect.Effect<void, E>
+  /** One after the other, up to the first that answers with `Option.some`, or fails. `Option.none()` when nobody answers. */
+  readonly ask: <Args extends EventArgs, Answer, E>(event: EventKey<Args, Option.Option<Answer>, E, "ask">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Answer>, E>
   /** `post.pipe(events.waterfall(Posting, { invoiceId }))` runs `post` inside the listeners, the first outermost. `events.waterfall(...)(post)` is the same, and infers literals in `post`. */
   readonly waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.Effect<Result, E>
 }
@@ -163,7 +164,6 @@ type Listener = On<never, unknown, unknown> | Around<never, unknown, unknown> | 
 const isOn = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.event === id
 const isAround = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.event === id
 const isObserve = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Observe<Args, Result, E> => x.by === "observe" && x.event === id
-const isAnswer = <Answer>(result: Answered<Answer>): result is Option.Some<Answer> => Option.isOption(result) && Option.isSome(result)
 interface Dispatch { readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 /** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
 class Removed extends Error {
@@ -219,7 +219,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
   }
 
   const register = (key: Declared, used: Listener["by"], make: (registered: Registered) => Listener, { maxInFlight, prepend = false, priority = 0, serialised }: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
-    claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "serial"] : ["waterfall"])
+    claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "check", "ask"] : ["waterfall"])
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
@@ -292,7 +292,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
   })
 
   return {
-    on: <Args extends EventArgs, Result, E, Mode extends "emit" | "parallel" | "serial">(event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]) =>
+    on: <Args extends EventArgs, Result, E, Mode extends Exclude<EventMode, "waterfall">>(event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]) =>
       register(event, "on", (registered) => ({ ...registered, by: "on", run: (args: Args) => listener(...args) }), options),
     around: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, next: Effect.Effect<Result, E>]) => Effect.Effect<Result, E>>, options?: AwaitedOptions) =>
       register(event, "around", (registered) => ({ ...registered, by: "around", run: (args: Args, next: Effect.Effect<Result, E>) => listener(...args, next) }), options),
@@ -309,11 +309,15 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
       yield* Effect.forEach(others, ({ cause, listener }) => failedWith(listener, cause), { discard: true })
       return yield* Effect.failCause(first.cause)
     }),
-    serial: (event, ...args) => Effect.gen(function* () {
-      const { dispatch, listeners } = yield* begin(event, "serial", args)
+    check: (event, ...args) => Effect.gen(function* () {
+      const { dispatch, listeners } = yield* begin(event, "check", args)
+      for (const listener of listeners.filter(isOn(event))) yield* invoke(dispatch, listener, () => listener.run(args))
+    }),
+    ask: (event, ...args) => Effect.gen(function* () {
+      const { dispatch, listeners } = yield* begin(event, "ask", args)
       for (const listener of listeners.filter(isOn(event))) {
-        const result = yield* invoke(dispatch, listener, () => listener.run(args))
-        if (isAnswer(result)) return result
+        const answer = yield* invoke(dispatch, listener, () => listener.run(args))
+        if (Option.isSome(answer)) return answer
       }
       return Option.none()
     }),

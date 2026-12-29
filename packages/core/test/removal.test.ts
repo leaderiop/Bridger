@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type StopOptions, verifyAuditSequence } from "../src/index.js"
+import { NextConfig, GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type StopOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, broken, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, fork, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
 import { it } from "./watched.js"
 
@@ -724,7 +724,7 @@ const RUNS = Number(process.env["RACE_RUNS"] ?? 150), FROM = Number(process.env[
 if (!(Number.isInteger(RUNS) && RUNS > 0 && Number.isInteger(FROM))) throw new Error("RACE_RUNS and RACE_FROM have to be integers: a run without seeds would pass")
 
 const count = (list: Array<number>, n: number, by: 1 | -1) => list[n] = the(list[n]) + by
-const Told = Event.emit("random/told"), Asked = Event.parallel("random/asked"), Found = Event.serial("random/found"), Wrapped = Event.waterfall("random/wrapped")
+const Told = Event.emit("random/told"), Asked = Event.parallel("random/asked"), Found = Event.check("random/found"), Wrapped = Event.waterfall("random/wrapped")
 it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest", () => Effect.gen(function* () {
   // Four plugins; each mounts "k" for as long as it runs and "s" now and then, which provide the next four keys and the four after those.
   const keys: Plugin.Keys = [A, B, C, D, ...Array.from({ length: 8 }, (_, i) => Context.Service<string, string>(`test/K${i}`))], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]], likes = [3, 2, 3, 0]
@@ -820,15 +820,15 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     const steps = Array.from({ length: 40 }, (_, step) => labelled(step)(Effect.suspend((): Effect.Effect<unknown, unknown> => {
       const n = pick(4), one = n + 4 * pick(3), name = `p${n}${["", "", "/k", "/s"][pick(4)]}`
       return the([() => host.install(plugin(n)), () => use(n), () => use(one), () => use(one), () => host.install(plugin(n)), () => host.remove(name), () => host.remove(name, { drain: pick(100), onDrainTimeout: "revoke" }), () => Effect.timeoutOption(host.remove(name), pick(100)),
-        () => host.replace(plugin(n), "source", limits()), () => host.restart(name, limits()), () => host.disable(name, limits()), () => host.enable(name), () => host.retry(name),
-        () => host.reconfigure(`p${n}`, pick(3) === 0 ? "source" : { config: { a: pick(2), b: pick(2) } }), () => host.replace(plugin(n), "source", { ...limits(), rollback: plugin(n) }),
+        () => host.replace(plugin(n), NextConfig.source, limits()), () => host.restart(name, limits()), () => host.disable(name, limits()), () => host.enable(name), () => host.retry(name),
+        () => host.reconfigure(`p${n}`, pick(3) === 0 ? NextConfig.source : NextConfig.value({ a: pick(2), b: pick(2) })), () => host.replace(plugin(n), NextConfig.source, { ...limits(), rollback: plugin(n) }),
         // Each with what it recovers from: by chance alone they would hardly ever meet it.
         () => Effect.andThen(Effect.exit(host.restart(name, { drain: pick(20), onDrainTimeout: "park" })), Effect.andThen(pause, host.abort(name))),
         () => Effect.andThen(Effect.exit(host.disable(name)), Effect.andThen(host.retryCleanup(name), host.enable(name))),
         () => unmount(n, pick(2) === 0 ? "k" : "s"),
         // And one that finds a parked stop, for the same reason.
         () => Effect.andThen(Effect.forkChild(Effect.exit(use(4 + n))), Effect.andThen(Effect.yieldNow, Effect.andThen(Effect.exit(host.restart(`p${n}/k`, { drain: pick(20), onDrainTimeout: "park" })), unmount(n, "k"))))
-        , () => dispatch(bus.emit(Told)), () => dispatch(bus.emit(Told)), () => dispatch(bus.parallel(Asked)), () => dispatch(bus.serial(Found)), () => dispatch(pause.pipe(bus.waterfall(Wrapped)))][pick(24)])()
+        , () => dispatch(bus.emit(Told)), () => dispatch(bus.emit(Told)), () => dispatch(bus.parallel(Asked)), () => dispatch(bus.check(Found)), () => dispatch(pause.pipe(bus.waterfall(Wrapped)))][pick(24)])()
     })))
     const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0

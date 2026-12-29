@@ -1,7 +1,7 @@
 // What becomes of a plugin when a call that stops it runs out of time (BEH-BR-074, 079; ADR-BR-015, 038).
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
-import { Bridger, DrainTimeout, IdGenerator, Plugin, type StopOptions } from "../src/index.js"
+import { NextConfig, Bridger, DrainTimeout, IdGenerator, Plugin, type StopOptions } from "../src/index.js"
 import { A, audit, B, brief, by, C, chain, D, entry, failureOf, field, fork, gate as gated, holding, id, installed, next, pass, recorder, service, settle, states, the, told } from "./support.js"
 import { it } from "./watched.js"
 
@@ -27,7 +27,7 @@ it.effect("BEH-BR-074: a call that runs out of time leaves the plugin at work, w
   const brings = Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Number, build: Layer.effect(A, Effect.map(Plugin.Config<number>(), ({ value }) => `a${value}`)) })
   for (const call of [
     (host: Bridger.Host) => host.restart("a", abort), (host: Bridger.Host) => host.remove("a", abort), (host: Bridger.Host) => host.disable("a", abort),
-    (host: Bridger.Host) => host.replace(service("a", B, []), "source", abort), (host: Bridger.Host) => host.reconfigure("a", { config: 2 }, abort)
+    (host: Bridger.Host) => host.replace(service("a", B, []), NextConfig.source, abort), (host: Bridger.Host) => host.reconfigure("a", NextConfig.value(2), abort)
   ]) {
     const { host } = yield* installed([brings], { config: () => Effect.succeed(1) }), gate = yield* Deferred.make<void>()
     const using = yield* holding(host, A, gate), before = yield* entry(host, "a")
@@ -247,7 +247,7 @@ it.effect("BEH-BR-074, 188, 199: the trail says who asked, that it ran out of ti
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* next(records)
   asked.length = 0
-  expect(yield* timedOut(host.reconfigure("a", { config: { n: 2 } }, { ...abort, ...by("one") }))).toMatchObject({ stop: undone })
+  expect(yield* timedOut(host.reconfigure("a", NextConfig.value({ n: 2 }), { ...abort, ...by("one") }))).toMatchObject({ stop: undone })
   yield* host.awaitIdle()
   const seen = yield* next(records), [requested, stopped, ended, ...rest] = seen
   expect(seen.map(told)).toEqual(["reconfigure a requested {n}", "system-stop c >waiting", "intent-ended a >active {n}", "reconfigure a failed {n} DrainTimeout", "system-start c >active"])

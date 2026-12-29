@@ -3,7 +3,7 @@ import { Cause, Deferred, Effect, Equal, Fiber, Layer, Option, Stream, type Scop
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
 import * as Bridger from "../Bridger.js"
-import type { ConfigFrom } from "../Configuration.js"
+import { NextConfig } from "../Configuration.js"
 import type { UnknownRealm } from "../Errors.js"
 import type { Host, RealmHandle, RealmOperations, ReplaceOptions } from "../Host.js"
 import { IdGenerator } from "../IdGenerator.js"
@@ -199,8 +199,8 @@ const make = <EBase = never>(options?: Bridger.BridgerOptions<EBase>): Effect.Ef
   /** The operations of one realm that take definitions, with the faults that are injected into those. */
   const reaching = <E>({ install, reconcile, replace }: Taking<E>, realm: string): Taking<E> => ({
     install: (def, options) => install(reach(def, realm), options),
-    replace: (def: Plugin.Any, to: ConfigFrom = "source", { rollback, ...options }: ReplaceOptions = {}) =>
-      replace(reach(def, realm), to, { ...options, ...(rollback && { rollback: reach(rollback, realm) }) }),
+    replace: (def: Plugin.Any, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions = {}) =>
+      replace(reach(def, realm), next, { ...options, ...(rollback && { rollback: reach(rollback, realm) }) }),
     reconcile: (desired, options) => reconcile(desired.map((entry) => ({ ...entry, plugin: reach(entry.plugin, realm) })), options)
   })
   const reachingRealm = (realm: RealmHandle): RealmHandle => ({ ...realm, ...reaching<UnknownRealm>(realm, realm.id) })

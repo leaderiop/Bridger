@@ -1,7 +1,7 @@
 // Making the plugins of a host match a list (references/core behaviour 18).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect"
-import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, type ReconcileReport } from "../src/index.js"
+import { NextConfig, GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, type ReconcileReport } from "../src/index.js"
 import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the, including } from "./support.js"
 import { it } from "./watched.js"
 
@@ -85,7 +85,7 @@ it.effect("BEH-BR-155: a scope changes only what it installed itself, for as lon
   expect(shown(yield* host.reconcile([], { scope: "site" }))).toEqual({})
   // A replacement by hand leaves the plugin to its scope, which puts back what it lists.
   yield* host.reconcile([listing(c)], { scope: "site" })
-  yield* host.replace({ ...c }, "source")
+  yield* host.replace({ ...c }, NextConfig.source)
   expect(shown(yield* host.reconcile([listing(c)], { scope: "site" }))).toEqual({ replaced: ["c"] })
 }))
 
@@ -289,11 +289,11 @@ it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plu
     const exit = yield* Fiber.join(call)
     return Exit.isSuccess(exit) ? shown(exit.value) : exit
   })
-  yield* parked(host.replace({ ...a, meta: {} }, "source", { onDrainTimeout: "park" }))
+  yield* parked(host.replace({ ...a, meta: {} }, NextConfig.source, { onDrainTimeout: "park" }))
   // It takes the parked one up, and is then undone itself.
   expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
   expect(yield* run).toEqual({ unchanged: ["a"] })
-  yield* parked(host.reconfigure("a", { config: { port: 1 } }, { onDrainTimeout: "park" }))
+  yield* parked(host.reconfigure("a", NextConfig.value({ port: 1 }), { onDrainTimeout: "park" }))
   // It takes the parked one up, and is then undone itself.
   expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
   yield* parked(host.disable("a", { onDrainTimeout: "park" }))
@@ -307,7 +307,7 @@ it.effect("BEH-BR-154: a replace in flight by the listed definition counts too, 
   yield* host.awaitIdle()
   yield* holding(host, A, until)
   yield* settle
-  const replacing = yield* fork(host.replace(a, "source")), listed = yield* fork(host.reconcile(list))
+  const replacing = yield* fork(host.replace(a, NextConfig.source)), listed = yield* fork(host.reconcile(list))
   yield* Deferred.succeed(until, undefined)
   expect(failureOf(yield* Effect.flatten(Fiber.join(replacing)).pipe(Effect.exit))).toMatchObject({ _tag: "Superseded" })
   expect(shown(yield* Effect.flatten(Fiber.join(listed)))).toEqual({ replaced: ["a"] })
@@ -328,7 +328,7 @@ it.effect("BEH-BR-154: a replace that took up a stop of the host's own is answer
   const removing = yield* fork(host.remove("a", { drain: "1 second" }))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout" })
-  const replacing = yield* fork(host.replace(second, "source"))
+  const replacing = yield* fork(host.replace(second, NextConfig.source))
   const listed = yield* fork(host.reconcile([listing(second, { config: { port: 1 } })], { prune: false }))
   yield* Deferred.succeed(until, undefined)
   yield* settle
@@ -344,7 +344,7 @@ for (const port of [1, 2]) it.effect(`BEH-BR-154: the same list again completes 
   yield* host.awaitIdle()
   yield* holding(host, A, until)
   yield* settle
-  const replacing = yield* fork(host.replace(a, { config: { port } }, { drain: "1 second", onDrainTimeout: "park" }))
+  const replacing = yield* fork(host.replace(a, NextConfig.value({ port }), { drain: "1 second", onDrainTimeout: "park" }))
   yield* pass("1 second")
   expect(failureOf(yield* Effect.flatten(Fiber.join(replacing)).pipe(Effect.exit))).toMatchObject({ _tag: "DrainTimeout" })
   yield* Deferred.succeed(until, undefined)
@@ -359,7 +359,7 @@ it.effect("BEH-BR-101, 154: a configuration that is undefined is one; the source
   const log: Array<string> = [], { host } = yield* closable({ config: () => Effect.succeed({ port: 1 }) }), list = [listing(versioned("a", "1", log))]
   yield* host.reconcile(list)
   yield* host.awaitIdle()
-  yield* host.reconfigure("a", { config: undefined })
+  yield* host.reconfigure("a", NextConfig.value(undefined))
   yield* host.awaitIdle()
   expect(shown(yield* host.reconcile(list))).toEqual({ reconfigured: ["a"] })
   yield* host.awaitIdle()

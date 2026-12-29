@@ -1,7 +1,7 @@
 // Services with a version, and which of them fit together (references/core behaviour 26).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
-import { Bridger, Contract, Interception, Plugin } from "../src/index.js"
+import { NextConfig, Bridger, Contract, Interception, Plugin } from "../src/index.js"
 import { mismatchOf, providedBy, requiredBy } from "../src/Contract.js"
 import { checkDefinition } from "../src/internal/definition.js"
 import { closable, containing, entry, errorOf, failureOf, id, loaded, matching, settle, the, untyped } from "./support.js"
@@ -156,7 +156,7 @@ it.effect("BEH-BR-228: a definition that a replace may still go back to counts t
   const { host } = yield* closable(), never = Plugin.define({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
-  yield* Effect.forkChild(Effect.exit(host.replace(never, "source", { rollback: provider(audit("2.1.0")) })))
+  yield* Effect.forkChild(Effect.exit(host.replace(never, NextConfig.source, { rollback: provider(audit("2.1.0")) })))
   yield* settle
   expect(yield* refused(host.install(consumer(audit("2.3.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.1.0" })
   expect((yield* refused(host.install(consumer(audit("2.6.0").range("^2.6")))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.5.0" })

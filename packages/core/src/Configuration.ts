@@ -19,12 +19,21 @@ import { identified } from "./Telemetry.js"
  */
 export type ConfigSource = ConfigProvider.ConfigProvider | ((id: string) => Effect.Effect<unknown, unknown>)
 
-/** Where the configuration of a plugin comes from: its own, in the encoded form, or the host's source. */
-export type ConfigFrom<Raw = unknown> = { readonly config: Raw } | "source"
+/** Where the next configuration of a plugin comes from: a value of its own, in the encoded form, or the host's source. */
+export type NextConfig<Raw = unknown> = { readonly from: "value"; readonly value: Raw } | { readonly from: "source" }
+export const NextConfig: { readonly value: <Raw>(value: Raw) => NextConfig<Raw>; readonly source: NextConfig<never> } = {
+  value: (value) => ({ from: "value", value }),
+  source: { from: "source" }
+}
 /** What a call brings that may leave the value out: then the source counts. A copy, so that it stays what is checked, approved and recorded. */
 export const ownOf = (config: unknown): Own => ({ override: config === undefined ? undefined : { raw: copied(config) } })
 /** What `replace` and `reconfigure` are given: here an `undefined` is a value like any other. */
-export const ownFrom = (to: ConfigFrom): Own => ({ override: to === "source" ? undefined : { raw: copied(to.config) } })
+export const ownFrom = (next: NextConfig): Own => {
+  switch (next.from) {
+    case "value": return { override: { raw: copied(next.value) } }
+    case "source": return { override: undefined }
+  }
+}
 /** Gives it to the plugin for its own. */
 export const keep = (r: Registration, { override }: Own) => {
   if (override) r.override = override
