@@ -312,6 +312,39 @@ export const isAtRest = (status: Status): boolean => {
     case "active": case "stopping": return false
   }
 }
+/** What a close of the host does with a plugin. Whatever it leaves alone it waits for, but for a leak (BEH-BR-105). */
+export type AtClose =
+  | { readonly kind: "stops"; readonly status: Active }
+  /** Its stop goes on under the limit of the close. */
+  | { readonly kind: "takes over"; readonly status: Stopping }
+  | { readonly kind: "resumes"; readonly status: Stopping }
+  /** Its scope closes already, which nobody can begin again. */
+  | { readonly kind: "lets close"; readonly status: Stopping }
+  | { readonly kind: "forgets" }
+  /** A build, or a cleanup that runs again, ends by itself. */
+  | { readonly kind: "lets end" }
+  /** Its leak is still unresolved, so it stays visible. */
+  | { readonly kind: "keeps" }
+export const verdictOnClose = (status: Status): AtClose => {
+  switch (status.state) {
+    case "waiting": case "disabled": return { kind: "forgets" }
+    case "starting": switch (status.phase) {
+      case "queued": return { kind: "forgets" }
+      case "building": case "clearing": return { kind: "lets end" }
+    }
+    case "active": return { kind: "stops", status }
+    case "stopping": switch (status.phase) {
+      case "draining": return { kind: "takes over", status }
+      case "parked": return { kind: "resumes", status }
+      case "closing": return { kind: "lets close", status }
+    }
+    case "failed": switch (status.phase) {
+      case "broken": return { kind: "forgets" }
+      case "leaked": return { kind: "keeps" }
+      case "cleaning": return { kind: "lets end" }
+    }
+  }
+}
 /** Until its scope has closed (`ended` tells), or what had failed in its cleanup has run again (`cleanAgain` tells). */
 export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
   switch (status.state) {

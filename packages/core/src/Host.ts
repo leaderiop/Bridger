@@ -31,7 +31,7 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
-import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type UnderLock, type Why, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
@@ -1135,20 +1135,33 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       Deferred.doneUnsafe(closeBegun, Exit.void)
       const live: Array<Effect.Effect<void>> = []
       for (const r of Array.from(plugins.values())) {
-        const { pending, status } = r
+        const { pending } = r, verdict = verdictOnClose(r.status)
         live.push(untilAtRest(r))
-        if (status.state === "active") {
-          move(w, r, { state: "stopping", running: status.running, built: status.built, phase: "draining", system: false, drive, childGone: false }, { trigger: "shutdown" })
-          w.after(stop(r, status.running, drive))
-        } else if (status.state === "stopping") {
-          // Ends what still waits under it, and with that its limit.
-          settle(w, status.drive, Exit.fail(new HostClosed()))
-          if (isParked(status)) resume(w, r, status, { asked: "shutdown", drive })
-          else {
-            become(w, r, { ...status, drive })
-            if (status.phase !== "closing") w.after(stop(r, status.running, drive))
+        // Ends what still waits under a stop that has begun, and with that its limit.
+        const release = ({ drive }: Stopping) => settle(w, drive, Exit.fail(new HostClosed()))
+        switch (verdict.kind) {
+          case "stops": {
+            const { built, running } = verdict.status
+            move(w, r, { state: "stopping", running, built, phase: "draining", system: false, drive, childGone: false }, { trigger: "shutdown" })
+            w.after(stop(r, running, drive))
+            break
           }
-        } else if (isAtRest(status) && !leakOf(r)) unregister(w, r)
+          case "takes over":
+            release(verdict.status)
+            become(w, r, { ...verdict.status, drive })
+            w.after(stop(r, verdict.status.running, drive))
+            break
+          case "resumes":
+            release(verdict.status)
+            resume(w, r, verdict.status, { asked: "shutdown", drive })
+            break
+          case "lets close":
+            release(verdict.status)
+            become(w, r, { ...verdict.status, drive })
+            break
+          case "forgets": unregister(w, r); break
+          case "lets end": case "keeps": break
+        }
         if (pending) settle(w, pending, Exit.fail(new HostClosed()))
         delete r.pending
       }

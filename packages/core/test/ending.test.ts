@@ -1,9 +1,9 @@
 // How a build, a run and a repeated cleanup end for their plugin: no host, no clock and no fibers.
 import { describe, expect, it } from "@effect/vitest"
-import { Exit } from "effect"
+import { Exit, Struct } from "effect"
 import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
 import { leakedWith, remainsOf } from "../src/Lifecycle.js"
-import { become, driveOf, runOf, type Request } from "../src/Registration.js"
+import { become, driveOf, runOf, verdictOnClose, type AtClose, type Request } from "../src/Registration.js"
 import type { Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
 import { drive, flight, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
@@ -173,5 +173,16 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       if (fate === "host-closes") registry.life = { state: "closing", origin: closing }
       expect(verdictOnEnd(registry, kid, clean).origin).toBe(fate === "host-closes" ? closing : own)
     }
+  })
+})
+
+describe("BEH-BR-105, 106: a close of the host", () => {
+  const EXPECTED: Readonly<Record<Standing, AtClose["kind"]>> = {
+    waiting: "forgets", queued: "forgets", building: "lets end", clearing: "lets end", active: "stops", draining: "takes over", parked: "resumes", closing: "lets close",
+    broken: "forgets", leaked: "keeps", cleaning: "lets end", disabled: "forgets"
+  }
+  for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} a plugin that is ${standing}`, () => {
+    const kind = EXPECTED[standing], { status } = given(standing, "stays").kid, brings = kind === "stops" || kind === "takes over" || kind === "resumes" || kind === "lets close"
+    expect(verdictOnClose(status)).toEqual({ kind, ...(brings && { status }) })
   })
 })
