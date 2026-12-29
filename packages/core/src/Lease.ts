@@ -67,15 +67,30 @@ const take = (lease: Lease): Lease => {
   return lease
 }
 const release = (lease: Lease) => {
+  for (const held of lease.on.keys()) held.leases.delete(lease)
+  // Before anybody who waits for the leases goes on.
   lease.over?.()
   delete lease.over
   for (const activation of lease.on.keys())
-    if (activation.leases.delete(lease) && activation.leases.size === 0 && activation.drained) {
+    if (activation.leases.size === 0 && activation.drained) {
       Deferred.doneUnsafe(activation.drained, Effect.void)
       // The stop that waited may have been aborted: the next one must wait for the leases granted since.
       delete activation.drained
     }
 }
+/** A lease that `fiber` itself holds until `release`: it has no child to end, so revoking interrupts the fiber. */
+const takeFor = (fiber: Fiber.Fiber<unknown, unknown>, what: Pick<Lease, "on" | "over">): Lease => {
+  // Released here too, as the scope may outlive the fiber that a revocation ends.
+  const lease = take({ ...what, interrupt: Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease))) })
+  return lease
+}
+/** Takes the lease that `decide` asks for, in the same step, until the scope closes. */
+export const leased = <A, E>(decide: () => Pick<Lease, "on" | "over"> & { readonly value: A } | Effect.Effect<never, E>): Effect.Effect<A, E, Scope.Scope> => Effect.uninterruptible(Effect.withFiber((fiber) => {
+  const decided = decide()
+  if (Effect.isEffect(decided)) return decided
+  const { value, ...what } = decided, lease = takeFor(fiber, what)
+  return Effect.as(Effect.addFinalizer(() => Effect.sync(() => release(lease))), value)
+}))
 
 /** Only for what is stopping: it admits no new lease, so once there is none there will be none. */
 export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspend(() =>
@@ -87,17 +102,16 @@ export const revoke = (activation: Held): { readonly count: number; readonly int
   for (const lease of leases) lease.revoked = present(lease.on.get(activation), "what a lease is on").serviceId
   return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }), left: () => leases.filter((lease) => activation.leases.has(lease)).length }
 }
-/** Whether the leases have ended in time. */
-const endWithin = (held: Held, limit: Duration.Duration) => Effect.map(Effect.timeoutOption(noLeases(held), limit), Option.isSome)
-/** Waits for the leases on what is to go. Those still there `after` that time are revoked, and have `within` to end; `stuck` of the `revoked` did not. */
-export const takeBack = (held: Held, { after, within }: { readonly after: Duration.Duration; readonly within: Duration.Duration }): Effect.Effect<{ readonly revoked: number; readonly stuck: number }> => Effect.gen(function* () {
-  if (yield* endWithin(held, after)) return { revoked: 0, stuck: 0 }
-  const { count, interrupt, left } = revoke(held)
+/** Whether the leases have ended when the time is up. */
+export const endWithin = (held: Held, limit: Duration.Duration) => Effect.map(Effect.timeoutOption(noLeases(held), limit), (inTime) => Option.isSome(inTime))
+/** Revokes the leases, and gives them the time `within` to end. `stuck` of the `revoked` did not, and `left` of all that were there. */
+export const takeBack = (held: Held, within: Duration.Duration): Effect.Effect<{ readonly revoked: number; readonly stuck: number; readonly left: number }> => Effect.gen(function* () {
+  const all = [...held.leases], { count, interrupt, left } = revoke(held)
   // On its own: a finalizer that never ends would keep whoever waits for `interrupt`.
   yield* Effect.forkDetach(interrupt, { startImmediately: true })
   // Also for one that somebody else has revoked, as it can hold several things.
   yield* endWithin(held, within)
-  return { revoked: count, stuck: left() }
+  return { revoked: count, stuck: left(), left: all.filter((lease) => held.leases.has(lease)).length }
 })
 
 /** What work that the host has ended failed with of its own, as in a finalizer: that is for whoever asked for the work to see (BEH-BR-084). */
@@ -203,13 +217,10 @@ export const makeLeases = (
           })
         }).pipe(Effect.withSpan("bridger.lease", span, { captureStackTrace: false })) }
       }),
-    // The holder has no child to end, so revoking interrupts the fiber that took the lease.
     lease: (keys) => Effect.uninterruptible(Effect.flatMap(Effect.scope, (scope) => Effect.withFiber((fiber) => {
-      // Released here too, as the scope may outlive the fiber that a revocation ends.
-      const interrupt: Effect.Effect<void> = Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))
       const granted = admit(keys)
       if (granted instanceof ServiceUnavailable) return Effect.fail(granted)
-      const { get, on, plugins, span } = granted, lease = take({ on, interrupt, over: begin() })
+      const { get, on, plugins, span } = granted, lease = takeFor(fiber, { on, over: begin() })
       const own = scopedLeasesOf(fiber)
       own.set(lease, plugins)
       fiber.setContext(fiber.context)

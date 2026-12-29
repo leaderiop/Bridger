@@ -12,6 +12,7 @@ export { Desired, type DesiredChange, type DesiredPatch, type DesiredPlugin } fr
 export { HostEvent } from "./Events.js"
 export type { ChildHandle, InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
 export type { Host, RealmHandle, RealmOperations, ReplaceOptions, ShutdownOptions } from "./Host.js"
+export * as Generation from "./Generation.js"
 export { IdGenerator } from "./IdGenerator.js"
 export { CurrentTransition } from "./CodeContext.js"
 export type { ConfigSource } from "./Configuration.js"

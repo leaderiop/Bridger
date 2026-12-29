@@ -1,9 +1,9 @@
 // Values that many plugins add to one place, each for as long as a scope of its own lasts (references/core behaviour 19).
 import { Duration, Effect, Option, type Scope, type Stream } from "effect"
 import { ContributionUnavailable, DuplicateContribution, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
-import { isPositiveFinite, limitOf } from "./internal/duration.js"
+import { checkLimits, limitOf } from "./internal/duration.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
-import { leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
+import { endWithin, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
 import { ActivePlugin, nameOf, type Held } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -82,8 +82,7 @@ const inOrder = (a: RegistryEntry<unknown>, b: RegistryEntry<unknown>) => a.prio
 
 /** Lives as long as the scope. What was added stays until its own scope closes. */
 export const make = <A>({ drainTimeout = "30 seconds", name = "registry", revokeTimeout = "30 seconds" }: RegistryOptions = {}): Effect.Effect<Registry<A>, never, Scope.Scope> => Effect.gen(function* () {
-  for (const [option, limit] of Object.entries({ drainTimeout, revokeTimeout }))
-    if (limit !== "forever" && !isPositiveFinite(limit)) throw new Error(`registry ${name}: ${option} must be a positive finite duration or "forever"`)
+  checkLimits(`registry ${name}`, { drainTimeout, revokeTimeout })
   const contributions = new Map<string, Contribution<A>>()
   const views = yield* makeLatest<RegistryView<A>>({ revision: 0, entries: [] }), notices = yield* makeNotices<Omit<HoldRevoked, keyof Numbered>>()
   yield* Effect.addFinalizer(() => Effect.andThen(views.end, notices.end))
@@ -98,7 +97,7 @@ export const make = <A>({ drainTimeout = "30 seconds", name = "registry", revoke
     const { entry: { id, owner } } = contribution
     contribution.state = "leaving"
     yield* show
-    const { revoked, stuck } = yield* takeBack(contribution, { after: limitOf(drainTimeout), within: limitOf(revokeTimeout) })
+    const { revoked, stuck } = (yield* endWithin(contribution, limitOf(drainTimeout))) ? { revoked: 0, stuck: 0 } : yield* takeBack(contribution, limitOf(revokeTimeout))
     if (revoked > 0) {
       yield* Effect.logWarning(`Bridger: registry ${name}: removing ${id} interrupted ${revoked} that used it${stuck > 0 ? `, of which ${stuck} still run` : ""}`)
       yield* notices.tell({ registry: name, id, ...(owner && { owner }), holders: revoked, stuck })

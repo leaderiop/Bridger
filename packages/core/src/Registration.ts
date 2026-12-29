@@ -11,7 +11,7 @@ import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
 import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot.js"
 
-/** What leases can be held on: an activation, a listener of the event bus, or a contribution to a registry. */
+/** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
   readonly leases: Set<Lease>
   /** Done when the last lease ends, if somebody waits for that. */

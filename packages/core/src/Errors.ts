@@ -84,20 +84,22 @@ export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupErr
 /**
  * The plugin named by `id` still had `leases` when the limit passed, or was still building (0 leases). Nothing closed under
  * them: what had not stopped stays "stopping", out of reach of new callers, until the call is repeated. `target` is the
- * plugin the call named, when it is another one.
+ * plugin the call named, when it is another one. Without a `realm`, `id` names a `Generation`, whose value is still held.
  */
-export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId) }) {}
+export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { id: Schema.String, realm: Schema.optionalKey(Schema.String), leases: Schema.Natural, target: Schema.optionalKey(PluginId) }) {}
 /** No active plugin provides the service now. */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {}
-/** What a lease was on: a service by `serviceId`, or a contribution to a registry by `id`. Never both. */
+/** What a lease was on: a service by `serviceId`, or a contribution to a registry or a `Generation` by `id`. Never both. */
 const Leased = { serviceId: Schema.optionalKey(Schema.String), id: Schema.optionalKey(Schema.String) }
-/** The callback was interrupted because what it used had to go: the provider of the service, or the contribution. What the callback did outside the program is not undone. */
+/** The callback was interrupted because what it used had to go: the provider of the service, the contribution, or that value of the generation. What the callback did outside the program is not undone. */
 export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Leased) {}
 /** The callback was interrupted after `timeout` milliseconds. It names nothing when the call had asked for no service, or for all contributions. */
 export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { ...Leased, timeout: Schema.Finite }) {}
 
 /** The registry has a contribution with this id, or had one that is still being removed. Nothing was added. */
 export class DuplicateContribution extends Schema.TaggedError<DuplicateContribution>()("DuplicateContribution", { id: Schema.String }) {}
+/** The generation named `name` takes no callers now: its owner has closed the admission, or it has ended. */
+export class AdmissionClosed extends Schema.TaggedError<AdmissionClosed>()("AdmissionClosed", { name: Schema.String }) {}
 /** The registry has no contribution with this id now. */
 export class ContributionUnavailable extends Schema.TaggedError<ContributionUnavailable>()("ContributionUnavailable", { id: Schema.String }) {}
 
