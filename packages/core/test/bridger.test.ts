@@ -1,7 +1,7 @@
 // Behaviour 02, the part that needs no plugin: options, base services and the host's identity.
 import { expect, it } from "@effect/vitest"
 import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
-import { Bridger, HostControlsData, IdGenerator, Plugin } from "../src/index.js"
+import { Bridger, HostControlsData, IdGenerator, OperationGate, Plugin } from "../src/index.js"
 import { containing, based, failureOf, untyped } from "./support.js"
 
 class Db extends Context.Service<Db, string>()("test/Db") {}
@@ -99,4 +99,16 @@ it.effect.each<readonly [string, unknown]>([
   const exit = yield* Effect.exit(snapshotOf({ base, [name]: value }))
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ message: containing(`BridgerOptions.${name} `) })
   expect(built).toBe(false)
+}))
+
+it.effect("BEH-BR-011: a host does not come up without a port that it requires", () => Effect.gen(function* () {
+  const gate = Layer.succeed(OperationGate, { authorize: () => Effect.void }), requires = [OperationGate] as const
+  const wired = Effect.flatMap(Bridger.Host, (host) => Effect.map(host.controls, ({ wired }) => wired.gate))
+  expect(yield* wired.pipe(Effect.provide(Bridger.layer({ requires }).pipe(Layer.provide(gate))))).toBe(true)
+  // Side by side the gate does not reach the host. The compiler says so, unless somebody goes around it.
+  const beside = Layer.mergeAll(Bridger.layer(), gate)
+  expect(yield* wired.pipe(Effect.provide(beside))).toBe(false)
+  const refused = (options: object) => Effect.map(Effect.exit(Effect.scoped(Bridger.make(options))), (exit) => String(failureOf(exit)))
+  expect(yield* refused({ requires })).toBe("Error: BridgerOptions.requires names @bridger/core/OperationGate, which nobody provides to the host")
+  expect(yield* refused({ requires: [Db] })).toContain("which is no port of the host")
 }))

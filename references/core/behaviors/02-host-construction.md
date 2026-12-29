@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.40                                                         |
+> | Revision       | 0.41                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -44,8 +44,10 @@ an option before it has an effect (CCR-BR-047).
 ```ts
 // illustrative — not type-checked
 // Bridger.Host is a service key: Context.Service<Bridger.Host, Host>, identifier "@bridger/core/Host".
-Bridger.layer<EBase = never>(options?: BridgerOptions<EBase>): Layer.Layer<Bridger.Host, EBase>
-Bridger.make<EBase = never>(options?: BridgerOptions<EBase>): Effect.Effect<Host, EBase, Scope.Scope>
+Bridger.layer<EBase = never, const Requires extends readonly Port[] = readonly []>(options?: BridgerOptions<EBase, Requires>):
+  Layer.Layer<Bridger.Host, EBase, IdentifiersOf<Requires>>
+Bridger.make<EBase = never, const Requires extends readonly Port[] = readonly []>(options?: BridgerOptions<EBase, Requires>):
+  Effect.Effect<Host, EBase, Scope.Scope | IdentifiersOf<Requires>>
 ```
 
 ```
@@ -138,7 +140,8 @@ beside them.
 
 ```ts
 // illustrative — not type-checked
-interface BridgerOptions<EBase = never> {
+interface BridgerOptions<EBase = never, Requires extends readonly Port[] = readonly []> {
+  readonly requires?: Requires                         // the ports that must be there; default: none
   readonly base?: Base<EBase>                          // stable application services; default: none (BEH-BR-012)
   readonly shared?: readonly Context.Key<any, any>[]   // what plugins may provide in the default realm; default: anything (17, BEH-BR-146)
   readonly config?: ConfigSource                       // default: the ambient ConfigProvider (11)
@@ -202,6 +205,16 @@ REQUIREMENT: Construction MUST reject an option value outside its domain —
              built: construction MUST then fail with a defect that names
              the option and the `ServiceId`, before the host is provided
              and before any plugin is installed.
+```
+
+```
+REQUIREMENT: `requires` MUST take the keys of ports that the host reads
+             (BEH-BR-015), and only those. Each MUST be in the requirements
+             of `Bridger.layer` and `Bridger.make`. For a caller that
+             bypasses the types, construction MUST fail with a defect that
+             names the key when the environment does not have it, or when
+             it is no such port, before the layer of `base` is built
+             (CCR-BR-130).
 ```
 
 ```
@@ -696,7 +709,8 @@ REQUIREMENT: The host MUST read `AuditSink`, `OperationGate`,
              from the environment in which `Bridger.layer` or `Bridger.make`
              runs, once, at construction. It MUST NOT re-resolve them for
              the lifetime of the host, and none of them MAY appear in the
-             requirements of `Bridger.layer` or `Bridger.make`. The
+             requirements of `Bridger.layer` or `Bridger.make` unless
+             `requires` names it (BEH-BR-011). The
              `CallLog` fields `onFailure` and `queue` MUST be read and
              checked at the same moment (29 — Capability Grants and Call
              Log, BEH-BR-279).

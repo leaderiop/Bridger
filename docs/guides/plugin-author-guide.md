@@ -370,6 +370,23 @@ With an `AuditSink`, the changes yield records in a sequence, so that gaps can
 be detected. With an `OperationGate`, the gate can refuse a change before it
 happens. Both are services that the program provides to `Bridger.make`.
 
+**Name the ones that you rely on in `requires`.** The host runs without them,
+so a gate that is wired beside the host instead of into it refuses nothing, and
+nobody notices. With `requires` that program does not compile:
+
+```ts product
+// guarded.ts
+import { Effect, Layer } from "effect"
+import { Bridger, OperationGate } from "@bridger/core"
+
+const gate = Layer.succeed(OperationGate, { authorize: () => Effect.void })
+
+export const app: Layer.Layer<Bridger.Host> = Bridger.layer({ requires: [OperationGate] }).pipe(Layer.provide(gate))
+```
+
+`Layer.mergeAll(Bridger.layer({ requires: [OperationGate] }), gate)` still needs
+an `OperationGate`, and the compiler says so.
+
 What Bridger does **not** do: store records, establish who an actor is, sign
 anything, or make a system compliant. Those obligations stay with a companion
 and with you; the [compliance matrix](../../references/core/gxp/02-compliance-matrix.md)

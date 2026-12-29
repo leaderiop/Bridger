@@ -171,7 +171,7 @@ const makeFaults = () => {
   return { injection, within }
 }
 
-const make = <EBase = never>(options?: Bridger.BridgerOptions<EBase>): Effect.Effect<TestHost, EBase, Scope.Scope> => Effect.gen(function* () {
+const make = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>): Effect.Effect<TestHost, EBase, Scope.Scope | Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator>> => Effect.gen(function* () {
   const { endHolding, held, letGo, scheduler } = makeSteps(), { injection, within } = makeFaults()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
   const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentScheduler, scheduler), Effect.provideService(CurrentInjection, injection), Effect.provideService(IdGenerator, ids))
@@ -222,7 +222,7 @@ export const TestHost: {
   /** Uses the `IdGenerator` that the test provides, else a counter of its own: "test-1", which is the host's id, "test-2" and so on. */
   readonly make: typeof make
   /** The same as `Bridger.Host`, for code that asks for that. Who has to step it needs `make`. */
-  readonly layer: <EBase = never>(options?: Bridger.BridgerOptions<EBase>) => Layer.Layer<Host, EBase>
+  readonly layer: <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Layer.Layer<Host, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
   /**
    * `prefix` and 1, 2, 3, ... in the order of the calls. Two hosts with one prefix draw the same values: give each its own when
    * they write to one sink, or when their records are compared as one trail. Never for production. Dies on an empty prefix,
