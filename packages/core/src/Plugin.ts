@@ -248,13 +248,18 @@ export const isLazy = (plugin: Installable): plugin is Lazy => "_tag" in plugin 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext
 
+/** A plugin of a group, with what `Runtime.install` takes for it. `Raw` is the encoded form of its configuration. */
+export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { readonly plugin: Configured<Raw> }
 /**
  * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
- * disable and enable them by. `awaitActive` of its handle waits for every member, and fails with the first that has failed.
+ * disable and enable them by. `awaitActive` of its handle waits for every member that is not turned off, and fails with the first that has failed.
+ * The `config` of a member goes for every installation of the group. For one that differs from host to host or from realm to realm, leave
+ * it out: the configuration source is then asked for the member by its own name, "<group>/<member>".
  */
-export const group = (id: string, members: ReadonlyArray<Any>): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> => {
+export const group = <const Raws extends ReadonlyArray<unknown>>(id: string, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> => {
+  const listed: ReadonlyArray<Member> = members
   const grouped: Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: true } = {
-    ...define({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(members, (member) => install(member), { discard: true }))) }),
+    ...define({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
     group: true
   }
   return grouped

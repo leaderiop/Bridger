@@ -214,7 +214,7 @@ it.effect("BEH-BR-156: an entry that would close a cycle, or provide what anothe
 
 it.effect("BEH-BR-156: children go with their parent, and are nobody's to list", () => Effect.gen(function* () {
   const { host } = yield* closable()
-  const app = Plugin.group("app", [a])
+  const app = Plugin.group("app", [{ plugin: a }])
   yield* host.reconcile([listing(app)])
   yield* host.awaitIdle()
   expect(shown(yield* host.reconcile([listing(app), listing({ ...a, id: "app/a" })]))).toEqual({ unchanged: ["app"], rejected: ["app/a DuplicatePlugin"] })

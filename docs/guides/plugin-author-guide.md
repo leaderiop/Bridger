@@ -243,6 +243,28 @@ again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
 be taken back. Plugins that had stopped start afresh, and what one has done
 outside the program, such as a migration, stays done.
 
+### Several plugins under one name
+
+`Plugin.group` makes one plugin of several, to install, disable, restart and
+remove together. Each member is an entry like those of a list, and may have
+its `config`:
+
+```ts product
+// messaging.ts
+import { Plugin } from "@bridger/core"
+import { mailer } from "./mailer.js"
+import { logger } from "./shapes.js"
+
+export const messaging = Plugin.group("messaging", [
+  { plugin: mailer, config: { host: "smtp.example", retries: 2 } },
+  { plugin: logger, disabled: true }
+])
+```
+
+That `config` holds wherever the group is installed. For settings that differ
+from host to host or between tenants, leave it out: the member then asks the
+configuration source under its own id, here `messaging/example/mailer`.
+
 ## Inspecting a host
 
 - `host.snapshot` has every plugin with its state. A `waiting` one has
@@ -274,4 +296,4 @@ Test a plugin in a host of its own, beside small plugins that provide what it
 requires. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
 has an example that runs.
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `atomic`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file.
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file.

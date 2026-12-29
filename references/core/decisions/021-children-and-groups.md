@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-021                                              |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.8 (2026-12-29): A stop that is undone brings the children back (CCR-BR-109)<br>0.7 (2026-12-29): The handle of a child unmounts it (CCR-BR-078)<br>0.6 (2026-11-11): Amendments: a child whose cleanup fails outside shutdown is unregistered at once, the leak acknowledged by the system, so no child outlives the activation; a failed activation removes its children as the parent's stop (C5, C6); second pass (cleanest design): the child's unregistration is the system acknowledgement of BEH-BR-047, with its `leak-acknowledged` record (SPEC-AUDIT-09) (CCR-BR-041)<br>0.5 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.4 (2026-11-10): Status names ADR-BR-043, which amends this ADR (C22) (CCR-BR-034)<br>0.3 (2026-11-08): A child inherits every mandatory interception and may be refused by `allowChildren` or the `AccessPolicy` (CCR-BR-018)<br>0.2 (2026-10-03): Children removed as dependents before the parent's scope closes; unmount causation from the cascade root (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.9 (2026-12-29): A group takes an entry for each member (CCR-BR-123)<br>0.8 (2026-12-29): A stop that is undone brings the children back (CCR-BR-109)<br>0.7 (2026-12-29): The handle of a child unmounts it (CCR-BR-078)<br>0.6 (2026-11-11): Amendments: a child whose cleanup fails outside shutdown is unregistered at once, the leak acknowledged by the system, so no child outlives the activation; a failed activation removes its children as the parent's stop (C5, C6); second pass (cleanest design): the child's unregistration is the system acknowledgement of BEH-BR-047, with its `leak-acknowledged` record (SPEC-AUDIT-09) (CCR-BR-041)<br>0.5 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.4 (2026-11-10): Status names ADR-BR-043, which amends this ADR (C22) (CCR-BR-034)<br>0.3 (2026-11-08): A child inherits every mandatory interception and may be refused by `allowChildren` or the `AccessPolicy` (CCR-BR-018)<br>0.2 (2026-10-03): Children removed as dependents before the parent's scope closes; unmount causation from the cascade root (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -30,7 +30,7 @@ Cordis disposes child plugins with their parent. Applications also want to treat
 - A failing child does not fail its parent; the failure is visible in the snapshot. A parent that must not run without a child awaits `handle.awaitActive` and reports the failure itself through `Plugin.Runtime.reportFailure`.
 - A child may require services its parent provides. The parent publishes only after its `build` succeeds, so such a child waits until then, and dependents-first removal keeps the parent's services alive for the child's teardown.
 
-**Groups** are `Plugin.group(id, members)`: a plugin that mounts `members` as children and provides nothing. It is removed, disabled, enabled and restarted as one unit, and its handle's `awaitActive` waits for every member. A group is sugar over children, not a second mechanism.
+**Groups** are `Plugin.group(id, members)`: a plugin that mounts `members` as children and provides nothing. Each member is an entry, `{ plugin, config?, disabled?, … }`, with the options of a mount (CCR-BR-123). The group is removed, disabled, enabled and restarted as one unit, and its handle's `awaitActive` waits for every member. A group is sugar over children, not a second mechanism.
 
 **Audit.** Mounting a child and removing it with its parent are consequences of the parent's activation, not operator decisions. With an `AuditSink` wired they are recorded as `system-start` and `system-stop` records whose target is the child and whose `causationId` is, for a mount, the record that began the parent's activation and, for an unmount, the cascade root's record (BEH-BR-126, BEH-BR-190); they are not gated, because approval of a child is approval of the parent's definition ([23 — Audit sink and record](../behaviors/23-audit-sink-and-record.md)).
 
@@ -41,6 +41,8 @@ Cordis disposes child plugins with their parent. Applications also want to treat
 - **Children managed by application code through `Host.install` and finalizers.** Rejected for the three failures above: orphans on a failed build, re-entrant drains, and no ownership in the snapshot.
 - **A failing child fails its parent.** Rejected: it couples an optional sub-feature to the parent's availability and turns one bad worker into a cascade. The parent opts into that coupling explicitly with `awaitActive`.
 - **Unprefixed child IDs.** Rejected: two parents mounting a child with the same local ID would collide (`DuplicatePlugin`), and the ID would not say who owns it.
+- **A group with a schema of its own that maps to its members.** Rejected: `Plugin.define` with a `config` and `Plugin.Runtime.install` does that already, and the group would no longer be sugar.
+- **Members given as plugins or as entries.** Rejected: one list with two forms, to save `{ plugin: … }`.
 - **Groups as a separate transactional unit.** Rejected: a group with its own lifecycle machine would duplicate the plugin state machine and its operation table. Mounting members as children of a provider-less plugin reuses both.
 
 ## Consequences
