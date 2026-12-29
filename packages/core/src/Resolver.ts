@@ -4,10 +4,10 @@ import type { Origin } from "./Attribution.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, InvalidDefinition, type InstallError, type UnknownRealm } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
-import { DEFAULT, keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
+import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { present } from "./internal/present.js"
 import { driveOf, incoming, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
-import type { PluginId } from "./Snapshot.js"
+import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
 export type Life =

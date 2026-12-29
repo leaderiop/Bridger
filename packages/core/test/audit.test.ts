@@ -60,7 +60,7 @@ it.effect("URS-BR-028: the trail alone tells which version ran: what was present
   expect(seen[3]).toMatchObject({ definition: { version: "1.0" }, before: { state: "failed", version: "2.0" }, undoes: the(seen[0]).recordId })
   expect(seen[4]).toMatchObject({ undoes: the(seen[0]).recordId })
   expect(the(seen[5]).causationId).toBe(the(seen[3]).recordId)
-  expect(the(seen[6]).error).toEqual({ _tag: "ReplaceRolledBack", message: "no luck" })
+  expect(the(seen[6]).error).toEqual({ _tag: "ReplaceRolledBack", message: "plugin a failed and was rolled back: no luck" })
   for (const r of seen.slice(1, 5)) expect(r).toMatchObject({ correlationId: "up", causationId: the(seen[0]).recordId })
   for (const name of ["definition", "undoes", "causationId"]) expect(seen[6]).not.toHaveProperty(name)
   yield* host.install(service("b", B, [A]))
@@ -85,7 +85,7 @@ it.effect("BEH-BR-188: what is refused before the request writes nothing; what i
   yield* Effect.flip(host.abort("a"))
   yield* host.disable("c", by("1", "why"))
   yield* next(records).pipe(Effect.map((r) => expect(r.map((x) => [told(x), x.error?.message])).toEqual([
-    ["remove a requested", undefined], ["remove a failed WouldDeadlock", "WouldDeadlock"], ["abort a requested", undefined], ["abort a failed Conflict", "pending: not-parked"],
+    ["remove a requested", undefined], ["remove a failed WouldDeadlock", "this would wait for plugin a, which waits for the caller"], ["abort a requested", undefined], ["abort a failed Conflict", "not possible for plugin a now (pending: not-parked)"],
     ["disable c requested", undefined], ["system-stop c >disabled", undefined], ["disable c completed", undefined]
   ])))
   yield* host.disable("c", by("2", "again"))
@@ -127,7 +127,7 @@ it.effect("BEH-BR-074, 200: whoever carries a parked operation on names it, and 
   yield* Fiber.join(parking)
   const first = yield* next(records)
   expect(first.map(told)).toEqual(["reconfigure a requested {db.pool,hosts.1}", "reconfigure a failed {db.pool,hosts.1} DrainTimeout"])
-  expect(the(the(first[1]).error).message).toBe('leases: 1, stop: {"state":"parked","because":"asked"}')
+  expect(the(the(first[1]).error).message).toBe("plugin a still had 1 lease when the time was up: plugin a is parked (asked)")
   yield* host.restart("a", { drain: "1 second", onDrainTimeout: "revoke", ...by("two") }).pipe(Effect.forkChild)
   yield* settle
   yield* pass("1 second")
@@ -212,14 +212,14 @@ it.effect("BEH-BR-197, 103: a record names fields, never values, and the applica
     ["reconfigure a requested {password}", undefined], ["system-stop a >failed CleanupError", "cannot forget ***"], ["reconfigure a failed {password} CleanupError", "cannot forget ***"],
     ["remove a requested", undefined], ["remove a completed", undefined],
     ["install a requested {password,n}", undefined], ["install a completed {password,n}", undefined], ["system-start a >failed CleanupError", "*** is wrong; then its cleanup failed: cannot forget ***"],
-    ["disable a requested", undefined], ["disable a failed Conflict", "pending: cleanup-failure"]
+    ["disable a requested", undefined], ["disable a failed Conflict", "not possible for plugin a now (pending: cleanup-failure)"]
   ])
   yield* host.replace(digested("1"), "source", { onFailure: { rollback: digested("1") } }).pipe(Effect.exit)
   yield* host.remove("a").pipe(Effect.exit)
   yield* next(records)
   yield* host.install(digested("1"))
   yield* Effect.exit(host.replace(digested("2", Effect.fail(secret)), "source", { onFailure: { rollback: digested("1") } }))
-  expect((yield* next(records)).filter((r) => r.error).map((r) => r.error)).toEqual([{ _tag: "ActivationFailed", message: "***" }, { _tag: "ReplaceRolledBack", message: "***" }])
+  expect((yield* next(records)).filter((r) => r.error).map((r) => r.error)).toEqual([{ _tag: "ActivationFailed", message: "***" }, { _tag: "ReplaceRolledBack", message: "plugin a failed and was rolled back: ***" }])
   const careless = yield* audited([], { auditMessage: () => { throw new Error(secret) } })
   yield* careless.host.install(digested("1", Effect.fail(secret)))
   expect(the((yield* next(careless.records)).at(-1)).error).toEqual({ _tag: "ActivationFailed", message: "withheld: auditMessage failed" })

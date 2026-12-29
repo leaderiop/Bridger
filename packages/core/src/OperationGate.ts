@@ -26,7 +26,9 @@ export interface OperationRequest {
 }
 
 /** The answer of a gate that does not approve. `reason` is for the caller and the audit trail. */
-export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused", { reason: Schema.String }) {}
+export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused", { reason: Schema.String }) {
+  override get message() { return `the gate refused: ${this.reason}` }
+}
 
 /**
  * Approves or refuses every operation that changes something, except `shutdown`, each time and before anything is changed.

@@ -52,20 +52,27 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
   checkHook: () => undefined
 })
 
+/** Not a text, as a source may fail with any. */
+const NOT_GIVEN = Symbol("no configuration was given")
 /** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
 export const readConfig = ({ def, override }: Pick<Registration, "def" | "override">, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
   const { config, id } = def
   if (config === undefined) return override?.raw === undefined ? Effect.void : Effect.fail("the plugin takes no configuration")
   const read = (): Effect.Effect<unknown, unknown> => {
+    // Nothing at all may be what the schema wants, so that is told only once it does not fit.
+    const decode = (onExcessProperty: "error" | "ignore") => (raw: unknown) =>
+      Effect.mapError(Schema.decodeUnknownEffect(config, { errors: "all", onExcessProperty })(raw), (error) => raw === undefined ? NOT_GIVEN : error)
     // A call brings its value for this very definition, so a field that is not there is a misspelt one. A source may serve another version too.
-    if (override) return Schema.decodeUnknownEffect(config, { errors: "all", onExcessProperty: "error" })(override.raw)
-    if (typeof source === "function") return Effect.flatMap(source(id), Schema.decodeUnknownEffect(config, { errors: "all" }))
-    return Effect.mapError(Config.schema(config, id).parse(source), (error) => error.cause)
+    if (override) return decode("error")(override.raw)
+    if (typeof source === "function") return Effect.flatMap(source(id), decode("ignore"))
+    return Effect.catch(Config.schema(config, id).parse(source), ({ cause }) =>
+      Schema.isSchemaError(cause) ? Effect.flatMap(source.load([id]), (node) => Effect.fail(node === undefined ? NOT_GIVEN : cause)) : Effect.fail(cause))
   }
   // The limit bounds the wait, whatever the source does with an interruption.
   return Effect.flatten(detached(read)).pipe(
     Effect.catchCause((cause) => {
       const error = Cause.squash(cause)
+      if (error === NOT_GIVEN) return Effect.fail("no configuration was given")
       return Effect.fail(Schema.isSchemaError(error)
         ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
         : "the source failed")

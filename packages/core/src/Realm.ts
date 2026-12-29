@@ -1,10 +1,8 @@
 // Which provider a service means, by where it is asked for (references/core behaviour 17).
 import type { Interceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
-import type { PluginId } from "./Snapshot.js"
+import { DEFAULT, type PluginId } from "./Snapshot.js"
 
-/** The realm of the application's own services, and of whatever names no other. */
-export const DEFAULT = "default"
 export const HOST_SERVICE = "@bridger/core/Host"
 
 /**

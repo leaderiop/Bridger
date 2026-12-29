@@ -28,7 +28,7 @@ import type { DesiredPlugin } from "./Desired.js"
 import { inspectionOf, isHeldUp, isUnsettled, outcomeOf, snapshotOf, withMembers } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
-import { DEFAULT, defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
+import { defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { makeReconcile, type ReconcileError, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { ActivePlugin, nameOf, type Outcome, type Registration } from "./Registration.js"
 import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry } from "./Resolver.js"
@@ -37,7 +37,7 @@ import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
-import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, PluginSnapshot, SettledPlugin } from "./Snapshot.js"
+import { DEFAULT, isMoving, type CloseReport, type HostSnapshot, type PluginId, type PluginInspection, type PluginRef, type SettledPlugin } from "./Snapshot.js"
 
 export interface ReplaceOptions extends RemoveOptions {
   /**
@@ -215,9 +215,6 @@ export interface HostConfig {
   readonly emitDepthCap: number
   readonly stallWarning: Duration.Input | "never"
 }
-
-/** Of a snapshot: it is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
-const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
   const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>()), scheduler = yield* CurrentScheduler

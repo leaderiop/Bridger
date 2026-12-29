@@ -252,7 +252,7 @@ it.effect("BEH-BR-074, 188, 199: the trail says who asked, that it ran out of ti
   const seen = yield* next(records), [requested, stopped, ended, ...rest] = seen
   expect(seen.map(told)).toEqual(["reconfigure a requested {n}", "system-stop c >waiting", "intent-ended a >active {n}", "reconfigure a failed {n} DrainTimeout", "system-start c >active"])
   expect(ended).toMatchObject({ endsIntentOf: the(requested).recordId, before: { state: "stopping" }, after: { state: "active" } })
-  expect(the(the(rest[0]).error).message).toBe(`leases: 1, target: ${JSON.stringify(id("a"))}, stop: {"state":"undone"}`)
+  expect(the(the(rest[0]).error).message).toBe("plugin b still had 1 lease when the time was up: plugin a goes on as before")
   for (const r of [stopped, ended, rest[1]]) expect(r).toMatchObject({ causationId: the(requested).recordId, correlationId: "one", actor: { id: "bridger:system" } })
   expect(asked.map(({ operation }) => operation)).toEqual(["reconfigure"])
 }))

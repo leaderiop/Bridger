@@ -72,7 +72,7 @@ it.effect("BEH-BR-040, 074: a stop that runs is waited for, a parked one is not;
   const { host } = yield* installed([service("a", A, []), service("b", B, [A])]), until = yield* Deferred.make<void>()
   yield* Effect.forkChild(host.use(A, () => Deferred.await(until)))
   yield* settle
-  yield* fork(host.remove("a", { drain: "1 second" }))
+  yield* fork(host.remove("a", { drain: "1 second", onDrainTimeout: "park" }))
   const waiting = yield* fork(host.awaitSettled(["a", "b"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* pass("1 second")

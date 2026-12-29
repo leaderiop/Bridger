@@ -182,7 +182,7 @@ it.effect("BEH-BR-108: whenever the close comes, what the caller is told is what
     const failure = field(failureOf(exit), "_tag"), own = records.filter((r) => r.operation === "remove").map((r) => `${r.phase}${r.error ? ` ${r.error.message}` : ""}`)
     ends.add(`${typeof failure === "string" ? failure : "done"}: ${own.join()}`)
   }
-  expect([...ends].sort()).toEqual(["HostClosed: rejected host-closed", "HostClosed: requested,failed HostClosed", "OperationRejected: rejected not today", "done: requested,completed"])
+  expect([...ends].sort()).toEqual(["HostClosed: rejected host-closed", "HostClosed: requested,failed the host is closing or closed", "OperationRejected: rejected not today", "done: requested,completed"])
 }))
 
 it.effect.each(["restart", "abort"] as const)("BEH-BR-218: an approval holds for the definition the gate was told of (%s)", (operation) => Effect.gen(function* () {
@@ -271,10 +271,10 @@ it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace
     { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "1", digest: "sha-1" }, undo: true }])
   allow = false
   yield* next(records)
-  expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "failed", message: "OperationRejected" } })
+  expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "failed", message: "replace of plugin a: refused by the gate: not that one" } })
   expect(states(yield* host.snapshot)).toEqual({ a: "failed" })
   const seen = (yield* next(records)).filter((r) => r.phase !== "system")
-  expect(seen.map((r) => [r.phase, r.definition?.version, r.error?.message])).toEqual(sink ? [["requested", "2", undefined], ["rejected", "1", "not that one"], ["failed", undefined, "no luck"]] : [])
+  expect(seen.map((r) => [r.phase, r.definition?.version, r.error?.message])).toEqual(sink ? [["requested", "2", undefined], ["rejected", "1", "not that one"], ["failed", undefined, "plugin a failed and could not be rolled back (replace of plugin a: refused by the gate: not that one): no luck"]] : [])
   if (sink) expect(seen[1]).toMatchObject({ undoes: the(seen[0]).recordId, causationId: the(seen[0]).recordId })
 }))
 

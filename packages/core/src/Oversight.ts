@@ -112,15 +112,14 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
 }): Oversight => {
   /** Otherwise a call can run in the fiber of its caller; not so a `reconcile`, of which an interruption would leave a part undone. */
   const isWired = audit !== undefined || gate !== undefined || fingerprinter !== undefined
-  /** An error without a message of its own says what stood in the way in its fields, which are names and numbers. */
   const errorOf = (cause: Cause.Cause<unknown>): NonNullable<AuditRecord["error"]> => {
     if (Cause.hasInterruptsOnly(cause)) return { _tag: "Interrupted", message: "caller interrupted before its intent was recorded" }
     const error = Cause.squash(cause)
     if (error instanceof CleanupError || error instanceof ReplaceRolledBack) return redacted(error._tag, error.message)
     if (error instanceof OperationRejected) return rejection(error.refusal)
     const text = (name: string) => Predicate.hasProperty(error, name) && typeof error[name] === "string" ? error[name] : undefined
-    const _tag = text("_tag") ?? "Defect", fields = Predicate.isObjectOrArray(error) ? Object.entries(error) : []
-    return { _tag, message: text("message") || fields.flatMap(([name, value]) => ["_tag", "message", "id", "realm"].includes(name) ? [] : [`${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`]).join(", ") || _tag }
+    const _tag = text("_tag") ?? "Defect"
+    return { _tag, message: text("message") || _tag }
   }
   /** What stays the same about one call that is put on record or before the gate. */
   const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {

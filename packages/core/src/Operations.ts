@@ -259,7 +259,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       if (Exit.isSuccess(back)) return back.value?.message
       const error = Exit.findErrorOption(back)
       if (Option.isNone(error)) return "defect"
-      return error.value._tag === "UnknownPlugin" ? "another call changed the plugin first" : error.value._tag
+      return error.value._tag === "UnknownPlugin" ? "another call changed the plugin first" : error.value.message
     }
     const message = problem()
     return yield* new ReplaceRolledBack({ ...nameOf(r), failure, rollback: message === undefined ? { state: "restored" } : { state: "failed", message } })

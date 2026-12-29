@@ -5,6 +5,8 @@ import { Schema, Tuple } from "effect"
 const Strings = Schema.Array(Schema.String)
 const Id = { id: Schema.String, realm: Schema.String }
 
+/** The realm of the application's own services, and of whatever names no other. */
+export const DEFAULT = "default"
 /** Names a plugin, everywhere. Compares by value with `Equal`. */
 export const PluginId = Schema.Struct(Id)
 export type PluginId = typeof PluginId.Type
@@ -101,6 +103,8 @@ export const PluginSnapshot = Schema.Union([
 export type PluginSnapshot = typeof PluginSnapshot.Type
 /** What `awaitSettled` tells of a plugin: how the snapshot shows it, or that none of that name is installed. */
 export type SettledPlugin = PluginSnapshot | PluginId & { readonly state: "uninstalled" }
+/** It is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
+export const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
 export const HostSnapshot = Schema.Struct({
   hostId: Schema.String,

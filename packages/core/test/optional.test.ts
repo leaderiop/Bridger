@@ -208,7 +208,7 @@ it.effect("INV-BR-015, BEH-BR-130, 131: an optional service under another key ob
   expect(yield* a.isThere).toBe(true)
   expect(yield* Effect.flip(a.use(() => Effect.die("ran")))).toMatchObject({ _tag: "KeyMismatch", serviceId: "test/A" })
   expect(states(yield* host.snapshot)).toEqual({ a: "active", ui: "active" })
-  yield* host.replace(service("a", A, []))
+  yield* host.replace(service("a", A, []), "source")
   yield* host.awaitIdle()
   expect(yield* a.use(Effect.succeed)).toEqual(Option.some("a"))
 }))
@@ -224,20 +224,20 @@ it.effect("INV-BR-015, BEH-BR-134: whenAvailable treats another key object as a 
     yield* host.awaitIdle()
     expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: matching(/^whenAvailable whenAvailable#1: test\/A: .*key object/) } })
 
-    yield* host.replace(lighting("restart"))
+    yield* host.replace(lighting("restart"), "source")
     yield* settle
     expect(states(yield* host.snapshot)).toEqual({ a: "active", ui: "active" })
     yield* pass("31 seconds")
     yield* host.awaitIdle()
     expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { message: containing("after 5 restarts: test/A") } })
 
-    yield* host.replace(lighting("ignore"))
+    yield* host.replace(lighting("ignore"), "source")
     yield* settle
     yield* pass("1 hour")
     expect(yield* host.inspect("ui")).toMatchObject({ state: "active", whenAvailable: [{ running: false }] })
     expect(lines.filter((line) => /ui: whenAvailable whenAvailable#1 failed: test\/A/.test(line) && line.startsWith("Error"))).toHaveLength(1)
     // It lights up once the right one is there.
-    yield* host.replace(service("a", A, []))
+    yield* host.replace(service("a", A, []), "source")
     yield* settle
     expect(log).toEqual(["lit a"])
   }).pipe(Effect.provide(layer))

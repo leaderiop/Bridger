@@ -8,7 +8,7 @@ import { isCount } from "./internal/isCount.js"
 import { holdingAs, leasing, noLeases, revoke } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Registration.js"
-import { DEFAULT } from "./Realm.js"
+import { DEFAULT } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */

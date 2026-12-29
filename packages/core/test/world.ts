@@ -2,10 +2,11 @@
 import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
 import { keeping } from "../src/Lifecycle.js"
-import { DEFAULT, defaultRealm, keyOf, type Realm } from "../src/Realm.js"
+import { defaultRealm, keyOf, type Realm } from "../src/Realm.js"
 import { awaitBuild, become, isUnderway, type Activation, type Drive, type Flight, type Registration, type Request, type Status, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
 import type { Locked } from "../src/Revisions.js"
+import { DEFAULT } from "../src/Snapshot.js"
 import { service, the } from "./support.js"
 
 export const origin = { correlationId: "x", recordId: undefined }, everywhere = defaultRealm

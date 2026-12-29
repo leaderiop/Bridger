@@ -40,7 +40,7 @@ it.effect("BEH-BR-198: the outcome record says how the change ended, whichever w
   const cases: ReadonlyArray<readonly [Outcome<string, unknown>, object]> = [
     [{ ...done("x"), how: { as: "noop" } }, { phase: "completed", noop: true }],
     [{ ...done("x"), resumes: "r-parked", configChange: { paths: ["port"] } }, { phase: "completed", resumes: "r-parked", configChange: { paths: ["port"] } }],
-    [{ exit: Exit.fail(conflict), resumes: "r-parked" }, { phase: "failed", resumes: "r-parked", error: { _tag: "Conflict", message: "pending: remove" } }],
+    [{ exit: Exit.fail(conflict), resumes: "r-parked" }, { phase: "failed", resumes: "r-parked", error: { _tag: "Conflict", message: conflict.message } }],
     [{ ...done("x"), how: { as: "joined", by: other } }, { phase: "joined", correlationId: "other", causationId: "c-1" }],
     [{ exit: superseded, how: { as: "joined", by: other } }, { phase: "joined", correlationId: "other", error: { _tag: "Superseded" } }],
     [{ exit: superseded, how: { as: "overtaken", by: other } }, { phase: "superseded", correlationId: "c-1", causationId: "r-other", error: { _tag: "Superseded" } }]

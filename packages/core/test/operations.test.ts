@@ -837,7 +837,7 @@ it.effect("BEH-BR-049, 050: a failed new build brings the old definition back, w
   expect(yield* entry(host, "a")).toMatchObject({ state: "starting", provides: [] })
   expect(yield* Effect.flip(host.install(service("x", A, [])))).toMatchObject({ _tag: "DuplicateProvider", provider: id("a") })
   yield* Deferred.fail(gate, "no luck")
-  expect(yield* Fiber.join(replacing)).toMatchObject({ _tag: "ReplaceRolledBack", ...id("a"), failure: { phase: "build", code: "BuildFailed", message: "no luck" }, message: "no luck", rollback: { state: "restored" } })
+  expect(yield* Fiber.join(replacing)).toMatchObject({ _tag: "ReplaceRolledBack", ...id("a"), failure: { phase: "build", code: "BuildFailed", message: "no luck" }, message: "plugin a failed and was rolled back: no luck", rollback: { state: "restored" } })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
   expect(built).toEqual(["9 info", "9 info"])
   yield* settle
@@ -849,10 +849,10 @@ it.effect("BEH-BR-049, 050: a failed new build brings the old definition back, w
 
 it.effect("BEH-BR-049: a rollback that fails too, or cannot be made, is said to have failed, and is not tried again", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])], { config })
-  expect(yield* Effect.flip(host.replace(broken("a", [A]), "source", { onFailure: { rollback: broken("a", [A]) } }))).toMatchObject({ _tag: "ReplaceRolledBack", message: "broken", rollback: { state: "failed", message: "broken" } })
+  expect(yield* Effect.flip(host.replace(broken("a", [A]), "source", { onFailure: { rollback: broken("a", [A]) } }))).toMatchObject({ _tag: "ReplaceRolledBack", message: "plugin a failed and could not be rolled back (broken): broken", rollback: { state: "failed", message: "broken" } })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "failed" })
   const leaking = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Effect.fail("no"))) })
-  expect(yield* Effect.flip(host.replace(leaking, "source", { onFailure: { rollback: service("a", A, []) } }))).toMatchObject({ failure: { phase: "cleanup", causes: [{}] }, rollback: { state: "failed", message: "Conflict" } })
+  expect(yield* Effect.flip(host.replace(leaking, "source", { onFailure: { rollback: service("a", A, []) } }))).toMatchObject({ failure: { phase: "cleanup", causes: [{}] }, rollback: { state: "failed", message: "not possible for plugin a now (pending: cleanup-failure)" } })
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "cleanup" } })
 }))
 
@@ -970,7 +970,7 @@ it.effect("BEH-BR-049, 065: a rollback that finds the plugin started by another 
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed" })
   yield* Deferred.succeed(answer, "y")
   yield* Fiber.join(reading)
-  expect(yield* Fiber.join(replacing)).toMatchObject({ _tag: "ReplaceRolledBack", message: "late", rollback: { state: "failed", message: "another call changed the plugin first" } })
+  expect(yield* Fiber.join(replacing)).toMatchObject({ _tag: "ReplaceRolledBack", message: "plugin a failed and could not be rolled back (another call changed the plugin first): late", rollback: { state: "failed", message: "another call changed the plugin first" } })
   expect(yield* host.awaitIdle()).toMatchObject({ plugins: [{ state: "active", meta: { version: "2" } }] })
 }))
 

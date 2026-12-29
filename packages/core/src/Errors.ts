@@ -1,14 +1,32 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
+// `message` is for people and its text may change; programs read `_tag` and the fields.
 import { Schema } from "effect"
-import { Causes, Failure, HostSnapshot, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+import { Causes, DEFAULT, Failure, HostSnapshot, isMoving, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
+/** A plugin in a message. */
+const named = ({ id, realm }: PluginId) => realm === DEFAULT ? `plugin ${id}` : `plugin ${id} of realm ${realm}`
+/** What kept a plugin from stopping in time. */
+const heldUpBy = (leases: number) => {
+  if (leases === 0) return "was still starting or stopping"
+  return leases === 1 ? "still had 1 lease" : `still had ${leases} leases`
+}
+const leftAs = (stop: StopLeft) => {
+  switch (stop.state) {
+    case "undone": return "goes on as before"
+    case "parked": return `is parked (${stop.because})`
+  }
+}
 
 /** Nobody is named for the change, where the host requires it, or the actor has a blank or a reserved id. Nothing changed. */
-export class Unattributed extends Schema.TaggedError<Unattributed>()("Unattributed", { operation: Mutation }) {}
+export class Unattributed extends Schema.TaggedError<Unattributed>()("Unattributed", { operation: Mutation }) {
+  override get message() { return `${this.operation}: nobody is named for it, or the id of the actor is blank or reserved` }
+}
 /** The host requires a `reason` for this operation. Nothing changed. */
-export class ReasonRequired extends Schema.TaggedError<ReasonRequired>()("ReasonRequired", { operation: Mutation }) {}
+export class ReasonRequired extends Schema.TaggedError<ReasonRequired>()("ReasonRequired", { operation: Mutation }) {
+  override get message() { return `${this.operation}: a reason is required` }
+}
 /**
  * The audit sink did not take the record of this request in time, or earlier records may be missing and nobody has
  * acknowledged that yet (`HostSnapshot.audit`). Nothing changed. Only with an audit sink.
@@ -26,7 +44,9 @@ const Refused = Schema.Union([
 ])
 export type Refused = typeof Refused.Type
 /** The operation was not approved. Nothing changed. */
-export class OperationRejected extends Schema.TaggedError<OperationRejected>()("OperationRejected", { operation: Mutation, target: Schema.optionalKey(PluginId), refusal: Refused }) {}
+export class OperationRejected extends Schema.TaggedError<OperationRejected>()("OperationRejected", { operation: Mutation, target: Schema.optionalKey(PluginId), refusal: Refused }) {
+  override get message() { return `${this.operation}${this.target ? ` of ${named(this.target)}` : ""}: refused by the ${this.refusal.by}: ${this.refusal.reason}` }
+}
 /** Of every call that changes something, except that neither a missing record nor a gate keeps a host from closing. */
 export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 
@@ -34,34 +54,52 @@ export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | Operati
 export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Mutation, message: Schema.String }) {}
 
 /** The definition breaks a rule of BEH-BR-003, or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>"); `reason` names the rule. Nothing was registered. */
-export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {}
+export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {
+  override get message() { return `the definition of plugin ${this.id} is refused: ${this.reason}` }
+}
 /** The id is taken, whatever the state of the plugin that has it. */
-export class DuplicatePlugin extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", Plugin) {}
+export class DuplicatePlugin extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", Plugin) {
+  override get message() { return `${named(this)} is already installed` }
+}
 /** Another plugin, active or not, or the application ("base") provides the service. */
 export class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("DuplicateProvider", {
   serviceId: Schema.String, provider: Schema.Union([PluginId, Schema.Literal("base")])
-}) {}
+}) {
+  override get message() { return `${this.serviceId} is already provided by ${this.provider === "base" ? "the base of the host" : named(this.provider)}` }
+}
 /** The plugins along the cycle, beginning with the one being installed. */
-export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(PluginId) }) {}
+export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(PluginId) }) {
+  override get message() { return `these need each other: ${[...this.path, ...this.path.slice(0, 1)].map(named).join(" -> ")}` }
+}
 /** No plugin of that name is installed. */
-export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {}
+export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {
+  override get message() { return `${named(this)} is not installed` }
+}
 /** No realm of that name is defined. */
-export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRealm", { id: Schema.String }) {}
+export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRealm", { id: Schema.String }) {
+  override get message() { return `realm ${this.id} is not defined` }
+}
 /** The name is taken; "default" always is. The realm that has it stays as it is. */
-export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("DuplicateRealm", { id: Schema.String }) {}
+export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("DuplicateRealm", { id: Schema.String }) {
+  override get message() { return `realm ${this.id} is already defined` }
+}
 /** The realm would isolate a service of the host itself, which `reason` names. Nothing was defined. */
-export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {}
+export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
+  override get message() { return `realm ${this.id} is refused: ${this.reason}` }
+}
 export type InstallError = UnknownRealm | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle
 /** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
 export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
   ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle])
-}) {}
+}) {
+  override get message() { return `${named(this)} is not replaced: ${this.cause.message}` }
+}
 /** The new definition failed, and the one to fall back to was put in its place. "failed": that did not work either, and `message` says why. */
 export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("ReplaceRolledBack", {
   ...Plugin, failure: Failure,
   rollback: Schema.Union([Schema.Struct({ state: Schema.Literal("restored") }), Schema.Struct({ state: Schema.Literal("failed"), message: Schema.String })])
 }) {
-  override get message() { return this.failure.message }
+  override get message() { return `${named(this)} failed ${this.rollback.state === "restored" ? "and was rolled back" : `and could not be rolled back (${this.rollback.message})`}: ${this.failure.message}` }
 }
 /** The configuration does not fit the plugin's schema, or could not be read. `message` names paths and what they expect, never a value. */
 export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, message: Schema.String }) {}
@@ -75,9 +113,13 @@ export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigIn
  */
 export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
   ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "child-removed", "not-cleanup-failed", "activation-over"])
-}) {}
+}) {
+  override get message() { return `not possible for ${named(this)} now (pending: ${this.pending})` }
+}
 /** A later, stronger operation took this one over: what this call asked for will not happen. */
-export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", Plugin) {}
+export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", Plugin) {
+  override get message() { return `a later operation on ${named(this)} took this one over` }
+}
 
 /** Closing the plugin failed: it stays installed as `failed`, and something may have leaked. `message` is the first cause. */
 export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupError", { ...Plugin, message: Schema.String, causes: Causes }) {}
@@ -86,9 +128,13 @@ export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupErr
  * them, and what the call asked for did not happen. `target` is the plugin the call named, when it is another one. `stop` says whether that
  * one goes on or is parked.
  */
-export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {}
+export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {
+  override get message(): string { return `${named(this)} ${heldUpBy(this.leases)} when the time was up: ${named(this.target ?? this)} ${leftAs(this.stop)}` }
+}
 /** No active plugin provides the service now. */
-export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {}
+export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {
+  override get message() { return `${this.serviceId} is not available` }
+}
 /**
  * The service is there, but its provider declares it under another key object of the same id: usually a package that is
  * bundled twice, whose copies may differ in type. Not known of a service of `BridgerOptions.base`, which keeps no key objects.
@@ -97,27 +143,43 @@ export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch"
   override get message() { return `${this.serviceId}: the provider declares it under another key object of the same id; is a package bundled twice?` }
 }
 /** The host interrupted the callback because the provider had to stop. What the callback did outside the program is not undone. */
-export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Service) {}
+export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Service) {
+  override get message() { return `the provider of ${this.serviceId} had to stop, so the callback was interrupted` }
+}
 /** The callback was interrupted after `timeout` milliseconds. `serviceId` is absent when the call had asked for no service. */
-export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { serviceId: Schema.optionalKey(Schema.String), timeout: Schema.Finite }) {}
+export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { serviceId: Schema.optionalKey(Schema.String), timeout: Schema.Finite }) {
+  override get message() { return `the callback${this.serviceId === undefined ? "" : ` with ${this.serviceId}`} was interrupted after ${this.timeout} ms` }
+}
 
 /** Why there is no lease. */
 export type LeaseError = ServiceUnavailable | KeyMismatch
 /** Why a callback did not run, or not to its end. */
 export type UseError = LeaseError | LeaseRevoked | LeaseTimeout
 
-export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {}
-export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, failure: Failure }) {
-  override get message() { return this.failure.message }
+export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {
+  override get message() { return "the host is closing or closed" }
 }
-export class PluginRemoved extends Schema.TaggedError<PluginRemoved>()("PluginRemoved", Plugin) {}
+export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, failure: Failure }) {
+  override get message() { return `${named(this)} failed: ${this.failure.message}` }
+}
+export class PluginRemoved extends Schema.TaggedError<PluginRemoved>()("PluginRemoved", Plugin) {
+  override get message() { return `${named(this)} was removed` }
+}
 /** `timeout` in milliseconds. */
-export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Finite }) {}
-export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {}
+export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Finite }) {
+  override get message() { return `${named(this)} was not active after ${this.timeout} ms` }
+}
+export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {
+  override get message() { return `the host was not idle in time: ${this.snapshot.plugins.filter(isMoving).map((plugin) => `${named(plugin)} is ${plugin.state}`).join(", ") || "it is now"}` }
+}
 /** `ids`: those that still build, stop or wait for one that does. */
-export class SettleTimeout extends Schema.TaggedError<SettleTimeout>()("SettleTimeout", { ids: Schema.Array(PluginId) }) {}
+export class SettleTimeout extends Schema.TaggedError<SettleTimeout>()("SettleTimeout", { ids: Schema.Array(PluginId) }) {
+  override get message() { return `not settled in time: ${this.ids.map(named).join(", ")}` }
+}
 /** The caller holds a lease on, or runs a build or finalizer of, a plugin that the call would wait for. Names the plugin the call was refused for. */
-export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDeadlock", Plugin) {}
+export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDeadlock", Plugin) {
+  override get message() { return `this would wait for ${named(this)}, which waits for the caller` }
+}
 export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
@@ -125,6 +187,10 @@ export type StopError = RemoveError | Conflict | Superseded
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
 
 /** A defect: two annotation keys with one id met, or the id begins with "bridger:" and the key is not the host's. */
-export class DuplicateAnnotationKey extends Schema.TaggedError<DuplicateAnnotationKey>()("DuplicateAnnotationKey", { id: Schema.String }) {}
+export class DuplicateAnnotationKey extends Schema.TaggedError<DuplicateAnnotationKey>()("DuplicateAnnotationKey", { id: Schema.String }) {
+  override get message() { return `annotation ${this.id}: another key has this id, or it is reserved for the host` }
+}
 /** A defect: a value of this annotation key can only be combined, never replaced or removed. */
-export class MonotonicAnnotation extends Schema.TaggedError<MonotonicAnnotation>()("MonotonicAnnotation", { id: Schema.String }) {}
+export class MonotonicAnnotation extends Schema.TaggedError<MonotonicAnnotation>()("MonotonicAnnotation", { id: Schema.String }) {
+  override get message() { return `annotation ${this.id} can only be combined, never replaced or removed` }
+}
