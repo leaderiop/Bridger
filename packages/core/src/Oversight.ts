@@ -2,30 +2,20 @@
 import { Cause, Deferred, Effect, Exit, Fiber, identity, Predicate, type Duration } from "effect"
 import { Annotations, recorded } from "./Annotations.js"
 import { Actor, checkAttribution, correlated, correlation, CurrentOrigin, lacksReason, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
-import type { AuditRecord, ConfigChange } from "./Audit.js"
+import type { AuditRecord } from "./Audit.js"
 import { versionOf, type AuditWriter, type RecordDraft } from "./AuditWriter.js"
+import { isConfiguredAs, type Configured, type Found } from "./Configuration.js"
 import type { HostControls } from "./Controls.js"
 import { AuditUnavailable, CleanupError, HostClosed, OperationRejected, ReplaceRolledBack, type ReasonRequired, type Refusal, type Refused } from "./Errors.js"
 import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
-import { isConfiguredAs, type Configured, type Outcome, type Own, type Registration } from "./Registration.js"
+import type { Outcome, Registration } from "./Registration.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
 type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor">
-/** What the check before the record found out about the configuration that a call brings. */
-export interface Found {
-  /** What the records and the gate are told of it. */
-  readonly configChange?: ConfigChange | undefined
-  /** As it was decoded then. */
-  readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
-  /** What the plugin had when `configChange` was worked out; absent when the call does not touch it. */
-  readonly against?: Configured
-  /** With what a record says of it; that of the operation counts when nobody records or approves it. */
-  readonly config?: Own
-}
 /** What the gate was told of, so that its approval holds for nothing else (BEH-BR-218). */
 export interface Approval {
   /** Of a call that brings its own definition, that one; else the one that was installed, if there was one. */

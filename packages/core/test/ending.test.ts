@@ -1,8 +1,9 @@
 // How a build, a run and a repeated cleanup end for their plugin: no host, no clock and no fibers.
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Struct, SubscriptionRef } from "effect"
+import { verdictOnConfig } from "../src/Configuration.js"
 import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
-import { leakedWith, remainsOf, verdictOnConfig } from "../src/Lifecycle.js"
+import { leakedWith, remainsOf } from "../src/Lifecycle.js"
 import { become, driveOf, runOf, verdictOnClose, type AtClose, type Flight, type Request } from "../src/Registration.js"
 import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"

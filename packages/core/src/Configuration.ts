@@ -1,0 +1,202 @@
+// What the configuration of a plugin comes to when a call brings one: read, compared, told, and then kept, taken over or a reason to start afresh (references/core behaviours 11 and 22; ADR-BR-018, 033 and 039). The host waits, publishes and stops.
+import { Cause, Config, Duration, Effect, Equal, Exit, Option, Schema, SchemaIssue, SubscriptionRef, type ConfigProvider } from "effect"
+import type { ConfigChange } from "./Audit.js"
+import { runAs } from "./CodeContext.js"
+import { describeChange, type ConfigFingerprinter, type Entry } from "./ConfigFingerprinter.js"
+import { ConfigFingerprintUnavailable, ConfigInvalid } from "./Errors.js"
+import { copied } from "./internal/copied.js"
+import { detached } from "./internal/detached.js"
+import { only } from "./internal/only.js"
+import type { Asked } from "./Legality.js"
+import type * as Plugin from "./Plugin.js"
+import { isSameConfig, nameOf, runConfigOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
+import type { PluginId } from "./Snapshot.js"
+import { identified } from "./Telemetry.js"
+
+/**
+ * Raw configuration by plugin id. A function returns the schema's encoded form: for a secret given as
+ * plain text the plugin's schema is `Schema.RedactedFromValue`. Values never appear in an error or a snapshot.
+ */
+export type ConfigSource = ConfigProvider.ConfigProvider | ((id: string) => Effect.Effect<unknown, unknown>)
+
+/** What a call brings that may leave the value out: then the source counts. A copy, so that it stays what is checked, approved and recorded. */
+export const ownOf = (config: unknown): Own => ({ override: config === undefined ? undefined : { raw: copied(config) } })
+/** What `reconfigure` is given: here an `undefined` is a value like any other. */
+export const ownFrom = (to: { readonly config: unknown } | "source"): Own => ({ override: to === "source" ? undefined : { raw: copied(to.config) } })
+/** Gives it to the plugin for its own. */
+export const keep = (r: Registration, { override }: Own) => {
+  if (override) r.override = override
+  else delete r.override
+}
+
+/** What counts as the configuration of a plugin at one moment: the override stored for it, and the value that its run has. */
+export interface Configured { readonly override: Override | undefined; /** None when no run has read one. */ readonly value: Option.Option<unknown> }
+const configuredOf = (r: Registration): Configured => ({ override: r.override, value: Option.map(Option.fromUndefinedOr(runConfigOf(r)), SubscriptionRef.getUnsafe) })
+/** Nobody has stored another override since, and no run has read another value. A restart that reads the same one changes nothing. */
+export const isConfiguredAs = (r: Registration, was: Configured): boolean => {
+  const now = configuredOf(r)
+  return now.override === was.override && (Option.isNone(now.value) || Option.isNone(was.value) || Equal.equals(now.value.value, was.value.value))
+}
+
+/** An author's own message can quote the value it rejects, so only texts that Effect derives from the schema are kept (BEH-BR-103). */
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) => issue._tag === "InvalidType" || issue._tag === "MissingKey" ? SchemaIssue.defaultLeafHook(issue) : "Not a valid value",
+  checkHook: () => undefined
+})
+
+/** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
+export const readConfig = ({ def, override }: Pick<Registration, "def" | "override">, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
+  const { config, id } = def
+  if (config === undefined) return Effect.void
+  const read = (): Effect.Effect<unknown, unknown> => {
+    const decode = Schema.decodeUnknownEffect(config, { errors: "all" })
+    if (override) return decode(override.raw)
+    if (typeof source === "function") return Effect.flatMap(source(id), decode)
+    return Effect.mapError(Config.schema(config, id).parse(source), (error) => error.cause)
+  }
+  // The limit bounds the wait, whatever the source does with an interruption.
+  return Effect.flatten(detached(read)).pipe(
+    Effect.catchCause((cause) => {
+      const error = Cause.squash(cause)
+      return Effect.fail(Schema.isSchemaError(error)
+        ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
+        : "the source failed")
+    }),
+    Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.fail(`the source did not answer in ${Duration.toMillis(limit)} ms`) }))
+}
+
+/** Every field that differs, as "db.pool.max", and what it becomes; under "" the whole value, when no field of it accounts for the difference. */
+export const changesBetween = (before: unknown, after: unknown, at = ""): ReadonlyArray<Entry> => {
+  if (Equal.equals(before, after)) return []
+  const hasFields = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && (at === "" || Array.isArray(x) || Object.getPrototypeOf(x) === Object.prototype)
+  const changes = hasFields(before) && hasFields(after) ? [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((name) => changesBetween(before[name], after[name], at === "" ? name : `${at}.${name}`)) : []
+  return changes.length > 0 ? changes : [{ path: at, value: after }]
+}
+const isPlain = (x: unknown): x is Readonly<Record<string, unknown>> => typeof x === "object" && x !== null && !Array.isArray(x)
+/** The fields of a configuration as the caller gave it, which nobody has decoded: the top ones, and none of what is no object. */
+export const fieldsOf = (raw: unknown): ReadonlyArray<Entry> => isPlain(raw) ? Object.entries(raw).map(([path, value]) => ({ path, value })) : []
+/** What a record says of a change that is dropped: its fields go back to what they were, so the fingerprints are those of the one that `stays`. */
+export const takenBack = (dropped: ConfigChange | undefined, stays: ConfigChange | undefined): ConfigChange | undefined => {
+  const paths = dropped?.paths, fingerprints = stays?.fingerprints?.filter(({ path }) => paths?.includes(path))
+  return paths && { paths, ...only("fingerprints", fingerprints?.length ? fingerprints : undefined) }
+}
+
+/** The top-level fields that differ; `undefined` when they do not account for the difference (BEH-BR-102). */
+export const changedFields = (before: unknown, after: unknown): ReadonlyArray<string> | undefined => {
+  if (Equal.equals(before, after)) return []
+  if (typeof before !== "object" || typeof after !== "object" || !before || !after) return undefined
+  const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => !Equal.equals(Reflect.get(before, name), Reflect.get(after, name)))
+  return fields.length > 0 ? fields : undefined
+}
+
+/** What becomes of a configuration that fits. All but "restarts" keep it for the plugin's own. */
+export type AfterReconfigure =
+  /** Nothing runs with another value. */
+  | { readonly kind: "stores" }
+  /** It has this one already. */
+  | { readonly kind: "changes nothing" }
+  /** The run takes these fields over, all of them `volatile`. */
+  | { readonly kind: "updates"; readonly config: RunConfig; readonly paths: ReadonlyArray<string> }
+  /** Something has to stop first, as the plugin cannot take it over while it runs. */
+  | { readonly kind: "restarts" }
+/** `value` is what `config` decodes to. */
+export const verdictOnConfig = ({ def, override, status }: Registration, config: Own, value: unknown): AfterReconfigure => {
+  switch (status.state) {
+    case "waiting": case "starting": case "stopping": case "failed": case "disabled": return { kind: "restarts" }
+    case "active": break
+  }
+  const current = status.built.config, paths = changedFields(SubscriptionRef.getUnsafe(current), value)
+  if (!paths?.every((name) => def.volatile?.includes(name))) return { kind: "restarts" }
+  if (paths.length > 0) return { kind: "updates", config: current, paths }
+  return isSameConfig(override, config.override) ? { kind: "changes nothing" } : { kind: "stores" }
+}
+
+/** An operation that can bring a configuration for an installed plugin. */
+type Bringing = Extract<Request, { readonly operation: "replace" | "reconfigure" }>
+/** What it brings has to fit before anything stops. A `replace` without a value leaves the source to the start of its definition. */
+const isToCheck = (request: Asked): request is Bringing => {
+  switch (request.operation) {
+    case "reconfigure": return true
+    case "replace": return request.config.override !== undefined
+    case "remove": case "disable": case "restart": case "enable": case "retry": case "retryCleanup": return false
+  }
+}
+/** A configuration as it was decoded for one definition, or why it does not fit. */
+interface Read { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> }
+/** What the check before the record found out about the configuration that a call brings. */
+export interface Found {
+  /** What the records and the gate are told of it. */
+  readonly configChange?: ConfigChange | undefined
+  /** As it was decoded then. */
+  readonly read?: Read | undefined
+  /** What the plugin had when `configChange` was worked out; absent when the call does not touch it. */
+  readonly against?: Configured
+  /** With what a record says of it; that of the operation counts when nobody records or approves it. */
+  readonly config?: Own
+}
+/** The request with its value as the check found it, and what the records say of that. */
+export const asFound = (request: Asked, { config }: Found): Asked => config && isToCheck(request) ? { ...request, config } : request
+
+/** What the configuration of a request comes to for the plugin as it is now. */
+export type Settled =
+  /** It has not been read for this definition: ask again with what `read` yields. */
+  | { readonly kind: "unread"; readonly read: Effect.Effect<Read> }
+  | { readonly kind: "refused"; readonly error: ConfigInvalid | ConfigFingerprintUnavailable }
+  /** Nothing has to stop: `apply` is all there is to do, without a new revision. `paths`: what a run takes over. */
+  | { readonly kind: "in place"; readonly apply: Effect.Effect<void>; readonly isNoop: boolean; readonly paths?: ReadonlyArray<string> }
+  /** It fits, or there is none to check. What the operation does with the plugin gives it to it. */
+  | { readonly kind: "goes with the operation" }
+
+export interface Configurations {
+  /** What an `install` brings, which nobody decodes before the build: so its fields are told as they were given. */
+  readonly ofInstall: (target: PluginId, own: Own) => Effect.Effect<Found, ConfigFingerprintUnavailable>
+  /** Before the request is recorded: whether it fits, and what it changes. */
+  readonly prepare: (r: Registration, request: Asked) => Effect.Effect<Found, ConfigInvalid | ConfigFingerprintUnavailable>
+  /** When the operation is decided. `onlyStores`: it keeps the value for the next start, whatever that is. Changes nothing itself. */
+  readonly settle: (r: Registration, request: Asked, read: Read | undefined, onlyStores: boolean) => Settled
+}
+export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTimeout, source }: {
+  readonly source: ConfigSource
+  readonly buildTimeout: Duration.Duration
+  readonly fingerprinter: ConfigFingerprinter["Service"] | undefined
+  readonly fingerprintTimeout: Duration.Duration
+}): Configurations => {
+  /** The configuration that the next activation would get. */
+  const read = (plugin: PluginId, def: Plugin.Any, override: Override | undefined): Effect.Effect<Read> =>
+    readConfig({ def, ...(override && { override }) }, source, buildTimeout).pipe(runAs({ kind: "config", plugin }), identified(plugin), Effect.exit, Effect.map((result) => ({ def, result })))
+  const defOf = (r: Registration, request: Bringing) => request.operation === "replace" ? request.def : r.def
+  const misfit = (r: Registration, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), message: Option.getOrThrow(Exit.findErrorOption(result)) })
+  return {
+    ofInstall: (target, { override }) => !override ? Effect.succeed({}) : Effect.map(describeChange(fingerprinter, fingerprintTimeout, { operation: "install", target, form: "raw" }, fieldsOf(override.raw)),
+      (change) => ({ configChange: change, config: { change, override: { ...override, change } } })),
+    prepare: (r, request) => Effect.gen(function* () {
+      if (!isToCheck(request)) return {}
+      const { config: { override }, operation } = request, against = configuredOf(r), target = nameOf(r), found = yield* read(target, defOf(r, request), override)
+      if (Exit.isFailure(found.result)) return yield* misfit(r, found.result)
+      // A cleared one names what it had been stored for: what the source holds is nobody's change.
+      let change: ConfigChange | undefined = against.override?.change && { paths: against.override.change.paths }
+      if (override) {
+        const now = Option.isSome(against.value) ? against.value.value : Option.getOrUndefined(Exit.getSuccess((yield* read(target, r.def, against.override)).result))
+        change = yield* describeChange(fingerprinter, fingerprintTimeout, { operation, target, form: "decoded" }, changesBetween(now ?? {}, found.result.value))
+      }
+      return { configChange: change, against, read: found, config: { change, override: override && { ...override, ...only("change", change) } } }
+    }),
+    settle: (r, request, found, onlyStores) => {
+      if (!isToCheck(request)) return { kind: "goes with the operation" }
+      const { config } = request, def = defOf(r, request)
+      if (found?.def !== def) return config.change?.fingerprints
+        ? { kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) }
+        : { kind: "unread", read: read(nameOf(r), def, config.override) }
+      if (Exit.isFailure(found.result)) return { kind: "refused", error: misfit(r, found.result) }
+      if (request.operation === "replace") return { kind: "goes with the operation" }
+      const { value } = found.result, next: AfterReconfigure = onlyStores ? { kind: "stores" } : verdictOnConfig(r, config, value), apply = Effect.sync(() => { keep(r, config) })
+      switch (next.kind) {
+        case "restarts": return { kind: "goes with the operation" }
+        case "stores": return { kind: "in place", apply, isNoop: false }
+        // What the records say of the value may still differ.
+        case "changes nothing": return { kind: "in place", apply, isNoop: true }
+        case "updates": return { kind: "in place", apply: Effect.andThen(apply, SubscriptionRef.set(next.config, value)), isNoop: false, paths: next.paths }
+      }
+    }
+  }
+}

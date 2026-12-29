@@ -1,6 +1,7 @@
 // Making the plugins of a host match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
 import { Cause, Effect, Exit, Option, Semaphore, type Duration } from "effect"
 import type { OperationOptions } from "./Attribution.js"
+import { ownOf } from "./Configuration.js"
 import { targetOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import type { InstallOptions, RemoveOptions } from "./Handle.js"
@@ -12,7 +13,7 @@ import { isLeaving, type Asked } from "./Legality.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, type Realm } from "./Realm.js"
-import { configOf, isSameConfig, nameOf, pendingOf, type Override, type Registration } from "./Registration.js"
+import { configOf, isSameConfig, nameOf, pendingOf, type Own, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
@@ -44,9 +45,9 @@ export interface ReconcileReport {
 
 type Action =
   | { readonly do: "install"; readonly def: Plugin.Any; readonly config: unknown; readonly disabled: boolean }
-  | { readonly do: "replace"; readonly def: Plugin.Any; readonly config: unknown }
+  | { readonly do: "replace"; readonly def: Plugin.Any; readonly config: Own }
   /** Without a value the plugin gives up the one it has. */
-  | { readonly do: "reconfigure"; readonly config: unknown }
+  | { readonly do: "reconfigure"; readonly config: Own }
   | { readonly do: "disable" | "enable" | "remove" }
 /** All that one plugin needs, in this order. */
 interface Step {
@@ -66,17 +67,15 @@ interface Diff {
 const isSame = (a: Plugin.Any, b: Plugin.Any) => a === b
   || (a.meta?.version !== undefined && a.meta.digest !== undefined && a.meta.version === b.meta?.version && a.meta.digest === b.meta.digest)
 
-/** What an entry gives the plugin for its own; without a value the source counts. */
-const overrideOf = (config: unknown): Override | undefined => config === undefined ? undefined : { raw: config }
 /** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
 const changeFor = (r: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
-  const { def, override } = r, pending = pendingOf(r)
+  const { def, override } = r, pending = pendingOf(r), listed = ownOf(config)
   // One in flight refuses a `reconfigure`, and may wait for good: only another `replace` completes it or puts it right.
   // So also while a stop of the host's own delays it, when `incoming` does not count it: that asks what is reserved, this what is still to come.
-  if (!isSame(def, plugin) || pending?.request.operation === "replace") return { do: "replace", def: plugin, config }
-  const listed = overrideOf(config), coming = pending && configOf(pending.request)
-  const isKept = isSameConfig(override, listed) && (!coming || isSameConfig(coming.override, listed))
-  return isKept ? undefined : { do: "reconfigure", config }
+  if (!isSame(def, plugin) || pending?.request.operation === "replace") return { do: "replace", def: plugin, config: listed }
+  const coming = pending && configOf(pending.request)
+  const isKept = isSameConfig(override, listed.override) && (!coming || isSameConfig(coming.override, listed.override))
+  return isKept ? undefined : { do: "reconfigure", config: listed }
 }
 const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action> => {
   const change = changeFor(r, entry), changes = change ? [change] : [], isOff = r.status.state === "disabled"
@@ -195,8 +194,8 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     const own = () => { const r = find(registry(), target); return r?.scope === scope ? r : undefined }
     switch (action.do) {
       case "install": return install(ask, target, action.def, { config: action.config, disabled: action.disabled }, scope)
-      case "replace": return operate(ask, { operation: "replace", def: action.def, config: { override: overrideOf(action.config) } }, own, target)
-      case "reconfigure": return operate(ask, { operation: "reconfigure", config: { override: overrideOf(action.config) } }, own, target)
+      case "replace": return operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target)
+      case "reconfigure": return operate(ask, { operation: "reconfigure", config: action.config }, own, target)
       case "disable": case "enable": return operate(ask, { operation: action.do }, own, target)
       case "remove": return operate(ask, { operation: "remove" }, own, target, pruning)
     }

@@ -1,5 +1,5 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
-import { Context, Deferred, Effect, Equal, Option, SubscriptionRef, type Exit, type Scope } from "effect"
+import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { CleanupError, type OperationError } from "./Errors.js"
@@ -394,15 +394,6 @@ export const runConfigOf = ({ status }: Registration): RunConfig | undefined => 
     case "waiting": case "failed": case "disabled": return undefined
   }
 }
-/** What counts as the configuration of a plugin at one moment: the override stored for it, and the value that its run has. */
-export interface Configured { readonly override: Override | undefined; /** None when no run has read one. */ readonly value: Option.Option<unknown> }
-export const configuredOf = (r: Registration): Configured => ({ override: r.override, value: Option.map(Option.fromUndefinedOr(runConfigOf(r)), SubscriptionRef.getUnsafe) })
-/** Nobody has stored another override since, and no run has read another value. A restart that reads the same one changes nothing. */
-export const isConfiguredAs = (r: Registration, was: Configured): boolean => {
-  const now = configuredOf(r)
-  return now.override === was.override && (Option.isNone(now.value) || Option.isNone(was.value) || Equal.equals(now.value.value, was.value.value))
-}
-
 export const nameOf = ({ def, realm }: Pick<Registration, "def" | "realm">): PluginId => ({ id: def.id, realm: realm.id })
 
 /** Why it could not be cleaned up, if that is so. */

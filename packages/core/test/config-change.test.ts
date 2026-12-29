@@ -1,6 +1,11 @@
 // What records say of a change to the configuration (BEH-BR-197), as plain data: without a host, a port or a value that leaves.
-import { expect, it } from "vitest"
-import { changesBetween, fieldsOf, takenBack } from "../src/ConfigFingerprinter.js"
+import { expect, it } from "@effect/vitest"
+import { Duration, Effect, Schema, SubscriptionRef } from "effect"
+import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
+import { ConfigFingerprintUnavailable, ConfigInvalid } from "../src/index.js"
+import type { Registration } from "../src/Registration.js"
+import { A, id, stamp } from "./support.js"
+import { world } from "./world.js"
 
 it("BEH-BR-197: a change names the fields that differ, at any depth, and \"\" for a value without fields", () => {
   const before = { port: 1, db: { host: "x", pool: 1 }, hosts: ["a", "b"] }
@@ -22,3 +27,65 @@ it("BEH-BR-197: a dropped change names its own fields, with the fingerprints of 
   expect(takenBack({ paths: ["c"] }, undefined)).toEqual({ paths: ["c"] })
   expect(takenBack(undefined, stays)).toBeUndefined()
 })
+
+/** `a` runs with `{ n: 1 }` from the source, and can take `n` over while it does; a fingerprint is made of every field. */
+const running = Effect.gen(function* () {
+  const a = world().add("a", A), field = Schema.optionalKey(Schema.Number)
+  a.def = { ...a.def, config: Schema.Struct({ n: Schema.Number, m: field }), volatile: ["n"] }
+  if (a.status.state === "active") yield* SubscriptionRef.set(a.status.built.config, { n: 1 })
+  const of = makeConfigurations({ source: () => Effect.succeed({ n: 1 }), buildTimeout: Duration.seconds(1), fingerprintTimeout: Duration.seconds(1), fingerprinter: { forChange: () => Effect.succeed(() => (value) => Effect.succeed(stamp(value))) } })
+  return { a, of }
+})
+const valueOf = ({ status }: Registration) => status.state === "active" ? SubscriptionRef.getUnsafe(status.built.config) : undefined
+
+it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and approved first, and applied only when it is decided", () => Effect.gen(function* () {
+  const { a, of } = yield* running, asked = { operation: "reconfigure", config: ownFrom({ config: { n: 2 } }) } as const, before = { override: undefined, value: valueOf(a) }
+  const found = yield* of.prepare(a, asked), change = { paths: ["n"], fingerprints: [{ path: "n", fingerprint: stamp(2) }] }, request = asFound(asked, found)
+  expect(found.configChange).toEqual(change)
+  expect({ override: a.override, value: valueOf(a) }).toEqual(before)
+  const settled = of.settle(a, request, found.read, false)
+  expect(settled).toMatchObject({ kind: "in place", isNoop: false, paths: ["n"] })
+  expect(found.against && isConfiguredAs(a, found.against)).toBe(true)
+  if (settled.kind === "in place") yield* settled.apply
+  expect([a.override, valueOf(a)]).toEqual([{ raw: { n: 2 }, change }, { n: 2 }])
+  expect(found.against && isConfiguredAs(a, found.against)).toBe(false)
+  // A field that no run takes over goes with the restart, and one that does not fit goes nowhere.
+  const other = { operation: "reconfigure", config: ownFrom({ config: { n: 2, m: 3 } }) } as const
+  expect(of.settle(a, other, (yield* of.prepare(a, other)).read, false)).toEqual({ kind: "goes with the operation" })
+  expect(yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom({ config: {} }) }))).toBeInstanceOf(ConfigInvalid)
+}))
+
+it.effect("BEH-BR-188: a configuration is read again for another definition, unless its fingerprints were made for the first", () => Effect.gen(function* () {
+  const { a, of } = yield* running, plain = { operation: "reconfigure", config: ownFrom({ config: { n: 2 } }) } as const
+  const found = yield* of.prepare(a, plain)
+  a.def = { ...a.def }
+  expect(of.settle(a, asFound(plain, found), found.read, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
+  const settled = of.settle(a, plain, undefined, false)
+  expect(settled.kind === "unread" && of.settle(a, plain, yield* settled.read, false).kind).toBe("in place")
+}))
+
+it.effect("BEH-BR-101, 102: when it is decided a configuration is kept, taken over, or left to the operation, and nothing changes before that", () => Effect.gen(function* () {
+  const { a, of } = yield* running
+  const settled = (config: ReturnType<typeof ownOf>, onlyStores = false) => Effect.gen(function* () {
+    const request = { operation: "reconfigure", config } as const
+    return of.settle(a, request, (yield* of.prepare(a, request)).read, onlyStores)
+  })
+  // The run has this value from the source: only where it comes from changes.
+  const stored = yield* settled(ownOf({ n: 1 }))
+  expect([stored, a.override]).toEqual([expect.objectContaining({ kind: "in place", isNoop: false }), undefined])
+  if (stored.kind === "in place") yield* stored.apply
+  expect(yield* settled(ownOf({ n: 1 }))).toMatchObject({ kind: "in place", isNoop: true })
+  expect(yield* settled(ownOf({ n: 1, m: 2 }))).toEqual({ kind: "goes with the operation" })
+  expect(yield* settled(ownOf({ n: 1, m: 2 }), true)).toMatchObject({ kind: "in place", isNoop: false })
+  // An operation that brings none has nothing to read.
+  for (const request of [{ operation: "restart" }, { operation: "replace", def: a.def, config: ownOf(undefined) }] as const)
+    expect([yield* of.prepare(a, request), of.settle(a, request, undefined, false)]).toEqual([{}, { kind: "goes with the operation" }])
+}))
+
+it.effect("an `undefined` that is given is a value of its own; one that is left out leaves the source", () => Effect.gen(function* () {
+  const { a, of } = yield* running
+  expect([ownOf(undefined), ownFrom("source"), ownFrom({ config: undefined })]).toEqual([{ override: undefined }, { override: undefined }, { override: { raw: undefined } }])
+  expect(yield* of.ofInstall(id("a"), ownOf(undefined))).toEqual({})
+  expect(yield* of.prepare(a, { operation: "replace", def: a.def, config: ownOf(undefined) })).toEqual({})
+  expect((yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom({ config: undefined }) })))._tag).toBe("ConfigInvalid")
+}))
