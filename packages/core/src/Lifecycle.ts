@@ -4,6 +4,7 @@ import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { readConfig, type ConfigSource } from "./Configuration.js"
 import { KeyMismatch } from "./Errors.js"
+import type { Injection } from "./Injection.js"
 import { limitOf } from "./internal/duration.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
@@ -71,7 +72,7 @@ const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Ef
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly layerOf: Injection["layerOf"]; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -92,7 +93,7 @@ export const build = (
   const captured = required.pipe(Context.merge(runtime),
     Context.add(Plugin.Config<unknown>(), { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
-  const fiber = yield* Layer.buildWithMemoMap(def.build, finalizers.memoMap, scope).pipe(
+  const fiber = yield* Layer.buildWithMemoMap(options.layerOf(nameOf(registration), def), finalizers.memoMap, scope).pipe(
     Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, captured)),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)

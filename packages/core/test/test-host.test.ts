@@ -346,8 +346,8 @@ it.effect("BEH-BR-180: two faults of one kind end each with its own scope", () =
   const host = yield* stepped(), first = yield* Scope.make(), fault = Fault.buildFails("a")
   yield* Scope.provide(host.inject(fault), first)
   yield* host.inject(fault)
-  yield* Scope.close(first, Exit.void)
   yield* host.install(service("a", A, []))
+  yield* Scope.close(first, Exit.void)
   expect(states(yield* host.runUntilIdle)).toEqual({ a: "failed" })
 }))
 
@@ -405,6 +405,35 @@ it.effect("BEH-BR-180: it reaches what is installed through a realm, and only th
   yield* (yield* host.realm("tenant")).replace(service("a", A, []), "source", { rollback: a }).pipe(fork)
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins[1]?.state).toBe("failed")
+}))
+
+it.effect("BEH-BR-180: it reaches what a plugin installs, as its child or through the host, and each fault is its own", () => Effect.gen(function* () {
+  const host = yield* stepped({ drainTimeout: "1 second" }), mounting = Layer.effectDiscard(Effect.gen(function* () {
+    const { install } = yield* Plugin.Runtime
+    yield* install(service("a", A, []))
+    yield* install(service("a", A, []), { realm: "tenant" })
+    yield* Effect.asVoid((yield* Bridger.Host).install(service("beside", B, [])))
+  }))
+  yield* host.defineRealm("tenant", { isolate: [A] })
+  yield* host.inject(Fault.holdLease({ id: "app/a", realm: "tenant" }))
+  yield* host.inject(Fault.buildFails("app/a"))
+  yield* host.inject(Fault.runtimeFailure("beside"))
+  yield* host.install(Plugin.define({ id: "app", requires: [Bridger.Host], provides: [], build: mounting }))
+  yield* host.runUntilIdle
+  expect((yield* host.snapshot).plugins.map((x) => `${x.realm} ${x.id} ${x.state}`)).toEqual(["default app active", "default app/a failed", "tenant app/a active", "default beside failed"])
+  expect([yield* message(host, "beside"), (yield* host.inspect({ id: "app/a", realm: "tenant" })).leases]).toEqual(["runtime: injected fault: runtimeFailure", 1])
+}))
+
+it.effect("BEH-BR-180: a fault dies at its end if its plugin was never there, unless the test has failed already", () => Effect.gen(function* () {
+  const host = yield* running([service("a", A, [])]), during = <X, E>(fault: Fault, then: Effect.Effect<X, E>) => Effect.exit(Effect.scoped(Effect.andThen(host.inject(fault), then)))
+  for (const kind of ["buildFails", "stopFails", "holdLease", "runtimeFailure"] as const)
+    expect(failureOf(yield* during(Fault[kind]("b"), Effect.void))).toMatchObject({ message: `Fault.${kind}: no plugin "b" was in realm "default" while the fault lasted` })
+  // The name counts with its realm.
+  expect(failureOf(yield* during(Fault.stopFails({ id: "a", realm: "tenant" }), Effect.void))).toMatchObject({ message: containing(`no plugin "a" was in realm "tenant"`) })
+  expect(yield* during(Fault.buildFails("b"), Effect.fail("its own"))).toEqual(Exit.fail("its own"))
+  // Whether the fault had anything to do does not matter: it was there before, or came and went, or never built.
+  expect(yield* during(Fault.buildFails("a"), Effect.void)).toEqual(Exit.void)
+  expect(yield* during(Fault.buildFails("b"), Effect.andThen(host.install(service("b", B, [C])), host.remove("b")))).toEqual(Exit.void)
 }))
 
 it.effect("BEH-BR-003, 177: what is no definition is refused as any host refuses it", () => Effect.gen(function* () {

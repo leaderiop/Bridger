@@ -1,0 +1,15 @@
+// Where a test reaches into the plugins of a host, however each came into it (references/core behaviour 21, BEH-BR-180). Internal: the package does not export it.
+import { Context } from "effect"
+import type * as Plugin from "./Plugin.js"
+import type { PluginId } from "./Snapshot.js"
+
+export interface Injection {
+  /** Told once a plugin of this name is in the host, whoever installed it, and again as often as it changes state. */
+  readonly isHere: (plugin: PluginId) => void
+  /** What the host builds for a run of `plugin`. */
+  readonly layerOf: (plugin: PluginId, def: Plugin.Any) => Plugin.Any["build"]
+}
+/** That of every host, unless a test injects faults. */
+export const nothingInjected: Injection = { isHere: () => {}, layerOf: (_plugin, { build }) => build }
+/** Read once, when a host is made. */
+export const CurrentInjection = Context.Reference<Injection>("@bridger/core/internal/Injection", { defaultValue: () => nothingInjected })
