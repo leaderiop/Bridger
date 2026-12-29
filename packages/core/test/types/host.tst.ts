@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type IncompatibleContract, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type IncompatibleContract, type IncompatibleEngine, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -40,8 +40,8 @@ test("a gate answers with its own error, and who refused is told by the type", (
 })
 
 test("the phase and code of a failure are closed lists", () => {
-  expect<ActivationFailed["failure"]["phase"]>().type.toBe<"build" | "activation" | "runtime" | "cleanup">()
-  expect<ActivationFailed["failure"]["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
+  expect<ActivationFailed["failure"]["phase"]>().type.toBe<"load" | "build" | "activation" | "runtime" | "cleanup">()
+  expect<ActivationFailed["failure"]["code"]>().type.toBe<"LoadFailed" | "InvalidDefinition" | "ManifestMismatch" | "BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
 })
 
 class Db extends Context.Service<Db, { readonly query: () => number }>()("types/Db") {}
@@ -94,7 +94,7 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
   expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>()
   expect(effectOf(host.reconfigure("a", { config: { port: 1 } })).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
-  expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract | WouldDeadlock | HostClosed>()
+  expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract | WouldDeadlock | HostClosed>()
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
   expect(effectOf(host.abort("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | HostClosed>()
   expect(effectOf(host.retryCleanup("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>()

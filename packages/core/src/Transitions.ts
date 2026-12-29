@@ -3,14 +3,15 @@ import { Deferred, Effect, Exit } from "effect"
 import { Actor, type Origin } from "./Attribution.js"
 import type { AuditRecord, SystemTransition } from "./Audit.js"
 import { versionOf, type RecordDraft } from "./AuditWriter.js"
+import type { HostEvent } from "./Events.js"
 import { only } from "./internal/only.js"
 import { reasonOf } from "./Observation.js"
 import type { Subject } from "./Oversight.js"
 import { keyOf } from "./Realm.js"
-import { become, leakOf, nameOf, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
+import { become, leakOf, nameOf, pendingIn, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
 import { fateOf, isInstalled, type Registry } from "./Resolver.js"
 import type { Why, Writer } from "./Revisions.js"
-import type { Failure } from "./Snapshot.js"
+import type { Failure, PluginState } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
 /** What `move` is given: it numbers a stop itself. */
@@ -23,7 +24,9 @@ export interface Transitions {
   /** What a call names, for the gate and the records. */
   readonly installedAs: (find: () => Registration | undefined) => NonNullable<Subject<never>["installed"]>
   /** Puts a consequence on record, before the change that it tells of. The origin is what the change follows from; a `recordId` is given when others follow from this one. */
-  readonly note: (w: Writer, operation: SystemTransition, r: Registration, origin: Origin, more?: Pick<RecordDraft, "error" | "endsIntentOf" | "configChange" | "requestedBy">, recordId?: string) => void
+  readonly note: (w: Writer, operation: SystemTransition, r: Registration, origin: Origin, more?: Pick<RecordDraft, "error" | "endsIntentOf" | "configChange" | "requestedBy" | "trigger">, recordId?: string) => void
+  /** The event that woke the plugin will not reach it. That there was one is told, and nothing of what it said. */
+  readonly letGo: (w: Writer, r: Registration, reason: Extract<HostEvent, { readonly type: "held-event-dropped" }>["reason"]) => void
   /** What a record says of a failure. */
   readonly failed: (failure: Failure | undefined) => Pick<RecordDraft, "error">
   /**
@@ -57,16 +60,36 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     return r && { def: r.def, shown: shown(r) }
   }
   const note: Transitions["note"] = (w, operation, r, origin, more = {}, recordId) => {
-    const before = only("before", shown(r))
+    // An idle return is one fact, told when it is over: a trigger may have it start again in the same change.
+    const as = (state: PluginState) => ({ ...shown(r), ...(operation === "lazy-idle" && { state }) })
+    const before = only("before", shown(r) && as("active"))
     w.record(() => ({
-      actor: Actor.system, correlationId: origin.correlationId, ...only("causationId", origin.recordId), operation, target: nameOf(r), phase: "system", ...before, ...only("after", shown(r)), ...more
+      actor: Actor.system, correlationId: origin.correlationId, ...only("causationId", origin.recordId), operation, target: nameOf(r), phase: "system", ...before, ...only("after", shown(r) && as("dormant")), ...more
     }), recordId)
   }
   const failed = (failure: Failure | undefined) => only("error", failure && redacted(failure.phase === "cleanup" ? "CleanupError" : "ActivationFailed", failure.message))
+  const letGo: Transitions["letGo"] = (w, r, reason) => {
+    const { held } = r
+    if (!held) return
+    delete r.held
+    w.event({ type: "held-event-dropped", ...about(r), event: held.id, reason })
+    w.after(identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} does not get the event ${held.id} that woke it: ${reason}`)))
+  }
+  /** Why the event that woke it can no longer reach it, now that it goes from one state to the next. */
+  const endsHold = (r: Registration, from: Status, next: Next): "ended" | "activation-failed" | undefined => {
+    switch (next.state) {
+      // It may still become active; and one that is, `Lazy` serves.
+      case "dormant": case "waiting": case "starting": case "active": return undefined
+      case "failed": return from.state === "starting" ? "activation-failed" : "ended"
+      case "disabled": return "ended"
+      // Of a build that is discarded: when a provider left, it is built again.
+      case "stopping": return pendingIn(r, next) ? "ended" : undefined
+    }
+  }
   /** The state it goes to, with what an event tells of that one. */
   const entering = (r: Registration, next: Next) => {
     switch (next.state) {
-      case "waiting": case "starting": case "active": case "disabled": return { to: next.state }
+      case "dormant": case "waiting": case "starting": case "active": case "disabled": return { to: next.state }
       case "stopping": return { to: next.state, reason: reasonOf(registry, r, next) }
       case "failed": return { to: next.state, failure: next.failure }
     }
@@ -78,6 +101,8 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     })
     const status: Status = next.state === "stopping" ? { ...next, seq } : next
     become(w, r, status)
+    const ends = endsHold(r, from, next)
+    if (ends) letGo(w, r, ends)
     if (from.state === "active") Deferred.doneUnsafe(from.leaving, Exit.void)
     follows(w, r, status)
   }
@@ -92,6 +117,7 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
       const { status } = r.parent.registration
       if (status.state === "stopping") status.childGone = true
     }
+    letGo(w, r, "ended")
     plugins.delete(keyOf(nameOf(r)))
     w.event({ type: "plugin-removed", ...about(r) })
   }
@@ -105,5 +131,5 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && redacted("CleanupError", leak.message)))
     forget(w, r)
   }
-  return { installedAs, note, failed, move, register, unregister, forget, drop }
+  return { installedAs, note, letGo, failed, move, register, unregister, forget, drop }
 }

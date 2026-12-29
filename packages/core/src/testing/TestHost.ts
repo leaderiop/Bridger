@@ -9,6 +9,7 @@ import { GateRefused, OperationGate, type OperationRequest } from "../OperationG
 import * as Plugin from "../Plugin.js"
 import { DEFAULT, keyOf } from "../Realm.js"
 import { CurrentScheduler, type Scheduler, type StepOwner } from "../Scheduler.js"
+import { only } from "../internal/only.js"
 import type { HostSnapshot, PluginId, PluginRef } from "../Snapshot.js"
 
 const idOf = (ref: PluginRef): PluginId => typeof ref === "string" ? { id: ref, realm: DEFAULT } : ref
@@ -28,7 +29,7 @@ export interface PendingStep {
   readonly parked: boolean
 }
 
-export type Fault = { readonly kind: "buildFails" | "stopFails" | "holdLease" | "runtimeFailure"; readonly plugin: PluginId }
+export type Fault = { readonly kind: "loadFails" | "buildFails" | "stopFails" | "holdLease" | "runtimeFailure"; readonly plugin: PluginId }
 const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plugin: idOf(ref) })
 /**
  * What `TestHost.inject` can do to a plugin. It takes the way of the real failure, and its message begins with "injected fault".
@@ -36,6 +37,8 @@ const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plu
  * that another one installs.
  */
 export const Fault = {
+  /** The next load of a lazy plugin fails. */
+  loadFails: faultOf("loadFails"),
   /** Every build fails. */
   buildFails: faultOf("buildFails"),
   /** Every close of its scope fails, after the plugin's own finalizers. */
@@ -112,17 +115,27 @@ const makeFaults = (host: Host) => {
   /** The latest build of each plugin. */
   const builds = new Map<string, { readonly provides: Plugin.Keys; readonly runtime: Plugin.RuntimeShape }>()
   /** One for each definition and realm: to a `reconcile` and a rollback, another object is another definition. */
-  const reachable = new WeakMap<Plugin.Any, Map<string, Plugin.Any>>()
+  const reachable = new WeakMap<Plugin.Installable, Map<string, Plugin.Installable>>()
   const failing = (kind: Fault["kind"], plugin: PluginId) => Array.from(active).find((fault) => fault.kind === kind && Equal.equals(fault.plugin, plugin))
-  const reach = (def: Plugin.Any, realm: string): Plugin.Any => {
-    // The host refuses what is no definition, and says why.
-    if (!Layer.isLayer(def?.build)) return def
-    const known = reachable.get(def) ?? new Map<string, Plugin.Any>()
-    reachable.set(def, known)
-    const reached = known.get(realm) ?? { ...def, build: buildOf(def, { id: def.id, realm }) }
-    known.set(realm, reached)
+  const reach = (def: Plugin.Installable, realm: string): Plugin.Installable => {
+    const known = reachable.get(def)?.get(realm)
+    if (known) return known
+    const plugin = { id: def.id, realm }, reached = Plugin.isLazy(def) ? reachLazy(def, plugin) : reachCode(def, plugin)
+    reachable.set(def, (reachable.get(def) ?? new Map<string, Plugin.Installable>()).set(realm, reached))
     return reached
   }
+  // The host refuses what is no definition, and says why.
+  const reachCode = (def: Plugin.Any, plugin: PluginId): Plugin.Any => Layer.isLayer(def.build) ? { ...def, build: buildOf(def, plugin) } : def
+  // Made anew: a copy would read its keys before the host has checked the manifest.
+  const reachLazy = ({ holdTimeout, idle, load, manifest, meta: { digest } }: Plugin.Lazy, plugin: PluginId) => Plugin.lazy({
+    manifest, holdTimeout, ...only("digest", digest), ...only("idle", idle),
+    load: Effect.suspend(() => {
+      const broken = failing("loadFails", plugin)
+      if (!broken) return Effect.map(load, (code) => Plugin.isLazy(code) ? code : reachCode(code, plugin))
+      active.delete(broken)
+      return Effect.fail(injected(broken))
+    })
+  })
   const buildOf = (def: Plugin.Any, plugin: PluginId) => Layer.unwrap(Effect.gen(function* () {
     const broken = failing("buildFails", plugin)
     if (broken) return yield* Effect.fail(injected(broken))
@@ -145,7 +158,7 @@ const makeFaults = (host: Host) => {
   const inject: TestHost["inject"] = (fault) => {
     const { kind, plugin } = fault
     switch (kind) {
-      case "buildFails": case "stopFails": return Effect.acquireRelease(
+      case "loadFails": case "buildFails": case "stopFails": return Effect.acquireRelease(
         Effect.sync(() => { const mine = { ...fault }; active.add(mine); return mine }), (mine) => Effect.sync(() => { active.delete(mine) })).pipe(Effect.asVoid)
       // The next snapshot is looked at once the lease is gone.
       case "holdLease": return Effect.asVoid(Effect.forkScoped(Stream.runForEach(ups(plugin), ({ provides }) => hold(plugin, provides))))

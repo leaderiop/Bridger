@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.19                                                         |
+> | Revision       | 0.20                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>0.11 (2026-11-10): BEH-BR-245 the `RefusalList` is consulted on every trigger that moves a `dormant` plugin, to `waiting` too (C14); BEH-BR-247 `reconfigure` without a value on a registration not yet loaded clears the override undecoded (C4); BEH-BR-250 `HostLink` fiber list made open and extended (`load`, `whenAvailable`, health checks, handoff steps, forks) (audit round 2, Low); BEH-BR-252 an idle return whose cleanup fails ends `failed(cleanup)` with a `system-stop` record and no `lazy-idle` (C15) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -56,8 +56,14 @@ on whose behalf a plugin was woken.
 > and in-process code is never sandboxed** ([ADR-BR-027](../decisions/027-core-exclusions.md)).
 > Third-party code belongs out of process, behind a proxy plugin.
 
-Planned source: `packages/core/src/Manifest.ts` *(Planned)*,
-`packages/core/src/Lazy.ts` *(Planned)*. The required acceptance checks are
+Source: `packages/core/src/Manifest.ts` (`consentDiff`),
+`packages/core/src/internal/manifest.ts` (the schema and what is read from a
+manifest alone), `packages/core/src/internal/definition.ts` (the checks),
+`packages/core/src/Lazy.ts` (triggers, held events, the idle return, declared
+contributions), `packages/core/src/Lifecycle.ts` (the load) and
+`packages/core/src/HostLink.ts`. Not implemented, as what they concern does
+not exist: the principal and `PrincipalForged` of BEH-BR-253, the
+`RefusalList` and the status "refused" (28), and handoffs (34). The required acceptance checks are
 62–66, 92, 96 and 97 of BEH-BR-184 ([21 — Testing Host](./21-testing-host.md)).
 
 ## BEH-BR-241: A manifest is data, and core reads only its resolution fields
@@ -920,8 +926,7 @@ interface DeclaredContribution {
   readonly id: string
   readonly role?: "veto" | "enrich" | "advisory"     // the manifest entry's role, when present
   readonly target?: unknown                           // the manifest entry's target, the object as given
-  readonly pluginId: string                           // the registration's id
-  readonly realm: string                              // the registration's realm
+  readonly owner: PluginId                            // the registration's id and realm (17, BEH-BR-147)
   readonly status: "dormant" | "waking" | "load-failed"
                 | "idling"                                    // stopping toward dormant by an idle return (BEH-BR-252)
                 | "refused"                                   // disabled with reason "refused-digest" (28, BEH-BR-267)
@@ -1138,7 +1143,9 @@ into a queue. Delivery waits for `active` so that the listener's plugin has
 published its services and every listener it registers in its build is in
 place.
 
-**Settled here.** (1) Only the triggering event is held. An event dispatched
+**Settled here.** (0) A `restart` or `reconfigure` that waits for the build
+discards its result too, so its held event is dropped with "ended"
+(CCR-BR-106). (1) Only the triggering event is held. An event dispatched
 while the plugin is loading reaches whatever listeners exist at that moment,
 as for any plugin, and is lost to the plugin if it has none yet; the
 event delivery companion ([`references/durable-bus/`](../../durable-bus/README.md))

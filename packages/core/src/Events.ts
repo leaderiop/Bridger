@@ -1,5 +1,6 @@
 // The diagnostic feed (references/core behaviour 13). Lossy by design: it is not an audit trail.
 import { Schema } from "effect"
+import { LazyTrigger } from "./internal/manifest.js"
 import { Failure, Operation, PluginId, PluginState, StopReason } from "./Snapshot.js"
 
 const Common = {
@@ -39,7 +40,7 @@ export const HostEvent = Schema.Union([
   }),
   /** `staleFailureLimit` builds in a row failed and were discarded: the plugin itself is likely broken. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-flapping"), discardedFailures: Schema.Natural }),
-  Schema.Struct({ ...Change, to: Schema.Literals(["waiting", "starting", "active", "disabled"]) }),
+  Schema.Struct({ ...Change, to: Schema.Literals(["dormant", "waiting", "starting", "active", "disabled"]) }),
   Schema.Struct({ ...Change, to: Schema.Literal("stopping"), reason: StopReason }),
   Schema.Struct({ ...Change, to: Schema.Literal("failed"), failure: Failure }),
   /** The plugin broke: its background work or health check failed, or it said so. Once per activation; one that already stops goes where it was going. */
@@ -61,6 +62,15 @@ export const HostEvent = Schema.Union([
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("listener-failed"), event: Schema.String, listenerId: Schema.String, message: Schema.String }),
   /** A listener had `bound` calls in flight, and `emit` dropped the next. Once more with `ended` when it has room again, and `dropped` then counts them all. */
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("listener-overflow"), event: Schema.String, listenerId: Schema.String, bound: Schema.Natural, dropped: Schema.Natural, ended: Schema.optionalKey(Schema.Literal(true)) }),
+  /** Something needs a dormant plugin: it starts, or waits for what it requires. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-triggered"), trigger: LazyTrigger }),
+  /** Nothing has needed the plugin for as long as its `idle` says: it is dormant again, without its code. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-idled") }),
+  /**
+   * The event that woke the plugin did not reach it. "no-listener": it is active and does not listen to it. "activation-failed": it did
+   * not start. "ended": it was removed, replaced or disabled first, or the host closed. "timeout": it was not active within `holdTimeout`.
+   */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("held-event-dropped"), event: Schema.String, reason: Schema.Literals(["no-listener", "activation-failed", "ended", "timeout"]) }),
   /** From now on changes are refused: a record was not written in time, or lost. */
   Schema.Struct({ ...Common, type: Schema.Literal("audit-degraded"), message: Schema.String }),
   Schema.Struct({ ...Common, type: Schema.Literal("audit-acknowledged") }),

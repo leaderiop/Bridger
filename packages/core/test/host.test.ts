@@ -27,7 +27,7 @@ it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts 
   const waiting = yield* host.awaitIdle()
   expect(waiting.plugins).toMatchObject([{ id: "c", state: "waiting", missingServiceIds: ["test/B", "test/A"] }, { id: "b", state: "waiting", missingServiceIds: ["test/A"] }])
   const handle = yield* host.install(a)
-  expect((yield* host.snapshot).plugins[2]).toEqual({ id: "a", realm: "default", ...ids([], ["test/A"]), state: "starting", activation: 1, providerIds: [] })
+  expect((yield* host.snapshot).plugins[2]).toEqual({ id: "a", realm: "default", ...ids([], ["test/A"]), state: "starting", loading: false, activation: 1, providerIds: [] })
   const done = yield* host.awaitIdle()
   expect(done.plugins).toEqual([
     { id: "c", realm: "default", ...ids(["test/B", "test/A"], ["test/C"]), state: "active", activation: 3, providerIds: [{ id: "b", realm: "default", activation: 2 }, { id: "a", realm: "default", activation: 1 }], health: "unknown" },

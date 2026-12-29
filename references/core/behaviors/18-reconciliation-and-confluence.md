@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.23                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -30,7 +30,7 @@ order and its validation, the steps and the report), `packages/core/src/Host.ts`
 `packages/core/src/Operations.ts` (the other operations that the steps are). Not implemented: the options
 `pruneAcknowledgeLeaks`, `expect`, `atomic` and `settle` (32), `cold` (34), and
 `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and
-`PolicyMismatch` (28), lazy definitions (27) and contract ranges (26). Without
+`PolicyMismatch` (28). Without
 `pruneAcknowledgeLeaks`, a plugin whose cleanup failed in a prune stays
 `failed` and the next run lets it go. The individual operations
 `reconcile` issues are specified in [03 — Installation](./03-installation.md),
@@ -837,12 +837,13 @@ REQUIREMENT: A trigger (27 — Manifest and Lazy Activation, BEH-BR-245) is
              history: two histories ending in the same installed set MAY
              differ in whether a registration of a lazy definition is
              loaded. For the comparison of this behaviour, the state of each
-             such registration MUST be read through one map — `dormant` and
-             `active` are one class, every other state stands for itself —
-             and under that map the states of all registrations MUST be
-             equal once idle. The states of registrations of eager
-             definitions MUST be equal without the map. For a lazy
-             registration in that class, its `lazy.loaded` flag, its
+             such registration that rests in `dormant` MUST be read as the
+             state that the function of the installed set gives it, `active`
+             or `waiting`; every other state stands for itself. Read so, the
+             states of all registrations MUST be equal once idle
+             (CCR-BR-106: a woken plugin whose requirement is missing
+             rests in `waiting`, one that nobody woke in `dormant`). The states of registrations of eager
+             definitions MUST be equal without the map. For a lazy registration, its `lazy.loaded` flag, its
              principal and the services and contributions it publishes MUST
              NOT be compared (CCR-BR-028).
 ```

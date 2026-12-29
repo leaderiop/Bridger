@@ -100,7 +100,8 @@ export const verdictOn = (registry: Registry, r: Registration, asked: Asked): Ve
   if (asked.operation !== "remove" && isParkedForGood(registry, r)) return { kind: "going" }
   if (pending) return verdictInFlight(status, pending, asked)
   switch (status.state) {
-    case "waiting": return by(UNBUILT, asked)
+    // What starts a dormant one is a need for it, and no operation.
+    case "dormant": case "waiting": return by(UNBUILT, asked)
     case "disabled": return by(DISABLED, asked)
     // To what stops nothing, a build or a run is as good as a start to come.
     case "starting": return isStop(asked) && !isQueued(status) ? { kind: "awaits build", request: asked, status } : by(UNBUILT, asked)
@@ -119,7 +120,7 @@ export const verdictOn = (registry: Registry, r: Registration, asked: Asked): Ve
 /** What an operation comes to when all it waited for is over. `status` is still that of the run it has ended itself, or what a stop of the host has left (BEH-BR-074). */
 export const verdictAfter = (request: Request, status: Status): AtRest => {
   switch (status.state) {
-    case "waiting": return by(UNBUILT, request)
+    case "dormant": case "waiting": return by(UNBUILT, request)
     case "starting": case "active": case "stopping": return by(ENDED, request)
     case "failed": return by(status.phase === "broken" ? ENDED : LEAKED, request)
     case "disabled": return by(DISABLED, request)

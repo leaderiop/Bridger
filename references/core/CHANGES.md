@@ -118,6 +118,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)
+- 0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)
 - 0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)
 - 0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)
 - 0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)
@@ -384,6 +386,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/04-states-and-snapshots.md`
 
+- 0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)
 - 0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)
 - 0.16 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing while `starting` (C6) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.15 (2026-11-11): BEH-BR-027 `parked`: a sub-scope close or `unmount` resumes a stop parked outside the parent's stop only before the parent's stop has begun (C1); a taken-over outside stop of any origin, the child's own system stop included, keeps its `reason` and `next` until the removal run once its operation has settled (H1, C2) (SPEC-AUDIT-08) (CCR-BR-040)
@@ -436,6 +439,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.10 (2026-11-11): BEH-BR-050 a child's sub-scope close or unmount ends a parked `replace`'s intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.9 (2026-11-11): BEH-BR-050 a parked `replace`'s intent is also ended by a child's sub-scope close or unmount of a stop parked outside its parent's stop (CL2); BEH-BR-055 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05); BEH-BR-049 `ReplaceOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-049 `replace` completes on entering `dormant` or `disabled` ("refused-digest") as BEH-BR-068 states; BEH-BR-054, BEH-BR-056, BEH-BR-058 and BEH-BR-062 by-state lists gain `dormant`, phase "load" and the "refused-digest" landings and cases (C1); BEH-BR-060 `disable` split by reason: on "refused-digest" it proceeds without a stop and clears the reason, recorded as a change (C2) (CCR-BR-035)
 - 0.7 (2026-11-10): BEH-BR-052, BEH-BR-057 and BEH-BR-062 name the two other landings of a reactivating operation: `dormant` for a lazy registration not yet loaded (BEH-BR-247), and `disabled` ("refused-digest") for a start refused after step 4b (C3) (CCR-BR-034)
@@ -519,6 +523,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)
 - 0.7 (2026-11-09): BEH-BR-101 the `reconfigure` union adds `ConfigFingerprintUnavailable`, as BEH-BR-013 (C-01) (CCR-BR-032)
 - 0.6 (2026-11-08): BEH-BR-101 `reconfigure` takes `HandoffCallOptions`; handoff on a restarting reconfigure when declared (34, BEH-BR-353) (CCR-BR-025)
 - 0.5 (2026-11-08): `reconfigure` on any registration not yet loaded recorded as `install` with `config` (CCR-BR-022)
@@ -622,6 +627,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)
 - 0.4 (2026-11-09): BEH-BR-145 `defineRealm` refuses a realm that isolates a host-owned key with `InvalidRealm`, Settled (3); BEH-BR-146 Settled (2) a plugin in an isolating realm may provide a base key (C-02); BEH-BR-152 the outcome of a failing `wrap` on an optional or reactive capture, Settled note (U-06) (CCR-BR-032)
@@ -633,6 +639,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): BEH-BR-153 every `ReconcileReport` list names a plugin as `{ id, realm }`, and `rejected` entries carry `realm` (C2) (SPEC-AUDIT-05); BEH-BR-153 `ReconcileOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.12 (2026-11-10): BEH-BR-156 an entry that would close a dependency cycle is a validation-stage rejection computed by the diff, listed in the plan's `rejected`, so `atomic` applies nothing; REQ-BR-098 row extended (C7) (CCR-BR-035)
@@ -719,6 +726,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)
+- 0.25 (2026-12-28): `controls` is a value (CCR-BR-048)
 - 0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)
 - 0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)
 - 0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)
@@ -788,6 +797,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.11 (2026-11-10): BEH-BR-245 the `RefusalList` is consulted on every trigger that moves a `dormant` plugin, to `waiting` too (C14); BEH-BR-247 `reconfigure` without a value on a registration not yet loaded clears the override undecoded (C4); BEH-BR-250 `HostLink` fiber list made open and extended (`load`, `whenAvailable`, health checks, handoff steps, forks) (audit round 2, Low); BEH-BR-252 an idle return whose cleanup fails ends `failed(cleanup)` with a `system-stop` record and no `lazy-idle` (C15) (CCR-BR-034)
 - 0.10 (2026-11-09): BEH-BR-242 the registered manifest of an eager definition is the `manifest` it carries when it is installed or replaced; a definition stamped by the loader companion carries the signed package manifest, which core does not verify (M-02, core side); BEH-BR-246 a loaded definition that breaks a rule of BEH-BR-003, an invalid `handoff` among them, fails the load with `InvalidDefinition` (U-05) (CCR-BR-033)
 - 0.9 (2026-11-09): BEH-BR-252 an operator operation during an idle return waits for it and is decided against `dormant`, under BEH-BR-073 (C-06) (CCR-BR-032)
 - 0.8 (2026-11-08): BEH-BR-251 a load and build that succeed for a stop that waited are discarded and drop the held event "ended" (prototype finding G-P19); BEH-BR-252 a trigger kept during an idle return is not listed in `WakeReport.triggered` (G-P22); BEH-BR-250 a link without `hostId` counts as `HostLink.none` at a hook point (G-P20) (CCR-BR-030)

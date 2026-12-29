@@ -407,6 +407,26 @@ it.effect("BEH-BR-180: it reaches what is installed through a realm, and only th
   expect((yield* host.snapshot).plugins[1]?.state).toBe("failed")
 }))
 
+it.effect("BEH-BR-179: the next load of a lazy plugin fails, and only that one; its code is reached like that of any other", () => Effect.gen(function* () {
+  let loads = 0
+  const a = service("a", A, []), code = { ...a, meta: { version: "1.0.0", digest: "sha" } }
+  const lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "a", version: "1.0.0", provides: [{ serviceId: "test/A" }], requires: [] }, digest: "sha", load: Effect.sync(() => { loads++; return code }) }), host = yield* stepped()
+  yield* host.inject(Fault.loadFails("a"))
+  yield* host.install(lazy)
+  yield* host.runUntilIdle
+  expect(yield* entry(host, "a")).toMatchObject({ state: "dormant", meta: { version: "1.0.0", digest: "sha" } })
+  yield* host.wake({ _tag: "OnService", serviceId: "test/A" })
+  yield* host.runUntilIdle
+  expect([yield* message(host, "a"), loads]).toEqual(["load: the load failed", 0])
+  yield* fork(host.retry("a"))
+  yield* host.runUntilIdle
+  expect([yield* message(host, "a"), loads]).toEqual(["active", 1])
+  yield* host.inject(Fault.buildFails("a"))
+  yield* fork(host.restart("a"))
+  yield* host.runUntilIdle
+  expect([yield* message(host, "a"), loads]).toEqual(["build: injected fault: buildFails", 1])
+}))
+
 it.effect("BEH-BR-003, 177: what is no definition is refused as any host refuses it", () => Effect.gen(function* () {
   const host = yield* stepped()
   expect(yield* errorOf(host.install({ ...service("a", A, []), id: "" }))).toMatchObject({ _tag: "InvalidDefinition" })

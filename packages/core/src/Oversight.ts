@@ -20,7 +20,7 @@ type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undef
 /** What the gate was told of, so that its approval holds for nothing else (BEH-BR-218). */
 export interface Approval {
   /** Of a call that brings its own definition, that one; else the one that was installed, if there was one. */
-  readonly def: { readonly from: "call" } | { readonly from: "plugin"; readonly installed: Plugin.Any | undefined }
+  readonly def: { readonly from: "call" } | { readonly from: "plugin"; readonly installed: Plugin.Installable | undefined }
   /** Absent when the call does not touch the configuration. */
   readonly against: Configured | undefined
 }
@@ -49,9 +49,9 @@ export const DONE = done(undefined), NOOP: Outcome<void, never> = { ...DONE, how
 export interface Subject<E> {
   readonly target?: PluginId
   /** What is there now under that name, and what a record shows of it. */
-  readonly installed?: () => { readonly def: Plugin.Any; readonly shown: RecordDraft["before"] } | undefined
+  readonly installed?: () => { readonly def: Plugin.Installable; readonly shown: RecordDraft["before"] } | undefined
   /** The definition it brings; else that of the plugin counts. */
-  readonly def?: Plugin.Any
+  readonly def?: Plugin.Installable
   /** What can be refused before the request is recorded, and what that found out. */
   readonly check?: Effect.Effect<Found | void, E>
 }
@@ -142,8 +142,13 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     return trail?.state === "degraded" ? Effect.fail(new AuditUnavailable({ operation, message: `records may be missing from the audit trail: ${trail.why}` })) : Effect.void
   })
   /** What it brings, in the words of the request for the gate and of the first record. */
-  const presenting = ({ def, installed, operation, target }: Overseeing, { configChange }: Found) => ({ ...only("configChange", configChange), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
-  type Presented = ReturnType<typeof presenting>
+  type Presented = Pick<RecordDraft, "configChange" | "definition">
+  const presenting = ({ def, installed, operation, target }: Overseeing, { configChange }: Found): Presented => ({ ...only("configChange", configChange), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
+  /** The manifests are for the gate alone, and as they were given: a record has the version and the digest. */
+  const manifestsOf = ({ def, installed, operation }: Overseeing, { definition }: Presented) => {
+    const there = installed()?.def.manifest, brought = def ? def.manifest : there
+    return { ...only("definition", definition && { ...definition, ...only("manifest", brought) }), ...only("previousManifest", operation === "replace" ? there : undefined) }
+  }
   const asRequested = ({ common, installed }: Overseeing, presented: Presented) =>
     ({ ...common, ...presented, ...only("before", installed()?.shown) })
   /** It has a record of its own, which the `reconcile` that it is part of counts. */
@@ -153,7 +158,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const { operation, target } = o
     // A list is no change in itself: each of its changes is asked about.
     if (!gate || operation === "shutdown" || operation === "reconcile") return
-    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
+    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
     if (!refused) return
     const error = rejection(refused === "host-closed" ? { by: "host", reason: refused } : refused)
     if (audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "rejected", error })))) counted(o)

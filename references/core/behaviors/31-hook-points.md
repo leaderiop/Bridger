@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-31                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-27): BEH-BR-309 a declared veto of any plugin that is not active is decided, never absent; status "inactive"; Settled (5) closes URS gap G64 (CCR-BR-043)<br>0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-305 and BEH-BR-309 a link without `hostId` counts as `HostLink.none` and is recorded "none" (host-core prototype finding G-P20); BEH-BR-309 a "waking" declaration is skipped only after a wait that ran to the end of a non-empty wake window (G-P21); check REQ-BR-092 amended (CCR-BR-030)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
+> | Change History | 0.18 (2026-12-29): `DeclaredContribution.owner` (CCR-BR-106)<br>0.17 (2026-12-27): BEH-BR-309 a declared veto of any plugin that is not active is decided, never absent; status "inactive"; Settled (5) closes URS gap G64 (CCR-BR-043)<br>0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)<br>0.8 (2026-11-08): BEH-BR-305 and BEH-BR-309 a link without `hostId` counts as `HostLink.none` and is recorded "none" (host-core prototype finding G-P20); BEH-BR-309 a "waking" declaration is skipped only after a wait that ran to the end of a non-empty wake window (G-P21); check REQ-BR-092 amended (CCR-BR-030)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
 
 ---
 
@@ -1152,7 +1152,7 @@ interface DeclaredContribution {
   readonly registry: string; readonly id: string
   readonly role?: HookRole                       // from the manifest entry
   readonly target?: unknown                      // from the manifest entry; decoded with TargetOptions.selector
-  readonly pluginId: string; readonly realm: string
+  readonly owner: PluginId
   readonly status: "dormant" | "waking" | "load-failed" | "idling" | "refused" | "inactive"
 }
 
@@ -1171,7 +1171,7 @@ REQUIREMENT: At the start of every dispatch, the hook point MUST read the
              MUST record the link's `hostId` as `link` ("none" for
              `HostLink.none` and for any link without a `hostId`). It MUST keep each declaration unless the
              registry's current view holds a contribution with the same `id`
-             whose `owner` (BEH-BR-163) is the declaration's `pluginId` and
+             whose `owner` (BEH-BR-163) is the declaration's `owner.id` and
              `realm` and whose role is the declaration's role. A contribution
              with the declared `id` but another owner or role MUST NOT
              remove the declaration: the declaration is kept and its step
@@ -1206,7 +1206,7 @@ REQUIREMENT: For each kept declaration, the hook point MUST take its role
              and `codes` is non-empty (a declaration without a role on a
              point without codes MUST be ignored and not recorded). It MUST
              then evaluate `who` once for it, with the contributor built
-             from the declaration's `pluginId` and `realm` as BEH-BR-298
+             from the declaration's `owner` as BEH-BR-298
              builds it from a principal (labels from `labelsOf`), and with
              `request` carrying the point's default `onError` for a veto
              declaration, the target selector decoded from the

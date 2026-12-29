@@ -8,7 +8,7 @@ import type * as Plugin from "./Plugin.js"
 /** A record before it has an identity and a number. The writer adds what only it knows. */
 export type RecordDraft = Omit<AuditRecord, "schemaVersion" | "recordId" | "hostId" | "auditSeq" | "timestamp" | "auditDropped" | "droppedSinceAck" | "sanitized">
 /** What a record tells of a definition. */
-export const versionOf = (def: Plugin.Any | undefined) => ({ ...only("version", def?.meta?.version), ...only("digest", def?.meta?.digest) })
+export const versionOf = (def: Plugin.Declared | undefined) => ({ ...only("version", def?.meta?.version), ...only("digest", def?.meta?.digest) })
 /** What waits behind a sink that does not answer. */
 const CAPACITY = 1024
 

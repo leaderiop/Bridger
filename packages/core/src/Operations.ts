@@ -11,7 +11,7 @@ import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { awaitBuild, become, configOf, conflict, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request } from "./Registration.js"
+import { awaitBuild, become, configOf, conflict, define, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request } from "./Registration.js"
 import { checkAgain, find, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -27,7 +27,7 @@ export interface Operations {
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, land, lending, registry, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, move }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, letGo, move }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -37,6 +37,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
   readonly undoing: Oversight["undoing"]
   readonly drainTimeout: Duration.Duration
   readonly land: Builds["land"]
+  readonly enter: Builds["enter"]
   /** Runs a wait without the place of the build that the calling fiber is part of, if it is. */
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Operations => {
@@ -45,7 +46,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
   /** Why a definition that it brings cannot take the place of the one that is there. */
   const unfit = (r: Registration, request: Asked) => {
     if (request.operation !== "replace") return undefined
-    const { def, fallback } = request, check = (def: Plugin.Any) => checkAgain(registry, r, def, r.status.state === "disabled")
+    const { def, fallback } = request, check = (def: Plugin.Installable) => checkAgain(registry, r, def, r.status.state === "disabled")
     const cause = check(def) ?? (fallback && (fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback.def)))
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
@@ -56,7 +57,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       case "nothing": return undefined
       case "forgets": return (w) => forget(w, r)
       case "disables": return (w) => move(w, r, { state: "disabled" }, { trigger })
-      case "enables": return checkAgain(registry, r, r.def, false) ?? ((w) => land(w, r, trigger))
+      case "enables": return checkAgain(registry, r, r.def, false) ?? ((w) => enter(w, r, trigger))
       case "stores": return () => keep(r, verdict.config)
       case "starts": return (w) => {
         if (verdict.config) keep(r, verdict.config)
@@ -66,10 +67,12 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
         const { config, def, fallback } = verdict.request
         if (fallback) r.fallback = { asked: fallback, override: fallback.def === r.def ? r.override : undefined }
         else delete r.fallback
-        r.def = def
+        // What it was woken for was meant for the other one.
+        letGo(w, r, "ended")
+        define(w, r, def)
         r.discardedFailures = 0
         keep(r, config)
-        if (r.status.state !== "disabled") land(w, r, trigger)
+        if (r.status.state !== "disabled") enter(w, r, trigger)
       }
     }
   }

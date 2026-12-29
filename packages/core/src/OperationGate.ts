@@ -4,6 +4,7 @@ import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.j
 import type { Actor } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import type { Refused } from "./Errors.js"
+import type { PluginManifest } from "./internal/manifest.js"
 import { detached } from "./internal/detached.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
@@ -16,7 +17,9 @@ export interface OperationRequest {
   readonly reason?: string
   readonly correlationId: string
   /** With a `target`: what `install` and `replace` bring, for any other operation what is installed. Empty when that declares neither. */
-  readonly definition?: { readonly version?: string; readonly digest?: string }
+  readonly definition?: { readonly version?: string; readonly digest?: string; readonly manifest?: PluginManifest }
+  /** Of a `replace`: that of the definition which is replaced, so that `Manifest.consentDiff` can tell what the new one asks for besides. */
+  readonly previousManifest?: PluginManifest
   /** The fields of the configuration that would change, with the fingerprints that a `ConfigFingerprinter` gave. */
   readonly configChange?: ConfigChange
   /** The labels of the call whose key declares "gate". `authorize` runs with these alone. */

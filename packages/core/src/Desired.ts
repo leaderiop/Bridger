@@ -14,7 +14,7 @@ interface DesiredFields {
 }
 /** An entry has the id of its plugin. One kept elsewhere, as in a row of a table, is for the reader of that table to compare. */
 export interface DesiredPlugin extends DesiredFields {
-  readonly plugin: Plugin.Any
+  readonly plugin: Plugin.Installable
   readonly id?: never
 }
 /** Changes the entry of that name and realm, whatever its plugin. */

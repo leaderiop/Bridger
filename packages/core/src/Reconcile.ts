@@ -5,6 +5,8 @@ import { ownOf } from "./Configuration.js"
 import { targetOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import type { InstallOptions, RemoveOptions } from "./Handle.js"
+import { HostLink } from "./HostLink.js"
+import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
@@ -44,8 +46,8 @@ export interface ReconcileReport {
 }
 
 type Action =
-  | { readonly do: "install"; readonly def: Plugin.Any; readonly config: unknown; readonly disabled: boolean }
-  | { readonly do: "replace"; readonly def: Plugin.Any; readonly config: Own }
+  | { readonly do: "install"; readonly def: Plugin.Installable; readonly config: unknown; readonly disabled: boolean }
+  | { readonly do: "replace"; readonly def: Plugin.Installable; readonly config: Own }
   /** Without a value the plugin gives up the one it has. */
   | { readonly do: "reconfigure"; readonly config: Own }
   | { readonly do: "disable" | "enable" | "remove" }
@@ -55,7 +57,7 @@ interface Step {
   readonly realm: Realm
   readonly actions: ReadonlyArray<Action>
   /** What is there afterwards. */
-  readonly leaves: "nothing" | { readonly def: Plugin.Any; readonly disabled: boolean }
+  readonly leaves: "nothing" | { readonly def: Plugin.Installable; readonly disabled: boolean }
 }
 interface Diff {
   readonly steps: ReadonlyArray<Step>
@@ -64,7 +66,7 @@ interface Diff {
 }
 
 /** Without a digest, equal versions prove nothing: that may be another build of it. */
-const isSame = (a: Plugin.Any, b: Plugin.Any) => a === b
+const isSame = (a: Plugin.Installable, b: Plugin.Installable) => a === b
   || (a.meta?.version !== undefined && a.meta.digest !== undefined && a.meta.version === b.meta?.version && a.meta.digest === b.meta.digest)
 
 /** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
@@ -124,14 +126,13 @@ const rehearsal = (registry: Registry) => {
     }
     if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
     if (leaves === "nothing") plugins.delete(name)
-    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, discardedFailures: 0, status: { state: leaves.disabled ? "disabled" : "waiting" } })
+    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, link: HostLink.none, discardedFailures: 0, status: { state: leaves.disabled ? "disabled" : "waiting" } })
     return undefined
   }
 }
 
 /** A step for an entry of the list. */
 type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
-const inCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 /** A function of the list and the registrations alone, so that the same two always give the same steps. */
 const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: string, prune: boolean): Diff => {
@@ -154,7 +155,7 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: 
   // First what stops, dependents before their providers: that makes room for what comes.
   const all = [...registry.plugins.values()], providers = providersAmong(all)
   const pruned = prune ? all.filter((r) => r.scope === scope && !listed.has(keyOf(nameOf(r)))).map((r): Step => ({ target: nameOf(r), realm: r.realm, actions: [{ do: "remove" }], leaves: "nothing" })) : []
-  pruned.sort(({ target: a }, { target: b }) => inCodeUnits(a.realm, b.realm) || inCodeUnits(a.id, b.id))
+  pruned.sort(({ target: a }, { target: b }) => byCodeUnit(a.realm, b.realm) || byCodeUnit(a.id, b.id))
   const stopsFirst = ({ actions }: Step) => actions[0]?.do === "disable", stops = [...pruned, ...entries.filter(stopsFirst)]
   const installed = ({ target }: Step) => present(registry.plugins.get(keyOf(target)), `the plugin ${target.id}`)
   const uses = new Map(stops.map((step) => [step, reachable(installed(step), providers)]))
@@ -177,7 +178,7 @@ export interface Hosting {
   readonly between: Revisions["between"]
   readonly byList: Oversight["byList"]
   /** Installs it as one of the plugins of `scope`. */
-  readonly install: (ask: Ask, target: PluginId, def: Plugin.Any, options: InstallOptions, scope: string) => Effect.Effect<unknown, OperationError>
+  readonly install: (ask: Ask, target: PluginId, def: Plugin.Installable, options: InstallOptions, scope: string) => Effect.Effect<unknown, OperationError>
   /** `find` is asked again until the operation is decided. */
   readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions) => Effect.Effect<unknown, OperationError>
 }

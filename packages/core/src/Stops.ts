@@ -11,14 +11,15 @@ import { noLeases, revoke } from "./Lease.js"
 import { reasonOf } from "./Observation.js"
 import type { AtRest } from "./Legality.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type Remains } from "./Lifecycle.js"
-import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
+import { awaitBuild, become, cleanupError, configOf, define, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
 import type { Scheduler, StepOwner } from "./Scheduler.js"
-import type { PluginFailure, PluginId } from "./Snapshot.js"
+import type { PluginId } from "./Snapshot.js"
 import { identified, traced, type Telemetry } from "./Telemetry.js"
 import { about, up, type Transitions } from "./Transitions.js"
 
+const ASKED: Course = { kind: "asked" }
 /** Waits until a stop is over: it has ended, or the drive it ran under gave up. */
 export const stepOf = (r: Registration, running: Activation): Effect.Effect<void> => {
   const { status } = r, end = Deferred.await(running.ended)
@@ -39,7 +40,7 @@ export interface Stops {
   /** A drive for a stop that nobody waits for and could decide: at the limit it takes the leases back. */
   readonly alone: (origin: Origin) => Drive
   /** Hides the plugin and all that depends on it in one revision (BEH-BR-042). What is being built is left to end: that is discarded later. */
-  readonly beginStop: (w: Writer, r: Registration, status: Active, drive: Drive, system: boolean, why: Why, failure?: PluginFailure) => void
+  readonly beginStop: (w: Writer, r: Registration, status: Active, drive: Drive, system: boolean, why: Why, course?: Course) => void
   /** Takes a parked stop up again. Only a call for this very plugin, its `flight`, keeps an operation alive (BEH-BR-080). */
   readonly resume: (w: Writer, r: Registration, status: Stopping, by: Resumer) => void
   /** All that waits or stops for `from` goes on for the operation that overtook it, under that one's limits. */
@@ -95,7 +96,14 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
         if (next.onRecord) unregister(w, r)
         else drop(w, r, next.drive.origin)
         return answerGone(w, r, next.flight, Exit.void)
-      case "rests": return move(w, r, next.as, why)
+      case "rests": {
+        const run = about(r)
+        move(w, r, next.as, why)
+        if (next.as.state !== "dormant") return
+        // The next start loads the code again.
+        define(w, r, r.def)
+        return w.event({ type: "plugin-idled", ...run })
+      }
       case "fails the operation":
         leaks(next.left)
         return settle(w, next.flight, Exit.fail(cleanupError(r, next.left.failure)))
@@ -172,7 +180,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     yield* scheduler.begins("stop", nameOf(r), "retryCleanup")
     const left = yield* closeAgain(r, leaks, closeTimeout)
     const exit = yield* revisions.commit((w) => Effect.sync(() => {
-      cleaned(w, r, remainsOf(undefined, left))
+      cleaned(w, r, remainsOf(ASKED, left))
       return answerAfterCleanup(registry, r)
     }))
     yield* Deferred.succeed(over, undefined)
@@ -196,8 +204,8 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
       if (d.status.state === "active") beginStop(w, d, d.status, drive, true, lostTo(r))
   }
 
-  const beginStop = (w: Writer, r: Registration, { built, running }: Active, drive: Drive, system: boolean, why: Why, failure?: PluginFailure) => {
-    move(w, r, { state: "stopping", running, built, phase: "draining", system, drive, childGone: false, ...(failure && { failure }) }, why)
+  const beginStop = (w: Writer, r: Registration, { built, running }: Active, drive: Drive, system: boolean, why: Why, course: Course = ASKED) => {
+    move(w, r, { state: "stopping", running, built, phase: "draining", system, drive, childGone: false, course }, why)
     w.after(stop(r, running, drive))
     cascade(w, r, drive)
     for (const d of plugins.values())
@@ -326,8 +334,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     leaks.length > 0 ? Effect.annotateCurrentSpan("leaks", leaks.length) : Effect.void)
   /** Outside the stop's span: what the host starts next is not part of the stop. */
   const stopEnded = (r: Registration, running: Activation) => (leaks: ReadonlyArray<Leak>) => {
-    const failure = r.status.state === "stopping" ? r.status.failure : undefined
-    return ended(r, running, remainsOf(failure, leaks))
+    return ended(r, running, remainsOf(stopOf(r)?.course ?? ASKED, leaks))
   }
   const endUnborn: Stops["endUnborn"] = (r, running, how) => {
     switch (how.kind) {
@@ -336,7 +343,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
       case "failed": {
         const { broken, drive, unwanted } = how
         return following(drive.origin)(Effect.flatMap(closeFailed(r, running, broken, clear(r, drive), closeTimeout), (leaks) =>
-          ended(r, running, remainsOf(unwanted && leaks.length === 0 ? undefined : broken.failure, leaks), unwanted?.why)))
+          ended(r, running, remainsOf(unwanted && leaks.length === 0 ? ASKED : { kind: "broken", failure: broken.failure }, leaks), unwanted?.why)))
       }
       case "died": return giveUpOn(r, running)
     }
@@ -365,7 +372,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     switch (verdict.kind) {
       case "stops": {
         const { built, running } = verdict.status
-        move(w, r, { state: "stopping", running, built, phase: "draining", system: false, drive, childGone: false }, { trigger: "shutdown" })
+        move(w, r, { state: "stopping", running, built, phase: "draining", system: false, drive, childGone: false, course: ASKED }, { trigger: "shutdown" })
         w.after(stop(r, running, drive))
         break
       }

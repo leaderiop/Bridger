@@ -37,6 +37,7 @@ const given = (standing: Standing, inFlight?: Request["operation"], value?: unkn
 
 /** What the ledger calls "proceed", said more closely. */
 const FOLLOWS: Readonly<Record<string, Readonly<Record<string, Verdict["kind"]>>>> = {
+  dormant: { remove: "forgets", replace: "replaces", reconfigure: "stores", disable: "disables" },
   waiting: { remove: "forgets", replace: "replaces", reconfigure: "stores", disable: "disables" },
   starting: { remove: "awaits build", replace: "awaits build", restart: "awaits build", reconfigure: "awaits build", disable: "awaits build" },
   active: { remove: "stops", replace: "stops", restart: "stops", reconfigure: "stops", disable: "stops" },
@@ -71,10 +72,10 @@ const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, val
 
 describe("BEH-BR-071", () => {
   const STANDINGS: Readonly<Record<string, ReadonlyArray<Standing>>> = {
-    waiting: ["waiting", "queued"], starting: ["building", "clearing"], active: ["active"], failed: ["broken"], "failed-cleanup": ["leaked"], disabled: ["disabled"], stopping: ["draining", "closing"]
+    dormant: ["dormant"], waiting: ["waiting", "queued"], starting: ["building", "clearing"], active: ["active"], failed: ["broken"], "failed-cleanup": ["leaked"], disabled: ["disabled"], stopping: ["draining", "closing"]
   }
-  // `dormant` does not exist yet. Of `unknown` only `install` is asked here: for the others there is no plugin to ask about, and operations.test.ts sees the host refuse them.
-  for (const { cells, name } of rows("rows")) if (name !== "unknown" && name !== "dormant") for (const [asked, expected] of cells) for (const standing of the(STANDINGS[name]))
+  // Of `unknown` only `install` is asked here: for the others there is no plugin to ask about, and operations.test.ts sees the host refuse them.
+  for (const { cells, name } of rows("rows")) if (name !== "unknown") for (const [asked, expected] of cells) for (const standing of the(STANDINGS[name]))
     it(`${asked} of a plugin that is ${standing}`, () => {
       expect(outcomeOf(given(standing), asked)).toBe(expected === "proceed" ? the(FOLLOWS[name])[asked] : expected)
     })

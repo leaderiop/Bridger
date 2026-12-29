@@ -1,6 +1,7 @@
 // The record of every change and the port that takes it (references/core behaviours 23 and 24).
 import { Context, Schema, type Effect } from "effect"
 import { AnnotationEntry } from "./Annotations.js"
+import { LazyTrigger } from "./internal/manifest.js"
 import { Mutation, PluginId, PluginState } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
@@ -10,7 +11,7 @@ const Version = { version: Text, digest: Text }
 const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Natural })
 
 /** What the host does as a consequence, not because a call asked for that very thing. */
-export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged"])
+export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle"])
 export type SystemTransition = typeof SystemTransition.Type
 
 /** Which fields of the configuration a change concerns, as "db.pool.max", and what a `ConfigFingerprinter` gave for some of them. Never a value. */
@@ -76,6 +77,8 @@ export const AuditRecord = Schema.Struct({
   resumes: Text,
   /** Of "unmount-requested": for whom the parent removes its child. */
   requestedBy: Schema.optionalKey(Schema.Struct({ actor: ActorRef, reason: Text })),
+  /** Of "lazy-triggered": what started the plugin. */
+  trigger: Schema.optionalKey(LazyTrigger),
   /** How many records had been lost to a full queue when this one got its number. */
   auditDropped: Schema.Natural,
   /** Half a surrogate pair somewhere in this record was replaced with U+FFFD. */
