@@ -43,6 +43,17 @@ export class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("
 }) {}
 /** The plugins along the cycle, beginning with the one being installed. */
 export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(PluginId) }) {}
+/**
+ * The version that `provider` declares is not in the range that `dependent` requires, or lacks a method that its copy of the
+ * contract has, or has one with another schema. Without `provided` it declares no version. Nothing was changed or added.
+ */
+export class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("IncompatibleContract", {
+  serviceId: Schema.String,
+  dependent: Schema.Union([PluginId, Schema.Struct({ registry: Schema.String })]),
+  provider: Schema.Union([PluginId, Schema.Literals(["base", "application"])]),
+  required: Schema.String, provided: Schema.optionalKey(Schema.String),
+  missingMethods: Schema.Array(Schema.String), mismatchedMethods: Schema.Array(Schema.String)
+}) {}
 /** No plugin of that name is installed. */
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {}
 /** No realm of that name is defined. */
@@ -51,10 +62,10 @@ export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRea
 export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("DuplicateRealm", { id: Schema.String }) {}
 /** The realm would isolate a service of the host itself, which `reason` names. Nothing was defined. */
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {}
-export type InstallError = UnknownRealm | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle
+export type InstallError = UnknownRealm | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
 /** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
 export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
-  ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle])
+  ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract])
 }) {}
 /** The new definition failed, and the one to fall back to was put in its place. "failed": that did not work either, and `message` says why. */
 export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("ReplaceRolledBack", {
@@ -118,6 +129,22 @@ export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout 
 export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
+
+/** A defect: the plugin may not do this. `subject` is "<registry>/<id>" for what it wanted to add. */
+export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literal("contribute"), subject: Schema.String, reason: Schema.String }) {
+  override get message() { return `${this.subject}: ${this.reason}` }
+}
+
+/**
+ * Why there is no proposal of `id`: it is not in the registry; it lacks the method; it failed; it threw or was no Effect; it took too
+ * long; it was withdrawn while it was asked; its answer does not fit the schema. `tag` is the `_tag` of what it failed with.
+ */
+export const ProposalFailure = Schema.Struct({
+  id: Schema.String, reason: Schema.Literals(["absent", "unsupported", "failed", "defect", "timeout", "withdrawn", "invalid"]), tag: Schema.optionalKey(Schema.String)
+})
+export type ProposalFailure = typeof ProposalFailure.Type
+/** Not everybody has answered, so there is no proposal at all. */
+export class ProposalsFailed extends Schema.TaggedError<ProposalsFailed>()("ProposalsFailed", { registry: Schema.String, method: Schema.String, failures: Schema.Array(ProposalFailure) }) {}
 
 /** A defect: two annotation keys with one id met, or the id begins with "bridger:" and the key is not the host's. */
 export class DuplicateAnnotationKey extends Schema.TaggedError<DuplicateAnnotationKey>()("DuplicateAnnotationKey", { id: Schema.String }) {}

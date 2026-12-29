@@ -445,7 +445,7 @@ export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, ser
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */
   readonly owner: "base" | Owner & { readonly leaving: Deferred.Deferred<void> }
-  /** Absent for a base service: a `Context` keeps the identifiers of its services, not their key objects. */
+  /** As its definition lists it. Absent for a base service without a contract: a `Context` keeps the identifiers of its services, not their key objects. */
   readonly key?: Context.Key<unknown, unknown>
   /** What it provides, this service among it. */
   readonly services: Context.Context<never>

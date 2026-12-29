@@ -6,7 +6,7 @@ import type { Get } from "./internal/servicesOf.js"
 import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
 import { nameOf, type Activation, type Held, type Lease } from "./Registration.js"
-import { isClosing, resolve, type Registry } from "./Resolver.js"
+import { isClosing, resolveKey, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -185,8 +185,9 @@ export const makeLeases = (
     const found = new Map<string, Context.Context<never>>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>()
     for (const serviceId of ids) {
-      const provider = isClosing(registry) ? undefined : resolve(registry, realm, serviceId)
-      if (provider === undefined) return new ServiceUnavailable({ serviceId })
+      // A service may be asked for with several keys, each with a range of its own.
+      const asked = keys.filter(({ key }) => key === serviceId).map((key) => isClosing(registry) ? undefined : resolveKey(registry, realm, key)), [provider] = asked
+      if (provider === undefined || asked.includes(undefined)) return new ServiceUnavailable({ serviceId })
       found.set(serviceId, provider.services)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner
@@ -196,11 +197,11 @@ export const makeLeases = (
     return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, get, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
   }
 
-  const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.every(({ key }) => resolve(registry, realm, key) !== undefined)
+  const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.every((key) => resolveKey(registry, realm, key) !== undefined)
   return {
     available,
-    leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap(({ key }) => {
-      const owner = resolve(registry, realm, key)?.owner
+    leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap((key) => {
+      const owner = resolveKey(registry, realm, key)?.owner
       return owner === undefined || owner === "base" ? [] : [Deferred.await(owner.leaving)]
     })]),
     // The callback runs in a child, so that the host can end it without interrupting its caller.

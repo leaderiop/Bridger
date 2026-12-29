@@ -46,6 +46,12 @@ export const service = <I>(name: string, key: Context.Key<I, string>, requires: 
 })
 /** A definition as an untyped loader hands it over: nobody has checked that its parts fit. */
 export const loaded = (given: Partial<Plugin.Any>): Plugin.Any => ({ ...Plugin.define({ id: "loaded", requires: [], provides: [], build: Layer.empty }), ...given })
+/** What code that nobody has checked passes for an `X`. */
+export const untyped = <X>(x: unknown): X => {
+  const passes = (given: unknown): given is X => given === x
+  if (passes(x)) return x
+  throw new Error("it always does")
+}
 /** Its build fails. */
 export const broken = (name: string, message = "broken"): Plugin.Any => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(message)) })
 /** Provides `A`, told apart by its version and digest. */

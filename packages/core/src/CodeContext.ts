@@ -23,6 +23,8 @@ export type Run =
   /** `background` and `whenAvailable`. */
   | { readonly kind: "beside"; readonly owner: Owner }
   | { readonly kind: "health"; readonly owner: Owner }
+  /** An implementation that `Proposals.collect` asks, whoever contributed it. */
+  | { readonly kind: "participant" }
   /** `awaited`: by the dispatcher, whose own step then waits for it. */
   | { readonly kind: "listener"; readonly owner: Owner | undefined; readonly awaited: boolean; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 
@@ -54,6 +56,11 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
       return { owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
     }
     case "health": return { owner: Option.some(run.owner), step: Option.none(), held: HashSet.make(nameOf(run.owner.registration)), scoped: nobody, ...partOfNothing }
+    // Whoever asks waits for the answer, so it carries what they hold.
+    case "participant": return {
+      owner: Option.none(), step: Context.get(caller, CurrentTransition), held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins),
+      annotations: Annotations.filter(Context.get(caller, CurrentAnnotations), "events"), correlation: Effect.succeedNone
+    }
     case "listener": {
       const { annotations, awaited, correlationId, owner } = run, held = Context.get(caller, HeldPlugins)
       return {
