@@ -9,7 +9,7 @@ import { detached } from "./internal/detached.js"
 import { only } from "./internal/only.js"
 import type { Asked } from "./Legality.js"
 import type * as Plugin from "./Plugin.js"
-import { isSameConfig, nameOf, runConfigOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
+import { isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -113,12 +113,20 @@ export const verdictOnConfig = ({ def, override, status }: Registration, config:
 
 /** An operation that can bring a configuration for an installed plugin. */
 type Bringing = Extract<Request, { readonly operation: "replace" | "reconfigure" }>
-/** What it brings has to fit before anything stops. A `replace` without a value leaves the source to the start of its definition. */
-const isToCheck = (request: Asked): request is Bringing => {
+const isBringing = (request: Asked): request is Bringing => {
+  switch (request.operation) {
+    case "reconfigure": case "replace": return true
+    case "remove": case "disable": case "restart": case "enable": case "retry": case "retryCleanup": return false
+  }
+}
+/**
+ * The configuration has to fit before anything changes. A `replace` that leaves it to the source needs that only while the plugin has a
+ * run that the call would cost it: without one the source is read at the next start, by when what the source itself needs may be there.
+ */
+const isToCheck = (r: Registration, request: Bringing): boolean => {
   switch (request.operation) {
     case "reconfigure": return true
-    case "replace": return request.config.override !== undefined
-    case "remove": case "disable": case "restart": case "enable": case "retry": case "retryCleanup": return false
+    case "replace": return request.config.override !== undefined || (runOf(r) !== undefined && !isHostStop(r))
   }
 }
 /** A configuration as it was decoded for one definition, or why it does not fit. */
@@ -135,7 +143,7 @@ export interface Found {
 /** What a call brings, with what the records say of it; as it is when nobody records or approves the call. */
 export const ownAsFound = (own: Own, { configChange: change }: Found): Own => change ? { override: own.override && { ...own.override, change }, change } : own
 /** The same for a request that brings a value or clears one. */
-export const asFound = (request: Asked, found: Found): Asked => isToCheck(request) ? { ...request, config: ownAsFound(request.config, found) } : request
+export const asFound = (request: Asked, found: Found): Asked => isBringing(request) ? { ...request, config: ownAsFound(request.config, found) } : request
 
 /** What the configuration of a request comes to for the plugin as it is now. */
 export type Settled =
@@ -170,9 +178,11 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
     ofInstall: (target, { override }) => !override ? Effect.succeed({}) : Effect.map(describeChange(fingerprinter, fingerprintTimeout, { operation: "install", target, form: "raw" }, fieldsOf(override.raw)),
       (configChange) => ({ configChange })),
     prepare: (r, request) => Effect.gen(function* () {
-      if (!isToCheck(request)) return {}
+      if (!isBringing(request) || !isToCheck(r, request)) return {}
       const { config: { override }, operation } = request, against = configuredOf(r), target = nameOf(r), found = yield* read(target, defOf(r, request), override)
       if (Exit.isFailure(found.result)) return yield* misfit(r, found.result)
+      // It brings no value that the records could tell of.
+      if (operation === "replace" && !override) return { read: found }
       // A cleared one names what it had been stored for: what the source holds is nobody's change.
       let change: ConfigChange | undefined = against.override?.change && { paths: against.override.change.paths }
       if (override) {
@@ -182,7 +192,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
       return { configChange: change, against, read: found }
     }),
     settle: (r, request, found, onlyStores) => {
-      if (!isToCheck(request)) return { kind: "goes with the operation" }
+      if (!isBringing(request) || !isToCheck(r, request)) return { kind: "goes with the operation" }
       const { config } = request, def = defOf(r, request)
       if (found?.def !== def) return config.change?.fingerprints
         ? { kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) }

@@ -41,7 +41,7 @@ import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, 
 
 /** `Raw` is the encoded form of the new definition's configuration. */
 export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
-  /** The plugin's own configuration from now on, decoded before anything stops. Without it the host's source counts: what the old definition had is dropped. */
+  /** The plugin's own configuration from now on. Without it the host's source counts: what the old definition had is dropped. */
   readonly config?: Raw
   /**
    * What happens when the new definition fails to start. "stay-failed", the default: the plugin stays `failed`. `rollback`:
@@ -75,7 +75,8 @@ export interface RealmOperations<Ref, E> {
   readonly remove: (ref: Ref, options?: RemoveOptions) => Effect.Effect<void, RemoveError>
   /**
    * Stops the plugin with this id as `remove` does, puts the new definition in its place and lets it start; it does not wait
-   * for the new build. The definition is checked before anything stops. Should it fail to build, the plugin is `failed`: the
+   * for the new build. The definition and its configuration are checked before anything stops, that of the source for a plugin
+   * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `onFailure` names it: then the call waits for the build, and fails with
    * `ReplaceRolledBack` after a failed one. The plugin has the `config` given here, or none of its own; a rollback to the very
    * definition that it had brings back what it was configured with. A disabled plugin stays disabled.

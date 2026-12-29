@@ -246,7 +246,7 @@ export interface Registration {
   lastBuildMs?: number
   /** Of the build or close that runs now. */
   correlation?: string | undefined
-  /** Set while a `reconfigure`, or a `replace` that brings one, reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
+  /** Set while a `reconfigure` or a `replace` reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
   configuring?: Deferred.Deferred<void>
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
   discardedFailures: number

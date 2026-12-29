@@ -378,6 +378,32 @@ it.effect("BEH-BR-157: a change that fails ends the changes to that plugin alone
   expect(shown(yield* host.reconcile([listing(versioned("p", "2")), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } })]))).toEqual({ replaced: ["p", "q"], unchanged: ["s"] })
 }))
 
+it.effect("BEH-BR-154, 157: a new version that the source has no fit configuration for is rejected, and the old one runs on", () => Effect.gen(function* () {
+  let source: unknown = { port: 1 }
+  const log: Array<string> = [], { host } = yield* closable({ config: () => Effect.sync(() => source) }), list = [listing(versioned("p", "2", log))]
+  yield* host.reconcile([listing(versioned("p", "1", log))])
+  yield* host.awaitIdle()
+  source = { port: "no" }
+  expect(shown(yield* host.reconcile(list))).toEqual({ rejected: ["p ConfigInvalid"] })
+  expect(yield* entry(host, "p")).toMatchObject({ state: "active", meta: { version: "1" } })
+  source = { port: 2 }
+  expect(shown(yield* host.reconcile(list))).toEqual({ replaced: ["p"] })
+  yield* host.awaitIdle()
+  expect(log).toEqual(["p 1 1", "p 2 2"])
+}))
+
+it.effect("BEH-BR-054, 156: a source that needs a provider of the same list does not keep out the plugins that wait for that provider", () => Effect.gen(function* () {
+  let host: Bridger.Host | undefined
+  const log: Array<string> = [], db = (version: string) => ({ ...service("db", A, []), meta: { version, digest: version } }), user = (version: string) => versioned("p", version, log, { requires: [A] })
+  const made = yield* closable({ config: () => the(host).use(A, () => Effect.succeed({ port: 1 })) })
+  host = made.host
+  yield* host.reconcile([listing(db("1")), listing(user("1"))])
+  yield* host.awaitIdle()
+  expect(shown(yield* host.reconcile([listing(db("2")), listing(user("2"))]))).toEqual({ replaced: ["db", "p"] })
+  yield* host.awaitIdle()
+  expect(log).toEqual(["p 1 1", "p 2 1"])
+}))
+
 it.effect("BEH-BR-157: a plugin whose cleanup fails is reported, and the next run lets it go", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.reconcile([listing(service("a", A, [], [], Effect.die("stuck")))])
