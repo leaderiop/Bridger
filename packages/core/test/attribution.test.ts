@@ -1,6 +1,6 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22, BEH-BR-185 to 192).
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Fiber, Layer, Option, Scope, Stream, Tracer, type Context, Struct } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream, Tracer, type Context, Struct } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann, field, loaded, pass } from "./support.js"
@@ -128,6 +128,21 @@ it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup 
   expect(yield* next()).toEqual(["a caller: u-1, request-3"])
   yield* host.shutdown(correlate("request-4"))
   expect(yield* next()).toEqual(["b closes: nobody, request-4", "a closes: nobody, request-4"])
+}))
+
+it.effect("BEH-BR-187, 199: a child that goes with its scope closes as part of its mount, whoever closes that; one that is unmounted, as part of the request", () => Effect.gen(function* () {
+  const seen: Array<string> = []
+  let runtime!: Plugin.RuntimeShape
+  const { host } = yield* closable()
+  yield* host.install(loaded({ id: "app", build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })) }), correlate("mount"))
+  yield* host.awaitIdle()
+  const kid = loaded({ id: "kid", build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) })
+  for (const by of ["scope", "unmount"] as const) {
+    const scope = yield* Scope.make(), handle = yield* Scope.provide(runtime.install(kid), scope)
+    yield* handle.awaitActive()
+    yield* CurrentCorrelation.with("closer")(by === "scope" ? Scope.close(scope, Exit.void) : handle.unmount({ context: { actor: ann, correlationId: "request" } }))
+    expect(seen.splice(0)).toEqual([`closes: nobody, ${by === "scope" ? "mount" : "request"}`])
+  }
 }))
 
 it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that is tried again", () => Effect.gen(function* () {

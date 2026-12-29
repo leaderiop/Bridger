@@ -22,9 +22,9 @@ What landed is recorded in CCR-BR-097.
 - **Three rules had no test:** a leaked child has to go, the lists get only what is left of the limit of a close, and the last change of a close. They have one now.
 - **No bugs were found in the source.**
 
-## Still open
+## Closed since
 
-- `breakDown` and `dismiss` have no test that fails when what follows loses its cause (spike 4).
-- `removal.test.ts`, "a plugin that closes as an event reaches it does not hear it any more", can take longer than the 5 seconds that vitest allows when the machine is busy. It passes alone.
+- `breakDown` and `dismiss` had no test that fails when what follows loses its cause (spike 4). They have one now. Only one of these losses could be seen from outside: a child that goes with its scope would have closed under the id of whoever closed that, not under that of its mount.
+- `removal.test.ts`, "a plugin that closes as an event reaches it does not hear it any more", could take longer than the 5 seconds that vitest allows when the machine is busy. It has 30 now.
 
 The reports were written before the five were put together, each against 32dbda8. The patches they name are not kept: `main` has the code of what landed.
