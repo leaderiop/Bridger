@@ -115,6 +115,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)
+- 0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)
 - 0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)
 - 0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)
 - 0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)
@@ -542,6 +544,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.15 (2026-12-28): Events name their plugin by `plugin`, replay to a late subscriber and say why a plugin failed; `plugin-installed` carries the first state; `PluginInspection.revision`; source exists in part (CCR-BR-047)
 - 0.22 (2026-11-22): `PluginInspection.listeners` carries `dropped`, the cumulative invocations a listener dropped at its bound (16, BEH-BR-141) (improvement report 04, R4)
 - 0.21 (2026-11-22): `listener-failed` carries `listenerId` and the owning `pluginId`; a registered listener has an `id` that `inspect` lists under `listeners` (16, BEH-BR-141) (improvement report 04, R6)
 - 0.20 (2026-11-22): `listener-overflow` host event (16, BEH-BR-141) (improvement report 04, R4)
@@ -642,6 +645,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.6 (2026-11-10): BEH-BR-163 and BEH-BR-168 a registry reports a contribution by calling `ActivePlugin.report` in the scope of `add` and reaches the host only through that value (C12) (CCR-BR-036)
+- 0.5 (2026-11-10): BEH-BR-167 `HoldRevoked.seq`, gap-free per registry, so lost notices show (audit round 2, Low) (CCR-BR-034)
 - 0.4 (2026-11-08): BEH-BR-163 and BEH-BR-165 view entries carry the contributing plugin as `owner` (G67 closed); BEH-BR-167 `Registry.revocations` feed of `HoldRevoked` notices when a removal revokes holders (G68 closed); BEH-BR-166 prose names both holds of a UI renderer (CCR-BR-027)
 - 0.3 (2026-11-08): BEH-BR-162 `Options.contract` and `range`, `implements` on `add`, `version` and `methods` on view entries, `within(range)` reader; BEH-BR-163 contract check on `add` (26, BEH-BR-233); BEH-BR-165 entries carry their declared version; BEH-BR-168 `Selector` range (CCR-BR-025)
 - 0.2 (2026-11-08): BEH-BR-163 `add` consults a wired `AccessPolicy` (CCR-BR-018); BEH-BR-168 points to `Selector` and hook points (CCR-BR-019)

@@ -89,10 +89,17 @@ export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupErr
 export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId) }) {}
 /** No active plugin provides the service now. */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {}
-/** The host interrupted the callback because the provider had to stop. What the callback did outside the program is not undone. */
-export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Service) {}
-/** The callback was interrupted after `timeout` milliseconds. `serviceId` is absent when the call had asked for no service. */
-export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { serviceId: Schema.optionalKey(Schema.String), timeout: Schema.Finite }) {}
+/** What a lease was on: a service by `serviceId`, or a contribution to a registry by `id`. Never both. */
+const Leased = { serviceId: Schema.optionalKey(Schema.String), id: Schema.optionalKey(Schema.String) }
+/** The callback was interrupted because what it used had to go: the provider of the service, or the contribution. What the callback did outside the program is not undone. */
+export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Leased) {}
+/** The callback was interrupted after `timeout` milliseconds. It names nothing when the call had asked for no service, or for all contributions. */
+export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { ...Leased, timeout: Schema.Finite }) {}
+
+/** The registry has a contribution with this id, or had one that is still being removed. Nothing was added. */
+export class DuplicateContribution extends Schema.TaggedError<DuplicateContribution>()("DuplicateContribution", { id: Schema.String }) {}
+/** The registry has no contribution with this id now. */
+export class ContributionUnavailable extends Schema.TaggedError<ContributionUnavailable>()("ContributionUnavailable", { id: Schema.String }) {}
 
 export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {}
 export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, failure: Failure }) {

@@ -11,15 +11,15 @@ import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
 import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot.js"
 
-/** What leases can be held on: an activation, or a listener of the event bus. */
+/** What leases can be held on: an activation, a listener of the event bus, or a contribution to a registry. */
 export interface Held {
   readonly leases: Set<Lease>
   /** Done when the last lease ends, if somebody waits for that. */
   drained?: Deferred.Deferred<void>
 }
-/** Granted for one call or one scope, on every plugin that provides one of its services. */
+/** Granted for one call or one scope, on all that it needs: such as every plugin that provides one of its services. */
 export interface Lease {
-  /** With the first service, by id, that the plugin provides to it. */
+  /** With the first service, by id, that the plugin provides to it; for a contribution its id. */
   readonly on: Map<Held, { readonly plugin?: PluginId; readonly serviceId: string }>
   /** Ends the holder's work, finalizers included. */
   readonly interrupt: Effect.Effect<void>
@@ -127,6 +127,8 @@ export interface Activation extends Held {
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
+  /** What it has added to registries, until that is removed. */
+  readonly contributions: Set<{ readonly registry: string; readonly id: string }>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */

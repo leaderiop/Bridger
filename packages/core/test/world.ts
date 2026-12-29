@@ -19,7 +19,7 @@ export const world = () => {
   const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere, scope }: { readonly parent?: Registration; readonly realm?: Realm; readonly scope?: string } = {}) => {
     const running: Activation = {
       number: ++runs, providers: new Map(requires.map(({ key }) => [key, the(resolve(registry, realm, key))])), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
-      leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
+      leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {
       def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), intercept: { source: "install", list: [] }, discardedFailures: 0,
