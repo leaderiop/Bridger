@@ -120,7 +120,7 @@ it.effect("BEH-BR-074, 106: a cleanup that is being tried again when the host cl
     const closing = yield* Effect.forkChild(host.shutdown())
     yield* settle
     yield* Deferred.succeed(again, undefined)
-    yield* Fiber.join(trying)
+    expect(failureOf(yield* Fiber.join(trying))).toMatchObject({ _tag: "HostClosed" })
     expect(yield* Fiber.join(closing)).toMatchObject(fixed ? { stopped: [id("a")], failed: [] } : { stopped: [], failed: [{ id: "a", cause: "cleanup", message: "still busy" }] })
   }
 }))

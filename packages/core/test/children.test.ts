@@ -563,6 +563,35 @@ it.effect("BEH-BR-039, 125: a child that is being built when its parent stops is
   expect(records.filter((r) => r.target?.id === "app/kid").map(told)).toEqual(["system-start app/kid >starting", "system-stop app/kid"])
 }))
 
+it.effect("BEH-BR-039, 073, 125: a child's build that an operation waits for is discarded for that one, though its parent stops too", () => Effect.gen(function* () {
+  const until = yield* Deferred.make<void>()
+  const { host, runtime } = yield* running()
+  yield* runtime.install(slow("kid", until))
+  yield* settle
+  const disabling = yield* fork(host.disable("app/kid")), removing = yield* fork(host.remove("app")), seen = yield* recorder(host)
+  yield* Deferred.succeed(until, undefined)
+  expect(yield* Fiber.join(removing)).toEqual(Exit.void)
+  expect(failureOf(yield* Fiber.join(disabling))).toMatchObject({ _tag: "UnknownPlugin", ...id("app/kid") })
+  yield* settle
+  expect(seen.map(brief)).toEqual(["build-finished app/kid success stale", "starting>stopping app/kid operator", "plugin-removed app/kid", "plugin-removed app"])
+}))
+
+it.effect("BEH-BR-125, 190: a child whose build failed before its parent began to stop is on record as gone, not as failed", () => Effect.gen(function* () {
+  const { records, wired } = audit(), until = yield* Deferred.make<void>()
+  const { host, runtime } = yield* running().pipe(wired)
+  // Not one that fails: Effect closes its layers as part of the build.
+  yield* runtime.install({ ...broken("kid"), build: Layer.effectDiscard(Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Deferred.await(until))
+    yield* (yield* Plugin.Runtime).reportFailure(Cause.fail("broken"))
+  })) })
+  yield* settle
+  const removing = yield* fork(host.remove("app"))
+  yield* Deferred.succeed(until, undefined)
+  expect(yield* Fiber.join(removing)).toEqual(Exit.void)
+  yield* settle
+  expect(records.filter((r) => r.target?.id === "app/kid").map(told)).toEqual(["system-start app/kid >starting", "system-stop app/kid"])
+}))
+
 it.effect("BEH-BR-074, 125: an abort of a provider does not bring a parent back without its child", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), parent(mounting(service("kid", B, []), service("waits", C, [Context.Service<"x", string>("x")])), [], { requires: [A] })], { drainTimeout: "1 second" })
   yield* holding(host, B, yield* Deferred.make<void>())

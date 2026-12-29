@@ -225,6 +225,20 @@ it.effect("BEH-BR-089, 091: an activation that is over speaks neither for the ne
   expect(seen.map(brief).filter((e) => e.startsWith("runtime"))).toEqual([])
 }))
 
+it.effect("BEH-BR-091: a run that is over does not speak for the stop of the next one", () => Effect.gen(function* () {
+  const runtimes: Array<Plugin.RuntimeShape> = []
+  const { host } = yield* installed([working((x) => Effect.andThen(Effect.addFinalizer(() => runtimes.length > 1 ? Effect.sleep("1 second") : Effect.void), Effect.sync(() => { runtimes.push(x) })))])
+  yield* host.restart("a")
+  yield* host.awaitIdle()
+  const seen = yield* recorder(host), disabling = yield* Effect.forkChild(host.disable("a"))
+  yield* settle
+  expect(states(yield* host.snapshot)).toEqual({ a: "stopping" })
+  yield* the(runtimes[0]).reportFailure(Cause.fail("lost"))
+  yield* pass("1 second")
+  yield* Fiber.join(disabling)
+  expect(seen.map(brief)).toEqual(["active>stopping a operator", "stopping>disabled a system"])
+}))
+
 // ---- background work
 it.effect("BEH-BR-089, 090: work ends with the plugin, before what the plugin holds, and that is no failure", () => Effect.gen(function* () {
   const log: Array<string> = [], note = (line: string) => Effect.sync(() => { log.push(line) })
