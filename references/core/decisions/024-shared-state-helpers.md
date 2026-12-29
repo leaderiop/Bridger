@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-024                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-052                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-28): The event bus is not built on `ContributionRegistry` (CCR-BR-061)<br>0.3 (2026-11-08): Amended by ADR-BR-052 (CCR-BR-025)<br>0.2 (2026-10-03): A forced Generation drain interrupts `acquire` holders (G26) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.5 (2026-12-29): `GenerationDrainTimeout`; a contribution in use holds its plugin (CCR-BR-113)<br>0.4 (2026-12-28): The event bus is not built on `ContributionRegistry` (CCR-BR-061)<br>0.3 (2026-11-08): Amended by ADR-BR-052 (CCR-BR-025)<br>0.2 (2026-10-03): A forced Generation drain interrupts `acquire` holders (G26) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -34,13 +34,14 @@ The core provides two helpers beside the `Host`, neither part of the `Host` inte
 
 - `add(id, value, { priority })` registers for the lifetime of the caller's `Scope`; a duplicate ID fails with `DuplicateContribution` and registers nothing.
 - Entries are ordered by `priority` ascending, then by ID; the order is stable between revisions. `view` and `changes` follow the same gap-free, latest-wins rules as `Host.changes`.
+- Whoever uses a contribution holds its plugin as well, so a stop waits for that use, and it is out of sight from the moment that stop begins; when the stop is undone it is back (BEH-BR-165).
 - On scope close, a contribution is first hidden from `get`, `view`, `use` and `useAll`, then removal waits for callbacks holding it through `use`/`useAll`, up to `drainTimeout`, and then revokes them with `LeaseRevoked`. `get` and `view` return plain, unleased references.
 
 **`Generation<A>`** — made with `Generation.make(initial, options)`, owned by one coordinator.
 
 - `publish(next)` replaces the value in one step; a new caller sees the old value or the new one, never a mixture. It returns a `Retired<A>` for the old value.
 - `acquire` and `use` admit callers to the current value under a lease; `closeAdmission` makes `acquire` fail with `AdmissionClosed`, and `reopenAdmission` reverses it.
-- `drain(options)` and `awaitDrained(options)` are bounded and fail with `DrainTimeout`; with `force` they interrupt the fiber of each `acquire` holder, fail each `use` callback with `LeaseRevoked`, and wait for their finalizers (BEH-BR-174). Several retired values may drain at once.
+- `drain(options)` and `awaitDrained(options)` are bounded and fail with `GenerationDrainTimeout`; with `force` they interrupt the fiber of each `acquire` holder, fail each `use` callback with `LeaseRevoked`, and wait for their finalizers (BEH-BR-174). Several retired values may drain at once.
 - Ordering rule: the owner publishes the replacement generation, drains the old one, and only then removes plugins whose resources the old generation referenced.
 
 The event bus is not built on `ContributionRegistry`: its listeners are leases on their plugin ([ADR-BR-020](../decisions/020-typed-event-bus.md); CCR-BR-061).

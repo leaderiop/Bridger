@@ -5,20 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.35                                                         |
+> | Revision       | 0.36                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)<br>0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)<br>0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)<br>0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.36 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-107, CCR-BR-109, CCR-BR-110)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
 This file specifies how a host comes into existence and what it exposes:
-`Bridger.layer` and `Bridger.make`, `BridgerOptions`, base services supplied as
-a `Context` or a `Layer`, the service keys and context references the package
+`Bridger.layer` and `Bridger.make`, `BridgerOptions`, the application's own
+services as `Bridger.base` declares them, the service keys and context references the package
 defines, the complete `Host` interface, and how every mutating method carries
 an `OperationOptions` and the GxP errors. It converts the SPEC.md section
 "Host interface" (its signatures, `BridgerOptions`, the base-service paragraph
@@ -31,7 +31,7 @@ Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
 `closeTimeout`, `drainTimeout`, `shutdownTimeout`, `onClose`, `attribution`, `auditTimeout`, `auditMessage`, `gateTimeout`, `fingerprintTimeout`, `staleFailureLimit`,
 `listenerConcurrency`, `emitDepthCap`, `eventBuffer` and `stallWarning` of BEH-BR-011, and
 `packages/core/src/Host.ts`, which implements `install`, `remove`, `replace`,
-`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
+`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `awaitSettled`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
 each that changes something. The
 other members and options are not implemented, and `BridgerOptions` does not accept
 an option before it has an effect (CCR-BR-047).
@@ -66,7 +66,7 @@ REQUIREMENT: Constructing a host MUST NOT install, build or start any
 ```
 
 ```
-REQUIREMENT: When a `Layer` base fails to build, `Bridger.layer` and
+REQUIREMENT: When the layer of `base` fails to build, `Bridger.layer` and
              `Bridger.make` MUST fail with that failure, and no host MUST
              exist.
 ```
@@ -93,7 +93,7 @@ requires is representable in the type rather than surfacing as a defect.
 Bridger.Host       // "@bridger/core/Host"            — the host, provided by Bridger.layer
 Plugin.Runtime     // "@bridger/core/Plugin.Runtime"  — per activation, input of `build` (10)
 Plugin.Config      // "@bridger/core/Plugin.Config"   — per activation, input of `build` (11)
-                   //   shape { value: C; current: Effect<C>; changes: Stream<C> }
+                   //   shape { value: C without its volatile fields; current: Effect<C>; changes: Stream<C> }
 Bridger.Events     // "@bridger/core/Events"          — typed event bus, a base service (16)
 
 // Context.Reference values (identifiers and defaults are exact)
@@ -139,7 +139,7 @@ beside them.
 ```ts
 // illustrative — not type-checked
 interface BridgerOptions<EBase = never> {
-  readonly base?: Context.Context<any> | Layer.Layer<any, EBase>  // stable application services (BEH-BR-012)
+  readonly base?: Base<EBase>                          // stable application services; default: none (BEH-BR-012)
   readonly shared?: readonly Context.Key<any, any>[]   // what plugins may provide in the default realm; default: anything (17, BEH-BR-146)
   readonly config?: ConfigSource                       // default: the ambient ConfigProvider (11)
   readonly concurrency?: number | "unbounded"          // concurrent builds only; stops take no slot; default 4 (05, 06)
@@ -160,13 +160,18 @@ interface BridgerOptions<EBase = never> {
   readonly auditTimeout?: Duration.Input               // per audit write; default 10 seconds (23)
   readonly gateTimeout?: Duration.Input | "forever"    // per OperationGate.authorize; default 60 seconds (25)
   readonly fingerprintTimeout?: Duration.Input         // per ConfigFingerprinter call; default 5 seconds (22)
-  readonly baseContracts?: readonly (Contract | ContractProvision)[]  // contract versions the base implements; default [] (26)
   readonly mandatory?: readonly MandatoryInterception<any>[]          // host-wide mandatory interceptions; default [] (28)
   readonly mandatoryCatalog?: readonly RegisteredInterception<any>[]  // interceptions a desired list names by id; default [] (18, BEH-BR-153)
   readonly resolutionTimeout?: Duration.Input          // per CapabilityPolicy decision; default 5 seconds (29)
   readonly callLogTimeout?: Duration.Input             // per CallLog.record; default 1 second (29)
   readonly handoffTimeout?: Duration.Input             // per handoff export, upgrade and import; default 5 seconds (34)
 }
+
+// The only way to a Base: branded, so that no literal passes for one.
+Bridger.base<const Provides extends Keys, E = never>(given: {
+  readonly provides: Provides                          // the key of each service, plain or with a contract version (26)
+  readonly build: Layer.Layer<IdentifiersOf<Provides>, E>
+}): Base<E>
 
 type ConfigSource = ConfigProvider.ConfigProvider | ((id: string) => Effect.Effect<unknown, unknown>)
 ```
@@ -184,17 +189,18 @@ REQUIREMENT: Construction MUST reject an option value outside its domain —
              `buildTimeout`, `shutdownTimeout`, `auditTimeout`,
              `fingerprintTimeout`, `resolutionTimeout`, `callLogTimeout` or
              `handoffTimeout` that is not a positive finite duration ("forever" is
-             accepted by none of them); a `baseContracts` entry that
-             is invalid (26 — Versioned Contracts); a
+             accepted by none of them); a `base` whose `provides` breaks a
+             rule for a list of keys (01 — Plugin Definition, BEH-BR-003
+             (b), (c), (j) and (k)); a
              `drainTimeout`, `closeTimeout`, `gateTimeout` or `stallWarning` that is
              neither a positive finite duration nor its named keyword; a
              `mandatoryCatalog` entry with an empty id, or two entries with
              one id (18 — Reconciliation and Confluence, BEH-BR-153) — by failing with a defect that names the option, before
-             any base layer is built. A `baseContracts` entry that names a
-             `ServiceId` the base does not provide can be found only once
-             the base is built: construction MUST then fail with a defect
-             that names the option, before the host is provided and before
-             any plugin is installed.
+             the layer of `base` is built. A service that `provides` lists
+             and `build` did not yield can be found only once the base is
+             built: construction MUST then fail with a defect that names
+             the option and the `ServiceId`, before the host is provided
+             and before any plugin is installed.
 ```
 
 ```
@@ -225,8 +231,7 @@ so approvals are meant to be obtained before the call, not by holding it open.
 of [22](../behaviors/22-attributable-operations.md) (BEH-BR-188); it has no
 "forever", because a fingerprint is computed by the consumer's own code and a
 port that does not answer within a bounded time fails the call closed.
-`baseContracts` (CCR-BR-017, [26](./26-versioned-contracts.md)), `mandatory`,
-`resolutionTimeout` and `callLogTimeout` (CCR-BR-018,
+`mandatory`, `resolutionTimeout` and `callLogTimeout` (CCR-BR-018,
 [28](./28-plugin-principal-and-mandatory-policy.md),
 [29](./29-capability-grants-and-call-log.md)) and `handoffTimeout`
 (CCR-BR-019, [34](./34-state-handoff.md)) follow the same rule: none of the
@@ -234,7 +239,7 @@ timeouts has "forever". `mandatoryCatalog` (CCR-BR-025,
 [18](./18-reconciliation-and-confluence.md)) names mandatory interceptions by
 id so that a desired list can cite them as data.
 
-## BEH-BR-012: Base services are a Context or a Layer
+## BEH-BR-012: Base services are declared as those of a plugin are
 
 > **Invariant:** [INV-BR-001](../invariants.md#inv-br-001-one-provider-per-service-key-per-realm)
 > **See:** [ADR-BR-003](../decisions/003-one-provider-per-key-per-realm.md)
@@ -273,14 +278,29 @@ REQUIREMENT: The host-owned keys `Bridger.Host` and `Bridger.Events`
 ```
 
 ```
-REQUIREMENT: A `Layer` base MUST be built in the host scope before any
-             plugin starts, and MUST be released only after every plugin has
-             stopped.
+REQUIREMENT: `base` MUST be made with `Bridger.base({ provides, build })`,
+             whose type MUST reject, as a compile error, a `build` that does
+             not yield every service in `provides`. A base service MUST
+             follow the rules for the services of a plugin: a consumer that
+             asks with another key object of the same `ServiceId` gets a
+             `KeyMismatch` (01 — Plugin Definition, BEH-BR-006), and one
+             that requires a contract is installed only when the version
+             that `provides` states fits (26 — Versioned Contracts).
 ```
 
 ```
-REQUIREMENT: A `Context` base MUST be used as given. The host MUST NOT
-             finalise or otherwise manage the lifetime of anything in it.
+REQUIREMENT: Only the services that `provides` lists are base services. What
+             `build` yields besides MUST be out of reach of every plugin and
+             of `use`, `useAll` and `lease`, and the host MUST log a warning
+             that names it.
+```
+
+```
+REQUIREMENT: The layer of `base` MUST be built in the host scope before any
+             plugin starts, and MUST be released only after every plugin has
+             stopped. The host MUST NOT finalise what the layer only holds,
+             as one made with `Layer.succeed` does: that stays the caller's
+             to release.
 ```
 
 Base services are the stable part of the application: a database pool, a
@@ -301,11 +321,20 @@ and one that isolated `Bridger.Host` would let a plugin in it provide a host
 of its own; both break [INV-BR-020](../invariants.md#inv-br-020-a-realm-changes-resolution-only)
 (one host scope, one event bus), so `defineRealm` refuses them.
 
-A `Layer` base exists for the lifecycle a bare `Context` cannot give: it is
-acquired before the first plugin needs it and released after the last plugin
-that used it has stopped, so no plugin's finalizer ever runs against a closed
-base resource. A `Context` base is the caller's to manage, and the host
-promises nothing about it beyond using it.
+The base is a layer for its lifecycle: it is acquired before the first plugin
+needs it and released after the last plugin that used it has stopped, so no
+plugin's finalizer ever runs against a closed base resource. An application
+that holds its services already wraps them in `Layer.succeed`, and goes on
+managing them itself.
+
+**Settled here (CCR-BR-110).** An Effect `Context` keeps the identifier of a
+service and not its key object. A base that is only a context or a layer can
+therefore not tell the host which key it meant, and a second copy of a key
+would be served a service of a shape nobody compared. So the base says what it
+provides, in the same words as a plugin: `provides` and `build`. That list is
+also where a base states the contract versions it has, so no second option is
+needed for them. A service that is built but not listed is a warning and not a
+defect: it is often the inner part of a larger layer.
 
 ## BEH-BR-013: The Host interface
 
@@ -322,28 +351,32 @@ interface Host {
     Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | G>     // 03
   install(plugin: Plugin.Any | LazyPluginDefinition, options?: InstallOptions):
     Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | G>     // 01, 27
-  remove(ref: PluginRef, options?: RemoveOptions):
+  remove(ref: PluginRef, options?: StopOptions):
     Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>   // 06
-  replace<Raw>(plugin: Plugin.Configured<Raw>, options?: ReplaceOptions<NoInfer<Raw>>):
-    Effect.Effect<void, ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict | Superseded | CleanupError
-      | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 07
-  replace(plugin: Plugin.Any | LazyPluginDefinition, options?: ReplaceOptions):
-    Effect.Effect<void, ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict | Superseded | CleanupError
-      | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 01, 27
+  replace(plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions):
+    Effect.Effect<void, ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict
+      | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 07; for a plugin without a schema
+  replace<Raw>(plugin: Plugin.Configured<Raw>, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions):
+    Effect.Effect<void, ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict
+      | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 07; also takes a LazyPluginDefinition (01, 27)
   retry(ref: PluginRef, options?: OperationOptions):
     Effect.Effect<void, UnknownPlugin | Conflict | WouldDeadlock | HostClosed | G>               // 07
-  reconfigure(ref: PluginRef, to: { readonly config: unknown } | "source", options?: OperationOptions & HandoffCallOptions):
+  reconfigure(ref: PluginRef, next: NextConfig, options?: StopOptions & HandoffCallOptions):
     Effect.Effect<void, UnknownPlugin | ConfigInvalid | ConfigFingerprintUnavailable | Conflict
       | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 11, 34
-  restart(ref: PluginRef, options?: RemoveOptions & HandoffCallOptions):
+  restart(ref: PluginRef, options?: StopOptions & HandoffCallOptions):
     Effect.Effect<void, UnknownPlugin | Conflict | Superseded | CleanupError
       | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 07, 34
-  disable(ref: PluginRef, options?: RemoveOptions):
+  disable(ref: PluginRef, options?: StopOptions):
     Effect.Effect<void, UnknownPlugin | Conflict | Superseded | CleanupError
       | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 07
   enable(ref: PluginRef, options?: OperationOptions):
-    Effect.Effect<void, UnknownPlugin | Conflict | InstallError | WouldDeadlock | HostClosed | G> // 07
-  reconcile(desired: readonly DesiredPlugin[], options?: ReconcileOptions & OperationOptions):
+    Effect.Effect<void, UnknownPlugin | Conflict | Exclude<InstallError, UnknownRealm> | WouldDeadlock | HostClosed | G> // 07
+  abort(ref: PluginRef, options?: OperationOptions):
+    Effect.Effect<void, UnknownPlugin | Conflict | HostClosed | G>                               // 08, BEH-BR-074
+  retryCleanup(ref: PluginRef, options?: OperationOptions):
+    Effect.Effect<void, UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed | G> // 08
+  reconcile(desired: readonly DesiredPlugin[], options?: ReconcileOptions):   // for one realm: here the "default" one
     Effect.Effect<ReconcileReport, Unattributed | ReasonRequired | AuditUnavailable | PlanStale
       | ApplyRolledBack | PartialApply | HostClosed>                                             // 18, 32; gate refusals are per entry;
                                                                                                  // the last two only with atomic: true (BEH-BR-324)
@@ -364,6 +397,8 @@ interface Host {
   readonly events: Stream.Stream<HostEvent>                                                      // 13
   awaitIdle(options?: { readonly timeout?: Duration.Input }):
     Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock | HostClosed>                        // 05
+  awaitSettled(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input }):
+    Effect.Effect<readonly SettledPlugin[], SettleTimeout | WouldDeadlock | HostClosed>          // 05, BEH-BR-040
   inspect(ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>           // 13
   readonly controls: Effect.Effect<HostControls>                                                      // 24
   plan(desired: readonly DesiredPlugin[], options?: ReconcileOptions):
@@ -379,23 +414,23 @@ interface Host {
   // — leases (not mutating) —
   use<Service, A, E, R>(key: Context.Key<any, Service>, run: (service: Service) => Effect.Effect<A, E, R>,
     options?: { readonly timeout?: Duration.Input }):
-    Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
+    Effect.Effect<A, E | ServiceUnavailable | KeyMismatch | LeaseRevoked | LeaseTimeout
       | ResolutionRefused, R>                                                                    // 09, 29
   useAll<Ks extends Readonly<Record<string, Context.Key<any, any>>>, A, E, R>(keys: Ks,
     run: (services: ServicesOf<Ks>) => Effect.Effect<A, E, R>,
     options?: { readonly timeout?: Duration.Input }):
-    Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
+    Effect.Effect<A, E | ServiceUnavailable | KeyMismatch | LeaseRevoked | LeaseTimeout
       | ResolutionRefused, R>                                                                    // 09, 29
   lease<Ks extends Readonly<Record<string, Context.Key<any, any>>>>(keys: Ks):
-    Effect.Effect<ServicesOf<Ks>, ServiceUnavailable | ResolutionRefused,
+    Effect.Effect<ServicesOf<Ks>, ServiceUnavailable | KeyMismatch | ResolutionRefused,
       Scope.Scope>                                                                               // 09, 29
 }
 
 // One realm of the host (17, BEH-BR-147). Its members are those of Host with the same names, for the plugins and
-// services of that realm: `ref` is the plugin's id, a string; `install` fails with the whole InstallError, and
-// `use`, `useAll` and `lease` also with UnknownRealm.
+// services of that realm: `ref` is the plugin's id, a string. Those that need the realm to be there, `install`, `reconcile`,
+// `awaitSettled`, `use`, `useAll` and `lease`, also fail with UnknownRealm.
 interface RealmHandle extends Pick<Host, "install" | "remove" | "replace" | "reconfigure" | "restart" | "disable"
-    | "enable" | "retry" | "abort" | "retryCleanup" | "use" | "useAll" | "lease" | "inspect"> {
+    | "enable" | "retry" | "abort" | "retryCleanup" | "reconcile" | "awaitSettled" | "use" | "useAll" | "lease" | "inspect"> {
   readonly id: string
 }
 
@@ -406,13 +441,25 @@ type PluginRef = string | PluginId
 
 interface OperationOptions { readonly context?: OperationContext }                              // 22
 
-interface RemoveOptions extends OperationOptions {
-  readonly drain?: Duration.Input | "forever"   // lease wait (default: BridgerOptions.drainTimeout) (09)
-  readonly force?: boolean                      // revoke leases still held after `drain` (09)
+// What a call does when `drain` has passed and leases are still held (08, BEH-BR-074).
+//   "abort":  the stop is undone, with all that stopped for the call; only where a provider or the parent stops too it is parked
+//   "park":   the plugin stays "stopping" and refuses new callers
+//   "revoke": whoever still holds a lease is interrupted, and the call goes on
+// The first two fail with DrainTimeout, and interrupt nobody.
+type OnDrainTimeout = "abort" | "park" | "revoke"
+
+interface StopOptions extends OperationOptions {
+  readonly drain?: Duration.Input | "forever"   // once for the whole call (default: BridgerOptions.drainTimeout) (06, 09)
+  readonly onDrainTimeout?: OnDrainTimeout      // default "abort"
 }
 
-interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
-  readonly config?: Raw                         // the override from now on; absent: none (07, BEH-BR-054)
+// What a plugin is configured with from now on (11, BEH-BR-101).
+type NextConfig<Raw = unknown> =
+  | { readonly from: "value"; readonly value: Raw }   // NextConfig.value(raw)
+  | { readonly from: "source" }                       // NextConfig.source: what the host's ConfigSource has
+
+interface ReplaceOptions extends StopOptions {
+  readonly rollback?: Plugin.Any                // put in place, once, should the new definition fail to start; the call then waits for the build (07, BEH-BR-049)
   readonly cold?: boolean                       // skip a handoff (34, BEH-BR-353); default false
 }
 
@@ -477,6 +524,12 @@ and `lease` carry no `HostClosed`: after shutdown begins every provider is
 stopping or gone, and they fail with `ServiceUnavailable`
 ([09 — Leases](./09-leases.md)).
 
+`replace` and `reconfigure` name the next configuration in the same words, so
+that no call says it by leaving something out: a replacement ends the plugin's
+own configuration, and a caller who forgot that would put the source's values
+in place unseen. Only a plugin that is known to have no schema needs no second
+argument.
+
 **Settled here.** The error unions differ from SPEC.md in eight places, each to
 make a reachable outcome representable rather than leave it to a defect or to
 a silent success:
@@ -497,8 +550,8 @@ a silent success:
    [11 — Configuration](./11-configuration.md) also settles.
 5. `awaitIdle` and `inspect` add `HostClosed`; `use`, `useAll` and `lease`
    of a `RealmHandle` add `UnknownRealm` for a realm that is gone; `retry`, `enable`,
-   `reconfigure` and `defineRealm` gain an `OperationOptions` parameter and
-   `reconcile`'s options become `ReconcileOptions & OperationOptions`, with
+   `reconfigure` and `defineRealm` gain a parameter that extends
+   `OperationOptions`, and so do `reconcile`'s `ReconcileOptions`, with
    the union fixed by [18 — Reconciliation and
    Confluence](./18-reconciliation-and-confluence.md) (gate refusals are
    reported per entry in `ReconcileReport.rejected`, never as an error of the
@@ -507,9 +560,9 @@ a silent success:
    for a running system stop of the plugin it names (08 — Operation
    Legality, BEH-BR-073), and a call from a fiber that holds that plugin
    would wait for itself ([09 — Leases](./09-leases.md), BEH-BR-088).
-7. `install` and `reconfigure` add `ConfigFingerprintUnavailable`
+7. `install`, `replace` and `reconfigure` add `ConfigFingerprintUnavailable`
    (CCR-BR-014): when a `ConfigFingerprinter` is wired, `install` with
-   `config` and `reconfigure` with a value ask it for fingerprints before the
+   `config`, and `replace` and `reconfigure` with a value, ask it for fingerprints before the
    gate, and a port that fails, times out or answers outside its contract
    fails the call closed ([22 — Attributable
    Operations](../behaviors/22-attributable-operations.md), BEH-BR-188, step
@@ -562,7 +615,7 @@ description of a read, so it is a value too.
 type Operation =
   | "install" | "remove" | "replace" | "retry" | "reconfigure" | "restart"
   | "disable" | "enable" | "reconcile" | "defineRealm" | "retireRealm" | "shutdown"
-  | "acknowledgeAuditDegraded"
+  | "acknowledgeAuditDegraded" | "abort" | "retryCleanup"
 
 interface Actor { readonly id: string; readonly kind: "user" | "service" | "system"; readonly display?: string }
 interface OperationContext {
@@ -594,8 +647,8 @@ REQUIREMENT: The error union of every mutating operation MUST include
 ```
 
 ```
-REQUIREMENT: `snapshot`, `changes`, `events`, `awaitIdle`, `inspect`,
-             `controls`, `plan`, `declaredContributions`, `offerCallEntry`,
+REQUIREMENT: `snapshot`, `changes`, `events`, `awaitIdle`,
+             `awaitSettled`, `inspect`, `controls`, `plan`, `declaredContributions`, `offerCallEntry`,
              `use`, `useAll` and `lease` are not mutating operations. They
              MUST NOT require attribution, consult the `OperationGate`, or
              write audit records.

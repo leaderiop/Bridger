@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-12                                               |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)<br>0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)<br>0.19 (2026-12-28): `shutdownTimeout` bounds the close (CCR-BR-049)<br>0.18 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)<br>0.16 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)<br>0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
+> | Change History | 0.31 (2026-12-29): BEH-BR-105: no stop is undone once shutdown has begun, and what is not in use closes at once; the base is a build (CCR-BR-110) (CCR-BR-106)<br>0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)<br>0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)<br>0.19 (2026-12-28): `shutdownTimeout` bounds the close (CCR-BR-049)<br>0.18 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)<br>0.16 (2026-12-27): Source exists in part (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
 
 ---
 
@@ -55,8 +55,8 @@ REQUIREMENT: `shutdown` MUST stop every plugin that has a live activation
 ```
 REQUIREMENT: The whole shutdown MUST be bounded by `options.timeout`, default
              `BridgerOptions.shutdownTimeout` (default 60 seconds). Each
-             plugin's drain MUST follow `drainTimeout`; `force` MUST be
-             applied only once the overall limit has passed (BEH-BR-107).
+             plugin's drain MUST follow `drainTimeout`; leases MUST be
+             revoked only once the overall limit has passed (BEH-BR-107).
 ```
 
 ```
@@ -168,8 +168,11 @@ REQUIREMENT: When shutdown resumes a parked operation, the parked operator
 ```
 
 ```
-REQUIREMENT: Once shutdown has begun, a drain expiry MUST NOT park any stop,
-             whoever began it: shutdown MUST take the stop over under its own
+REQUIREMENT: Once shutdown has begun, a drain expiry MUST NOT park or undo any
+             stop, whoever began it: every stop is final (08 — Operation
+             Legality, BEH-BR-079), so each plugin closes as soon as its own
+             dependents have closed and its leases have ended, also while
+             another one is still in use. Shutdown MUST take the stop over under its own
              limits, and a call still waiting on that stop MUST complete with
              `HostClosed` (08 — Operation Legality, BEH-BR-075).
 ```
@@ -178,7 +181,7 @@ REQUIREMENT: Once shutdown has begun, a drain expiry MUST NOT park any stop,
 REQUIREMENT: Every stop shutdown drives, including the stops of dependents
              it cascades into, is a stop with no caller: it MUST drain under
              `drainTimeout`, MUST revoke only once the overall shutdown limit
-             has passed (BEH-BR-107), MUST NOT park, and its system records
+             has passed (BEH-BR-107), MUST NOT park or be undone, and its system records
              MUST carry as
              `causationId` the `recordId` of the `requested` record of
              `shutdown` (22 — Attributable Operations, BEH-BR-190;
@@ -186,8 +189,11 @@ REQUIREMENT: Every stop shutdown drives, including the stops of dependents
 ```
 
 ```
-REQUIREMENT: A `Layer` base MUST be released only after every plugin has
-             stopped. A `Context` base is the caller's to manage.
+REQUIREMENT: The base that `Bridger.base({ provides, build })` describes (02 —
+             Host Construction, BEH-BR-011) MUST be released only after every
+             plugin has stopped. What the caller has made itself and hands
+             over as a finished value (`Layer.succeed`) stays the caller's
+             to release.
 ```
 
 ```

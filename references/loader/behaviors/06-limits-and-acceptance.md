@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-BEH-06                                            |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.14 (2026-11-22): `LoaderPlugin` option `allowBuiltins` (02, BEH-LD-011) (improvement report 06, R7)<br>0.13 (2026-11-22): Check 12 covers `restartRequired` and `restartGate` (improvement report 06, R5)<br>0.12 (2026-11-11): Check 12: a loader's replacement with an unchanged rule starts a run that removes nothing (L3), run ids "<startId>-<n>" from `IdGenerator.next` (L2); check 14: the end of the catalog activation withdraws its acceptances (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): Check 6: a loader replacement leaves contributed catalog entries admitted, a withdrawn catalog acceptance admits nothing (L2, L3), a stopped loader's pins stay until a successor (L1), child and `Loader.layer` sources (PL13); check 9: the `anyOf` repeated-id refusal in statement rules and at `StatementVerifier.layer` (PL16); check 12: catalog withdrawal removes nothing under `revocationActor` in any run (L2), a loader's stop starts no run and `HostClosed` stops a run (L1), `release` of a pre-restart run id fails (L4) (SPEC-AUDIT-08) (CCR-LD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ld-beh-06) |
+> | Change History | 0.15 (2026-12-29): check 12: `drain` and `onDrainTimeout` (CCR-LD-015)<br>0.14 (2026-11-22): `LoaderPlugin` option `allowBuiltins` (02, BEH-LD-011) (improvement report 06, R7)<br>0.13 (2026-11-22): Check 12 covers `restartRequired` and `restartGate` (improvement report 06, R5)<br>0.12 (2026-11-11): Check 12: a loader's replacement with an unchanged rule starts a run that removes nothing (L3), run ids "<startId>-<n>" from `IdGenerator.next` (L2); check 14: the end of the catalog activation withdraws its acceptances (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): Check 6: a loader replacement leaves contributed catalog entries admitted, a withdrawn catalog acceptance admits nothing (L2, L3), a stopped loader's pins stay until a successor (L1), child and `Loader.layer` sources (PL13); check 9: the `anyOf` repeated-id refusal in statement rules and at `StatementVerifier.layer` (PL16); check 12: catalog withdrawal removes nothing under `revocationActor` in any run (L2), a loader's stop starts no run and `HostClosed` stops a run (L1), `release` of a pre-restart run id fails (L4) (SPEC-AUDIT-08) (CCR-LD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ld-beh-06) |
 
 ---
 
@@ -400,7 +400,7 @@ REQUIREMENT: The loader test suite MUST contain at least one test for each
                  that an operator removed and installed again by hand is not
                  of the scope and is reported, not removed; a restarted kill
                  switch judges its scope at start; the removals use the
-                 `drain` and `force` given to `run`; a desired-list change is reconciled under the
+                 `drain` and `onDrainTimeout` of `run`, by default "park"; a desired-list change is reconciled under the
                  application's actor and names no revocation; a gate
                  refusal, a drain timeout and the audit latch leave it in
                  `pending` and it is retried; an installed plugin outside the

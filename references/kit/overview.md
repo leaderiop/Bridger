@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-OVW                                               |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Companion Specification — Overview                           |
-> | Change History | 0.4 (2026-11-11): `Plugin.Any` is core's (CCR-BR-020), not a requested type; core files 27, 32 and 34 exist and are linked (PL18) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.3 (2026-11-08): `countersign` and `verify-chain`; loader statement and audit-chain bundle seams; core testing fixtures (round 2: recheck items 11, 14, 17) (CCR-KT-003)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-KT-001)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.5 (2026-12-29): `definePlugin(definition, make)` exists, with one form; no `KitTypeError` (CCR-KT-025) (CCR-BR-112)<br>0.4 (2026-11-11): `Plugin.Any` is core's (CCR-BR-020), not a requested type; core files 27, 32 and 34 exist and are linked (PL18) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.3 (2026-11-08): `countersign` and `verify-chain`; loader statement and audit-chain bundle seams; core testing fixtures (round 2: recheck items 11, 14, 17) (CCR-KT-003)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-KT-001)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -36,7 +36,7 @@ on core's `TestHost`; every reload is a core operation, attributed and audited.
 
 | Entry point | Contents | Depends on |
 | ----------- | -------- | ---------- |
-| `@bridger/kit` | `definePlugin`, `Plugin` type helpers, `KitTypeError` | `@bridger/core`, `effect` |
+| `@bridger/kit` | `definePlugin`, its types `PluginSpec` and `MakeContext` | `@bridger/core`, `effect` |
 | `@bridger/kit/testing` | `PluginTest`, `it.plugin` | `@bridger/core/testing`, a test runner adapter |
 | `@bridger/kit/conformance` | `Conformance.suite`, `Conformance.verify`, `Conformance.http` | `@bridger/core` (contracts), `@bridger/remote` (HTTP subject only) |
 | `@bridger/kit/devtools` | `Devtools.plugin`, `Inspector`, `InspectorReport` | `@bridger/core` |
@@ -50,13 +50,13 @@ kit is never imported by core.
 
 ## Public API surface
 
-All signatures are illustrative until code exists.
+`definePlugin` is implemented in `packages/kit`; the other signatures are
+illustrative until code exists.
 
 | Export | Kind | Purpose | Behaviour |
 | ------ | ---- | ------- | --------- |
-| `definePlugin` | function | Declare a plugin from `make` (one service), a record of services, or `run` (none); writes the `Layer` | [01](./behaviors/01-plugin-facade.md) |
-| `Plugin<R, P, E, C>` | type | A core definition with the phantom brand of `Plugin.Any` | [01](./behaviors/01-plugin-facade.md) |
-| `KitTypeError<Message, Detail>` | type | The shape of every facade type error | [01](./behaviors/01-plugin-facade.md) |
+| `definePlugin` | function | Declare a plugin from its definition and `make`, a function that returns an Effect of the services it provides, by name; writes the `Layer` | [01](./behaviors/01-plugin-facade.md) |
+| `PluginSpec`, `MakeContext` | types | The definition that `definePlugin` takes; what `make` is given: `config`, `current`, `changes` | [01](./behaviors/01-plugin-facade.md) |
 | `PluginTest.mount` | function | Install one plugin with stubs and configuration on a `TestHost`, wait for activation | [02](./behaviors/02-plugin-test.md) |
 | `PluginTest.stub`, `PluginTest.partial` | functions | Full or partial service doubles, installed as plugins | [02](./behaviors/02-plugin-test.md) |
 | `PluginTest.actor`, `PluginTest.record` | functions | Typed test actors and audit-record fixtures | [02](./behaviors/02-plugin-test.md) |
@@ -90,7 +90,7 @@ All signatures are illustrative until code exists.
 ## Worked example
 
 ```ts
-// illustrative — not type-checked (implementation absent)
+// illustrative — not type-checked (`@bridger/kit/testing` does not exist yet)
 import { Context, Effect, Schema } from "effect"
 import { Bridger } from "@bridger/core"
 import { definePlugin } from "@bridger/kit"
@@ -102,13 +102,12 @@ class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) 
 export const greeter = definePlugin({
   id: "example/greeter",
   requires: [Logger],                       // no `as const`: inferred as a tuple
-  provides: Greeter,                        // one service: `make` returns its implementation
-  config: Schema.Struct({ greeting: Schema.String }),
-  make: ({ config }) => Effect.gen(function* () {   // config: the decoded Plugin.Config value
-    const log = yield* Logger
-    return { greet: (name) => log.log(`greet ${name}`).pipe(Effect.as(`${config.greeting}, ${name}`)) }
-  })
-})
+  provides: { greeter: Greeter },           // each service under a name, by which `make` returns it
+  config: Schema.Struct({ greeting: Schema.String })
+}, ({ config }) => Effect.gen(function* () {        // config: the decoded Plugin.Config value
+  const log = yield* Logger
+  return { greeter: { greet: (name) => log.log(`greet ${name}`).pipe(Effect.as(`${config.greeting}, ${name}`)) } }
+}))
 
 it.plugin("greets with the configured greeting", greeter, {
   provide: [PluginTest.stub(Logger, { log: () => Effect.void })],
@@ -122,7 +121,7 @@ it.plugin("greets with the configured greeting", greeter, {
 Remove `requires: [Logger]` and the compiler reports, at `make`:
 
 ```text
-KitTypeError<"example/greeter: make uses a service that requires does not declare", Logger>
+Argument of type '…' is not assignable to parameter of type '"example/greeter: make uses example/Logger, which requires does not list"'.
 ```
 
 The same plugin installs in a production host with `host.install(greeter, ctx)`,

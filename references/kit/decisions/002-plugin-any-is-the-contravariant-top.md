@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-ADR-002                                           |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.2 (2026-12-29): the brand is Effect's `Brand` (CCR-KT-025) (CCR-BR-112)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -40,8 +40,8 @@ A wider type alone is unsound for object literals: a literal declaring
 ## Decision
 
 - Core exports `Plugin.Any`: the definition fields with `build:
-  Layer.Layer<never, unknown, any>` and a phantom brand
-  `readonly [PluginTypeId]: typeof PluginTypeId` (BEH-KT-004).
+  Layer.Layer<never, unknown, unknown>` and a phantom brand,
+  `Brand.Brand<"@bridger/core/Plugin">` (BEH-KT-004).
 - `Plugin.define` and `definePlugin` return types that include the brand. The
   brand exists only in types: nothing is added at run time, so definitions
   stay inert data (BEH-BR-001).

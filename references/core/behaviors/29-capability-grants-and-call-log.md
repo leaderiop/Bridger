@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-29                                               |
-> | Revision       | 0.11                                                          |
+> | Revision       | 0.12                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>0.5 (2026-11-08): BEH-BR-279 capacity judged only at the reservation, before the member runs (G-P18, second half not adopted); INV-BR-052 link retitled; check 72 `Grant.all` keeps a layer when `changes` is declared (G-P13) (CCR-BR-029)<br>0.4 (2026-11-08): BEH-BR-280 `CrossingInfo.epoch` and `RevocationInfo.epoch` are opaque strings; entry kind "dispatch" with `DispatchInfo` for companion dispatches that ran or replayed a stored outcome (G66 closed); BEH-BR-276 `CallEntry.kind` and `dispatch` field; BEH-BR-281 cites `Entitlement.capabilityPolicy`; check 112 (CCR-BR-027)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
+> | Change History | 0.12 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-110)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>0.5 (2026-11-08): BEH-BR-279 capacity judged only at the reservation, before the member runs (G-P18, second half not adopted); INV-BR-052 link retitled; check 72 `Grant.all` keeps a layer when `changes` is declared (G-P13) (CCR-BR-029)<br>0.4 (2026-11-08): BEH-BR-280 `CrossingInfo.epoch` and `RevocationInfo.epoch` are opaque strings; entry kind "dispatch" with `DispatchInfo` for companion dispatches that ran or replayed a stored outcome (G66 closed); BEH-BR-276 `CallEntry.kind` and `dispatch` field; BEH-BR-281 cites `Entitlement.capabilityPolicy`; check 112 (CCR-BR-027)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
 
 ---
 
@@ -127,7 +127,8 @@ REQUIREMENT: A `ResolutionRequest` MUST NOT contain a service, a key object,
              `provider` and `serviceId` are identifiers only. `contract`,
              when present, MUST carry the contract's `name` and the version
              of the provision bound to the capture (the provider's, or the
-             `baseContracts` entry's), not the consumer's.
+             contract's in `provides` of the base, 26, BEH-BR-227), not the
+             consumer's.
 ```
 
 ```

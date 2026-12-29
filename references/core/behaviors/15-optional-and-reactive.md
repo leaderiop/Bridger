@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-15                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.6 (2026-11-10): BEH-BR-131 `useOptional` takes `options.timeout`, without which `LeaseTimeout` cannot occur (CL6); BEH-BR-134 a `whenAvailable` re-run under "restart" consults the `RefusalList` as a background restart does (C11); BEH-BR-136 `HeldPlugins` and `CurrentTransition` carry canonical keys `JSON.stringify([realm, id])` (C1) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
+> | Change History | 0.17 (2026-12-29): BEH-BR-130, 131 and 134: a service under another key object is there, fails `use` with `KeyMismatch`, and is a failure of a `whenAvailable` run (CCR-BR-110); BEH-BR-133: what follows an expired drain, `StopOptions` in place of `force` (CCR-BR-107)<br>0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
 
 ---
 
@@ -99,6 +99,8 @@ REQUIREMENT: `isThere` MUST be true when the key has an `active` provider in
              the plugin's resolution scope at the moment it is run, and false
              otherwise. It MUST NOT track later changes. The service is
              reachable only through `use`, inside its lease (report 01, R8).
+             A service whose provider declares it under another key object of
+             the same `ServiceId` MUST count as there (BEH-BR-131).
 ```
 
 ```
@@ -168,7 +170,7 @@ activation, and a second way to it would lease it differently.
 readonly use: <A, E, R>(
   run: (service: S) => Effect.Effect<A, E, R>,
   options?: { readonly timeout?: Duration.Input }    // as Host.use (09, BEH-BR-087)
-) => Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
+) => Effect.Effect<Option.Option<A>, E | KeyMismatch | LeaseRevoked | LeaseTimeout, R>
 ```
 
 ```
@@ -184,6 +186,13 @@ REQUIREMENT: `use(run)` MUST return `None` without running `run`
 ```
 
 ```
+REQUIREMENT: When the provider declares the service under another key object
+             of the same `ServiceId` than the plugin, or than an interception
+             that applies to it, `use` MUST fail with `KeyMismatch` and MUST
+             NOT run `run` (01 — Plugin Definition, BEH-BR-006; CCR-BR-110).
+```
+
+```
 REQUIREMENT: A lease taken by `OptionalService.use` MUST delay the provider's removal
              like any lease, and MUST NOT stop the optional consumer.
 ```
@@ -191,6 +200,8 @@ REQUIREMENT: A lease taken by `OptionalService.use` MUST delay the provider's re
 Unavailability is a normal outcome for an optional service, so it is `None`
 rather than `ServiceUnavailable`. Revocation and timeout are not normal —
 the service was present and was taken away mid-call — so they stay errors.
+Neither is a second key object: the service is there, and `None` would hide a
+package that is bundled twice behind a feature that never runs.
 
 ## BEH-BR-132: whenAvailable runs while all its keys are available
 
@@ -280,8 +291,10 @@ REQUIREMENT: A registered `whenAvailable` MUST count as a dependent of each
 REQUIREMENT: The run's interruption MUST begin as soon as the provider starts
              leaving, without waiting for the drain limit; the finalizers of
              its child scope MUST be awaited under the provider's drain limit,
-             with the `DrainTimeout` and `force` rules of behaviour
-             09 applying on expiry.
+             and on expiry like any lease (09 — Leases; 08 — Operation
+             Legality, BEH-BR-074). When the provider's stop is then undone,
+             the services are available again and `run` runs again
+             (BEH-BR-132).
 ```
 
 ```
@@ -345,7 +358,9 @@ REQUIREMENT: An interception `wrap` that throws or dies when a run's
              services are captured MUST fail that run before `run` starts,
              with the lease released and the child scope closed, and the
              failure MUST be handled by `options.onFailure` like a failure
-             of `run` (17 — Realms and Interception, BEH-BR-152).
+             of `run` (17 — Realms and Interception, BEH-BR-152). A
+             `KeyMismatch` of one of the services MUST be handled in the same
+             way (CCR-BR-110).
 ```
 
 ```
@@ -358,7 +373,7 @@ REQUIREMENT: After a failure under "ignore", `run` MUST NOT be called again
              (10, BEH-BR-090; CCR-BR-062).
 ```
 
-**Settled here.** `whenAvailable` options carry no `restart` schedule. Under
+**Settled here.** `whenAvailable` options carry no `schedule`. Under
 "restart", a failed run is re-run (while its keys remain available) under the
 same bounded, spaced default schedule that `background` uses when none is
 given, and an exhausted schedule is handled as "fail-plugin". An immediate,

@@ -45,6 +45,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `loader/traceability.md`
 
+- 0.4 (2026-11-08): Rows BEH-LD-049–064, REQ-LD-017–024; RSK-BR-043 and RSK-BR-044 notes (G60 closed); hazard (d) stale data (round 2: recheck items 11, 12, 15; core alignment) (CCR-LD-003)
 - 0.3 (2026-11-08): Rows and scenario summaries for the review resolutions; RSK-BR-043 and RSK-BR-044 notes (CCR-LD-002)
 - 0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-LD-001)
 - 0.1 (2026-11-08): Initial draft (CCR-LD-001)                

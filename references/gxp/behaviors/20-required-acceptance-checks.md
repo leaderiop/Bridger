@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-20                                            |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-GX-052)<br>0.12 (2026-11-22): check 41 covers the import graph, the one warning line, the signature shape and the runtime `decide` and IQ-11 cases; check 31 adds the sealing key, the seed and the newer outputs as canaries (improvement report 06, S33, S36)<br>0.11 (2026-11-11): Check 11 and check 28: the statement after an unconfirmed receipt is an `anchorUnconfirmed` "... previous statement not confirmed", with no `anchorMismatch`, in `verifySeals` and in an archive whatever its range (PL10, PL11); check 19 covers a cold reconcile's replace and an undo action under their bindings (PL13); check 27 covers a `resolve` that rejects or returns a promise (G1); second pass (cleanest design): check 27 covers the `packageSelf` evidence in place of `resolve` — `loaded` recorded from the loaded code, a source-tree alias and a missing self-description raising `package-mismatch`, `effect` raising `package-unverified` — and check 42 expects that one `package-unverified` per run (SPEC-AUDIT-09) (CCR-GX-012)<br>0.10 (2026-11-11): Check 28 names the host's first confirmed statement, also when the first held receipt is unconfirmed (G1); check 27 covers `captureRunEnvironment`'s `resolve` rule (PL4) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.9 (2026-11-11): Check 28 asserts the `chainLinkUnchecked` and `anchorUnconfirmed` of an archive above `auditSeq` 1 (G1) (SPEC-AUDIT-07) (CCR-GX-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-20) |
+> | Change History | 0.14 (2026-12-29): check 46 covers `configFrom` (CCR-GX-082)<br>0.13 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-GX-052)<br>0.12 (2026-11-22): check 41 covers the import graph, the one warning line, the signature shape and the runtime `decide` and IQ-11 cases; check 31 adds the sealing key, the seed and the newer outputs as canaries (improvement report 06, S33, S36)<br>0.11 (2026-11-11): Check 11 and check 28: the statement after an unconfirmed receipt is an `anchorUnconfirmed` "... previous statement not confirmed", with no `anchorMismatch`, in `verifySeals` and in an archive whatever its range (PL10, PL11); check 19 covers a cold reconcile's replace and an undo action under their bindings (PL13); check 27 covers a `resolve` that rejects or returns a promise (G1); second pass (cleanest design): check 27 covers the `packageSelf` evidence in place of `resolve` — `loaded` recorded from the loaded code, a source-tree alias and a missing self-description raising `package-mismatch`, `effect` raising `package-unverified` — and check 42 expects that one `package-unverified` per run (SPEC-AUDIT-09) (CCR-GX-012)<br>0.10 (2026-11-11): Check 28 names the host's first confirmed statement, also when the first held receipt is unconfirmed (G1); check 27 covers `captureRunEnvironment`'s `resolve` rule (PL4) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.9 (2026-11-11): Check 28 asserts the `chainLinkUnchecked` and `anchorUnconfirmed` of an archive above `auditSeq` 1 (G1) (SPEC-AUDIT-07) (CCR-GX-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-20) |
 
 ---
 
@@ -693,10 +693,11 @@ REQUIREMENT: The companion's test suite MUST contain at least one test, run as
                  its own correlation, and none of them is reported as
                  `requestedWithoutTerminal` (BEH-GX-037; BEH-BR-200).
              46. `bindingOf` gives one version 2 digest from a proposal and a
-                 request carrying `onBehalfOf`, `undo: true`, `cold: true`, a
-                 manifest, `allowChildren` and `mandatoryInterceptions`;
+                 request carrying `onBehalfOf`, `undo: true`, `cold: true`,
+                 `configFrom`, a manifest, `allowChildren` and `mandatoryInterceptions`;
                  changing any one of them refuses the call, and a ticket
-                 approved without `cold` is refused for a cold call; the record-side link holds with
+                 approved without `cold` is refused for a cold call, as is one approved for a `replace` that
+                 keeps an operator's configuration for one that drops it; the record-side link holds with
                  `requestOnly` taken from the consumed binding and its
                  rendering says those fields were matched by the gate only;
                  changing a gate-flow annotation or `previousManifest` changes

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-01                                            |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.6 (2026-11-09): Specification audit of 2026-11-09 (ERP alignment) — `retryable`: tags of typed errors a retry may overturn, carried on the descriptor and digested, read only to keep them out of receipts (06, BEH-CM-041) (CCR-CM-004)<br>0.5 (2026-11-08): BEH-CM-006: the taint floor reads `readOnly` (exemption of declared reads, BEH-CM-016), and a batch reads `readOnly` and `long` (round-2 agent review A-05, A-09) (CCR-CM-003)<br>0.4 (2026-11-08): Id grammar admits mixed case and `_`, tag grammar `.` and `:`; typed metadata `permission`, `compensatedBy`, `costClass`, `readOnly`, `long` and `untrusted` output paths, all digested (BEH-CM-006); `HandlerContext` gains `idempotencyKey`, `enrichments` and `progress` (CCR-CM-003, round 2: recheck items 1, 2, 3, 7, 8)<br>0.3 (2026-11-08): Handler run as a served call with `CallerContext.serve`; `title`, `jsonSchema`, `externalAnnotations` on spec, descriptor and digest; `Annotations` type (CCR-CM-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-CM-001)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.7 (2026-12-29): the users of a command hold its plugin (CCR-CM-016)<br>0.6 (2026-11-09): Specification audit of 2026-11-09 (ERP alignment) — `retryable`: tags of typed errors a retry may overturn, carried on the descriptor and digested, read only to keep them out of receipts (06, BEH-CM-041) (CCR-CM-004)<br>0.5 (2026-11-08): BEH-CM-006: the taint floor reads `readOnly` (exemption of declared reads, BEH-CM-016), and a batch reads `readOnly` and `long` (round-2 agent review A-05, A-09) (CCR-CM-003)<br>0.4 (2026-11-08): Id grammar admits mixed case and `_`, tag grammar `.` and `:`; typed metadata `permission`, `compensatedBy`, `costClass`, `readOnly`, `long` and `untrusted` output paths, all digested (BEH-CM-006); `HandlerContext` gains `idempotencyKey`, `enrichments` and `progress` (CCR-CM-003, round 2: recheck items 1, 2, 3, 7, 8)<br>0.3 (2026-11-08): Handler run as a served call with `CallerContext.serve`; `title`, `jsonSchema`, `externalAnnotations` on spec, descriptor and digest; `Annotations` type (CCR-CM-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-CM-001)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -244,7 +244,8 @@ be unattributed and untainted. With it, a nested call carries the invoker's
 actor and taint, and its `onBehalfOf` is the contributor
 ([28 — Plugin principal and mandatory policy](../../core/behaviors/28-plugin-principal-and-mandatory-policy.md), BEH-BR-258). Because the entry is a registry contribution,
 everything core says about removal applies: when the plugin stops, its
-commands are hidden first, then drained (BEH-BR-167).
+commands are hidden first, then drained (BEH-BR-166), and back in the catalog when
+the stop is undone.
 
 **Settled here.** (1) Contribution is refused, not deferred, when a schema
 cannot be projected: a command that cannot be described cannot be offered,

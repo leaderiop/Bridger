@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-01                                               |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.9 (2026-12-29): Items 22, 43, 47, 48, 63 follow CCR-BR-081 (CCR-BR-081)<br>0.8 (2026-12-29): Item 87 follows CCR-BR-080 (CCR-BR-080)<br>0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.10 (2026-12-29): Items 25, 27, 31, 72, 82, 88, 93 and 101 and two rows of §1 follow CCR-BR-106 to CCR-BR-109 and CCR-BR-113<br>0.9 (2026-12-29): Items 22, 43, 47, 48, 63 follow CCR-BR-081 (CCR-BR-081)<br>0.8 (2026-12-29): Item 87 follows CCR-BR-080 (CCR-BR-080)<br>0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -55,9 +55,9 @@ not whether anything meets them.
 | State and lifecycle | [04](../behaviors/04-states-and-snapshots.md); [05](../behaviors/05-activation.md); [06](../behaviors/06-removal.md); [08](../behaviors/08-operation-legality.md); [12](../behaviors/12-shutdown-and-hosting.md); [ADR-BR-005](../decisions/005-failure-is-sticky.md); [ADR-BR-012](../decisions/012-intent-and-linearization.md); [ADR-BR-014](../decisions/014-discriminated-plugin-snapshot.md) | BEH-BR-025–032, BEH-BR-033, BEH-BR-035, BEH-BR-037, BEH-BR-039, BEH-BR-043, BEH-BR-046, BEH-BR-065, BEH-BR-105; ADR-BR-005, ADR-BR-012, ADR-BR-014 | Split. State table and diagram → BEH-BR-025, BEH-BR-026 (three edges changed, see §2). Implicit rules (sticky failure, exits from `failed`, dependency loss) → BEH-BR-031, BEH-BR-032. Numbered rules 1–6: 1 → 03 (BEH-BR-018–020); 2 → BEH-BR-033, BEH-BR-035; 3 → BEH-BR-037; 4 → BEH-BR-043; 5 → BEH-BR-039; 6 → BEH-BR-105. Cleanup-failure paragraph → BEH-BR-046, BEH-BR-047. |
 | Removal ordering | [06](../behaviors/06-removal.md) | BEH-BR-042, BEH-BR-043, BEH-BR-044 | Converted. Hiding from new consumers → BEH-BR-042; dependents first (diagram kept) → BEH-BR-043; the spatial guarantee → BEH-BR-044. |
 | Operation semantics and races | [08](../behaviors/08-operation-legality.md); [ADR-BR-012](../decisions/012-intent-and-linearization.md); [ADR-BR-013](../decisions/013-total-operation-legality.md) | BEH-BR-065–077; ADR-BR-012, ADR-BR-013 | Converted and completed. Linearization and intent → BEH-BR-065, BEH-BR-066; caller interruption → BEH-BR-067. The race table became two total tables: state × operation (BEH-BR-071) and in-flight × incoming (BEH-BR-072). Several rows changed meaning (see §2). |
-| Leases: limits, supervision and re-entrancy | [09](../behaviors/09-leases.md); [ADR-BR-015](../decisions/015-leases-one-primitive.md); [ADR-BR-016](../decisions/016-reentrancy-detection.md) | BEH-BR-081–088; ADR-BR-015, ADR-BR-016 | Converted. Drain limit → BEH-BR-085; force → BEH-BR-086; supervised callbacks and edge rules → BEH-BR-084; per-call timeout → BEH-BR-087; one primitive and scoped leases → BEH-BR-083; re-entrancy → BEH-BR-088. "Forcing is audited as a host event" reworded (see §2). |
+| Leases: limits, supervision and re-entrancy | [09](../behaviors/09-leases.md); [ADR-BR-015](../decisions/015-leases-one-primitive.md); [ADR-BR-016](../decisions/016-reentrancy-detection.md) | BEH-BR-081–088; ADR-BR-015, ADR-BR-016 | Converted. Drain limit → BEH-BR-085; force → `onDrainTimeout: "revoke"`, BEH-BR-086; supervised callbacks and edge rules → BEH-BR-084; per-call timeout → BEH-BR-087; one primitive and scoped leases → BEH-BR-083; re-entrancy → BEH-BR-088. "Forcing is audited as a host event" reworded (see §2). |
 | Runtime failure and health | [10](../behaviors/10-runtime-failure-and-health.md); [15](../behaviors/15-optional-and-reactive.md); [14](../behaviors/14-children-and-groups.md); [ADR-BR-017](../decisions/017-runtime-failure-one-transition.md); [ADR-BR-005](../decisions/005-failure-is-sticky.md) | BEH-BR-089–096, BEH-BR-129–134, BEH-BR-121; ADR-BR-017, ADR-BR-005 | Split. `Plugin.Runtime`, `background`, `reportFailure`, health checks, the transition and host revocation → BEH-BR-089–096. The `optional`/`useOptional`/`whenAvailable` members → 15; the `install` member → BEH-BR-121. Exit list now includes `disable` (see §2). |
-| Concurrency and scheduling | [05](../behaviors/05-activation.md); [06](../behaviors/06-removal.md); [08](../behaviors/08-operation-legality.md); [ADR-BR-012](../decisions/012-intent-and-linearization.md); [ADR-BR-038](../decisions/038-cross-plugin-stop-ordering.md) | BEH-BR-034, BEH-BR-040, BEH-BR-043, BEH-BR-073, BEH-BR-074, BEH-BR-078–080; ADR-BR-012, ADR-BR-038 | Split. Ready set and FIFO → BEH-BR-034 (tie-break added); stops in reverse dependency order → BEH-BR-043; build timeout, idle, `awaitIdle` and fairness → BEH-BR-040 (a parked stop does not count as a running transition). The per-plugin order was widened (CCR-BR-006–008): operations on different plugins never wait for each other, a cascade waits for a dependent's transition step under its own drain limit, and parked stops, system stops and their resumption are ruled → BEH-BR-073, BEH-BR-074, BEH-BR-078–080, ADR-BR-038. |
+| Concurrency and scheduling | [05](../behaviors/05-activation.md); [06](../behaviors/06-removal.md); [08](../behaviors/08-operation-legality.md); [ADR-BR-012](../decisions/012-intent-and-linearization.md); [ADR-BR-038](../decisions/038-cross-plugin-stop-ordering.md) | BEH-BR-034, BEH-BR-040, BEH-BR-043, BEH-BR-073, BEH-BR-074, BEH-BR-078–080; ADR-BR-012, ADR-BR-038 | Split. Ready set and FIFO → BEH-BR-034 (tie-break added); stops in reverse dependency order → BEH-BR-043; build timeout, idle, `awaitIdle` and fairness → BEH-BR-040 (a parked stop does not count as a running transition). The per-plugin order was widened (CCR-BR-006–008): operations on different plugins never wait for each other, a stop drains everything it has to stop, dependents and children included, under one limit before anything closes (CCR-BR-106), and parked stops, system stops and their resumption are ruled → BEH-BR-073, BEH-BR-074, BEH-BR-078–080, ADR-BR-038. |
 | Configuration and metadata | [11](../behaviors/11-configuration.md); [07](../behaviors/07-replacement-and-reactivation.md); [18](../behaviors/18-reconciliation-and-confluence.md); [ADR-BR-018](../decisions/018-configuration-decoded-before-build.md); [ADR-BR-033](../decisions/033-no-config-values-in-audit.md) | BEH-BR-097–104, BEH-BR-054, BEH-BR-154; ADR-BR-018, ADR-BR-033 | Converted. Decode before build → BEH-BR-097; `ConfigSource` → BEH-BR-098; read at every activation and override → BEH-BR-099; `reconfigure` → BEH-BR-101; values never observable → BEH-BR-103 (stricter, see §2); `meta` → BEH-BR-104. Override dropped by `replace` → BEH-BR-054; `meta` comparison by `reconcile` → BEH-BR-154. |
 | Shutdown | [12](../behaviors/12-shutdown-and-hosting.md); [ADR-BR-031](../decisions/031-audit-failure-policy.md) | BEH-BR-105–110; ADR-BR-031 | Converted. Reverse-order bounded stop → BEH-BR-105; `CloseReport` → BEH-BR-106 (`phase` renamed `cause`, `audit` added); force after the overall limit → BEH-BR-107; scope-close path and `onClose` → BEH-BR-108; `HostClosed` → BEH-BR-109; shutdown under the audit latch → BEH-BR-110 (new). |
 | Observability | [13](../behaviors/13-observability-and-diagnostics.md); [23](../behaviors/23-audit-sink-and-record.md); [ADR-BR-007](../decisions/007-observation-primitives.md); [ADR-BR-030](../decisions/030-audit-sink-port.md); [ADR-BR-037](../decisions/037-audit-sequence-separate-from-event-seq.md) | BEH-BR-113–117, BEH-BR-207; ADR-BR-007, ADR-BR-030, ADR-BR-037 | Converted. Events as a diagnostic feed → BEH-BR-113; event catalogue → BEH-BR-114 (adds `audit-degraded`, `audit-acknowledged`); `seq` and sliding PubSub → BEH-BR-115; spans and logs → BEH-BR-116; metrics → BEH-BR-117. That the event feed is not an audit trail is now a requirement (BEH-BR-207). The prototype-time caveat on sliding-PubSub lag → ADR-BR-001 smoke test. |
@@ -213,8 +213,8 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     mount and the cascade root's record (BEH-BR-190) for a removal; they are
     not gated — *BEH-BR-126, ADR-BR-021*.
 25. **S6 — `PluginHandle.restart` is a function.** SPEC.md: a bare `Effect`
-    value → `(options?: RemoveOptions) => Effect<void, …>`, so it can carry
-    `drain`, `force` and an `OperationContext` — *BEH-BR-024, BEH-BR-059*.
+    value → `(options?: StopOptions) => Effect<void, …>`, so it can carry
+    `drain`, `onDrainTimeout` and an `OperationContext` — *BEH-BR-024, BEH-BR-059*.
 26. **S7 — correlation id.** New → when the caller supplies none, the host
     generates a `correlationId` with `IdGenerator`, so every record carries
     one; reconcile parent and entry records share it; a `joined` record
@@ -228,7 +228,8 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     `ReconcileReport.rejected`; if a per-entry `requested` record cannot be
     written, reconcile stops and fails with `AuditUnavailable`, leaving the
     entries already applied applied and recorded. Signature
-    `reconcile(desired, options?: ReconcileOptions & OperationOptions)` —
+    `reconcile(desired, options?: ReconcileOptions)`, for the list of one
+    realm (CCR-BR-109) —
     *BEH-BR-157, BEH-BR-158, BEH-BR-201*.
 28. **S9 — gate timeout.** New → `BridgerOptions.gateTimeout` (default 60
     seconds, `"forever"` only when explicit); a gate timeout or defect is a
@@ -253,8 +254,8 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     it as their intent, while `retry` and `enable` fail with
     `Conflict { pending: "dependency-loss" }` (also when the stop parks while
     they wait); only stops driven by an operator call — its own stop, or a
-    cascade whose root is an operator call — park, and stops with no caller
-    revoke on expiry —
+    cascade whose root is an operator call — are undone or park on expiry, and
+    stops with no caller revoke —
     *BEH-BR-073, BEH-BR-074, BEH-BR-080, BEH-BR-095*.
 32. **S13 — `restart` on `disabled`.** SPEC.md: `Conflict` →
     `Conflict { pending: "disabled" }` — *BEH-BR-058, BEH-BR-071*.
@@ -416,15 +417,18 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     every operation completes when the state it asked for has been entered —
     *BEH-BR-068*.
 72. **After `DrainTimeout`.** SPEC.md: "the plugin stays `stopping` … the
-    operation can be repeated" → the intent stays pending and the stop parks
-    (`parked` true in the snapshot): it does not complete on its own, and
-    repeating the operation (or a superseding one) resumes it, the resuming
-    call writing its own terminal record with `resumes` naming the parked
-    call's `requested` record; every stop the failing call drives that has
-    not settled parks with it; a provider's stop that needs the dependent
-    resumes it and ends the parked intent, and shutdown resumes it under its
-    own limits, either writing an `intent-ended` record when it ends an
-    intent; `DrainTimeout` carries `{ id, realm?, leases, target? }` —
+    operation can be repeated" → the caller says what happens, with
+    `onDrainTimeout`. By default everything that stopped for the call is
+    undone and runs on in the same activation. With "revoke" the leases are
+    taken back. With "park" the intent stays pending and the stop parks: it
+    does not complete on its own, and repeating the operation (or a
+    superseding one) resumes it, the resuming call writing its own terminal
+    record with `resumes` naming the parked call's `requested` record; a
+    provider's stop that needs the dependent resumes it and ends the parked
+    intent, and shutdown resumes it under its own limits, either writing an
+    `intent-ended` record when it ends an intent. `DrainTimeout` carries
+    `{ id, realm, leases, target?, stop }`, where `stop` says which of the
+    two became of it —
     *BEH-BR-074, BEH-BR-078–080, BEH-BR-085, BEH-BR-105; ADR-BR-038*.
 73. **Leases after shutdown begins.** SPEC.md was silent → `use`, `useAll`
     and `lease` fail with `ServiceUnavailable`, not `HostClosed`; base-service
@@ -457,8 +461,8 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     only, not the realm (a child uses its prefixed ID) — *BEH-BR-097,
     BEH-BR-098*.
 82. **`reconfigure` drain behaviour.** SPEC.md was silent → `reconfigure`
-    takes no `drain`/`force`, drains under `drainTimeout` and never forces;
-    an unchanged value is a no-op success — *BEH-BR-101, BEH-BR-102*.
+    takes the `StopOptions` of every operation that stops a plugin; an
+    unchanged value is a no-op success — *BEH-BR-101, BEH-BR-102*.
 83. **Shutdown details.** SPEC.md was silent → `shutdown` fails with
     `WouldDeadlock` only from a fiber running a build, `load` or finalizer
     (it reads `CurrentTransition`, never `HeldPlugins`), before its
@@ -481,8 +485,9 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     (CCR-BR-080) — *BEH-BR-130*.
 88. **Event bus details.** SPEC.md was silent → listeners match by
     `EventKey.id`; `emit` completes when every listener fiber has started;
-    `parallel` returns results in listener order; `null` counts as a defined
-    result in `serial`; `waterfall` runs only `around` listeners and `next`
+    `parallel` returns results in listener order; `serial` became `check`, which
+    asks for objections, and `ask`, which takes the first answer (CCR-BR-108);
+    `waterfall` runs only `around` and `observe` listeners and `next`
     is not memoised — *BEH-BR-138, BEH-BR-141, BEH-BR-142, BEH-BR-143*.
 89. **Realm details.** SPEC.md: "the default realm always exists" →
     redefining `"default"` fails with `DuplicateRealm`; realm definitions are
@@ -506,7 +511,8 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
 93. **Registry details.** SPEC.md listed `LeaseTimeout` with no way to set a
     timeout → `use`/`useAll` take a per-call `timeout`; `Options.name` added;
     a `NaN` or infinite priority is refused; a removed id is reserved until
-    its removal completes — *BEH-BR-162, BEH-BR-163, BEH-BR-164*.
+    its removal completes; a user of a contribution holds the plugin that made
+    it (CCR-BR-113) — *BEH-BR-162, BEH-BR-163, BEH-BR-164*.
 94. **Generation details.** SPEC.md was silent → closing a generation's
     scope drains with a bound and then revokes; the revision starts at 0;
     `publish` does not reopen admission; `awaitDrained` does not close
@@ -556,8 +562,8 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
 101. **`Desired.overlay` is specified.** SPEC.md described it in prose only:
      merges patches by `id` in order, later wins, `config` merged deeply →
      a REQUIREMENT in BEH-BR-153: `Desired.overlay` is pure, merges patches
-     by `(id, realm)` in order, later wins, merges `config` deeply and
-     performs no I/O; acceptance check 29 of BEH-BR-184 also covers it —
+     by id in order, later wins, merges `config` deeply, performs no
+     I/O and returns `{ entries, unmatched }` (CCR-BR-109); acceptance check 29 of BEH-BR-184 also covers it —
      *BEH-BR-153, BEH-BR-184*.
 102. **Gating by definition digest.** SPEC.md used `meta.version` and
      `meta.digest` only for `reconcile`'s "same definition" comparison → the

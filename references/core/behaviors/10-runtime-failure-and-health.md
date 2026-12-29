@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-10                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.26 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-112); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-106, CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -26,7 +26,7 @@ file owns BEH-BR-089–096 and uses all eight.
 
 Source: `packages/core/src/PluginRuntime.ts`, with
 `packages/core/src/CodeContext.ts` for what the work sees, implements `background`
-(BEH-BR-090) and the health checks (BEH-BR-092, 093), and
+(BEH-BR-090), `plugin` and the health checks (BEH-BR-092, 093), and
 `packages/core/src/Builds.ts` the runtime failure transition (BEH-BR-091, 094 to
 096). `whenAvailable` (15) and `install` (14) exist too. Not
 implemented: every other member of `Plugin.Runtime`, and the `RefusalList`.
@@ -45,13 +45,15 @@ The other `Plugin.Runtime` members are specified where they belong:
 // illustrative — not type-checked
 // Context.Service with identifier "@bridger/core/Plugin.Runtime"
 interface PluginRuntime {
+  // The plugin itself, by the name the host knows it by (17, BEH-BR-147).
+  readonly plugin: PluginId
   // Runs `effect`, in a scope of its own, as a fiber scoped to the plugin's activation (BEH-BR-090).
   readonly background: <A, E>(
     name: string,
     effect: Effect.Effect<A, E, Scope.Scope>,
-    options?: {
-      readonly onFailure?: "fail-plugin" | "restart" | { readonly restart: Schedule.Schedule<unknown, unknown> } | "ignore"
-    }
+    options?:
+      | { readonly onFailure?: "fail-plugin" | "ignore" }          // a `schedule` does not compile
+      | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown> }
   ) => Effect.Effect<void, never, Scope.Scope>
   // Report an unrecoverable condition detected by the plugin itself (BEH-BR-091).
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
@@ -61,13 +63,9 @@ interface PluginRuntime {
     run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>,
     options?: { readonly name?: string; readonly onFailure?: "fail-plugin" | "restart" | "ignore" }
   ) => Effect.Effect<void, never, Scope.Scope>
-  // Children: behaviour 14; the handle of a child also unmounts it (BEH-BR-126). The non-generic overload takes any definition (Plugin.Any, 01).
-  readonly install: {
-    <Raw>(child: Plugin.Configured<Raw>, options?: MountOptions<NoInfer<Raw>>):
-      Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
-    (child: Plugin.Any, options?: MountOptions):
-      Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
-  }
+  // Children: behaviour 14; the handle of a child also unmounts it (BEH-BR-126). It takes any definition (Plugin.Any, 01).
+  readonly install: <Raw>(child: Plugin.Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) =>
+    Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
   // Plugin principal: behaviour 28 (BEH-BR-258).
   readonly principal: PluginPrincipal
   readonly asSelf: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
@@ -99,6 +97,14 @@ REQUIREMENT: The host MUST provide a `Plugin.Runtime` service (identifier
              `@bridger/core/Plugin.Runtime`) to the `build` layer of every
              activation, bound to that activation's scope and plugin
              identity.
+```
+
+```
+REQUIREMENT: `Plugin.Runtime.plugin` MUST be the `PluginId` under which the
+             plugin is installed: for a child "<parent>/<child>" as its `id`
+             (14 — Children and Groups), and as its `realm` the realm it was
+             installed into. It is the name that snapshots, events and
+             records use.
 ```
 
 ```
@@ -153,7 +159,10 @@ REQUIREMENT: When `watch` fails, dies or ends before the activation's scope
 One instance per activation is what lets every member close over the right
 scope without the author passing it around, and what makes a restarted
 plugin start from a clean runtime rather than inheriting fibers from a
-closed scope.
+closed scope. A definition cannot know its own name: it runs in several realms
+and as a child under several parents. So a plugin that names itself, in a log,
+a table or a contribution, reads `plugin` and does not repeat its `id`
+(CCR-BR-112).
 
 **Settled here (CCR-BR-020).** `entitled` is a domain-free seam requested by
 the entitlement companion ([references/entitlement/](../../entitlement/README.md),
@@ -217,9 +226,9 @@ REQUIREMENT: The host MUST supervise each background fiber from outside it
              failure or defect; an interruption by the revocation of a
              scoped lease the fiber holds (09 — Leases, BEH-BR-086); an
              interruption by the activation scope closing — and applies
-             the policy to it. Under "restart" or `{ restart }`, the host MUST fork the
-             effect again into the activation scope after the delay the
-             given `restart` schedule yields for that attempt, a schedule
+             the policy to it. Under "restart", the host MUST fork the
+             effect again into the activation scope after the delay that
+             `schedule` yields for that attempt, a schedule
              the supervisor steps, since a retry wrapped inside the fiber
              (`Effect.retry`) cannot catch the fiber's own interruption. A
              restart MUST restart only that fiber and MUST NOT change
@@ -287,10 +296,10 @@ say whether that is acceptable. The policy is applied by a supervisor
 outside the fiber, because an interruption ends the fiber before any
 wrapper inside it could react.
 
-**Settled here.** (1) `{ restart: schedule }` is "restart" with a schedule of
-the plugin's own. The schedule is part of the policy, so that none can be
-given which no policy uses (CCR-BR-076). For "restart" alone a default
-schedule is applied that is bounded (finite
+**Settled here.** (1) `onFailure` names the policy and nothing else, and
+`schedule` stands beside it. The type allows a `schedule` only with "restart",
+so that none can be given which no policy uses (CCR-BR-112). Without one a
+default schedule is applied that is bounded (finite
 attempts) and spaced (non-zero delay): five restarts, after 1, 2, 4, 8 and 16
 seconds (CCR-BR-053). (2) When a restart schedule is exhausted, the final failure is
 handled as "fail-plugin". Both settle a gap in SPEC.md in the direction that
@@ -321,8 +330,10 @@ REQUIREMENT: Several runtime failure signals for the same activation MUST
              logged and MUST NOT start a second transition. A signal
              swallowed because the plugin is `stopping` under a parked stop
              (BEH-BR-091) is not "the first": it is retained, and if the stop
-             is aborted (08, BEH-BR-074) it starts the runtime failure
-             transition (BEH-BR-094) in the revision after the abort.
+             is undone (08, BEH-BR-074), by `abort` or at the drain limit
+             of its call, it starts the runtime failure transition
+             (BEH-BR-094) in the revision after that. The same holds for a
+             signal that comes while the stop still drains.
 ```
 
 ```
@@ -343,15 +354,15 @@ signal raised while the plugin is already `stopping` for another reason is
 logged and emitted as a `runtime-failure` event but does not change the
 destination of the stop already in flight: the plugin is already leaving
 service, and redirecting a caller's `remove` into `failed` would contradict
-the operation that caller recorded. If that stop is parked and later aborted
-(08 — Operation Legality, BEH-BR-074) the plugin returns to `active`, so the
+the operation that caller recorded. If that stop is undone, at its drain limit
+or by `abort` (08 — Operation Legality, BEH-BR-074), the plugin returns to `active`, so the
 first swallowed signal is retained and then starts the runtime failure
 transition; a signal swallowed under a stop that completes is dropped with
 the activation. A signal that arrives while the plugin is still `starting` and
 whose build is stale (05 — Activation, BEH-BR-039) is discarded with the
 build's outcome and counted in `discardedFailures`. One `runtime-failure` event is emitted for an
 activation, for its first signal after the build; when the stop that swallowed
-it is aborted, the `state-changed` that follows names that event in `causeSeq`.
+it is undone, the `state-changed` that follows names that event in `causeSeq`.
 A signal from an activation that is over is logged and changes nothing.
 
 ## BEH-BR-092: Health checks run only while active
@@ -438,7 +449,8 @@ REQUIREMENT: When the plugin leaves `active` for any reason (removal,
              replacement, dependency loss, runtime failure, disable, restart,
              reconfigure or shutdown), an in-flight check MUST be interrupted
              and its outcome discarded. It MUST NOT be counted as a failure.
-             When `abort` (08, BEH-BR-074) returns the plugin to `active`, the
+             When its stop is undone, by `abort` or at the drain limit of its
+             call (08, BEH-BR-074), and the plugin is `active` again, the
              host MUST resume the check loop in that revision: `health` and
              the consecutive-failure count are those held when the stop began,
              the interrupted check is discarded and not counted, and no
@@ -489,6 +501,8 @@ REQUIREMENT: A failing `background` fiber under "fail-plugin", a health check
                 and BEH-BR-095 on expiry);
              4. its activation scope is closed;
              5. it ends `failed` with `failure.phase = "runtime"`.
+             Nobody can undo this transition: neither `abort` nor a drain
+             limit returns the plugin to `active` (08, BEH-BR-074).
 ```
 
 ```
@@ -577,9 +591,10 @@ REQUIREMENT: Each such revocation MUST be reported as a `lease-revoked` host
 A removal has a caller who can receive `DrainTimeout` and decide; a runtime
 failure does not. Without this rule a failing plugin with one stuck callback
 would hold its dependents, its provider slot and every `awaitIdle` hostage
-indefinitely. Only a path whose cascade root is an operator call parks on
-expiry, because only there is a caller told `DrainTimeout` and able to resume
-the stop (08 — Operation Legality, BEH-BR-074, BEH-BR-080).
+indefinitely. Only a path whose cascade root is an operator call ends with
+`DrainTimeout`, its stop undone or parked, because only there is a caller to
+be told and to decide what comes next (08 — Operation Legality, BEH-BR-074,
+BEH-BR-080).
 
 **Settled here.** When `BridgerOptions.drainTimeout` is `"forever"`, the
 runtime failure transition waits indefinitely and does not revoke: the
@@ -594,7 +609,7 @@ draining, not waiting for a call.
 plugin to the whole cascade below it, and to every cascade whose root has no
 caller. A dependent stopped by a runtime failure, by a dependency-loss stop
 that no operator call began, or by shutdown has nobody to receive
-`DrainTimeout`; parking it would leave a stop that only a later, unrelated
+`DrainTimeout`; undoing it is no choice, since its provider leaves; parking it would leave a stop that only a later, unrelated
 call could resume. Shutdown is the one root that does not revoke at the drain
 limit: it drains under `drainTimeout`, reports an expiry in `CloseReport`, and
 revokes once its overall limit has passed, but it never parks either. A
@@ -630,7 +645,7 @@ its state rules list `disable` among the operations that leave `failed`. The
 state rules are correct and this list is aligned with them: every failure
 phase other than `cleanup`, `runtime` included, is left by the same six
 operations or by shutdown's unregistration, and a `cleanup` failure only by
-`remove`
+`remove` or `retryCleanup`
 ([08 — Operation Legality](./08-operation-legality.md)).
 
 Automatic restart after a runtime failure would repeat whatever side effects

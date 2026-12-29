@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-011                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-040 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-27): The object check covers plugin providers only (CCR-BR-046)<br>0.3 (2026-11-08): The distribution-layer reference points to core behaviours 26 and 27 and the loader companion instead of ERP-DISTRIBUTION.md (CCR-BR-027)<br>0.2 (2026-11-08): Object check replaced by version and method-name checks between contract keys; the no-runtime-description premise holds for plain keys only (CCR-BR-017)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-29): The keys of the base, of interceptions and of a call are compared by object too (CCR-BR-110)<br>0.4 (2026-12-27): The object check covers plugin providers only (CCR-BR-046)<br>0.3 (2026-11-08): The distribution-layer reference points to core behaviours 26 and 27 and the loader companion instead of ERP-DISTRIBUTION.md (CCR-BR-027)<br>0.2 (2026-11-08): Object check replaced by version and method-name checks between contract keys; the no-runtime-description premise holds for plain keys only (CCR-BR-017)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -26,9 +26,10 @@ Shapes cannot be compared at runtime: types are erased and a `Context.Service` c
 ## Decision
 
 - **Resolution is by `ServiceId`.** The host matches requirements to providers by `ServiceId`, the key's own string identifier (`key.key`). Snapshots, events, errors and audit records hold `ServiceId`s, never keys.
-- **Identity is then checked by object.** If a plugin's `requires` key and the active provider's key share a `ServiceId` but are different key objects, the dependent's activation fails with phase `activation` and the cause `KeyMismatch { serviceId }`. Bridger does not guess that the shapes agree. A base service is matched by `ServiceId` alone: an Effect `Context` keeps no key object to compare (CCR-BR-046).
+- **Identity is then checked by object.** If a plugin's `requires` key and the active provider's key share a `ServiceId` but are different key objects, the dependent's activation fails with phase `activation` and the cause `KeyMismatch { serviceId }`. A call (`use`, `useAll`, `lease`, `OptionalService.use`) under another key object than the provider's fails with `KeyMismatch` too. Bridger does not guess that the shapes agree.
+- **The same holds for the base and for interceptions.** `Bridger.base({ provides, build })` lists the keys of the application's own services as a plugin lists its own, so they are compared like those of any provider. The key of an interception is compared as well: its `wrap` receives the service itself, so one made with a second copy is as unsafe as a consumer made with one ([17 — Realms and interception](../behaviors/17-realms-and-interception.md), BEH-BR-151; CCR-BR-110).
 - **Shape changes are a naming convention, not a check.** The core cannot detect a changed service shape under an unchanged `ServiceId`. By convention a breaking change gets a new identifier carrying the major version (`example/Audit@2`). API-version checks at the manifest level belong to the distribution layer, not to the core: core reads only declared contract versions and manifests ([26 — Versioned contracts](../behaviors/26-versioned-contracts.md), [27 — Manifest and lazy activation](../behaviors/27-manifest-and-lazy-activation.md)); signing, registries and loading are the loader companion's ([references/loader/](../../loader/README.md)).
-- **Contracts (amended by [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)).** For contract keys — keys that carry a version and a Schema description of their methods — the major is part of the `ServiceId` by rule, and two contract references with one `ServiceId` are compared by declared version range and method names instead of by object. The "no runtime description" premise above holds for plain keys only; plain keys keep every rule of this decision.
+- **Contracts (amended by [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)).** For contract keys — keys that carry a version and a Schema description of their methods — the major is part of the `ServiceId` by rule, and two contract references with one `ServiceId` are compared by declared version range and method names instead of by object; one that meets a plain key is compared by object, with the key it was made from. The "no runtime description" premise above holds for plain keys only; plain keys keep every rule of this decision.
 
 ## Alternatives considered
 
@@ -48,6 +49,7 @@ Shapes cannot be compared at runtime: types are erased and a `Context.Service` c
 
 - Applications must deduplicate packages that define shared keys (for example as peer dependencies); a duplicated copy is a `KeyMismatch`, even when the two copies are identical.
 - A shape change under an unchanged identifier still passes undetected for a plain key; contract keys now also compare per-method schema digests (26, BEH-BR-228 clause 3b), and the loader and `bridger check` refuse a plain key that crosses a package boundary unless the manifest marks it `internal` (27, BEH-BR-241; loader BEH-LD-014; kit BEH-KT-028), so the weak path is explicit (report 02).
+- The application has to list the keys of its base services. The earlier form, a bare Effect `Context` or `Layer`, spared it that, but keeps no key object: a second copy of a base key was served without a word, in the place where an application and its plugins are most likely to be bundled apart (CCR-BR-110).
 
 **Trade-off accepted**: a strict failure for duplicated key packages, in exchange for never binding two key objects the host cannot prove are the same.
 

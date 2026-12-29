@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.9 (2026-11-10): Register row CCR-KT-007 (round 4 findings of the specification audit of 2026-11-10: L3, A1, CL2, PL3, PL13; catalog aligned) (CCR-KT-007)
 - 0.8 (2026-11-10): Register row CCR-KT-006 (audit round 3: catalog rows aligned with the round's fixes; guides) (CCR-KT-006)
 - 0.7 (2026-11-10): Register row CCR-KT-005 (audit round 2: error catalog completed, H11; catalog rows aligned with the round's fixes); follow-ups added to its row; `GuestTransportError` follow-up added (CCR-KT-005)
 - 0.6 (2026-11-09): Register row CCR-KT-004 (audit of 2026-11-09: F-06, F-07, C-16, C-19, M-03, U-12 catalog row); CCR-KT-004 row extended with the catalog follow-ups (core CCR-BR-032, CCR-BR-033 and the data-plane records) and local contracts (BEH-KT-017, 020, 033); Promise SDK bullet and ADR-KT-004 title: never evaluated in the host's runtime (independent review); CCR-KT-004 row: resolutions of the independent review (guest and first-party wording, `CommandRefused` reasons) (CCR-KT-004)
@@ -56,6 +57,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.28 (2026-11-22): BEH-KT-053 reference catalogs generated from the definitions (improvement report 05 R5, DX-06)
 - 0.27 (2026-11-22): BEH-KT-051 `verify-errors.sh` is the check until the kit exists; rows `ReplaceRolledBack` and `SettleTimeout` gain their Fix, row `UndeclaredCallTimeUse` added (improvement report 05, R3, DX-03)
 - 0.26 (2026-11-22): `PlainCrossBoundaryKey` row (report 02 R2)
 - 0.26 (2026-11-22): `Conflict` raised by `abort` (improvement report 01)

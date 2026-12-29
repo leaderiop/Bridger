@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GLOSSARY                                             |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Glossary                          |
-> | Change History | 0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.18 (2026-11-11): Cascade: a sub-scope close or unmount takes over any outside stop, the child's own system stop included, waiting for the owning operation's stop step and build, before the parent's stop has begun, which counts from the parent becoming `stopping` or shutdown beginning (CL7, H1, C2); Parked and Ended intent: a sub-scope close or unmount resumes only before the parent's stop has begun (C1); Attributed unmount: `unmount-requested` only when the unmount begins or takes over a removal (CL7); Lease: `unmount` also refuses on `CurrentTransition`, and a scoped lease names its providers in `HeldPlugins` (CL5, C5) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
+> | Change History | 0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-106 to CCR-BR-113)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.18 (2026-11-11): Cascade: a sub-scope close or unmount takes over any outside stop, the child's own system stop included, waiting for the owning operation's stop step and build, before the parent's stop has begun, which counts from the parent becoming `stopping` or shutdown beginning (CL7, H1, C2); Parked and Ended intent: a sub-scope close or unmount resumes only before the parent's stop has begun (C1); Attributed unmount: `unmount-requested` only when the unmount begins or takes over a removal (CL7); Lease: `unmount` also refuses on `CurrentTransition`, and a scoped lease names its providers in `HeldPlugins` (CL5, C5) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
 
 ---
 
@@ -45,7 +45,8 @@ it is a **dependent** of that provider.
 
 ### Base service
 
-A service supplied when the host is constructed, outside any plugin. It belongs
+A service supplied when the host is constructed, outside any plugin, declared by
+its key object with `Bridger.base`. It belongs
 to the default realm and cannot be replaced by a plugin there; a realm that
 isolates its key may hold its own provider of it. The **host-owned keys**
 `Bridger.Host` and `Bridger.Events` are base services of every realm: no
@@ -90,8 +91,10 @@ except that a provider's stop waits for its dependents' stops (a cascade)
 ### Transition step
 
 One build, or one stop, of one plugin; at most one runs per plugin at a time.
-A **stop step** begins when the plugin becomes `stopping` and includes waiting
-for its dependents' stops, its lease drain and its scope close. Not to be
+A **stop step** begins when the plugin becomes `stopping` and includes its lease
+drain, waiting for its dependents' and children's stops, and its scope close.
+A stop is first **draining** (or parked), when it can be undone and nothing
+closes; then **ending** and **closing**, when it cannot. Not to be
 confused with a numbered step of the call order of BEH-BR-188, which is always
 cited with its number.
 
@@ -121,9 +124,10 @@ A **cascade** is the stop of a dependent that a provider's stop requires
 provider's stop: an operator call (the **cascading call**), a runtime failure,
 a dependency-loss stop, a refused background restart (a refused
 `whenAvailable` re-run included), or shutdown. An **operator-rooted** cascade
-— one whose root is an operator call — drains under that call's `drain` and
-`force`; a cascade whose root has no caller drains under `drainTimeout`, never
-parks, and revokes on expiry (shutdown: only once its overall limit has
+— one whose root is an operator call — drains under that call's `drain`, one limit
+for all that stops for the call, and its `onDrainTimeout`; a cascade whose root
+has no caller begins at ending, drains under `drainTimeout`, is never undone or
+parked, and revokes on expiry (shutdown: only once its overall limit has
 passed). A child's sub-scope close or `ChildHandle.unmount` removes it
 without a cascade, as a path with no caller when it begins the removal itself
 or takes over a stop of the child begun outside the parent's stop — an
@@ -142,23 +146,25 @@ requires are cascades with that removal as their root, with no caller.
 
 ### Parked, parked operation, parked system stop
 
-A stop is **parked** when its drain expired without `force`, or when the call
-driving it failed with `DrainTimeout` and left it unsettled, and it waits for a
+A stop is **parked** when the call that drove it ran out of time and left it so:
+with `onDrainTimeout: "park"`, or with "abort" where the plugin cannot return, as
+its provider or parent stops too. It waits for a
 call, a cascade or shutdown to resume it (for a child whose stop was parked
 outside its parent's stop, also its sub-scope close or unmount before the
 parent's stop has begun); the plugin
-stays `stopping` with
-`parked` true. When a call fails with `DrainTimeout`, every stop it drives that
-has not settled — its own stop and every dependency-loss stop it started, at
-any depth — parks in the same revision; only that call fails. A **parked
-operation** is an operator operation's parked stop; a **parked system stop** is
+stays `stopping`, closed to new callers, with
+`parked` true. Every stop that the call drives — its own stop and every
+dependency-loss stop it started, at any depth — parks in the same revision; only
+that call fails, with a `DrainTimeout` whose `stop` says "parked" and why. By
+default nothing parks: the whole set is undone (see Drain, undo, revocation). A
+**parked operation** is an operator operation's parked stop; a **parked system stop** is
 a parked dependency-loss stop. Only stops driven by an operator call — its own
-stop, or a cascade whose root is an operator call — park, and none parks once
-shutdown has begun. A parked operation resumes when a call joins or supersedes
+stop, or a cascade whose root is an operator call — park, none once all that the
+call stops has drained, and none once shutdown has begun. A parked operation resumes when a call joins or supersedes
 it, a parked system stop when a `remove`, `replace`, `restart`, `disable` or
 `reconfigure` arrives on the plugin (on a child whose stop removes it, only
-`remove`), and either kind when a cascade needs it,
-at shutdown, or — for a child whose stop was parked outside its parent's stop,
+`remove`), and either kind when the stop of its provider or parent can no longer
+be undone, at shutdown, or — for a child whose stop was parked outside its parent's stop,
 before the parent's stop has begun — when the sub-scope it was mounted under
 closes or it is unmounted (14,
 BEH-BR-121, BEH-BR-126). A child stop the parent's stop parked stays the
@@ -224,15 +230,17 @@ the life of the lease's scope, and fibers it forks afterwards inherit them
 only the leases they hold, a scoped lease admitted to the forking fiber
 before the fork among them (BEH-BR-088; CCR-BR-041).
 
-### Drain, force, revocation
+### Drain, undo, revocation
 
-**Draining** is waiting for leases to end before closing a provider, bounded by
-the drain limit (`drain`, default `drainTimeout`). When the limit passes,
-**force** interrupts the remaining lease holders; that interruption is a
-**revocation** (`LeaseRevoked`). Without `force`, an operator call fails with
-`DrainTimeout` and every stop it drives that has not settled parks; a stop
-with no caller at its cascade root revokes instead (shutdown: once its overall
-limit has passed).
+**Draining** is waiting for leases to end before anything closes: the leases on
+the plugin that a call names and on all that stops with it, bounded by one drain
+limit (`drain`, default `drainTimeout`; "forever" for none). When the limit
+passes, `onDrainTimeout` decides. "abort", the default, **undoes** the stop: every
+plugin of it is `active` again in the activation it had, and the call fails with
+`DrainTimeout`. "park" leaves it parked, with the same error. "revoke" interrupts
+the remaining lease holders and goes on; that interruption is a **revocation**
+(`LeaseRevoked`). A stop with no caller at its cascade root revokes (shutdown:
+once its overall limit has passed).
 
 ### Generation
 
@@ -242,12 +250,13 @@ the value they were admitted to, until their lease ends.
 ### Contribution registry
 
 A shared extension point to which plugins add entries that are removed when the
-contributing scope closes.
+contributing scope closes, and are out of sight as soon as the contributing plugin
+begins to stop. Whoever uses an entry holds its plugin.
 
 ### Reconcile, desired state, confluence
 
-**Reconcile** makes the host match a declared list of plugins (the **desired
-state**). **Confluence** is the property that, once the host is idle, the
+**Reconcile** makes one realm of the host match a declared list of plugins (the
+**desired state**), as far as lists of the same `scope` own them. **Confluence** is the property that, once the host is idle, the
 state depends on what is installed, not on the history of operations that
 reached it — except that a past failure may differ until that plugin is acted
 on explicitly (BEH-BR-160).
@@ -446,7 +455,8 @@ is `PolicyMismatch` ([18](./behaviors/18-reconciliation-and-confluence.md)).
 ### Contract registry
 
 A `ContributionRegistry` made with a `contract`: each contribution declares
-`implements`, checked against the registry's range at `add`;
+`implements`, the contract object or a provision of it, checked against the
+registry's range at `add`;
 `within(range)` reads only compatible entries
 ([26](./behaviors/26-versioned-contracts.md), BEH-BR-233).
 
@@ -487,8 +497,9 @@ are not interchangeable.
 ### Listener failure policy
 
 What the event bus does when a listener fails: under `emit` the failure is
-reported as `listener-failed` and never reaches the emitter; under `parallel`,
-`serial` and `waterfall` it fails the dispatch. It has no options and a
+reported as `listener-failed` and never reaches the emitter, and so is that of a
+listener that observes a waterfall; under `parallel`, `check`, `ask` and
+`waterfall` it fails the dispatch. It has no options and a
 listener is never retried (BEH-BR-141 to 143).
 
 ### onError
@@ -501,9 +512,10 @@ BEH-BR-310).
 
 ### onFailure
 
-The failure policy of a fiber forked through `Plugin.Runtime.fork`:
-`"fail-plugin"` (the default), `"restart"`, `{ restart: schedule }` or
-`"ignore"` (BEH-BR-090).
+The failure policy of work begun through `Plugin.Runtime.background`:
+`"fail-plugin"` (the default), `"restart"` (with an optional `schedule`) or
+`"ignore"` (BEH-BR-090). `Proposals.collect` has an option of the same name,
+`"refuse"` or `"report"` (BEH-BR-236).
 
 ## Observation
 

@@ -29,9 +29,9 @@ def walk(base, ext, skip=()):
             if f.endswith(ext): yield os.path.join(d, f)
 
 fails = []
-MODES = ("emit", "parallel", "serial", "waterfall")
+MODES = ("emit", "parallel", "check", "ask", "serial", "waterfall")   # `serial`: only the prototype still has it (CCR-BR-108)
 MAKE = re.compile(r'Event\.make<.*?>\(\)\(\s*"([^"]+)"\s*(?:,\s*\{([^}]*)\})?\s*\)')
-BYMODE = re.compile(r'\bEvent\.(emit|parallel|serial|waterfall)(?:<(?:[^<>]|=>|<(?:[^<>]|=>|<(?:[^<>]|=>)*>)*>)*>)?\(\s*"([^"]+)"[^()]*\)')
+BYMODE = re.compile(r'\bEvent\.(emit|parallel|check|ask|waterfall)(?:<(?:[^<>]|=>|<(?:[^<>]|=>|<(?:[^<>]|=>)*>)*>)*>)?\(\s*"([^"]+)"(?:[^()]|\([^()]*\))*\)')
 def modes_of(t):
     """variable name -> mode, for the event constants a text declares in either form."""
     out = {m.group(1): m.group(2) for m in re.finditer(r'(?:const|let)\s+(\w+)\s*=\s*Event\.make<.*?>\(\)\(\s*"[^"]+"\s*,\s*\{[^}]*mode:\s*"(\w+)"', t)}
@@ -53,7 +53,7 @@ for p in sources:
 # every use of `Event` must be a recognised declaration: a helper that builds keys, or a computed id or mode, would hide them from this check
 for p in sources:
     t = read(p)
-    total = len(re.findall(r'\bEvent\.(?:make<|(?:emit|parallel|serial|waterfall)[<(])', t))
+    total = len(re.findall(r'\bEvent\.(?:make<|(?:emit|parallel|check|ask|serial|waterfall)[<(])', t))
     seen = len(MAKE.findall(t)) + len(BYMODE.findall(t))
     if total != seen and not p.endswith("bus.ts"):
         fails.append(f"{rel(p)}: {total - seen} use(s) of Event are not a declaration with a literal id and mode (a helper-built key is not checked)")
@@ -79,7 +79,8 @@ def exported_events(path, seen=None):
     return out
 
 # call sites: a constant of one mode is dispatched / listened to with that mode only (prototype src, tests, spec snippets)
-DISP = {"emit": "emit", "parallel": "parallel", "serial": "serial", "waterfall": "waterfall", "on": ("emit", "parallel", "serial"), "around": ("waterfall",)}
+DISP = {"emit": "emit", "parallel": "parallel", "check": "check", "ask": "ask", "serial": "serial", "waterfall": "waterfall",
+        "on": ("emit", "parallel", "check", "ask", "serial"), "around": ("waterfall",), "observe": ("waterfall",)}
 checked = 0
 for p in sources + list(walk(os.path.join(ROOT, "prototypes/host-core/test"), ".ts")):
     t = read(p)
@@ -93,7 +94,7 @@ for p in sources + list(walk(os.path.join(ROOT, "prototypes/host-core/test"), ".
         for nm, md in exported_events(os.path.normpath(os.path.join(os.path.dirname(p), im.group(2) + ".ts"))).items(): consts[f"{im.group(1)}.{nm}"] = md
     for name, mode in consts.items():
         if mode is None: continue
-        for m in re.finditer(r'\.(emit|parallel|serial|waterfall|on|around)\(\s*' + re.escape(name) + r'\b', t):
+        for m in re.finditer(r'\.(emit|parallel|check|ask|serial|waterfall|on|around|observe)\(\s*' + re.escape(name) + r'\b', t):
             checked += 1
             ok = DISP[m.group(1)]; ok = (ok,) if isinstance(ok, str) else ok
             if mode not in ok:
@@ -104,7 +105,7 @@ for p in sources + list(walk(os.path.join(ROOT, "prototypes/host-core/test"), ".
 # a dispatch or listener registration whose key is a bare identifier that is neither declared nor imported in the file is flagged in the prototype's own source
 for p in [x for x in sources if x.endswith(".ts") and not x.endswith("bus.ts")]:
     t = read(p)
-    for m in re.finditer(r'\bbus\.(emit|parallel|serial|waterfall|on|around)\(\s*([A-Za-z_]\w*)\b', t):
+    for m in re.finditer(r'\bbus\.(emit|parallel|check|ask|serial|waterfall|on|around|observe)\(\s*([A-Za-z_]\w*)\b', t):
         name = m.group(2)
         n = re.escape(name)
         declared = re.search(r'\b(?:const|let|var)\s+' + n + r'\b', t) or re.search(r'import[^;]*\b' + n + r'\b[^;]*from', t) or re.search(r'\([^()]*\b' + n + r'\b[^()]*\)\s*(?::[^=]*)?=>', t) or re.search(r'function[^(]*\([^)]*\b' + n + r'\b', t)

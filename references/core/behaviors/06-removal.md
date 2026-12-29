@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-06                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.16 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.15 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.14 (2026-12-28): Source: who has to stop first (CCR-BR-070)<br>0.13 (2026-12-28): BEH-BR-046 what counts as a cleanup failure of a failed build; a close that timed out keeps the causes known by then (CCR-BR-064)<br>0.12 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.11 (2026-12-28): Source (CCR-BR-051)<br>0.10 (2026-12-28): `remove` exists (CCR-BR-049)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
+> | Change History | 0.18 (2026-12-29): BEH-BR-042, 043, 045: a stop drains as a whole before anything closes, and a drain that times out is undone unless the call says otherwise; `StopOptions` (CCR-BR-107) (CCR-BR-106)<br>0.17 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.16 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.15 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.14 (2026-12-28): Source: who has to stop first (CCR-BR-070)<br>0.13 (2026-12-28): BEH-BR-046 what counts as a cleanup failure of a failed build; a close that timed out keeps the causes known by then (CCR-BR-064)<br>0.12 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.11 (2026-12-28): Source (CCR-BR-051)<br>0.10 (2026-12-28): `remove` exists (CCR-BR-049)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
 
 ---
 
@@ -24,7 +24,7 @@ what happens when cleanup fails — including the settled rule that removing a
 plugin whose cleanup failed acknowledges the leak rather than retrying the
 cleanup. It converts the `remove` paragraph of the SPEC.md section "Host
 interface", rules 4 and 6 and the cleanup-failure paragraph of "State and
-lifecycle", and the subsection "Removal ordering". Lease drain, force and
+lifecycle", and the subsection "Removal ordering". Lease drain, its limit and
 re-entrancy are converted in [09 — Leases](./09-leases.md); shutdown in
 [12 — Shutdown and Hosting](./12-shutdown-and-hosting.md). This file owns
 BEH-BR-041–048 and uses all eight.
@@ -52,7 +52,7 @@ rules are not repeated here.
 
 ```ts
 // illustrative — not type-checked
-remove(ref: PluginRef, options?: RemoveOptions):
+remove(ref: PluginRef, options?: StopOptions):
   Effect.Effect<void,
     | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
@@ -115,7 +115,11 @@ REQUIREMENT: In the revision in which a removal begins, the plugin MUST
              become `stopping` and its provided services MUST become
              unavailable to new consumers: they leave `availableServiceIds`,
              new leases on them fail with `ServiceUnavailable`, and no
-             plugin may begin a build that captures them.
+             plugin may begin a build that captures them. The same MUST
+             happen in the same revision to every `active` plugin that
+             depends on it, at any depth, its children included
+             (08 — Operation Legality, BEH-BR-079). They MUST NOT become
+             available again except when the stop is undone (BEH-BR-045).
 ```
 
 ```
@@ -144,13 +148,12 @@ sequenceDiagram
     participant Logger as Logger activation
 
     App->>Host: remove logger plugin
-    Host->>Providers: hide Logger from new consumers
-    Host->>Audit: mark stopping and block new leases
+    Host->>Providers: hide Logger and Audit from new consumers
     Host->>Audit: await active leases
+    Host->>Logger: await active leases
+    Note over Host,Logger: both have drained: from here on nothing is undone
     Host->>Audit: close scope and run finalizers
     Audit-->>Host: cleanup complete
-    Host->>Logger: mark stopping and block new leases
-    Host->>Logger: await active leases
     Host->>Logger: close scope and run finalizers
     Logger-->>Host: cleanup complete
     Host->>Providers: remove Logger binding
@@ -175,6 +178,15 @@ REQUIREMENT: Stopping one plugin MUST consist of: becoming `stopping` and
              its finalizers last-in-first-out. A provider's scope MUST NOT
              begin to close until every dependent's scope has closed and
              every lease on the provider has ended or been revoked.
+```
+
+```
+REQUIREMENT: When an operator call drives the stop, no scope MUST begin to
+             close until the plugin and every plugin that has to close
+             before it have drained (08 — Operation Legality, BEH-BR-079).
+             A stop with no caller at its root cannot be undone, so
+             there each plugin MUST close as soon as its own dependents have
+             closed and its own leases have ended.
 ```
 
 ```
@@ -212,7 +224,10 @@ Closing a provider first would leave each dependent holding a captured
 service whose resources are gone, and the dependent's own finalizers — which
 often need that service, to flush a buffer or deregister — would fail or,
 worse, act on a closed resource. Dependents-first is Cordis's guarded
-withdrawal, made bounded by the drain limit.
+withdrawal, made bounded by the drain limit. Draining everything before
+closing anything is what makes that limit harmless: as long as one caller
+still holds a lease, every plugin that would stop still has its scope open and
+can go on as if nothing had been asked.
 
 A child plugin removed because its parent stops is a consequence of the
 parent's activation, not an operator decision: it is audited as a
@@ -246,7 +261,7 @@ and `Logger` closes only after `Audit` has released it. Within each scope,
 finalizers run in last-in-first-out order, so a plugin's own resources are
 also released in the reverse of the order it acquired them.
 
-## BEH-BR-045: A drain that times out leaves the plugin stopping
+## BEH-BR-045: A drain that times out is undone, unless the call says otherwise
 
 > **Invariant:** [INV-BR-017](../invariants.md#inv-br-017-every-drain-is-bounded-unless-declared-forever)
 > **See:** [ADR-BR-015](../decisions/015-leases-one-primitive.md)
@@ -254,26 +269,33 @@ also released in the reverse of the order it acquired them.
 > **Risk:** [RSK-BR-015](../gxp/03-risk-assessment.md#rsk-br-015)
 
 ```
-REQUIREMENT: When the lease drain of a removal exceeds `drain` (default
-             `BridgerOptions.drainTimeout`) and `force` is not set, `remove`
-             MUST fail with `DrainTimeout { id, realm?, leases, target? }`,
-             and the plugin MUST stay `stopping`, hidden from new
-             consumers, with its stop parked (08 — Operation Legality,
-             BEH-BR-074). It MUST NOT
-             be republished, except by `abort` (08 — Operation Legality,
-             BEH-BR-074). The same MUST hold for every operation that
-             stops a plugin — `replace`, `restart`, `reconfigure` and
-             `disable`.
+REQUIREMENT: `drain` (default `BridgerOptions.drainTimeout`) MUST limit how
+             long `remove` waits, once for the whole call, until neither the
+             plugin nor any plugin that has to stop with it is in use. When
+             it passes first, `onDrainTimeout` MUST decide (08 — Operation
+             Legality, BEH-BR-074):
+             - "abort" (default): everything that stopped for the call
+               MUST return to `active` in one revision, in the activation it
+               had, and `remove` MUST fail with `DrainTimeout`, its `stop`
+               `{ state: "undone" }`. Where a plugin cannot return, because
+               a provider or its parent stops as well, it MUST be parked
+               instead, and `stop` says so;
+             - "park": everything that stopped for the call MUST stay
+               `stopping`, hidden from new consumers and parked, and
+               `remove` MUST fail with `DrainTimeout`, its `stop`
+               `{ state: "parked", because: "asked" }`;
+             - "revoke": the leases that are left MUST be revoked
+               (09 — Leases, BEH-BR-086), and the removal MUST go on.
+             The same MUST hold for every operation that stops a plugin —
+             `replace`, `restart`, `reconfigure` and `disable`.
 ```
 
 ```
-REQUIREMENT: When a call fails with `DrainTimeout`, every stop it drives that
-             has not settled — its own stop and every dependency-loss stop
-             it started, at any depth — MUST park in the same revision
-             (08 — Operation Legality, BEH-BR-079). Only the call under whose
-             options the drain ran MUST fail; another cascade waiting on that
-             stop MUST then find it parked and resume it under its own
-             options (BEH-BR-080).
+REQUIREMENT: When `remove` fails with `DrainTimeout`, no scope MUST have
+             begun to close, and no lease MUST have been interrupted. Only
+             the call under whose options the drain ran MUST fail, with
+             those that joined it; another call that waits for one of the
+             same plugins goes on (08, BEH-BR-079).
 ```
 
 ```
@@ -284,51 +306,54 @@ REQUIREMENT: A `remove` that would wait for a lease held by its own fiber,
 ```
 
 ```
-REQUIREMENT: The `id` of that `DrainTimeout` MUST name the plugin (or the
-             `Generation`) whose leases did not drain, or whose running
-             transition step the call was waiting for; it is a dependent of
-             the named plugin when the drain or step was the dependent's
-             (08 — Operation Legality, BEH-BR-079, BEH-BR-080). `realm`
-             MUST be that plugin's realm, and MUST be absent exactly when
-             `id` names a `Generation` (CCR-BR-037). `target` MUST name the
+REQUIREMENT: `DrainTimeout { id, realm, leases, target?, stop }` MUST name,
+             in `id` and `realm`, the plugin that was still in use or whose
+             running build or close the call was waiting for; it is a
+             dependent of the named plugin when that one held the call up
+             (08 — Operation Legality, BEH-BR-079). `target` MUST name the
              plugin the call named, as the record `{ id, realm }`
              (17 — Realms and Interception, BEH-BR-147), and MUST be
              present exactly when it differs from the plugin `id` and
-             `realm` name. `leases` MUST be the number of leases
-             still held on that plugin, and 0 when the call was waiting for
-             a build step.
+             `realm` name. `leases` MUST be the number of leases that held
+             the call up, and 0 when it was waiting for a build. `stop` MUST
+             say what became of the stop, as above. A `Generation` that
+             does not drain has an error of its own,
+             `GenerationDrainTimeout` (20 — Generation).
 ```
 
 ```
-REQUIREMENT: While a stopping operation waits for a dependent's running
-             transition step — a build or a stop (08 — Operation Legality,
-             BEH-BR-079) — its own `drain` limit MUST run. When it expires
-             without `force`, the call MUST fail with `DrainTimeout` naming
-             that dependent (`leases` 0 when the step is a build), and every
-             stop it drives that has not settled MUST park as the previous
-             requirement states; the dependent's step continues under its
-             owner's options. With `force`, the dependent's remaining leases
-             MUST be revoked (09 — Leases, BEH-BR-086); when the step is a
-             build there is nothing to revoke, and the wait MUST continue
-             under `buildTimeout`. For a cascade with no
-             caller at its root, an expiry while it waits for a build step
-             MUST continue the wait under `buildTimeout`.
+REQUIREMENT: The limit MUST run while the call waits for the build of a
+             dependent too. When it expires then, "abort" and "park" MUST
+             fail the call, naming that dependent, whose build goes on:
+             it comes up as if the removal had not been asked for, or joins
+             the parked stop (05 — Activation, BEH-BR-039). With "revoke"
+             there is nothing to revoke, and the wait MUST continue under
+             `buildTimeout`, as it MUST in a cascade with no caller at its
+             root.
+```
+
+```
+REQUIREMENT: Once everything has drained, `remove` MUST NOT fail with
+             `DrainTimeout` any more. A lease that shows up on a plugin that
+             waits to close, taken by code that outlives the plugin that
+             started it, MUST be revoked after another
+             `BridgerOptions.drainTimeout` (08, BEH-BR-079).
 ```
 
 How the stop of a dependent is ordered against an operation already in flight
 on that dependent is specified in
 [08 — Operation Legality](./08-operation-legality.md) (BEH-BR-079, BEH-BR-080).
-A cascading call's total wait is therefore bounded by its own drain limit for
-the plugin it named and for each plugin on the dependency path below it, plus
-`buildTimeout` for each build step it waits for; it is not the sum of another
-call's limits, since its own limit runs while it waits. Each stop on the path
+A cascading call's total wait is therefore bounded by its own drain limit,
+once, however many plugins stop with the one it named; it is not the sum of
+theirs, nor of another call's limits, since its own limit runs while it waits.
+Each stop on the longest path then
 adds at most `closeTimeout` for closing its scope (BEH-BR-046; "forever" only
 when declared, and then the bound assumes finalizers that return).
-What happens to the pending removal after a `DrainTimeout`, and how a
+What happens to a parked removal, and how a
 repeated call resumes it, is specified in
-[08 — Operation Legality](./08-operation-legality.md); how `force` revokes
-leases, and why that is reported and audited, in [09 — Leases](./09-leases.md).
-`force` interrupts work that may be mid-write (RSK-BR-015), which is why it is
+[08 — Operation Legality](./08-operation-legality.md); how "revoke" takes
+leases back, and why that is reported and audited, in [09 — Leases](./09-leases.md).
+Revoking interrupts work that may be mid-write (RSK-BR-015), which is why it is
 never the default.
 
 **Settled here.** `DrainTimeout` names, in `id`, the plugin whose leases did
@@ -338,9 +363,16 @@ can see both without parsing a message. The cascading call's own drain limit
 runs while it waits for a dependent's step, so a dependent's `drain: "forever"`
 operation cannot hold another operator's call without bound; when the step is
 a build, `leases` is 0, since nothing was left to drain. When the call fails,
-every stop it was driving parks with it: a dependency-loss stop it started
+every stop it was driving is undone or parks with it: a dependency-loss stop it started
 that stayed running with no call driving it could otherwise wait for a step
 that nobody would ever resume.
+
+**Settled here (CCR-BR-106).** SPEC.md leaves a plugin whose drain timed out
+`stopping`. The caller that gave up then left it out of service, and its
+dependents had already stopped for nothing. Undoing is the default because it
+is what a failed call means everywhere else in this interface: it changed
+nothing. A caller that means to finish the removal later says "park", and one
+that must finish it now says "revoke".
 
 ## BEH-BR-046: A cleanup failure is reported, never hidden
 

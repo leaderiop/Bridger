@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-OVW                                                  |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Overview                          |
-> | Change History | 0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)<br>0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)<br>0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)<br>0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)<br>0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)<br>0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)<br>0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)<br>0.23 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.22 (2026-12-28): `NamedKeys` (CCR-BR-072)<br>0.21 (2026-12-28): `PluginId`; `HeldPlugins` and `CurrentTransition` hold `PluginId`s (CCR-BR-047)<br>0.20 (2026-12-27): `@bridger/process` in the adapter list (CCR-RM-013)<br>0.19 (2026-12-27): `Contract.proposal`, `Proposals.collect` and `ProposalsFailed` (CCR-BR-042)<br>0.18 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.17 (2026-11-11): `PackageSelf` and `packageSelf` in the contracts and manifests table, the self-description every `@bridger/*` package exports (SPEC-AUDIT-09 G1 coupling, second pass) (CCR-BR-041)<br>0.16 (2026-11-11): `HostControlsData` in the types row (G1) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.15 (2026-11-11): `DrainTimeout` carries `realm` and `target` as `{ id, realm }` (C2) (SPEC-AUDIT-05); Handoff row names `ReplaceOptions.cold` and `ReconcileOptions.cold` (H9); `CloseTail` and `HostControls.closed`, and the `AuditSink` row's losses after the close report (C6, C5) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.14 (2026-11-10): `HeldPlugins` and `CurrentTransition` export rows: plugins named by the canonical key `JSON.stringify([realm, id])` (C1) (CCR-BR-036)<br>0.13 (2026-11-10): Generation export row names `Generation.revocations` and `GenerationRevoked` (audit round 3, Low); `CurrentTransition` export row (H1) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
+> | Change History | 0.31 (2026-12-29): what stops is undone at the drain limit; the exported names: `StopOptions`, `NextConfig`, `Bridger.base`, `Event.check` and `ask`, `Contract*`, `ConfigMove`, `ListScope`; `DrainTimeout.stop`, `GenerationDrainTimeout`; `@bridger/kit` exists (CCR-BR-106 to CCR-BR-113)<br>0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)<br>0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)<br>0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)<br>0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)<br>0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)<br>0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)<br>0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)<br>0.23 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.22 (2026-12-28): `NamedKeys` (CCR-BR-072)<br>0.21 (2026-12-28): `PluginId`; `HeldPlugins` and `CurrentTransition` hold `PluginId`s (CCR-BR-047)<br>0.20 (2026-12-27): `@bridger/process` in the adapter list (CCR-RM-013)<br>0.19 (2026-12-27): `Contract.proposal`, `Proposals.collect` and `ProposalsFailed` (CCR-BR-042)<br>0.18 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.17 (2026-11-11): `PackageSelf` and `packageSelf` in the contracts and manifests table, the self-description every `@bridger/*` package exports (SPEC-AUDIT-09 G1 coupling, second pass) (CCR-BR-041)<br>0.16 (2026-11-11): `HostControlsData` in the types row (G1) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.15 (2026-11-11): `DrainTimeout` carries `realm` and `target` as `{ id, realm }` (C2) (SPEC-AUDIT-05); Handoff row names `ReplaceOptions.cold` and `ReconcileOptions.cold` (H9); `CloseTail` and `HostControls.closed`, and the `AuditSink` row's losses after the close report (C6, C5) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
 
 ---
 
@@ -42,12 +42,15 @@ Scopes, finalizers, `Context` services, `Schema` errors, `ConfigProvider`,
 what Effect does not have: dynamic wiring of layers that arrive and leave at
 runtime.
 
-**Guarded withdrawal.** Removing a provider stops its dependents first, waits
-for the leases on it, and only then closes it. A dependent can still use its
-provider in its own finalizers. Waiting is bounded, and forcing is explicit
-for an operator's call: a call whose drain expires fails with `DrainTimeout`
-and leaves every stop it was driving parked for an operator to resume or abort (an abort ends the parked intent
-with `intent-ended` and a `stop-aborted` event), while a
+**Guarded withdrawal.** Removing a provider hides it and its dependents, waits
+until nobody uses any of them, and only then closes them, dependents first. A
+dependent can still use its
+provider in its own finalizers. Waiting is bounded, and taking a lease back is
+explicit for an operator's call (`onDrainTimeout: "revoke"`): a call whose drain
+expires fails with `DrainTimeout`
+and by default everything it was stopping is active again, undisturbed; with "park"
+it stays closed to callers for an operator to resume or abort (an abort ends the parked intent
+with `intent-ended` and a `stop-aborted` event). A
 stop that no caller waits for revokes at the limit rather than hang
 ([ADR-BR-015](./decisions/015-leases-one-primitive.md)). When a cascade or
 shutdown ends a parked operator intent instead, an `intent-ended` audit record
@@ -69,7 +72,7 @@ assembled and tested ([ADR-BR-028](./decisions/028-gxp-scope.md)).
 
 | Package | Status | Contents |
 | ------- | ------ | -------- |
-| `@bridger/core` | Specified here; not implemented | Host, plugin definition, leases, events, realms, reconcile, ContributionRegistry, Generation, GxP ports |
+| `@bridger/core` | Specified here; implemented but for what the [roadmap](./roadmap.md) lists as open and the behaviours mark *(Planned)* | Host, plugin definition, leases, events, realms, reconcile, ContributionRegistry, Generation, GxP ports |
 | `@bridger/core/testing` | Specified here; implemented but for what 27–29, 32 and 34 bring | `TestHost`, `Fault.*`, test clock and identifier fixtures, in-memory audit sink and scripted gate fixtures |
 | `@bridger/gxp` | Companion; specified as a Draft in [references/gxp/](../gxp/README.md) (CCR-GX-001–004); not implemented | Durable audit-trail adapter contract, approval and e-signature through `OperationGate`, IQ/OQ evidence from executed tests |
 | `@bridger/remote` | Companion; specified as a Draft in [references/remote/](../remote/README.md) (CCR-RM-001–003); not implemented | Remote proxy plugins (`Remote.define`), `Guest.serve`, sessions and epochs, heartbeats and withdrawal, call deadlines, per-call tokens, the `Transport` interface, `TestTransport`; placement by residency label, per-principal budgets, `DedupeStore`; `Transport.postMessage` for sandboxed browser frames (BEH-RM-070) |
@@ -100,26 +103,29 @@ All signatures are illustrative until code exists.
 | `Plugin.define` | function | Declares a plugin; infers `requires`/`provides` as const tuples and checks the `build` layer against them |
 | `Plugin.fromEffect` | function | Builds the `Layer` from an Effect that returns a `Context` |
 | `Plugin.group` | function | A plugin that mounts members as one unit |
-| `Plugin.Runtime` | service | `background`, `reportFailure`, `whenAvailable`, `install`, `principal`, `asSelf`, `entitled` |
+| `Plugin.Runtime` | service | `plugin`, `background`, `reportFailure`, `whenAvailable`, `install`, `principal`, `asSelf`, `entitled` |
 | `Plugin.Optional`, `Plugin.OptionalService` | key, type | The way to a service that the definition lists in `optional`: `isThere`, `use` (15) |
-| `Plugin.Config` | service | `{ value, current, changes }` for the decoded configuration |
-| `PluginDefinition`, `Plugin`, `Plugin.Any`, `Keys`, `IdentifiersOf`, `NamedKeys`, `ServicesOf` | types | Definition shape, the branded result of `define`, the type every definition fits (heterogeneous lists, `install`), and type helpers |
+| `Plugin.Config` | service | `{ value, current, changes }` for the decoded configuration; `value` lacks the `volatile` fields, which are read from `current` or `changes` |
+| `PluginDefinition`, `Plugin`, `Plugin.Any`, `Configured`, `Keys`, `IdentifiersOf`, `NamedKeys`, `ServicesOf` | types | Definition shape, the branded result of `define`, the type every definition fits (heterogeneous lists, `install`), one whose configuration is known, and type helpers |
 
 ### Host — behaviours [02](./behaviors/02-host-construction.md)–[13](./behaviors/13-observability-and-diagnostics.md)
 
 | Export | Kind | Purpose |
 | ------ | ---- | ------- |
 | `Bridger.layer`, `Bridger.make` | functions | Construct a host (Layer first; `make` for scoped code) |
+| `Bridger.base` | function | The services of the host itself, by key object or contract (`provides`), and the `Layer` that builds them |
 | `Bridger.Host` | service | The host |
-| `Host.install`, `remove`, `replace`, `retry`, `reconfigure`, `restart`, `disable`, `enable` | methods | Lifecycle operations, linearized per plugin, all attributable |
+| `Host.install`, `remove`, `replace`, `retry`, `reconfigure`, `restart`, `disable`, `enable`, `abort`, `retryCleanup` | methods | Lifecycle operations, linearized per plugin, all attributable |
 | `Host.reconcile`, `plan`, `defineRealm`, `realm`, `retireRealm`, `wake`, `declaredContributions` | methods | Desired-state convergence and its read-only plan, realm definition and retirement of empty realms, waking lazy plugins, reading what plugins not yet loaded declare |
 | `Host.use`, `useAll`, `lease` | methods | Leased access to services |
-| `Host.snapshot`, `changes`, `events`, `inspect`, `awaitIdle`, `controls` | members | Observation and diagnostics; `controls` reports the host's wiring, GxP limits (`auditTimeout`, `gateTimeout`, `fingerprintTimeout`, `buildTimeout`), call-log counters and audit position, and stays readable after close; a parked stop shows as `parked` in the snapshot and `inspect`, with `stop-parked` and `stop-resumed` events |
+| `Host.snapshot`, `changes`, `events`, `inspect`, `awaitIdle`, `awaitSettled`, `controls` | members | Observation and diagnostics; `controls` reports the host's wiring, GxP limits (`auditTimeout`, `gateTimeout`, `fingerprintTimeout`, `buildTimeout`), call-log counters and audit position, and stays readable after close; a parked stop shows as `parked` in the snapshot and `inspect`, with `stop-parked` and `stop-resumed` events |
 | `Host.shutdown`, `acknowledgeAuditDegraded` | methods | Shutdown with `CloseReport`; leaving the audit latch |
 | `PluginHandle`, `PluginId`, `PluginRef`, `PluginState`, `PluginSnapshot`, `HostSnapshot`, `CloseReport`, `HostEvent`, `PluginInspection`, `HostControls`, `HostControlsData`, `CloseTail` | types | Handles, references, snapshots, reports (`CloseReport.audit.lastWritten` with a sink; `HostControls.closed` resolves with a `CloseTail` after the final audit flush; `HostControlsData` is `HostControls` without `closed`, for serialized reports) |
-| `BridgerOptions`, `InstallOptions`, `RemoveOptions`, `ReplaceOptions`, `OperationOptions`, `ConfigSource` | types | Options (`BridgerOptions` includes `fingerprintTimeout`, default 5 seconds, `baseContracts`, `mandatory`, `mandatoryCatalog`, `resolutionTimeout`, `callLogTimeout` and `handoffTimeout`) |
+| `BridgerOptions`, `InstallOptions`, `StopOptions`, `OnDrainTimeout`, `ReplaceOptions`, `ShutdownOptions`, `OperationOptions`, `ConfigSource` | types | Options (`BridgerOptions` includes `fingerprintTimeout`, default 5 seconds, `mandatory`, `mandatoryCatalog`, `resolutionTimeout`, `callLogTimeout` and `handoffTimeout`) |
 | `Host.offerCallEntry`, `OfferedCallEntry`, `CallLogUnavailable`, `InvalidCallEntry`, `PrincipalRef.encode`/`decode` | member, types, errors | Companion call-log entries, fail-closed logging, principal encoding across hosts (29) |
 | `DispatchInfo`, entry kind "dispatch"; `CrossingInfo.epoch` / `RevocationInfo.epoch` as strings | type, value, fields | A companion dispatch that ran or replayed a stored outcome, offered to the call log; opaque session epochs (29, BEH-BR-280; CCR-BR-027) |
+| `NextConfig.value`, `NextConfig.source` | function, constant | The configuration that `replace` and `reconfigure` go on with: a value, or what the source has |
+| `SettledPlugin` | type | What became of a plugin that `awaitSettled` waited for |
 | `HeldPlugins` | reference | `@bridger/core/HeldPlugins` (BEH-BR-088), exported so that companions that run work on another fiber on behalf of a lease holder can carry it; a `HashSet` of `PluginId` (CCR-BR-047) |
 | `CurrentTransition` | reference | `@bridger/core/CurrentTransition` (BEH-BR-088), exported so that companions that run work on another fiber on behalf of a build, `load` or finalizer step can carry it; an `Option` of `PluginId` (CCR-BR-047) |
 
@@ -127,12 +133,12 @@ All signatures are illustrative until code exists.
 
 | Export | Kind | Purpose |
 | ------ | ---- | ------- |
-| `Bridger.Events`, `Event.emit`, `Event.parallel`, `Event.serial`, `Event.waterfall`, `EventKey`, `EventBus` | service, functions, types | Typed event bus |
+| `Bridger.Events`, `Event.emit`, `Event.parallel`, `Event.check`, `Event.ask`, `Event.waterfall`, `EventKey`, `EventBus` | service, functions, types | Typed event bus: told to all, asked of all, a rule that may refuse, a question that one answers, and a chain around an effect; an event can stay in one realm (`EventOptions.realm`) |
 | `RealmHandle`, `RealmOperations`, `RealmOptions`, `Interception`, `Interception.make` | types, function | One realm of the host and what can be done in it, realms and per-consumer service wrapping |
-| `DesiredPlugin`, `DesiredChange`, `DesiredPatch`, `ReconcileOptions`, `ReconcileReport`, `Desired.overlay` | types, function | Declarative plugin lists |
-| `ContributionRegistry.make`, `ContributionRegistry.Registry` | function, type | Shared extension points |
+| `DesiredPlugin`, `DesiredChange`, `DesiredPatch`, `ReconcileOptions`, `ReconcileReport`, `ReconcileError`, `EntryError`, `Desired.overlay` | types, function | Declarative plugin lists, each for one realm; `overlay` gives the entries and what matched none |
+| `ContributionRegistry.make`, `Registry`, `RegistryReader`, `RegistryView`, `RegistryEntry` | function, types | Shared extension points |
 | `ChildHandle`, `ChildHandle.unmount` | type, member | What a plugin gets for a child it mounts; attributed removal of that child (14) |
-| `Generation.make`, `Generation`, `Generation.revocations`, `GenerationRevoked`, `Retired`, `Lease`, `DrainOptions`, `GenerationOptions` | function, member, types | Atomic publication with admission control; forced revocations on the generation's own feed (20) |
+| `Generation.make`, `Generation`, `Generation.revocations`, `GenerationRevoked`, `Retired`, `Lease`, `DrainOptions`, `GenerationOptions`, `GenerationView`, `GenerationChange` | function, member, types | Atomic publication with admission control; forced revocations on the generation's own feed (20) |
 
 ### GxP hooks — behaviours [22](./behaviors/22-attributable-operations.md)–[25](./behaviors/25-operation-gate.md)
 
@@ -143,6 +149,7 @@ All signatures are illustrative until code exists.
 | `CurrentCorrelation` | reference | Correlation id of the request in the fiber (22) |
 | `AuditSink`, `AuditRecord`, `AuditPhase` | port, types | Sequenced lifecycle records handed to a sink, including the `intent-ended` system record (`endsIntentOf`) and `resumes` on a resuming call's terminal record; losses are signalled by the latch, and those arising after the close report (a close-flush loss, a terminal record failed after the final snapshot) by `HostControls.closed` |
 | `OperationGate`, `OperationRequest` | port, type | Refuse or approve a lifecycle operation |
+| `ConfigMove`, `ListScope` | types | Where a configuration came from and comes from (`configFrom`), and the list, realm and scope, that a record of a `reconcile` is for |
 | `ConfigFingerprinter`, `ConfigChange` | port, type | Optional: opaque fingerprints of selected configuration values, taken at step 4a before the gate and carried with the changed paths; core computes no fingerprint ([ADR-BR-039](./decisions/039-config-fingerprint-port.md)) |
 | `IdGenerator` | service | Identifiers for records and hosts |
 | `verifyAuditSequence` | function | Gap and duplicate detection over records — not tamper evidence |
@@ -156,7 +163,8 @@ All signatures are illustrative until code exists.
 | `Contract.local`, `LocalMember` | function, type | A versioned service key whose members are named without codecs, for a service that never crosses a host; boundary companions refuse it (BEH-BR-225) |
 | `Contract.satisfies`, `Contract.maxSatisfying`, `Contract.parseOptions` | functions, constant | Range matching within one major; the decoding rule every companion codec uses (unknown fields ignored) |
 | `Contract`, `ContractRequirement`, `ContractProvision`, `ContractDescriptor`, `ContractVersion`, `ContractRange`, `MethodSpec` | types | Contract references and their plain-data descriptor; optional per-method `timeout`, read by companion proxies, never enforced by core |
-| `ContributionRegistry.make({ contract, range })`, `Registry.within`, `AddOptions.implements` | function, method, option | Contract-checked registries; read by range |
+| `ContributionRegistry.make({ contract, range })`, `ContractRegistry.within`, `ImplementationEntry`, `ImplementationOptions.implements` | function, method, type, option | Contract-checked registries; read by range |
+| `Broker.make`, `Broker.first`, `Broker.byKey` | functions | One service in front of the implementations of a contract, which chooses one for each call (19, BEH-BR-168) |
 | `Contract.proposal`, option `withheld` | function, option | A contract whose participants answer with data; its registry refuses a plugin that declares a local contract or a withheld key (BEH-BR-235) |
 | `Proposals.collect`, `ProposalFailure` | function, type | Asks every participant and returns all proposals or fails; the application writes afterwards, in its own transaction (BEH-BR-236) |
 | `RegistryView` entry `owner`, `Registry.revocations`, `HoldRevoked` | field, stream, type | The contributing plugin of an entry (diagnostic); notices when a removal revokes holders at `drainTimeout` (19, BEH-BR-165, BEH-BR-167; CCR-BR-027) |
@@ -195,7 +203,8 @@ All signatures are illustrative until code exists.
 `TestHost` (with `step`, `stepPlugin`, `pending` and `runUntilIdle` over a
 deterministic order of pending transition steps and waits), `PendingStep`,
 `Fault.buildFails`, `Fault.stopFails`, `Fault.holdLease`,
-`Fault.runtimeFailure`, `Fault.loadFails`, handoff faults, and fixtures for the
+`Fault.runtimeFailure` (each for every plugin of that name in the host, whoever
+installed it), `Fault.loadFails`, handoff faults, and fixtures for the
 clock, identifiers, audit sink, gate (`OperationGate` and `Gate<Req>`), access
 and capability policies, the refusal list and the call log.
 
@@ -212,17 +221,19 @@ configuration values, keys, fibers or raw causes
 | Operations | `ReplaceError`, `UnknownPlugin`, `Conflict`, `Superseded`, `HostClosed`, `ConfigInvalid`, `CleanupError`, `IdleTimeout`, `DuplicateRealm`, `InvalidRealm` |
 | Policy | `ResolutionRefused`, `ChildNotAllowed`, `NoPluginPrincipal`, `AccessRefused`, `CallLogUnavailable`, `InvalidCallEntry`; defects `PrincipalForged`, `PrincipalRetired`, `AccessDenied`, `CapabilityDenied`, `DuplicateAnnotationKey`, `MonotonicAnnotation` |
 | Decisions, plans, realms, handoff | `HookRegistrationRefused`, `NoImplementation`, `PlanStale`, `PolicyMismatch`, `ApplyRolledBack`, `PartialApply`, `RealmInUse`, `FamilyMemberUnavailable`, `FamilyEvictionError`, `HandoffError` |
-| Leases | `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `DrainTimeout`, `WouldDeadlock`, `KeyMismatch`, `SettleTimeout` |
-| Replace | `ReplaceRolledBack` (`replace` with `onFailure: { rollback }`) |
+| Leases | `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `DrainTimeout`, `GenerationDrainTimeout`, `WouldDeadlock`, `KeyMismatch`, `SettleTimeout` |
+| Replace | `ReplaceRolledBack` (`replace` with `rollback`) |
 | Handles | `ActivationFailed`, `PluginRemoved`, `WaitTimeout` |
 | Helpers | `AdmissionClosed`, `DuplicateContribution`, `ContributionUnavailable`, `IncompatibleContract` (contract registries), `ProposalsFailed` |
 | GxP | `Unattributed`, `ReasonRequired`, `AuditUnavailable`, `AuditWriteFailed`, `GateRefused` (port error), `OperationRejected`, `ConfigFingerprintUnavailable` (call error), `ConfigFingerprintFailed` (port error) |
 
-`DrainTimeout { id, realm?, leases, target? }` names in `id` and `realm` the
-plugin (or in `id` alone the `Generation`) whose leases did not drain, or whose
-running transition step the call was waiting for (`leases` is 0 when that step
-is a build), and, in `target`, the plugin the call named, as `{ id, realm }`,
-when the two differ (CCR-BR-037). `Interrupted` is a
+`DrainTimeout { id, realm, leases, target?, stop }` names in `id` and `realm` the
+plugin whose leases did not drain, or whose
+running transition step the call was waiting for (`leases` is then 0), in `target`
+the plugin the call named, as `{ id, realm }`,
+when the two differ (CCR-BR-037), and in `stop` what has become of the stop:
+"undone", or "parked" and `because` of what ("asked", "provider-stopping" or
+"remove"). That of a `Generation` is `GenerationDrainTimeout { name, leases }`. `Interrupted` is a
 record-only tag: it appears only in `AuditRecord.error`, for a call
 interrupted after its `requested` record is enqueued and before its intent,
 and is never a member of an error union. So are the handoff loss tags
@@ -306,7 +317,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* host.use(Audit, (a) => a.record("started"))
 
   yield* host.remove("example/logger", { context: { actor: operator, reason: "CR-1234" } })
-  // Audit stops first (its finalizers may still use Logger), then Logger closes;
+  // Nobody uses either any more; Audit closes first (its finalizers may still use Logger), then Logger;
   // Audit remains installed and waits for Logger.
 }))
 ```

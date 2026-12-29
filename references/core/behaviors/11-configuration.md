@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-11                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)<br>0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.22 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-107)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -47,12 +47,13 @@ and audit records follow [22](./22-attributable-operations.md) to
 // illustrative — not type-checked
 // PluginDefinition fields (behaviour 01)
 readonly config?: Schema.Codec<C, Raw>
-readonly volatile?: readonly (keyof C & string)[]
+readonly volatile?: readonly (Volatile & FieldOf<C>)[]
 
-// Context.Service with identifier "@bridger/core/Plugin.Config"
-interface PluginConfig<C> {
-  readonly value: C                          // decoded at activation
-  readonly current: Effect.Effect<C>         // latest decoded value
+// Context.Service with identifier "@bridger/core/Plugin.Config". A build names the volatile fields, as `volatile` lists them:
+//   yield* Plugin.Config<{ url: string; rate: number }, "rate">()
+interface PluginConfig<C, Volatile extends string = never> {
+  readonly value: Omit<C, Volatile>          // decoded at activation; lacks the volatile fields
+  readonly current: Effect.Effect<C>         // latest decoded value, all of it
   readonly changes: Stream.Stream<C>         // SubscriptionRef.changes feed
 }
 ```
@@ -166,10 +167,11 @@ REQUIREMENT: When the host holds an override for the plugin, the override
 
 ```
 REQUIREMENT: An override MUST be set by `InstallOptions.config` (initial
-             override), by `ReplaceOptions.config` or by
-             `reconfigure(ref, { config })`; MUST be cleared by
-             `reconfigure(ref, "source")`; MUST be dropped by `remove`
-             and by a `replace` without `config`; MUST be kept by `retry`, `restart`,
+             override) and by a `replace` or `reconfigure` with
+             `NextConfig.value(raw)`; MUST be cleared by one with
+             `NextConfig.source`; MUST be dropped by `remove`; MUST be
+             brought back by a rollback to the very definition the plugin
+             had before the `replace` (07, BEH-BR-049); MUST be kept by `retry`, `restart`,
              `disable` and `enable`; and, when a parked operator intent under
              which it was changed is ended, MUST revert to the override in
              effect before the first change made under that intent
@@ -178,10 +180,11 @@ REQUIREMENT: An override MUST be set by `InstallOptions.config` (initial
 
 Reading at every activation makes the source the single default: an operator
 who corrects an environment variable and calls `retry` gets the corrected
-value, with no hidden cache to invalidate. The override is dropped by
-`replace` because the new definition may have a different schema, and an old
+value, with no hidden cache to invalidate. The override never outlives its
+definition by itself: the new one may have a different schema, and an old
 override decoded against it would either fail or, worse, decode into
-something unintended.
+something unintended. A `replace` therefore says what comes next, in the same
+words as `reconfigure`.
 
 ## BEH-BR-100: Plugin.Config and volatile fields
 
@@ -190,7 +193,18 @@ something unintended.
 
 ```
 REQUIREMENT: `Plugin.Config.value` MUST be the configuration decoded at the
-             start of the activation and MUST NOT change during it.
+             start of the activation and MUST NOT change during it. The
+             fields listed in `volatile` MUST be missing from it, at run
+             time and in its type: a build reads those from `current` or
+             `changes`.
+```
+
+```
+REQUIREMENT: `Plugin.Config<C, Volatile>()` MUST name every field that
+             `volatile` lists and no other: `Plugin.define` MUST reject any
+             other list as a compile error (01 — Plugin Definition,
+             BEH-BR-002). A name that only an index signature covers MUST
+             NOT be allowed in `volatile`.
 ```
 
 ```
@@ -200,8 +214,8 @@ REQUIREMENT: `Plugin.Config.current` MUST return the latest decoded value, and
 ```
 
 ```
-REQUIREMENT: Fields not listed in `volatile` MUST be equal in `current` and in
-             `value` for the whole activation.
+REQUIREMENT: Every field of `value` MUST be equal in `current` for the whole
+             activation.
 ```
 
 ```
@@ -214,6 +228,15 @@ Only volatile fields can change under a running plugin, and the plugin
 declares which ones they are. A plugin that has not declared a field volatile
 can rely on it never moving, which is the property that lets most plugins
 ignore `changes` entirely.
+
+**Settled here (CCR-BR-107).** `value` once had all fields, so
+`value.rate` compiled and stayed at what it was when the plugin started, while
+`reconfigure` reported success. Nothing shows a value that may be out of date
+now: a volatile field is in `current` alone, and whoever adds a field to
+`volatile` is led by the compiler to every place that read it from `value`. A
+volatile field that is optional keeps a name in the type of `value`, with a
+type that nothing can be done with, since `value` would otherwise pass for a
+whole configuration in which that field is not set.
 
 **Settled here.** The install-time check of `volatile` names applies to the
 schema's top-level fields; a definition that declares `volatile` without
@@ -228,7 +251,11 @@ a correct name into nothing at all.
 > **Satisfies:** [URS-BR-007](../urs.md#urs-br-007-configure-plugins-safely-including-secrets-and-live-changes)
 
 ```ts
-reconfigure(ref: PluginRef, to: { readonly config: unknown } | "source", options?: OperationOptions & HandoffCallOptions):   // HandoffCallOptions: 34, BEH-BR-353
+type NextConfig<Raw = unknown> =
+  | { readonly from: "value"; readonly value: Raw }     // NextConfig.value(raw): one of its own, in the encoded form
+  | { readonly from: "source" }                         // NextConfig.source: what the ConfigSource has
+
+reconfigure(ref: PluginRef, next: NextConfig, options?: StopOptions & HandoffCallOptions):   // 02, BEH-BR-013; HandoffCallOptions: 34, BEH-BR-353
   Effect.Effect<void,
     | UnknownPlugin | ConfigInvalid | ConfigFingerprintUnavailable | Conflict | Superseded | DrainTimeout
     | WouldDeadlock | CleanupError | HostClosed
@@ -236,8 +263,9 @@ reconfigure(ref: PluginRef, to: { readonly config: unknown } | "source", options
 ```
 
 ```
-REQUIREMENT: With `{ config }`, `reconfigure` MUST decode the value before
-             anything is stopped. On `ConfigInvalid` it MUST leave the plugin
+REQUIREMENT: With a value, `reconfigure` MUST decode it before
+             anything is stopped, and MUST refuse a field that the schema
+             does not know. On `ConfigInvalid` it MUST leave the plugin
              and the existing override untouched and MUST emit a
              `config-rejected` event. On a registration not yet loaded,
              whose schema is in code not loaded, it MUST NOT decode the
@@ -247,9 +275,10 @@ REQUIREMENT: With `{ config }`, `reconfigure` MUST decode the value before
 ```
 
 ```
-REQUIREMENT: With "source", `reconfigure` MUST clear any override and
+REQUIREMENT: With the source, `reconfigure` MUST clear any override and
              re-read and decode the source before anything is stopped, with
-             the same `ConfigInvalid` rule — except on a registration not
+             the same `ConfigInvalid` rule; a field of the source that the
+             schema does not know MUST be ignored — except on a registration not
              yet loaded, whose schema is in code not loaded: there it MUST
              clear the override without reading or decoding the source, and
              the source is decoded at the next build (27 — Manifest and
@@ -257,11 +286,23 @@ REQUIREMENT: With "source", `reconfigure` MUST clear any override and
 ```
 
 ```
+REQUIREMENT: `replace` MUST take the same `NextConfig` for the new
+             definition and check it in the same way before anything stops:
+             always for a value, and for the source while the plugin has a
+             run that the call would cost it. Without such a run the source
+             is read at the next start, by when what the source itself needs
+             may be there. The argument MAY be left out, and then means the
+             source, only where the type of the definition says that it has
+             no schema (07 — Replacement and Reactivation, BEH-BR-054).
+```
+
+```
 REQUIREMENT: Unless the change is confined to volatile fields (BEH-BR-102),
              `reconfigure` of an active plugin MUST restart the plugin and its
              dependents through the same stop/start path as `replace`:
-             dependents first, leases drained under the host's
-             `drainTimeout`, then a fresh activation. The new override MUST
+             dependents first, leases drained under the `drain` of the call,
+             whose default is the host's `drainTimeout`, then a fresh
+             activation. The new override MUST
              take effect only then, with the landing of the operation that
              carries it (08 — Operation Legality, BEH-BR-072; CCR-BR-052).
 ```
@@ -270,6 +311,16 @@ REQUIREMENT: Unless the change is confined to volatile fields (BEH-BR-102),
 REQUIREMENT: `reconfigure` is a restart, not a live mutation. The host MUST
              NOT mutate a running plugin's non-volatile configuration in
              place.
+```
+
+```
+REQUIREMENT: At its drain limit `reconfigure` MUST do what its
+             `onDrainTimeout` says, like every operation that stops a plugin
+             (08 — Operation Legality, BEH-BR-074). With `DrainTimeout` and
+             the stop undone, the change MUST be dropped: the plugin goes on
+             with the configuration it had. With the stop parked, the change
+             MUST wait with it: a `restart` that resumes the stop completes
+             it, and `abort` drops it.
 ```
 
 ```
@@ -315,25 +366,24 @@ A restarting `reconfigure` hands off state when the definition's
 ([34 — State Handoff](./34-state-handoff.md), BEH-BR-353); a volatile-only
 change keeps the activation and hands off nothing.
 
-**Settled here (CCR-BR-076).** Where the configuration comes from is named by
-the call. As an optional value, `reconfigure(ref, { context })` compiled: it
-took the options for the configuration, and an unset variable cleared the
-override. The specification says "with a value" for the first form and
-"without a value" for the second. `{ config: undefined }` is a value, which
-a schema may accept, and never the same as the source.
+**Settled here (CCR-BR-076, CCR-BR-107).** Where the configuration comes from
+is named by the call. As an optional value, `reconfigure(ref, { context })`
+compiled: it took the options for the configuration, and an unset variable
+cleared the override. The specification says "with a value" for
+`NextConfig.value(raw)` and "with the source" for `NextConfig.source`.
+`NextConfig.value(undefined)` is a value, which a schema may accept, and never
+the same as the source.
 
 **Settled here.** SPEC.md's `reconfigure` signature omitted `DrainTimeout`
 and `WouldDeadlock`, although a non-volatile `reconfigure` drains leases like
 `restart`. Both are added to the union above, as is `Superseded`, which the
 settled legality table produces when a `remove`, `replace` or `disable`
-supersedes an in-flight `reconfigure`. `reconfigure` takes no
-`drain`/`force` options: it drains under `BridgerOptions.drainTimeout` and
-never forces. On `DrainTimeout` the new value stays with the parked operation
-(intent survives) and the plugin stays `stopping`, its stop parked; the caller
-completes the change with `restart` and a longer `drain` or `force`, which
-joins and resumes the parked operation. Never forcing here is the
-conservative choice: a configuration change should not, by itself, interrupt
-a running write.
+supersedes an in-flight `reconfigure`. `reconfigure` takes the `StopOptions`
+of every operation that stops a plugin (CCR-BR-107). Its default is the
+conservative one: at the limit nothing is interrupted, the plugin runs on as
+it was, and the caller knows that nothing has changed. A caller who would
+rather have the change wait in place says `onDrainTimeout: "park"`, and one
+who may interrupt what still runs says "revoke".
 
 **Settled here.** When a cascade ends a parked `reconfigure`'s intent
 (CCR-BR-008), keeping the new value would let the plugin's next activation —
@@ -372,7 +422,7 @@ REQUIREMENT: `reconfigure` MUST compare the decoded old and new values field
              Manifest and Lazy Activation, BEH-BR-247; CCR-BR-036). If every
              differing field is listed in `volatile`, it
              MUST update the stored value, publish it to
-             `Plugin.Config.changes`, emit `config-updated { plugin, paths }`,
+             `Plugin.Config.current` and `Plugin.Config.changes`, emit `config-updated { plugin, paths }`,
              and MUST NOT change plugin state or restart anything.
 ```
 

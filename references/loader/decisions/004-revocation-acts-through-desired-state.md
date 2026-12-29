@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-ADR-004                                           |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.6 (2026-11-11): Decision: no run judges a withdrawn catalog acceptance's digest "verification-unknown" (L2) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.5 (2026-11-11): The scope's plugins are those core reports owned by it; the kill switch is not run for a catalog withdrawal; `drain` and `force` are `KillSwitch.run` options (L1, L4, PL15) (SPEC-AUDIT-07); follow-up: plugins outside the scope are reported, never removed or counted (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.4 (2026-11-11): A revocation removes the dropped installed plugins with `Host.remove` instead of reconciling (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.3 (2026-11-11): A digest whose dependence on a revoked signer cannot be ruled out is dropped unless pinned or exempt by digest (PL17); the revocation reconcile keeps every entry still installed (H8) (SPEC-AUDIT-05) (CCR-LD-008)<br>0.2 (2026-11-08): The kill switch is its scope's one reconciler, with separate actors for revocation removals and desired-list changes; signers revoked by identity (CCR-LD-002)<br>0.1 (2026-11-08): Initial draft (CCR-LD-001)                 |
+> | Change History | 0.7 (2026-12-29): `drain` and `onDrainTimeout`; one kill switch per realm (CCR-LD-015)<br>0.6 (2026-11-11): Decision: no run judges a withdrawn catalog acceptance's digest "verification-unknown" (L2) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.5 (2026-11-11): The scope's plugins are those core reports owned by it; the kill switch is not run for a catalog withdrawal; `drain` and `force` are `KillSwitch.run` options (L1, L4, PL15) (SPEC-AUDIT-07); follow-up: plugins outside the scope are reported, never removed or counted (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.4 (2026-11-11): A revocation removes the dropped installed plugins with `Host.remove` instead of reconciling (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.3 (2026-11-11): A digest whose dependence on a revoked signer cannot be ruled out is dropped unless pinned or exempt by digest (PL17); the revocation reconcile keeps every entry still installed (H8) (SPEC-AUDIT-05) (CCR-LD-008)<br>0.2 (2026-11-08): The kill switch is its scope's one reconciler, with separate actors for revocation removals and desired-list changes; signers revoked by identity (CCR-LD-002)<br>0.1 (2026-11-08): Initial draft (CCR-LD-001)                 |
 
 ---
 
@@ -44,7 +44,8 @@ A kill switch per digest must stop a defective or compromised release on every h
 **Negative**:
 
 - A wired gate can delay a revocation; the application must decide whether its gate allows kill-switch removals without a human.
-- A drain limit can delay a revocation; `drain` and `force` for revocations are the application's explicit choice, given to `KillSwitch.run` and passed as the `RemoveOptions` of every removal (BEH-LD-032).
+- A drain limit can delay a revocation; `drain` and `onDrainTimeout` for revocations are the application's explicit choice, given to `KillSwitch.run` and passed to every removal (BEH-LD-032). Unless it says otherwise, a plugin whose limit has passed stays parked, closed to new callers.
+- A desired list is that of one realm (core BEH-BR-153), so an application with lists for several realms runs one kill switch for each (BEH-LD-029).
 
 **Trade-off accepted**: a kill switch that is no stronger than an operator's removal, so that it is never a back door.
 

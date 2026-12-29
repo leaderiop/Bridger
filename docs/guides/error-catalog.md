@@ -64,7 +64,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 *error* · origin: core · raised by: `awaitSettled` (BEH-BR-040)
 
 - **Cause.** The named plugins were not settled within the timeout; `ids` lists them.
-- **Example.** `host.awaitSettled({ timeout: 1000 })` while a plugin's build waits on a service nothing provides.
+- **Example.** `host.awaitSettled(["example/db"], { timeout: "1 second" })` while the build of that plugin still runs.
 - **Fix.** Inspect the plugins in `ids` (`inspect`), provide what they wait for, or raise the timeout.
 
 ### ReplaceError
@@ -85,9 +85,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### Conflict
 
-*error* · origin: core · raised by: illegal operation pairs; child install after parent stop began
+*error* · origin: core · raised by: illegal operation pairs; `abort`; `retryCleanup`; child install after parent stop began
 
-- **Cause.** Another operation on the plugin is pending and this pair is illegal (ADR-BR-013), or the call would join it with a different `cold` (BEH-BR-353; `reason` "cold-mismatch", absent otherwise). `abort` (BEH-BR-074) raises it for a plugin that is not parked: `pending` is "not-parked", "dependency-loss", "child-removed", "provider-stopping" or the operation in flight.
+- **Cause.** Another operation on the plugin is pending and this pair is illegal (ADR-BR-013), or the call would join it with a different `cold` (BEH-BR-353; `reason` "cold-mismatch", absent otherwise). `abort` (BEH-BR-074) raises it for a plugin that is not parked: `pending` is "not-parked", "dependency-loss", "provider-stopping", "remove" (its parent removes it) or the operation in flight. `retryCleanup` raises it with "not-cleanup-failed" for a plugin whose cleanup did not fail.
 - **Example.** `host.enable("x")` while a `remove("x")` is still pending; `restart("x", { cold: true })` while a warm `restart("x")` is in flight.
 - **Fix.** Wait for the pending operation (`inspect(...).pending`) and retry; on "cold-mismatch", join with the `cold` that `inspect(...).pending.cold` shows, or wait.
 
@@ -112,7 +112,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 *error* · origin: core · raised by: `reconfigure`; `replace` with config; activation failure cause
 
 - **Cause.** The configuration did not decode; `message` names paths and expected forms.
-- **Example.** `reconfigure("example/mailer", { config: { retries: "three" } })`; message: `retries: expected number`.
+- **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `retries: expected number`.
 - **Fix.** Correct the paths named; values are never shown.
 
 ### CleanupError
@@ -121,15 +121,23 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 - **Cause.** A finalizer failed while the plugin (`id`, `realm`) stopped; it ended `failed` (cleanup). Outside shutdown, a child whose cleanup fails in its removal by the system (its parent's stop, its sub-scope close, `unmount`, a take-over), and a plugin whose cleanup fails in a prune `remove` with `pruneAcknowledgeLeaks` (the prune of a family's or ephemeral realm's eviction, `reset` or teardown), is recorded `failed` (cleanup) and then unregistered by the system acknowledgement of core BEH-BR-047 (no cleanup re-run, a warning log, a `leak-acknowledged` record by `Actor.system`); `unmount` then fails with this error (its records kept), a prune lists the entry in `rejected` with it, a sub-scope close logs `{ id, realm }` at error level, and a later mount or member creation succeeds (BEH-BR-121, BEH-BR-155, BEH-BR-333); under shutdown the plugin stays registered (BEH-BR-105).
 - **Example.** A plugin whose finalizer closes a socket that throws.
-- **Fix.** Fix the finalizer; the resource may be leaked. A plugin `failed` in cleanup accepts only `remove` (every other operation is a `Conflict`, BEH-BR-071): `remove` it, acknowledging the leak, then install the fixed version; a plugin the system acknowledged needs no `remove`: review its `leak-acknowledged` record and recover the resource.
+- **Fix.** Fix the finalizer; the resource may be leaked. A plugin `failed` in cleanup accepts only `retryCleanup` and `remove` (every other operation is a `Conflict`, BEH-BR-071): `retryCleanup` runs again what failed; `remove` acknowledges the leak, and then the fixed version can be installed; a plugin the system acknowledged needs no `remove`: review its `leak-acknowledged` record and recover the resource.
 
 ### DrainTimeout
 
-*error* · origin: core · raised by: `remove`, `replace`, `restart`, `disable`, `reconfigure`, `Generation`
+*error* · origin: core · raised by: `remove`, `replace`, `restart`, `disable`, `reconfigure`; per entry for `reconcile`
 
-- **Cause.** Leases on the plugin `id` and `realm` name (or on the `Generation` `id` names, with no `realm`) did not drain in time (`target`, the named plugin as `{ id, realm }`, set when a dependent held them).
+- **Cause.** The plugin that `id` and `realm` name was still in use when the limit passed (`leases`; 0 while it was still building or closing for another call). `target`, the named plugin as `{ id, realm }`, is set when it is another one, such as a dependent. Nothing has closed. `stop` says what became of the stop. "undone": the plugin and everything that would have stopped with it run on as before. "parked": it stays closed to callers, and `because` says why: "asked" (`onDrainTimeout: "park"`), "provider-stopping", or "remove" (its parent removes it).
 - **Example.** `remove("example/db", { drain: "5 seconds" })` while a report query holds a lease for a minute.
-- **Fix.** Find the long call (`bridger inspect`), raise `drain`, or use `force` knowing callers are interrupted.
+- **Fix.** Find the long call (`host.inspect`), then ask again with a longer `drain`, or with `onDrainTimeout: "revoke"`, which interrupts the callers. One that is parked waits for that too, or for an `abort`.
+
+### GenerationDrainTimeout
+
+*error* · origin: core · raised by: `Generation.awaitDrained`, `Retired.drain`
+
+- **Cause.** A value of the generation `name` still had `leases` when the limit passed. They keep it.
+- **Example.** `retired.drain({ timeout: "5 seconds" })` after `publish`, while a request that began with the old value still runs.
+- **Fix.** Call the drain again, or with `force`, knowing the holders are interrupted.
 
 ### WouldDeadlock
 
@@ -151,31 +159,31 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
 
-- **Cause.** No active provider for the key.
+- **Cause.** No active provider for the key. `provider` names the plugin that would provide it and its `state`, when one is installed.
 - **Example.** `host.use(Greeter, …)` while `example/greeter` is `waiting`.
 - **Fix.** Check `bridger inspect <plugin>`; in tests add a provision.
 
 ### LeaseRevoked
 
-*error* · origin: core · raised by: forced revocation
+*error* · origin: core · raised by: `use`, `useAll` of a host or a registry, `Generation.use`
 
-- **Cause.** A forced stop or drain interrupted the callback.
-- **Example.** `remove("example/db", { force: true })` while a call is inside the database.
-- **Fix.** Expected under `force`; make the callback's external write atomic.
+- **Cause.** What the callback used had to go, so the callback was interrupted. `of` says what: its `kind` ("service", "contribution" or "generation") and `id`.
+- **Example.** `remove("example/db", { onDrainTimeout: "revoke" })` while a call is inside the database.
+- **Fix.** Expected under `onDrainTimeout: "revoke"`, a runtime failure and a shutdown; make the callback's external write atomic.
 
 ### LeaseTimeout
 
-*error* · origin: core · raised by: per-call timeout
+*error* · origin: core · raised by: the same calls, with a `timeout` or under a deadline
 
-- **Cause.** The callback exceeded its `timeout`.
+- **Cause.** The callback exceeded its `timeout`, in milliseconds. `of` is what it asked for first.
 - **Example.** `host.use(Search, f, { timeout: "2 seconds" })` with a slow `f`.
 - **Fix.** Raise the timeout or make the call shorter.
 
 ### KeyMismatch
 
-*error (cause)* · origin: core · raised by: activation failure cause
+*error; error (cause)* · origin: core · raised by: `use`, `useAll`, `lease`; activation failure cause
 
-- **Cause.** Two different key objects share one `ServiceId`.
+- **Cause.** The provider, a plugin or the base, declares the service under another key object of the same `ServiceId` than the one it is used, required or intercepted with.
 - **Example.** Two copies of a contract package each create their own `Logger` key with the id `"example/Logger"`.
 - **Fix.** Usually two copies of a package; run `bridger check`.
 
@@ -296,7 +304,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 *error* · origin: core · raised by: `install` or `replace` with config, `reconfigure` with a value
 
 - **Cause.** The wired `ConfigFingerprinter` failed, timed out or answered malformed.
-- **Example.** `reconfigure("x", { config: { apiKey } })` while the fingerprinter times out.
+- **Example.** `reconfigure("x", NextConfig.value({ apiKey }))` while the fingerprinter times out.
 - **Fix.** Fix the fingerprinter; nothing was changed or recorded.
 
 ### ConfigFingerprintFailed
@@ -2229,9 +2237,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: kit · raised by: `bridger check` (BEH-KT-028)
 
-- **Cause.** A function that `make` or `run` returns does `yield*` of a key the definition lists in neither `requires` nor `optional`; the compiler cannot see the closure's requirement (`pluginId`, `serviceId`).
+- **Cause.** A function that `make` returns does `yield*` of a key the definition lists in neither `requires` nor `optional`; the compiler cannot see the closure's requirement (`pluginId`, `serviceId`).
 - **Example.** `make` returns `{ send: () => Effect.gen(function* () { yield* Mail }) }` with `requires: []`.
-- **Fix.** Reach the service through `ctx.use(Key, ...)` (or `ctx.useOptional`), or list it in `requires`.
+- **Fix.** List it in `requires`, or in `optional` and reach it through `Plugin.Optional`.
 
 ## Adapters (outside this specification)
 
@@ -2298,3 +2306,5 @@ Change log: 2026-11-11, audit round 9 (SPEC-AUDIT-09) — `StoreUnavailable`: `m
 Change log: 2026-11-11, audit round 9 (SPEC-AUDIT-09) — `ReplayDiverged`: raised for a reserved spawn call during replay, which runs no subagent and is answered with the outcome recorded for its `callId` (H3); `CommandRefused`: the tag of the `Failed` outcome an agent loop gives a reserved spawn call in a tainted session, "tainted-session" (A1) (agent CCR-AG-012). Second pass (cleanest design): `ToolRefused` added, the agent's own refusal of the spawn call ("tainted-session", "input-invalid"); the agent clause of `CommandRefused` withdrawn; `ReplayDiverged` compares the loop's `ToolRefused` with the recorded outcome (A1) (agent CCR-AG-012).
 
 Change log: 2026-11-11, audit round 9 (SPEC-AUDIT-09) — core: `CleanupError`: a child whose cleanup fails outside shutdown is unregistered at once, the leak logged as acknowledged by the system, and a later mount succeeds; "a later mount fails with `DuplicatePlugin`" removed, so `DuplicatePlugin` stays raised by `install` only (R1, C4, C5, PL7); second pass (cleanest design): `CleanupError` cites the one system acknowledgement of core BEH-BR-047 — its `leak-acknowledged` record by `Actor.system` — which a prune with `pruneAcknowledgeLeaks` also makes, its entry in `rejected` (C11) (CCR-BR-041).
+
+Change log: 2026-12-29 — `GenerationDrainTimeout` added; `DrainTimeout` says what became of the stop; `Conflict`, `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `KeyMismatch`, `CleanupError` and the examples follow `packages/core` (core CCR-BR-106, 107, 110, 113; CCR-KT-025).

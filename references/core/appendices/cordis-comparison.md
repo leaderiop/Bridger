@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-02                                               |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.4 (2026-12-29): `Plugin.Optional` (CCR-BR-080)<br>0.3 (2026-11-10): Bridger's state list names `dormant` (audit round 2, Low) (CCR-BR-034)<br>0.2 (2026-10-03): No "lossless" claim about the audit sequence (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft, moved from `docs/SPEC.md` "Comparison with Cordis" (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-29): Drain options, and the dispatch modes (CCR-BR-107, CCR-BR-108)<br>0.4 (2026-12-29): `Plugin.Optional` (CCR-BR-080)<br>0.3 (2026-11-10): Bridger's state list names `dormant` (audit round 2, Low) (CCR-BR-034)<br>0.2 (2026-10-03): No "lossless" claim about the audit sequence (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft, moved from `docs/SPEC.md` "Comparison with Cordis" (CCR-BR-001) |
 
 ---
 
@@ -39,9 +39,9 @@ Bridger's core is built on the same paradigm as Cordis (revertible effects for t
 | `inject: [...]` and `ctx.inject(deps, cb)` | `requires`, `whenAvailable` | `requires` is typed through the Layer's `RIn` |
 | `ctx.get` (optional) | `optional`, `Plugin.Optional` | Optional use is leased |
 | Target and committed views | Provider identities captured per activation | Same rule |
-| Guarded withdrawal | Dependents-first removal, leases, `drain` and `force` | Adds bounded drain and revocation |
+| Guarded withdrawal | Dependents-first removal, leases, `drain` and `onDrainTimeout` | Adds a bounded drain, after which the removal is undone, parked or revokes the leases |
 | `ctx.isolate`, `ctx.intercept` | Realms and `Interception` | Resolution only, not a security boundary |
-| `ctx.on` / `emit` / `parallel` / `serial` / `bail` / `waterfall` | `Bridger.Events` with `on`, `around`, `emit`, `parallel`, `serial`, `waterfall` | Typed keys with args, result and error; no `bail` |
+| `ctx.on` / `emit` / `parallel` / `serial` / `bail` / `waterfall` | `Bridger.Events` with `on`, `around`, `observe`, `emit`, `parallel`, `check`, `ask`, `waterfall` | Typed keys with payload, result and error; `check` and `ask` split `serial`; an event may state its realm; no `bail` |
 | Config schema, `.volatile()`, `!!js` | `Schema`, `volatile`, `ConfigProvider` and `Config.redacted` | Computed values come from Effect config |
 | Loader entries, `id`, `disabled`, groups, patches | `reconcile`, `disabled`, `Plugin.group`, `Desired.overlay` | File format and fetching left to the app |
 | HMR | `replace` and `restart`, driven by an adapter | No automatic private-state migration (same as Cordis) |
@@ -51,7 +51,7 @@ Bridger's core is built on the same paradigm as Cordis (revertible effects for t
 | `ctx.mixin`, `ctx.accessor`, `Service.invoke`, `ctx.extend` | Not adopted | Effect services are reached through keys; scoping is `Context`/`Scope` |
 | Session log, profiles, bundles | Application layer | Out of core scope |
 
-**Beyond Cordis, from Effect:** typed requirements and errors per service and per event; scoped leases with drain, `force` and re-entrancy detection; a specified operation-race table; supervised background work, health checks and a runtime-failure path; atomic `Generation` publication; schema-checked, redacted configuration; a deterministic test host with fault injection; and tracing and interruption that follow the fiber.
+**Beyond Cordis, from Effect:** typed requirements and errors per service and per event; scoped leases with drain, undo, revocation and re-entrancy detection; a specified operation-race table; supervised background work, health checks and a runtime-failure path; atomic `Generation` publication; schema-checked, redacted configuration; a deterministic test host with fault injection; and tracing and interruption that follow the fiber.
 
 ## GxP features Cordis does not address
 

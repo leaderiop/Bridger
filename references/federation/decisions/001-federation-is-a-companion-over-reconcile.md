@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-ADR-001                                            |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-11-08): Initial draft (CCR-FD-001)                 |
+> | Change History | 0.2 (2026-12-29): one `reconcile` call for each realm (CCR-FD-015)<br>0.1 (2026-11-08): Initial draft (CCR-FD-001)                 |
 
 ---
 
@@ -22,7 +22,7 @@ A fleet of hosts needs each host to run what a central authority decides. The co
 
 ## Decision
 
-- `@bridger/federation` is a companion package. It is one plugin that requires `Bridger.Host` and applies each manifest as exactly one `reconcile` call under the scope `federation:<authority>` and the actor `federation:<authority>` ([BEH-FD-008](../behaviors/01-host-manifest.md#beh-fd-008-a-manifest-is-applied-through-one-attributed-reconcile)).
+- `@bridger/federation` is a companion package. It is one plugin that requires `Bridger.Host` and applies each manifest as one `reconcile` call for each realm it speaks of, under the scope `federation:<authority>` and the actor `federation:<authority>` ([BEH-FD-008](../behaviors/01-host-manifest.md#beh-fd-008-a-manifest-is-applied-through-one-attributed-reconcile)).
 - It adds no host operation, no plugin state and no transition. Imports are remote proxy plugins installed by that reconcile; exports are served from providers the core resolves, under core leases.
 - Its build reads local state only; sync, links and applies run in background fibers, so no host transition waits on the network.
 
@@ -40,7 +40,7 @@ A fleet of hosts needs each host to run what a central authority decides. The co
 
 **Negative**:
 
-- A manifest is applied entry by entry, not atomically; a partially applied manifest is visible in the reconcile report and converges at the next apply.
+- A manifest is applied realm by realm, since core takes a list for one realm, and entry by entry, not atomically; a partially applied manifest is visible in the reconcile report and converges at the next apply.
 - The federation plugin cannot manage itself or its providers (BEH-FD-008).
 
 **Trade-off accepted**: per-entry convergence instead of an atomic switch, because reconcile already defines it and the review asks for no new core operation.

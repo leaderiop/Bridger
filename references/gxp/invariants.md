@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-INV                                               |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Invariants                                                   |
-> | Change History | 0.9 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.8 (2026-11-11): INV-GX-009 exception (1) also maps the "previous-mismatch" or "window-gap" of a confirmed statement whose preceding held statement is unconfirmed, in `readArchive` whatever the range and in `verifySeals`, with `detail` "... previous statement not confirmed" (PL10, PL11) (SPEC-AUDIT-09) (CCR-GX-012)<br>0.7 (2026-11-11): INV-GX-009 exception (1) applies to the host's first confirmed statement, the lowest `verifyBundle` passes to `verifyChain` (G1) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.6 (2026-11-11): INV-GX-009 exception (1) reports the first archived entry's "prev-mismatch" as `chainLinkUnchecked` and the first statement's "previous-mismatch" or "window-gap" as `anchorUnconfirmed`, each with a detail, so no checked kind covers a dropped item (G1); INV-GX-003 binding fields name `cold` (PL17) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.5 (2026-11-11): INV-GX-009 exception (1) covers only the items resting on `auditSeq` 1, and exception (2) also a window starting below the range (G3) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-11): INV-GX-007 source: with sealing on, a keyed-hash failure is counted by the companion's sink around audit-chain's (G2); INV-GX-009 names its two exceptions, both in `readArchive` (BEH-GX-140): an archive above `auditSeq` 1 maps no chain item but unconfirmed receipts, and a mismatch of a window ending above the archived range is reported as `anchorUnconfirmed` (G7) (CCR-GX-008)<br>0.3 (2026-11-10): INV-GX-003 source lists the binding version 2 request fields (H5) (CCR-GX-005)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-gx-inv) |
+> | Change History | 0.10 (2026-12-29): INV-GX-003: `configFrom` is part of the binding (CCR-GX-082)<br>0.9 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.8 (2026-11-11): INV-GX-009 exception (1) also maps the "previous-mismatch" or "window-gap" of a confirmed statement whose preceding held statement is unconfirmed, in `readArchive` whatever the range and in `verifySeals`, with `detail` "... previous statement not confirmed" (PL10, PL11) (SPEC-AUDIT-09) (CCR-GX-012)<br>0.7 (2026-11-11): INV-GX-009 exception (1) applies to the host's first confirmed statement, the lowest `verifyBundle` passes to `verifyChain` (G1) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.6 (2026-11-11): INV-GX-009 exception (1) reports the first archived entry's "prev-mismatch" as `chainLinkUnchecked` and the first statement's "previous-mismatch" or "window-gap" as `anchorUnconfirmed`, each with a detail, so no checked kind covers a dropped item (G1); INV-GX-003 binding fields name `cold` (PL17) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.5 (2026-11-11): INV-GX-009 exception (1) covers only the items resting on `auditSeq` 1, and exception (2) also a window starting below the range (G3) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-11): INV-GX-007 source: with sealing on, a keyed-hash failure is counted by the companion's sink around audit-chain's (G2); INV-GX-009 names its two exceptions, both in `readArchive` (BEH-GX-140): an archive above `auditSeq` 1 maps no chain item but unconfirmed receipts, and a mismatch of a window ending above the archived range is reported as `anchorUnconfirmed` (G7) (CCR-GX-008)<br>0.3 (2026-11-10): INV-GX-003 source lists the binding version 2 request fields (H5) (CCR-GX-005)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-gx-inv) |
 
 ---
 
@@ -166,7 +166,7 @@ separation of duties → consume → allow, in which every step can only refuse
 and only the last can allow. `packages/gxp/src/approvals/binding.ts`
 *(Planned)* — the binding is rebuilt from the gate's scope and the
 `OperationRequest` core passes (operation, target, definition version and digest, configuration paths and
-fingerprints, requester, `onBehalfOf` without its revision, `undo`, `cold`, the
+fingerprints, where the configuration comes from, requester, `onBehalfOf` without its revision, `undo`, `cold`, the
 digest of `definition.manifest`, `allowChildren`, `mandatoryInterceptions`,
 and the reason where the rule binds it) and digested
 by the same function the issuer uses. The gate keeps no cache of tickets or

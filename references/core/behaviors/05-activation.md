@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-05                                               |
-> | Revision       | 0.29                                                         |
+> | Revision       | 0.30                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>0.24 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)<br>0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)<br>0.21 (2026-12-28): BEH-BR-039 exists, without `superseded` (CCR-BR-049)<br>0.20 (2026-12-28): Failure codes; a service built but not listed in `provides` is logged; re-entrancy by `PluginId` (CCR-BR-047)<br>0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)<br>0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)<br>0.17 (2026-11-22): BEH-BR-037 emissions during build are not withheld, `Plugin.Runtime.afterPublish`; BEH-BR-039 `superseded` and `whenSuperseded` (improvement report 03, R5, R6)<br>0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)<br>0.15 (2026-11-21): BEH-BR-034 a build awaiting a child does not occupy its slot (improvement report 01, R9)<br>0.14 (2026-11-21): BEH-BR-040 `awaitSettled` (improvement report 01, R6)<br>0.13 (2026-11-21): BEH-BR-039 a stale build's outcome is always discarded and reported as `build-finished` with `stale: true` and `discardedFailures`; provider-loss no longer records `failed` (improvement report 01, L1/L8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
+> | Change History | 0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-110); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-106); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-107)<br>0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>0.24 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)<br>0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)<br>0.21 (2026-12-28): BEH-BR-039 exists, without `superseded` (CCR-BR-049)<br>0.20 (2026-12-28): Failure codes; a service built but not listed in `provides` is logged; re-entrancy by `PluginId` (CCR-BR-047)<br>0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)<br>0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)<br>0.17 (2026-11-22): BEH-BR-037 emissions during build are not withheld, `Plugin.Runtime.afterPublish`; BEH-BR-039 `superseded` and `whenSuperseded` (improvement report 03, R5, R6)<br>0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)<br>0.15 (2026-11-21): BEH-BR-034 a build awaiting a child does not occupy its slot (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
 
 ---
 
@@ -31,9 +31,9 @@ begins, and what becomes of it),
 `packages/core/src/Resolver.ts`, `packages/core/src/Places.ts` (the limit on
 builds) and `packages/core/src/CodeContext.ts` (what a plugin's code sees of whoever
 started it, BEH-BR-036). A build becomes stale by an operation, the
-stop of a provider or the close of the host (BEH-BR-039). `afterPublish`,
-contracts, `superseded`, `whenSuperseded` and `awaitSettled` are not
-implemented.
+stop of a provider or the close of the host (BEH-BR-039). `awaitSettled` is in
+`packages/core/src/Host.ts`. `afterPublish`, `superseded` and `whenSuperseded`
+are not implemented.
 
 An activation that starts because a provider appeared is a system transition,
 not an operator call; it is audited as `system-start` with `Actor.system`, as
@@ -347,7 +347,8 @@ REQUIREMENT: When an activation fails, the host MUST close the activation
              `buildTimeout`; phase "activation" when a host step around the
              build failed — configuration could not be obtained or decoded
              (`ConfigInvalid`), a key mismatched (`KeyMismatch`), an
-             interception threw (`InterceptionFailed`; 17, BEH-BR-152), or a
+             interception threw or is for another version than its provider
+             has (`InterceptionFailed`; 17, BEH-BR-152), or a
              provided service was missing — or when a runtime failure was
              signalled while the plugin was `starting`, by `reportFailure`
              or a `background` fiber (10 — Runtime Failure and Health,
@@ -421,11 +422,20 @@ records phase "cleanup", so that a stuck finalizer cannot hold a build slot.
 
 ```
 REQUIREMENT: Except between two contract references (26 — Versioned
-             Contracts, BEH-BR-229), when a key in a plugin's `requires` and
-             the key under which its provider plugin's `provides` supplies
-             that `ServiceId` are different objects, the activation MUST fail
+             Contracts, BEH-BR-229), when a key in a plugin's `requires`
+             and the key under which that `ServiceId` is supplied are
+             different objects, the activation MUST fail
              before `build` runs, with phase "activation" and code
-             "KeyMismatch", the message naming the `ServiceId`.
+             "KeyMismatch", the message naming the `ServiceId`. The
+             supplying key is the one in the provider plugin's `provides`
+             or, for a service of the base, the one in the `provides` of
+             `Bridger.base` (02 — Host Construction, BEH-BR-011).
+```
+
+```
+REQUIREMENT: The same MUST hold for the key of an interception that applies
+             to the activation (17 — Realms and Interception, BEH-BR-152):
+             it is compared with the supplying key as well.
 ```
 
 ```
@@ -440,11 +450,10 @@ activation turns that into a visible state with the service named; the fix —
 deduplicating the package — is the application's
 ([01 — Plugin Definition](./01-plugin-definition.md), BEH-BR-006).
 
-**Settled here (CCR-BR-046).** The check does not cover a service of the base.
-The base is an Effect `Context`, which keeps the identifier of each service and
-not the key object it was added with, so the host has nothing to compare. The
-earlier text required it. An application that needs the check for a service
-provides it through a plugin.
+**Settled here (CCR-BR-110).** The check covers the base because the base
+declares the keys of its services. An Effect `Context` alone keeps the
+identifier of a service and not the key object it was added with, so there
+would be nothing to compare.
 
 ## BEH-BR-039: A stale build is never published
 
@@ -454,14 +463,26 @@ provides it through a plugin.
 ```
 REQUIREMENT: When the plugin's target changes while its build is running —
              an operation (remove, replace, restart, reconfigure, disable)
-             is applied to it, one of its captured providers begins to
-             stop, or shutdown begins — the host MUST let the build settle,
+             is applied to it, the stop of one of its captured providers or
+             of its parent can no longer be undone (08 — Operation Legality,
+             BEH-BR-079), or shutdown begins — the host MUST let the build settle,
              MUST NOT interrupt it for that reason, and MUST NOT publish its
              result. For a build that receives handed-off state, "while its
              build is running" ends when the host begins the handoff steps:
              staleness is decided before them, and a change during them,
              other than shutdown, applies after the build step has ended
              (34 — State Handoff, BEH-BR-349).
+```
+
+```
+REQUIREMENT: A build that succeeds while the stop of one of its captured
+             providers, or of its parent, can still be undone is not stale:
+             the plugin MUST become `active` and MUST, in the same revision,
+             begin the stop that its provider's stop asks for (08,
+             BEH-BR-079) — parked when that one is parked (08, BEH-BR-074).
+             It then comes back with its provider, without another build, or
+             closes with it. A build that fails then MUST be discarded like
+             a stale one.
 ```
 
 ```
@@ -490,7 +511,7 @@ REQUIREMENT: A stale build's outcome, success or failure, MUST be
 
 ```
 REQUIREMENT: When both happened while the build ran — an operator operation
-             changed the target and a captured provider began to stop — the
+             changed the target and a captured provider stops — the
              operator operation MUST decide: the stale build's outcome,
              success or failure, MUST be discarded, and the operation MUST
              proceed, subject to the cascade rules of 08 — Operation
@@ -500,8 +521,6 @@ REQUIREMENT: When both happened while the build ran — an operator operation
              target.
 ```
 
-A build captured its providers at its start (BEH-BR-035); if one of them is
-leaving, a successful result is built on a service that is about to close.
 ```
 REQUIREMENT: `Plugin.Runtime` MUST give a build a cooperative signal of its
              own staleness: `superseded`, an effect that is `true` once the
@@ -512,11 +531,15 @@ REQUIREMENT: `Plugin.Runtime` MUST give a build a cooperative signal of its
              stale build is discarded under the rule above.
 ```
 
-Publishing it would let consumers lease a plugin whose dependency is gone —
-the stale-publication hazard RSK-BR-002 names. Letting the step settle rather
+A build captured its providers at its start (BEH-BR-035); if one of them is
+certain to leave, a successful result is built on a service that is about to
+close. Publishing it would let consumers lease a plugin whose dependency is gone —
+the stale-publication hazard RSK-BR-002 names. While the provider's stop can
+still be undone the result is worth keeping: the plugin comes up hidden, since
+it stops in the revision in which it becomes `active`, so nobody can lease it. Letting the step settle rather
 than interrupting it keeps the scope's finalizers in a known state; the build
-is bounded by `buildTimeout` regardless (BEH-BR-040). The provider whose
-removal triggered the change waits for this dependent's scope to close before
+is bounded by `buildTimeout` regardless (BEH-BR-040). A provider that stops
+waits for this dependent's build, and for its scope to close, before
 its own closes ([06 — Removal](./06-removal.md)).
 
 **Settled here.** SPEC.md says "let that step settle, close its stale scope,
@@ -590,21 +613,38 @@ REQUIREMENT: `awaitIdle` called from a fiber that carries a plugin's
 
 ```ts
 // illustrative — not type-checked
-awaitSettled(target: readonly PluginRef[] | { readonly scope: string }, options?: { readonly timeout?: Duration.Input }):
-  Effect.Effect<readonly { ref: PluginRef; state: PluginState; activation?: number }[], SettleTimeout | WouldDeadlock | HostClosed>
+awaitSettled(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input }):
+  Effect.Effect<readonly SettledPlugin[], SettleTimeout | WouldDeadlock | HostClosed>
+
+type SettledPlugin = PluginSnapshot | (PluginId & { readonly state: "uninstalled" })
 ```
 
 ```
-REQUIREMENT: `awaitSettled` MUST return, for each named plugin (or each
-             plugin installed by the named reconcile scope), its state once
-             that plugin has no transition running or ready to begin and no
-             operation in flight other than a parked stop (BEH-BR-074) — the idleness predicate of this behaviour
-             applied to the one plugin. It MUST NOT wait for any other
-             plugin, so unrelated churn, such as a background restart
-             policy, cannot starve it. With `timeout` it MUST fail with
-             `SettleTimeout { ids }` naming the plugins not yet settled. It
-             MUST fail with `WouldDeadlock` and `HostClosed` under the
-             conditions of `awaitIdle` (report 01, R6).
+REQUIREMENT: `awaitSettled` MUST return what has become of each named plugin
+             in the first revision in which none of them changes by itself
+             any more: each is `active`, `failed` or `disabled`, its stop is
+             parked (08, BEH-BR-074), or it is `waiting` for a service that
+             nobody is about to bring. A provider that a named plugin needs,
+             and that is itself still changing, MUST count; any other plugin
+             MUST NOT, so unrelated churn, such as a background restart
+             policy, cannot starve the call. For a group the members MUST be
+             waited for and returned as well, after it.
+```
+
+```
+REQUIREMENT: `awaitSettled` MUST follow the names, not the installations: a
+             plugin that is removed and installed again meanwhile counts as
+             what it then is, and one that is not installed MUST be returned
+             as `{ id, realm, state: "uninstalled" }`, which is no error.
+```
+
+```
+REQUIREMENT: With `timeout`, `awaitSettled` MUST fail with
+             `SettleTimeout { ids }` naming the plugins not yet settled, each
+             as `{ id, realm }`. It MUST fail with `WouldDeadlock` when one
+             that is not settled waits for the caller (09 — Leases,
+             BEH-BR-088), and with `HostClosed` once shutdown has begun
+             (report 01, R6).
 ```
 
 `awaitIdle` is how a test or a startup sequence says "do everything that can

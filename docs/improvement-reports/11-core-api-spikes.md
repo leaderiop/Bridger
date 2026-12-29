@@ -1,36 +1,52 @@
-# 11 The API for authors: seven spikes
+# 11 The API for authors
 
-`packages/core`, 29 December 2026, measured on main at 8d5fc28. A review of the API made fifteen recommendations. Each was built in a worktree of its own, with a rule set beforehand for when to drop it, and what holds was put together on `spike/api-all`.
+`packages/core` and `packages/kit`, 29 December 2026, on `spike/api-next`: main at 8d5fc28 with the pull requests #90 to #93. A review of the API made fifteen recommendations. Each was built in a worktree of its own, with a rule set beforehand for when to drop it. What held was put together, and then given the cleanest shape instead of the smallest change.
+
+The seven reports beside this page describe the single spikes. Where one shows another shape than this page, this page counts.
 
 ## What came of it
 
-| Recommendation | Verdict | What it became |
-|---|---|---|
-| 1. Lists and tenants | land, another shape | a list is that of one realm: `host.reconcile` for "default", `realm.reconcile` for the others |
-| 2. A watcher that switches off a rule | land, another shape | only `Option.some` answers a `serial` event |
-| 3. `replace` without a configuration | land | `replace(plugin, { config } \| "source")`, checked before anything stops |
-| 4. Two copies of a key | land | `KeyMismatch` from `use`, `useAll`, `lease` and `Optional` |
-| 5. Empty messages | land | every public error names what its fields hold |
-| 6. A stop that runs out of time | land | `onDrainTimeout`, by default "abort"; the error says what became of the plugin |
-| 7. Volatile fields that go stale | land, another shape | the build names them, and `value` lacks them |
-| 8. Guides that do not run | land | both pages run as a test |
-| 9. Typed configuration | a part | typed lists, unknown fields refused, `overlay` tells what is unmatched. No `Desired.entry`, no typed handle |
-| 10. `definePlugin` | land | `@bridger/kit`, one signature |
-| 11. Test host | #90 solves it | |
-| 12. Did it start? | a part | `awaitSettled`, and the reason in `inspect`. No `host.plugin` |
-| 13. Shared lists | #91 solves a part | an entry in use does not hold its plugin |
-| 14. Versions | #93 solves it | but `IncompatibleContract` has no message |
-| 15. Observers and decisions | a part | `events.observe`. A decision is a recipe of 17 lines |
-| Events of one tenant | a part | the event says its realm; the host cannot find it out |
+| Recommendation | What it became |
+|---|---|
+| 1. Lists and tenants | A list is that of one realm: `reconcile` of its handle. An entry that names a realm is refused |
+| 2. A watcher that switches off a rule | `Event.check` for rules, whose results nobody reads, and `Event.ask` for questions, whose listeners give an `Option`. `serial` is gone |
+| 3. `replace` without a configuration | `replace(plugin, NextConfig.value(…))` or `NextConfig.source`, checked before anything stops |
+| 4. Two copies of a key | `KeyMismatch`, wherever a key is used, also for the services of the base and for interceptions |
+| 5. Empty messages | Every public error says what its fields hold |
+| 6. A stop that runs out of time | It is undone as a whole, with its dependents and children. `onDrainTimeout`: "abort", "park" or "revoke" |
+| 7. Volatile fields that go stale | `value` lacks them, in the type and at run time |
+| 8. Guides that do not run | Every example is compiled and run by a test |
+| 9. Typed configuration | Typed lists, unknown fields refused, `Desired.overlay` tells what is unmatched |
+| 10. `definePlugin` | `@bridger/kit`, one form |
+| 11. Test host | #90, and faults that reach every plugin |
+| 12. Did it start? | `awaitSettled(refs)`, and the reason in `inspect` |
+| 13. Shared lists | #91, and whoever uses an entry holds its plugin |
+| 14. Versions | #93, with a message, and `Bridger.base` in place of a second list |
+| 15. Observers and decisions | `events.observe`. A decision of several plugins is a recipe of 17 lines |
+| Events of one tenant | The event says its realm; without that it is for all, as before |
 
-## What changed when they were put together
+Dropped: `host.plugin`, `Desired.entry`, typed handles, an API for decisions.
 
-- **Limits of a list.** One spike had `prune: boolean | { drain, force }`, another `pruneDrain` and `pruneOnDrainTimeout`. Neither landed. `prune` is a boolean, and `reconcile` has the `drain` and `onDrainTimeout` of every other call that stops a plugin, for whatever the list stops one. So the reports 4 and 5 show options that are gone.
-- **`DrainTimeout`** says in its message what became of the plugin.
+## The rule behind the shapes
+
+One option has one meaning and one type. So there is no `boolean | {…}`, no text that stands for a value (`"source"`, `"stay-failed"`), and no second list beside the first (`baseContracts`). What a caller has to decide has a name: `NextConfig`, `StopOptions`, `rollback`.
+
+## Faults that putting it together brought to light
+
+- **A parent closed under its child.** A build that failed did not wait for its child when a plugin that used the child was draining for a call that itself waited for the build. That was taken for a deadlock. The two-phase stop had brought it in; one random run in several thousand showed it. `closesAfter` and `stopEndsAfter` are now two questions.
+- **A rule that was skipped.** A listener of `serial` that returned a value by accident ended the dispatch.
+- **A plugin left `failed`** because one of its contributions was in use for longer than the drain limit.
+- **The wrong tenant.** An untyped list entry with a `realm` was installed in the realm of the call.
+- **A clear that named nothing.** After the same configuration had been given twice, the record of dropping it had no fields.
+
+## Measured
+
+A stop of one provider with 600 dependents, each in use, on a busy laptop: 2.5 s, as before the change (2.2 to 2.5 s). The first version of the two-phase stop took 3.8 to 5.1 s, as it looked for dependents anew for each plugin after each lease that ended.
+
+The random test of removals passed 15,500 seeds that it had never run (from 800000 to 2200999), after the fault above was fixed.
 
 ## Open
 
-- The specs still say what was before. Each report lists the texts to change.
-- `pnpm-lock.yaml` has lines for the kit that were written by hand.
 - `defects.test.ts` can reach its limit of 20 seconds on a busy machine, on main too.
-- The branch is based on main without #90 to #93.
+- Not measured: anything but the time of a stop.
+- Not tried: the packages as they are published, outside this workspace.

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-03                                            |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-11-22): `LinkConnection.authenticatedPeer`; BEH-FD-023 an offer naming a host the transport did not authenticate is refused `PeerMismatch` (improvement report 06, S12)<br>0.12 (2026-11-22): BEH-FD-018, BEH-FD-020: an offered export carries the per-method schema digests of its contract (`schemas`), and the importing end refuses an import whose contract names a method with a different digest, as core BEH-BR-228 clause 3b does for a local pair (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-FD-018, BEH-FD-021: the redial-while-suspended rule (kill frame first, no offer) is scoped to the re-bootstrapping host's own outgoing links; on an incoming connection a peer dials meanwhile, that host reads the peer's offer only for its `host` and `authority`, to identify the peer and run the listing check, and ignores the rest until step 4 (F3) (CCR-FD-010)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-FD-021: a link that drops while `suspended` or `delivery-only` keeps that state, is redialled, and sends its `kill` frame and no offer (the delivery-only offer while `delivery-only`); BEH-FD-018: the offer rule names that exception (F3); `LinkAgreement.refused` loses "placement-refused", since a placement-refused import is dropped in the projection (F1) (CCR-FD-009)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-FD-017: `PeerLinkStatus` state `delivery-only`, its only use in step 1 of a re-bootstrap attempt that starts with links suspended (H4); BEH-FD-018: the step-1 exception to the suspended control endpoint, with an offer listing only the delivery imports and no export (F1) (CCR-FD-008)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-03) |
+> | Change History | 0.14 (2026-12-29): the reconcile of an apply is one call per realm (CCR-FD-015)<br>0.13 (2026-11-22): `LinkConnection.authenticatedPeer`; BEH-FD-023 an offer naming a host the transport did not authenticate is refused `PeerMismatch` (improvement report 06, S12)<br>0.12 (2026-11-22): BEH-FD-018, BEH-FD-020: an offered export carries the per-method schema digests of its contract (`schemas`), and the importing end refuses an import whose contract names a method with a different digest, as core BEH-BR-228 clause 3b does for a local pair (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-FD-018, BEH-FD-021: the redial-while-suspended rule (kill frame first, no offer) is scoped to the re-bootstrapping host's own outgoing links; on an incoming connection a peer dials meanwhile, that host reads the peer's offer only for its `host` and `authority`, to identify the peer and run the listing check, and ignores the rest until step 4 (F3) (CCR-FD-010)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-FD-021: a link that drops while `suspended` or `delivery-only` keeps that state, is redialled, and sends its `kill` frame and no offer (the delivery-only offer while `delivery-only`); BEH-FD-018: the offer rule names that exception (F3); `LinkAgreement.refused` loses "placement-refused", since a placement-refused import is dropped in the projection (F1) (CCR-FD-009)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-FD-017: `PeerLinkStatus` state `delivery-only`, its only use in step 1 of a re-bootstrap attempt that starts with links suspended (H4); BEH-FD-018: the step-1 exception to the suspended control endpoint, with an offer listing only the delivery imports and no export (F1) (CCR-FD-008)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-03) |
 
 ---
 
@@ -513,8 +513,8 @@ records the actor it is given and never establishes who that actor is.
 REQUIREMENT: An apply that changes peers, imports or exports MUST act in this
              order: (1) define the peer realms of new imports; (2) stop
              serving exports no longer listed and refuse their calls at the
-             boundary; (3) run the reconcile (which installs and removes
-             import proxies); (4) retire the peer realms of removed imports;
+             boundary; (3) run the reconcile, one call for each realm (01,
+             BEH-FD-008), which installs and removes import proxies; (4) retire the peer realms of removed imports;
              (5) close links no longer needed; (6) send a new offer on links
              that stay, and dial new peers.
 ```

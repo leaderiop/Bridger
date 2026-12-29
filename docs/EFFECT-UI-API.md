@@ -128,7 +128,7 @@ export class RecordAudit extends Command.Service<RecordAudit>()("audit/RecordAud
 ```ts
 client: Effect.Effect<Client, never, BridgerHost>
 client.use<S, A, E>(key: Context.Key<any, S>, run: (service: S) => Effect.Effect<A, E>):
-  Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout | HostClosed>
+  Effect.Effect<A, E | UseError | HostClosed>   // core: ServiceUnavailable | KeyMismatch | LeaseRevoked | LeaseTimeout
 ```
 
 The layer reads the client once. The body needs no `BridgerHost` and provides nothing again on each run.

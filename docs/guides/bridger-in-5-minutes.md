@@ -142,8 +142,8 @@ it.effect("greets with the configured greeting, and logs it", () => Effect.scope
 })))
 ```
 
-A host made for tests, with steps and faults, is
-[being built](./planned.md#in-an-open-pull-request).
+For tests, `@bridger/core/testing` has a host that a test steps, and in which it
+can make plugins fail: [core 21](../../references/core/behaviors/21-testing-host.md).
 
 ## Where next
 

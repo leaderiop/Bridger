@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-04                                               |
-> | Revision       | 0.37                                                         |
+> | Revision       | 0.38                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2026-12-29): BEH-BR-028: `audit` is one state with its counts (CCR-BR-081)<br>0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)<br>0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)<br>0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
+> | Change History | 0.38 (2026-12-29): BEH-BR-026 and 027: at its drain limit a stop is undone, or is parked where the call asks for it or a provider or the parent stops too, all of a call in one revision; a parked stop that a cascade took up does not park again (CCR-BR-106, CCR-BR-107); BEH-BR-026 and 031: `retryCleanup` leaves a cleanup failure too<br>0.37 (2026-12-29): BEH-BR-028: `audit` is one state with its counts (CCR-BR-081)<br>0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
 
 ---
 
@@ -101,7 +101,7 @@ stateDiagram-v2
     starting --> waiting: a requirement is gone when the build would begin (05, BEH-BR-035)
     starting --> [*]: shutdown begins while its build has not begun (12, BEH-BR-105)
     active --> stopping: dependency loss, remove, replace, restart, reconfigure, disable, runtime failure, shutdown, refused background restart or whenAvailable re-run (15, 28), a child's sub-scope close or unmount (14)
-    stopping --> active: a parked stop is aborted (08, BEH-BR-074)
+    stopping --> active: the stop is undone, at the drain limit of its call or by abort (08, BEH-BR-074)
     stopping --> waiting: requirements missing
     stopping --> starting: requirements available (replace, restart, reconfigure, provider returned)
     stopping --> failed: cleanup fails, or runtime failure completes
@@ -109,7 +109,7 @@ stateDiagram-v2
     stopping --> [*]: removal completes, or a stop under shutdown completes (12, BEH-BR-105)
     failed --> starting: retry, restart, replace or reconfigure, requirements available
     failed --> waiting: retry, restart, replace or reconfigure, requirements missing
-    failed --> disabled: disable (not after a cleanup failure)
+    failed --> disabled: disable (not after a cleanup failure), or retryCleanup after one
     failed --> [*]: remove; or shutdown begins, except after a cleanup failure (12, BEH-BR-105)
     disabled --> starting: enable, requirements available
     disabled --> waiting: enable, requirements missing
@@ -138,7 +138,9 @@ REQUIREMENT: The host MUST NOT move a plugin between states except along a
 
 ```
 REQUIREMENT: A plugin in `failed` with phase "cleanup" MUST leave `failed`
-             only by `remove`.
+             only by `remove`, or by a `retryCleanup` that leaves nothing
+             to clean up, which ends in `disabled` (08 — Operation
+             Legality).
 ```
 
 ```
@@ -164,8 +166,9 @@ check result — are not transitions, though they may change the snapshot.
 and `disabled → starting` are added because a plugin with nothing missing
 cannot be a `waiting` entry (BEH-BR-025); SPEC.md's prose already said
 `enable` "moves the plugin to `waiting` or `starting`". `failed → disabled` is
-withheld after a cleanup failure, because settled legality allows only
-`remove` there (08 — Operation Legality, BEH-BR-071). `starting → waiting` was added by CCR-BR-010: a
+withheld from `disable` after a cleanup failure, because settled legality
+allows only `remove` and `retryCleanup` there (08 — Operation Legality,
+BEH-BR-071). `starting → waiting` was added by CCR-BR-010: a
 `starting` plugin whose requirement is gone when its build would begin returns
 to `waiting` without a stop (05 — Activation, BEH-BR-035). The nine `dormant`
 edges were added by CCR-BR-017 ([27 — Manifest and Lazy
@@ -298,22 +301,31 @@ REQUIREMENT: On a `stopping` entry, `reason` MUST name what began the stop,
 
 ```
 REQUIREMENT: On a `stopping` entry, `parked` MUST be true exactly while the
-             stop is parked — its drain expired without `force`, or the call
-             that drove it failed with `DrainTimeout` and left it unsettled,
-             and it waits for a call, a cascade or shutdown to resume it,
-             or, for a child whose stop was parked outside its parent's
-             stop, before the parent's stop has begun (from the revision in
-             which the parent becomes `stopping`, its activation fails or shutdown begins), the
-             close of its sub-scope or its `unmount` (14 — Children and
-             Groups, BEH-BR-121) —
+             stop is parked: the call that began it failed with
+             `DrainTimeout` and did not have it undone, because the call
+             said `onDrainTimeout: "park"` or because a provider or the
+             parent stops too, and it waits for a call, a cascade or
+             shutdown to resume it, or, for a child whose stop was parked
+             outside its parent's stop, before the parent's stop has begun
+             (from the revision in which the parent becomes `stopping`, its
+             activation fails or shutdown begins), the close of its
+             sub-scope or its `unmount` (14 — Children and Groups,
+             BEH-BR-121) —
              whether it is a parked operation or a parked system stop
-             (08 — Operation Legality, BEH-BR-074). When a call fails with
-             `DrainTimeout`, every stop it drives that has not settled — its
-             own stop and every dependency-loss stop it started, at any depth
-             — parks in the same revision (BEH-BR-079), and `parked` MUST
-             become true on each of them in that revision. It MUST become
-             false in the revision in which a call, a cascade, shutdown, or
-             a child's sub-scope close or `unmount` resumes the stop.
+             (08 — Operation Legality, BEH-BR-074). It MUST become false in
+             the revision in which a call, a cascade, shutdown, or a child's
+             sub-scope close or `unmount` resumes the stop, and the entry
+             becomes `active` in the revision in which the stop is undone.
+```
+
+```
+REQUIREMENT: When a call fails with `DrainTimeout`, all that stops for it —
+             its own stop and every dependency-loss stop it started, at any
+             depth — MUST change in one revision (BEH-BR-079): each stop is
+             undone, its plugin `active` again with the activation it had,
+             or is parked. Nothing of them has closed by then. Which of the
+             two holds for the stop of the call's own plugin is `stop` in
+             the error.
 ```
 
 ```
@@ -323,11 +335,9 @@ REQUIREMENT: When a cascade resumes a parked operation's stop and so ends
              MUST become the destination of a dependency-loss stop —
              "waiting" or "starting", or "gone" for a child (14 — Children
              and Groups, BEH-BR-125) — in the revision in which the cascade
-             resumes it. When that resumed drain expires again, the stop
-             MUST stay `stopping` as a parked system stop with `reason`
-             "dependency-loss", `parked` true, and `next` the destination of
-             the dependency-loss stop — "waiting" or "starting", or "gone"
-             for a child — kept current while it stays parked.
+             resumes it. A cascade resumes a parked stop only once its own
+             stop can no longer be undone, so from then on the stop MUST
+             NOT park again.
 ```
 
 ```
@@ -576,7 +586,8 @@ REQUIREMENT: A `failed` plugin MUST stay `failed` when its requirements
              disappear or return. It MUST leave `failed` only through an
              explicit operation — `retry`, `restart`, `replace`,
              `reconfigure`, `disable` or `remove` — for every failure phase,
-             "runtime" included; with phase "cleanup", only `remove`. The
+             "runtime" included; with phase "cleanup", only `remove` or
+             `retryCleanup`. The
              one other exit is shutdown, which unregisters a `failed`
              plugin of any phase but "cleanup" when it begins
              (12 — Shutdown and Hosting, BEH-BR-105).

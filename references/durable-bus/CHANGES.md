@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `durable-bus/README.md`
 
+- 0.6 (2026-11-09): CCR-DB-004 registered (specification audit of 2026-11-09: F-05, C-11, C-12, C-20, U-10) (CCR-DB-004)
 - 0.5 (2026-11-08): CCR-DB-003 extended with the resolutions of the round-2 agent review (CCR-DB-003)
 - 0.4 (2026-11-08): CCR-DB-003 extended: BEH-DB-008 cites URS-BR-059 (CCR-DB-003)
 - 0.3 (2026-11-08): round 2: recheck items 19–22, 24 and 25 — ADR-DB-009, no-encryption line, register row CCR-DB-003 (CCR-DB-003)
@@ -105,6 +106,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `durable-bus/behaviors/07-core-bus-and-adapters.md`
 
+- 0.7 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03, H9) — BEH-DB-054 property 6: the incarnation is recorded per node (CCR-DB-006)
 - 0.6 (2026-11-09): Specification audit of 2026-11-09 (C-12) — BEH-DB-054 property 1: a commit the engine refuses for a conflict fails `transaction` with `CommitConflict`, never with `StoreUnavailable`; BEH-DB-056 exercises it (CCR-DB-004)
 - 0.5 (2026-11-08): Round-2 agent review (R4 F16, F27) — the delivery check's `origin` documented as `node#incarnation` for every envelope, local ones included, with policies told to match the `node` part (aligned with core BEH-BR-269 as amended by CCR-BR-029); out-of-host readers are checked by the serving side's `HistoryAccess` (CCR-DB-003)
 - 0.4 (2026-11-08): round 2: recheck item 24, CORE-DECISIONS-2 — BEH-DB-053 rewritten on core `AccessPolicy.ask` (publish, subscribe, and every delivery with `origin`), `AccessRefused`, denied deliveries parked; `listens` and `declaredOnly`; G55 closed; core held-event note (CCR-DB-003)

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-107, CCR-BR-111); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-106)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -176,8 +176,9 @@ an unattributed change look like a human one at a glance.
 interface OperationOptions { readonly context?: OperationContext }
 
 interface InstallOptions extends OperationOptions { /* config, disabled, intercept */ }
-interface RemoveOptions  extends OperationOptions { /* drain, force */ }
-interface ReplaceOptions extends RemoveOptions    { /* config, cold */ }
+interface StopOptions    extends OperationOptions { /* drain, onDrainTimeout */ }
+interface ReplaceOptions extends StopOptions      { /* rollback */ }
+interface ReconcileOptions extends StopOptions    { /* scope, prune */ }
 
 // G = Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 // Only the GxP additions are shown here. Full signatures and the complete
@@ -186,21 +187,22 @@ interface ReplaceOptions extends RemoveOptions    { /* config, cold */ }
 // how each method accepts an OperationContext       GxP errors it adds
 // ----------------------------------------------    -----------------------------------
 // install(plugin, options?: InstallOptions)          G
-// remove(ref, options?: RemoveOptions)               G
-// replace(plugin, options?: ReplaceOptions)          G
-// restart(ref, options?: RemoveOptions & HandoffCallOptions)
+// remove(ref, options?: StopOptions)                 G
+// replace(plugin, next, options?: ReplaceOptions & HandoffCallOptions)
 //                                                    G
-// disable(ref, options?: RemoveOptions)              G
+// restart(ref, options?: StopOptions & HandoffCallOptions)
+//                                                    G
+// disable(ref, options?: StopOptions)                G
 // retry(ref, options?: OperationOptions)             G    (new OperationOptions parameter)
 // enable(ref, options?: OperationOptions)            G    (new OperationOptions parameter)
 // abort(ref, options?: OperationOptions)             G    (08 — Operation Legality)
 // retryCleanup(ref, options?: OperationOptions)      G    (08 — Operation Legality)
-// reconfigure(ref, { config } | "source", options?: OperationOptions & HandoffCallOptions)
-//                                                    G    (new OperationOptions parameter)
+// reconfigure(ref, next, options?: StopOptions & HandoffCallOptions)
+//                                                    G
 // defineRealm(id, options, operation?: OperationOptions)
 //                                                    G    (new OperationOptions parameter)
 // retireRealm(id, operation?: OperationOptions)      G    (33 — Realm Families, BEH-BR-335)
-// reconcile(desired, options?: ReconcileOptions & OperationOptions)
+// reconcile(desired, options?: ReconcileOptions)
 //                                                    Unattributed | ReasonRequired | AuditUnavailable
 //                                                    (gate refusals are per entry; 18)
 // shutdown(options?: { timeout? } & OperationOptions)
@@ -210,8 +212,8 @@ interface ReplaceOptions extends RemoveOptions    { /* config, cold */ }
 //                                                    G    (context and its reason mandatory)
 
 interface PluginHandle {
-  readonly remove:  (options?: RemoveOptions) => Effect<void, /* as Host.remove */>
-  readonly restart: (options?: RemoveOptions & HandoffCallOptions) => Effect<void, /* as Host.restart */>
+  readonly remove:  (options?: StopOptions) => Effect<void, /* as Host.remove */>
+  readonly restart: (options?: StopOptions & HandoffCallOptions) => Effect<void, /* as Host.restart */>
 }
 ```
 
@@ -232,8 +234,8 @@ REQUIREMENT: Every mutating operation — the fifteen values of `Operation`,
 
 ```
 REQUIREMENT: Read-only operations — `snapshot`, `changes`, `events`,
-             `inspect`, `awaitIdle`, `controls`, `plan`, `use`, `useAll`,
-             `lease` —
+             `inspect`, `awaitIdle`, `awaitSettled`, `controls`, `plan`,
+             `use`, `useAll`, `lease` —
              MUST NOT take an `OperationContext` and MUST NOT be attributed,
              gated or audited.
 ```
@@ -255,7 +257,7 @@ The full signatures and base error unions are those of
 canonical `Host` interface) and
 [08 — Operation Legality](./08-operation-legality.md); this file adds the GxP
 errors and does not restate the rest, so that the two lists cannot drift
-apart. `PluginHandle.restart` is a function taking `RemoveOptions`, not a
+apart. `PluginHandle.restart` is a function taking `StopOptions`, not a
 bare `Effect`, precisely so that a restart through a handle can carry a
 context like any other call.
 
@@ -445,8 +447,8 @@ step  check / action                  failure                    records written
  4    validation (UnknownPlugin,      the validation error       none
       definition checks; for
       `reconfigure` and `replace`,
-      decoding a supplied config
-      value)
+      decoding the next
+      configuration)
  4a   configuration fingerprints      ConfigFingerprintUnavailable
       (when a ConfigFingerprinter                                none
       is wired and the call supplies
@@ -473,7 +475,8 @@ step  check / action                  failure                    records written
       WouldDeadlock again,            intent), ...
       re-validation (after a gate
       also: still the definition
-      it was told of, 25),
+      and the configuration it was
+      told of, 25),
       legality,
       joins, supersession,
       resumption; intent recorded;
@@ -591,16 +594,20 @@ the tag is record-only, since the interrupted caller is no longer there to
 receive an error.
 
 ```
-REQUIREMENT: Configuration values MUST be decoded at step 4 for
-             `reconfigure` and for `replace` with `config`, the latter with
-             the new definition's schema (07 — Replacement and
-             Reactivation, BEH-BR-050; CCR-BR-076), and only for them, and not for a `reconfigure` of a
-             registration not yet loaded, which is treated like `install`
-             (27 — Manifest and Lazy Activation, BEH-BR-247). `install` MUST NOT decode
-             `options.config` at the call: an override that does not decode
-             is an activation failure (phase `activation`), reported in the
-             plugin's state and not as an error of the call
-             (03 — Installation, BEH-BR-022).
+REQUIREMENT: The configuration that a `reconfigure` or a `replace` brings
+             (`NextConfig`, 11 — Configuration, BEH-BR-101) MUST be decoded
+             at step 4: for `reconfigure` with the installed definition's
+             schema, for `replace` with that of the new definition (07 —
+             Replacement and Reactivation, BEH-BR-050; CCR-BR-076).
+             `NextConfig.source` MUST be read from the source and decoded
+             in the same way, except by a `replace` of a plugin that has no
+             run which the call would cost it: then the source is read at
+             the next start (CCR-BR-107). A registration not yet loaded is
+             treated like `install` (27 — Manifest and Lazy Activation,
+             BEH-BR-247). `install` MUST NOT decode `options.config` at the
+             call: an override that does not decode is an activation failure
+             (phase `activation`), reported in the plugin's state and not as
+             an error of the call (03 — Installation, BEH-BR-022).
 ```
 
 **Step 4a — configuration fingerprints.** A consumer whose approvals must
@@ -644,7 +651,7 @@ REQUIREMENT: Step 4a MUST run only when a `ConfigFingerprinter` is wired
                where the form is "raw" and the candidate paths are the
                top-level keys of the supplied value (27 — Manifest and
                Lazy Activation, BEH-BR-247);
-             - `replace` with `config`: as `reconfigure` with a value, the
+             - `replace` with a value: as `reconfigure` with a value, the
                value being decoded with the new definition's schema; for a
                lazy definition not loaded, form "raw" and the top-level
                keys (CCR-BR-076);
@@ -657,7 +664,8 @@ REQUIREMENT: Step 4a MUST run only when a `ConfigFingerprinter` is wired
 
 ```
 REQUIREMENT: Core MUST NOT call the `ConfigFingerprinter` for a
-             `reconfigure` without a value (a clear), for the revert of an
+             `reconfigure` or a `replace` with `NextConfig.source` (a
+             clear), for the way back of a failed `replace`, for the revert of an
              override when an intent ends (`intent-ended`), for a call that
              resumes a parked operation, at activation, for values read
              from a configuration source or a default, or for any system
@@ -837,8 +845,8 @@ established something it needs. Attribution comes before the latch, so that
 even a refusal for audit unavailability is decided for a known caller.
 Validation comes before the gate, so that an approver is never asked to
 authorize a change that cannot happen (an unknown plugin, an undecodable
-`reconfigure` or `replace` value) and the gate sees the configuration paths the call
-changes. Fingerprints (step 4a) come after validation, so that the port is
+configuration of a `reconfigure` or `replace`) and the gate sees the
+configuration paths the call changes and where the configuration comes from. Fingerprints (step 4a) come after validation, so that the port is
 never handed the value of a call that cannot happen, and before the gate, so
 that an approval can bind to them. The refusal list (step 4b) comes before
 the gate, so that an approver is never asked about a start of a digest the
@@ -1019,6 +1027,9 @@ REQUIREMENT: In a cascade (08 — Operation Legality, BEH-BR-079), the cause
              - root a dependency-loss stop with no operator call at its
                root: the `causationId` that stop's own `system-stop` record
                carries, which leads back to one of the roots above.
+             The `intent-ended` record of an operation that is undone — by
+             `abort`, or because its own call ran out of time (BEH-BR-074)
+             — MUST carry the `requested` record of the call that undoes it.
              The system records of a parked stop that a call resumes
              (BEH-BR-074) MUST carry the `recordId` of the resuming call's
              `requested` record; a parked stop resumed by a cascade follows

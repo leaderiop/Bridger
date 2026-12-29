@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-OVW                                               |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-11-22): contract acceptance also compares per-method schema digests (BEH-FD-018, 020; improvement report 02, R1)<br>0.13 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — `ManifestStore` row: the last applied manifest's `requiresFresh` entries are kept (H2) (CCR-FD-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — `PluginResolver` listed as an application port, the example's `Loader.resolver` replaced, the loader's row no longer claims definition resolution (F2); `ResolveFailed` gains `reason` "revocation-stale" and the mission states that offline boot past `maxAge` starts no entry until a fresh set (H2); `RebootstrapBlocked` row names "store-swap-pending" (F3) (CCR-FD-011)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — `RebootstrapOutbox.none` withdrawn for `outbox: "none"` (F4); `ManifestStore` keeps the acceptance time; `Manifest.toDesired` takes the placement policy and host labels (L3, PL6); `SignaturePolicyMissing` added (PL16); the example's `acceptedDigests` comment names the per-plugin source (PL7); follow-up: the example's `acceptedDigests` comment names the source "@bridger/federation:" + `JSON.stringify([realm, id])` (SPEC-AUDIT-07 residual) (CCR-FD-010)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — the plugin uses the `outbox` port if present instead of requiring it, and the example wires `acceptedDigests` (H7, H9); errors table: `RebootstrapBlocked` names a hand-installed dependent and a missing outbox port, `DeliveryImportRefused` keeps only "not-an-import-id" (H8, PL11), `RevocationSourceMissing` added (PL12) (CCR-FD-009)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-fd-ovw) |
+> | Change History | 0.15 (2026-12-29): one reconcile per realm (CCR-FD-015)<br>0.14 (2026-11-22): contract acceptance also compares per-method schema digests (BEH-FD-018, 020; improvement report 02, R1)<br>0.13 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — `ManifestStore` row: the last applied manifest's `requiresFresh` entries are kept (H2) (CCR-FD-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — `PluginResolver` listed as an application port, the example's `Loader.resolver` replaced, the loader's row no longer claims definition resolution (F2); `ResolveFailed` gains `reason` "revocation-stale" and the mission states that offline boot past `maxAge` starts no entry until a fresh set (H2); `RebootstrapBlocked` row names "store-swap-pending" (F3) (CCR-FD-011)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — `RebootstrapOutbox.none` withdrawn for `outbox: "none"` (F4); `ManifestStore` keeps the acceptance time; `Manifest.toDesired` takes the placement policy and host labels (L3, PL6); `SignaturePolicyMissing` added (PL16); the example's `acceptedDigests` comment names the per-plugin source (PL7); follow-up: the example's `acceptedDigests` comment names the source "@bridger/federation:" + `JSON.stringify([realm, id])` (SPEC-AUDIT-07 residual) (CCR-FD-010)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — the plugin uses the `outbox` port if present instead of requiring it, and the example wires `acceptedDigests` (H7, H9); errors table: `RebootstrapBlocked` names a hand-installed dependent and a missing outbox port, `DeliveryImportRefused` keeps only "not-an-import-id" (H8, PL11), `RevocationSourceMissing` added (PL12) (CCR-FD-009)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-fd-ovw) |
 
 ---
 
@@ -71,7 +71,7 @@ All signatures are illustrative until code exists.
 | ------ | ---- | ------- | --------- |
 | `HostManifest`, `ManifestPlugin`, `ManifestRealm`, `ManifestPeer`, `ManifestExport`, `ManifestImport`, `KillEntry` | Schemas, types | The manifest as data, decoded with Effect Schema | [01](./behaviors/01-host-manifest.md) |
 | `SignedManifest` | type | Canonical bytes plus signatures, as received | [01](./behaviors/01-host-manifest.md) |
-| `Manifest.toDesired` | function | Pure projection of a verified manifest and local patches to `DesiredPlugin[]`, given freshness, the delivery imports, the `PlacementPolicy` and `hostResidency` | [01](./behaviors/01-host-manifest.md) |
+| `Manifest.toDesired` | function | Pure projection of a verified manifest and local patches to one `DesiredPlugin[]` for each realm, given freshness, the delivery imports, the `PlacementPolicy` and `hostResidency` | [01](./behaviors/01-host-manifest.md) |
 | `Federation.plugin` | function | The federation plugin; requires `Bridger.Host` and the ports below, but uses the `outbox` port only if present | [02](./behaviors/02-sync-offline-and-rebootstrap.md) |
 | `Federation.Status` | service | `current`, `changes`: applied revision, freshness, links, conflicts | [02](./behaviors/02-sync-offline-and-rebootstrap.md) |
 | `Federation.sync` | method | Fetch, verify and apply now | [02](./behaviors/02-sync-offline-and-rebootstrap.md) |
@@ -169,7 +169,8 @@ in the `ManifestStore` as the highest verified, projects it to a desired list
 (`pos-core`, `loyalty`, and an import proxy for `stock/StockQuery` at major
 3 in realm `peer:site-04/hub:stock/StockQuery@3`), removes anything matching
 a kill entry, and calls
-`host.reconcile(list, { scope: "federation:cloud", context })`. When the WAN
+`host.realm(peerRealm).reconcile([proxy], { scope: "federation:cloud", context })`
+and then `host.reconcile([posCore, loyalty], { scope: "federation:cloud", context })`. When the WAN
 drops, the terminal keeps running revision 41; after `validUntil` passes
 without a newer manifest, `loyalty` (marked `requiresFresh`) is disabled; the
 import proxy provides nothing while its link is down, so its dependents wait,
