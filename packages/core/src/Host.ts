@@ -28,14 +28,14 @@ import type { DesiredPlugin } from "./Desired.js"
 import { inspectionOf, outcomeOf, snapshotOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
-import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
+import { DEFAULT, defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { makeReconcile, type ReconcileError, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { ActivePlugin, nameOf, type Outcome, type Registration } from "./Registration.js"
 import { availableIn, checkInstall, find, isClosing, isInstalled, untilClosing, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { makeTelemetry } from "./Telemetry.js"
-import { about, makeTransitions, type Transitions } from "./Transitions.js"
+import { makeTransitions, type Transitions } from "./Transitions.js"
 import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
 
 /** `Raw` is the encoded form of the new definition's configuration. */
@@ -245,14 +245,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** A change that is made already, or that is only what `complete` finds. */
   const nothing = () => Effect.void
 
-  /** Puts it among the plugins of the host. */
-  const register = (w: Writer, r: Registration): PluginHandle => {
-    plugins.set(keyOf(nameOf(r)), r)
-    w.event({ type: "plugin-installed", ...about(r), state: r.status.state })
-    builds.follows(w, r, r.status)
-    return handleOf(r)
-  }
-
   // ---- the host's members
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
 
@@ -296,7 +288,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return Effect.flatMap(into.realm, (realm) => {
         const error = checkInstall(registry, { realm }, def, disabled), { override } = call.config ?? given
         if (error) return Effect.fail(error)
-        return Effect.succeed(register(w, { def, realm, intercept: { source: "install", list }, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, def, disabled) }))
+        const r: Registration = { def, realm, intercept: { source: "install", list }, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, def, disabled) }
+        transitions.register(w, r)
+        return Effect.succeed(handleOf(r))
       })
     }), done))
   }
@@ -399,7 +393,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
     runtimeOf: (owner, cause, fail) => makeRuntime(owner.registration, owner.running, fail, leasesIn(owner.registration.realm), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })
-  const children: Children = makeChildren({ registry, revisions, transitions, stops, builds, nextId: options.nextId, nextRecordId, register })
+  const children: Children = makeChildren({ registry, revisions, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
   const operations: Operations = makeOperations({ registry, revisions, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,

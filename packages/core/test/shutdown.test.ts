@@ -1,7 +1,7 @@
 // Closing a host and what it reports (references/core behaviour 12). The order of the stops themselves is in removal.test.ts.
 import { expect } from "@effect/vitest"
 import { type Context, Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
-import { Bridger, CloseReport, Plugin } from "../src/index.js"
+import { Bridger, CloseReport, IdGenerator, Plugin } from "../src/index.js"
 import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass, the } from "./support.js"
 import { it } from "./watched.js"
 
@@ -22,6 +22,20 @@ it.effect("BEH-BR-105, 106, 109: shutdown stops everything and reports it; a lat
   yield* close
   expect(yield* host.shutdown()).toBe(report)
   expect((yield* Stream.runCollect(host.events)).at(-1)).toMatchObject({ type: "closed" })
+}))
+
+it.effect("BEH-BR-105: an install that a close has overtaken on its way installs nothing", () => Effect.gen(function* () {
+  let ids = 0, slow = false
+  const held = yield* Deferred.make<void>(), next = Effect.suspend(() => { const id = `id-${++ids}`; return slow ? Effect.as(Deferred.await(held), id) : Effect.succeed(id) })
+  const { close, host } = yield* Effect.provideService(closable(), IdGenerator, { next })
+  slow = true
+  const late = yield* Effect.forkChild(Effect.flip(host.install(service("late", A, []))))
+  yield* settle
+  slow = false
+  yield* close
+  yield* Deferred.succeed(held, undefined)
+  expect(yield* Fiber.join(late)).toMatchObject({ _tag: "HostClosed" })
+  expect((yield* host.snapshot).plugins).toEqual([])
 }))
 
 it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers were interrupted, and what leaked, now or before", () => Effect.gen(function* () {

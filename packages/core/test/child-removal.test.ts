@@ -21,13 +21,14 @@ const made = Effect.gen(function* () {
     registry, revisions, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
-    register: (_w, r): PluginHandle => {
-      plugins.set(keyOf(nameOf(r)), r)
-      return { plugin: nameOf(r), state: Effect.succeed("active"), awaitActive: () => Effect.void, remove: () => Effect.void, restart: () => Effect.void }
-    }
+    handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), awaitActive: () => Effect.void, remove: () => Effect.void, restart: () => Effect.void })
   })
-  const parent = add("app", A), scope = yield* Scope.make(), install = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
-  return { causes, install, kidOf: ({ plugin }: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
+  const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
+  /** Without the news of the mount in the log. */
+  const install = Effect.tap(mounted, () => Effect.andThen(settle, Effect.sync(() => { log.length = 0 })))
+  /** Mounts what no realm would take, in one that there is not. */
+  const wrong = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("", B, []), { realm: "nowhere" }), scope)
+  return { causes, install, wrong, kidOf: ({ plugin }: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
 })
 
 it.effect("BEH-BR-121: an unmount that finds its parent stopping waits, and begins again once that stop is taken back", () => Effect.gen(function* () {
@@ -86,4 +87,20 @@ it.effect("BEH-BR-121: a run that stops mounts nothing any more, and nor does a 
   registry.life = { state: "closing", origin }
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "HostClosed" })
   expect([...registry.plugins.values()]).toEqual([parent])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-121: a mount with several things wrong is refused for the host first, then for its parent, its realm and its definition", () => Effect.gen(function* () {
+  const { parent, registry, revisions, stops, wrong } = yield* made, { status } = parent
+  if (status.state !== "active") throw new Error("the parent does not run")
+  expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "UnknownRealm", id: "nowhere" })
+  yield* revisions.commit((w) => Effect.sync(() => { stops.beginStop(w, parent, status, flight(parent, { operation: "disable" }, drive()), false, { trigger: "operator" }) }))
+  expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "Conflict", pending: "disable" })
+  registry.life = { state: "closing", origin }
+  expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "HostClosed" })
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-121, 050: a child may not provide what its parent would need if it were put back", () => Effect.gen(function* () {
+  const { install, parent } = yield* made
+  parent.fallback = { asked: { def: service("app", A, [B]) }, override: undefined }
+  expect(yield* Effect.flip(install)).toMatchObject({ _tag: "DependencyCycle", path: [{ id: "app/kid" }, { id: "app" }] })
 }).pipe(Effect.scoped))
