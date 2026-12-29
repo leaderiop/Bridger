@@ -67,7 +67,7 @@ const held = (r: Registration): ReadonlyArray<Plugin.Any> => r.status.state === 
 /** Where a definition is or will be: its realm, and for a child the plugin that mounts it. */
 export type Site = Pick<Registration, "realm"> & { readonly parent?: Pick<Owner, "registration"> }
 /** The plugin other than the one named `except` that holds the service, as it means it in `realm`. */
-const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string, except: string): Registration | undefined => {
+export const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string, except: string): Registration | undefined => {
   for (const [name, r] of plugins) if (name !== except && sharesSlot(r.realm, realm, serviceId) && held(r).some(({ provides }) => provides.some((k) => k.key === serviceId))) return r
   return undefined
 }

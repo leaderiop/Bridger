@@ -88,6 +88,8 @@ export const PluginSnapshot = Schema.Union([
   Schema.Struct({ ...Common, state: Schema.Literal("disabled") })
 ])
 export type PluginSnapshot = typeof PluginSnapshot.Type
+/** What `awaitSettled` tells of a plugin: how the snapshot shows it, or that none of that name is installed. */
+export type SettledPlugin = PluginSnapshot | PluginId & { readonly state: "uninstalled" }
 
 export const HostSnapshot = Schema.Struct({
   hostId: Schema.String,

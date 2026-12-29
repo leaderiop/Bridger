@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -87,6 +87,10 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.install).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
   expect(host.replace).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
   expect(host.reconcile).type.not.toBeCallableWith([placed])
+  expect(effectOf(host.awaitSettled(["a", { id: "b", realm: "tenant" }])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed>()
+  expect(effectOf(realm.awaitSettled({ scope: "site" })).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
+  expect(realm.awaitSettled).type.not.toBeCallableWith([{ id: "b", realm: "default" }])
+  expect(host.awaitSettled).type.not.toBeCallableWith("a")
   expect(host.reconcile).type.toBeCallableWith([], { prune: { drain: "1 second", force: true } })
   expect(host.reconcile).type.not.toBeCallableWith([], { drain: "1 second" })
   expect(Desired.overlay).type.not.toBeCallableWith([], [placed])

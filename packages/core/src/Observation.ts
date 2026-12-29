@@ -4,7 +4,8 @@ import { ActivationFailed, PluginRemoved } from "./Errors.js"
 import { present } from "./internal/present.js"
 import type * as Plugin from "./Plugin.js"
 import { incoming, interceptionsOf, isOver, isParked, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
-import { childrenOf, fateOf, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, holderOf, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Registry } from "./Resolver.js"
+import { keyOf } from "./Realm.js"
 import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
 const declared = ({ requires, optional = [], provides }: Plugin.Any) =>
@@ -73,8 +74,39 @@ export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up"
   const members = childrenOf(registry, r).map((member) => outcomeOf(registry, member))
   return members.find((x) => typeof x !== "string") ?? (members.includes("pending") ? "pending" : "up")
 }
-/** Whether what `r` does now, on its way up, waits for one of `held` to be let go: its build runs that code, its stop waits for it, or a provider or a member of it does (BEH-BR-088). To be asked again after each change. */
-export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+/** With the members of a group: it is up only when they are. */
+export const withMembers = (registry: Registry, r: Registration): ReadonlyArray<Registration> =>
+  r.def.group ? [r, ...childrenOf(registry, r).flatMap((member) => withMembers(registry, member))] : [r]
+/**
+ * Whether `r` still comes to another state without anybody asking for it: it builds or stops, or waits for services that are all
+ * on their way. That ends, as a build and a stop have their limits, and no plugins wait for each other in a circle.
+ * To be asked again after each change.
+ */
+export const isUnsettled = (registry: Registry) => {
+  // Many ways can lead to one provider; it is asked once.
+  const known = new Map<Registration, boolean>()
+  const asked = (x: Registration): boolean => {
+    switch (x.status.state) {
+      case "starting": return true
+      case "stopping": return !isParked(x.status)
+      // One service that nobody brings is enough for it to stay, whatever becomes of the others.
+      case "waiting": return missing(registry, x.realm, x.def).every((serviceId) => {
+        const provider = holderOf(registry, x.realm, serviceId, keyOf(nameOf(x)))
+        return provider !== undefined && isComing(provider)
+      })
+      // Also while a cleanup runs again: that shows as `failed`, and does not start the plugin.
+      case "active": case "failed": case "disabled": return false
+    }
+  }
+  const isComing = (x: Registration): boolean => {
+    const answer = known.get(x) ?? asked(x)
+    known.set(x, answer)
+    return answer
+  }
+  return isComing
+}
+/** Whether what `r` does now, on its way up, waits for one of `held` to be let go: its build runs that code, its stop waits for it, or a provider or a member of it does (BEH-BR-088). To be asked again after each change; for several plugins at once, until one is. */
+export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (r: Registration) => boolean => {
   const isStopHeld = waitsFor(registry, held), asked = new Set<Registration>()
   const isUpHeld = (x: Registration): boolean => {
     // Many ways can lead to one provider; it is asked once.
@@ -90,5 +122,5 @@ export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>) =>
       case "failed": case "disabled": return false
     }
   }
-  return isUpHeld(r)
+  return isUpHeld
 }

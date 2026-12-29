@@ -1,6 +1,6 @@
 // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
 import { Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
-import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
+import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, OperationRejected, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -25,7 +25,7 @@ import type { Asked } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inspectionOf, isHeldUp, outcomeOf, snapshotOf } from "./Observation.js"
+import { inspectionOf, isHeldUp, isUnsettled, outcomeOf, snapshotOf, withMembers } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
@@ -37,7 +37,7 @@ import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
-import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
+import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, PluginSnapshot, SettledPlugin } from "./Snapshot.js"
 
 /** `Raw` is the encoded form of the new definition's configuration. */
 export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
@@ -131,6 +131,13 @@ export interface RealmOperations<Ref, E> {
    * a finalizer of a plugin that a list may stop: the two would wait for each other until `buildTimeout` or `closeTimeout`.
    */
   readonly reconcile: (desired: ReadonlyArray<DesiredPlugin>, options?: ReconcileOptions & OperationOptions) => Effect.Effect<ReconcileReport, ReconcileError | E>
+  /**
+   * What became of these plugins, or of those that the lists of a `scope` have installed here, once none of them changes by
+   * itself any more: each is up, has failed, is off or parked, or waits for a service that nobody is about to bring. So it answers
+   * whether a `reconcile` or a `replace` came up, and why not. It does not wait for other plugins, but for the providers
+   * that these need. The members of a group follow it. Names count, not installations: one that is not there is "uninstalled".
+   */
+  readonly awaitSettled: (target: ReadonlyArray<Ref> | { readonly scope: string }, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<ReadonlyArray<SettledPlugin>, SettleTimeout | WouldDeadlock | HostClosed | E>
   readonly inspect: (ref: Ref) => Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
 }
 
@@ -270,6 +277,19 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }
   }
 
+  /** `find` is asked again after each change, and gives what is there of a plugin, or its name. */
+  const settledOf = (find: () => ReadonlyArray<Registration | PluginId>, timeout: Duration.Input | undefined) => lendingHere(Effect.flatMap(heldHere, (held) => {
+    const now = revisions.between((): Effect.Effect<{ readonly moving: ReadonlyArray<PluginId>; /** Nothing while one of them moves. */ readonly plugins: ReadonlyArray<SettledPlugin> }, HostClosed | WouldDeadlock> => {
+      if (isClosing(registry)) return Effect.fail(new HostClosed())
+      const found = find(), isMoving = isUnsettled(registry), moving = found.flatMap((x) => "def" in x && isMoving(x) ? [x] : []), stuck = moving.find(isHeldUp(registry, held))
+      if (stuck) return Effect.fail(new WouldDeadlock(nameOf(stuck)))
+      return Effect.succeed({ moving: moving.map(nameOf), plugins: moving.length > 0 ? [] : found.map((x) => "def" in x ? snapshotOf(registry, x, options.staleFailureLimit) : { ...x, state: "uninstalled" }) })
+    })
+    // The last snapshot of a closing host ends every wait, with `HostClosed`.
+    const settled = changes.pipe(Stream.mapEffect(() => now), Stream.filter(({ moving }) => moving.length === 0), Stream.runHead, Effect.map((end) => Option.getOrThrow(end).plugins))
+    return timeout === undefined ? settled : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => Effect.flatMap(now, ({ moving, plugins }) => moving.length === 0 ? Effect.succeed(plugins) : Effect.fail(new SettleTimeout({ ids: moving }))) })
+  }))
+
   const realmNamed = (id: string): Effect.Effect<Realm, UnknownRealm> => Effect.suspend(() => {
     const realm = realms.get(id)
     return realm ? Effect.succeed(realm) : Effect.fail(new UnknownRealm({ id }))
@@ -330,6 +350,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         // Read now, not when the effect runs.
         const list = reconcile(desired, options)
         return Effect.flatMap(into.realm, (realm) => lendingHere(list(realm)))
+      },
+      awaitSettled: (target, { timeout } = {}) => {
+        const chosen: () => ReadonlyArray<Registration | PluginId> = "scope" in target ? () => [...plugins.values()].filter((r) => r.realm.id === into.id && r.scope === target.scope)
+          : () => target.map((ref) => find(registry, idOf(ref)) ?? idOf(ref))
+        return Effect.andThen(into.realm, settledOf(() => chosen().flatMap((x): ReadonlyArray<Registration | PluginId> => "def" in x ? withMembers(registry, x) : [x]), timeout))
       },
       inspect: (ref) => revisions.between((revision): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed> => {
         if (isClosing(registry)) return Effect.fail(new HostClosed())

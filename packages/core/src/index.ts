@@ -20,4 +20,4 @@ export { GateRefused, OperationGate, type OperationRequest } from "./OperationGa
 export * as Plugin from "./Plugin.js"
 export type { RealmOptions } from "./Realm.js"
 export type { EntryError, ReconcileError, ReconcileOptions, ReconcileReport } from "./Reconcile.js"
-export { CloseReport, Failure, Health, HostSnapshot, PluginId, PluginInspection, PluginSnapshot, PluginState, ProviderId, type PluginRef } from "./Snapshot.js"
+export { CloseReport, Failure, Health, HostSnapshot, PluginId, PluginInspection, PluginSnapshot, PluginState, ProviderId, type PluginRef, type SettledPlugin } from "./Snapshot.js"
