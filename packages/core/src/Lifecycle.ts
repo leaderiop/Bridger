@@ -11,9 +11,10 @@ import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
 import { isSameKey } from "./Contract.js"
-import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, wrappedFor } from "./Registration.js"
+import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken } from "./Registration.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
+import type { Deliver } from "./Wrapping.js"
 
 const messageOf = (thrown: unknown): string => {
   const told = [Predicate.hasProperty(thrown, "message") && thrown.message, Predicate.hasProperty(thrown, "_tag") && thrown._tag, thrown]
@@ -95,7 +96,7 @@ const loadedOf = (def: Plugin.Lazy, limit: Duration.Duration, fail: (code: Plugi
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void> }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly deliver: Deliver }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -111,7 +112,7 @@ export const build = (
     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
     if (provider.key !== undefined && !isSameKey(key, provider.key))
       return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
-    const given = yield* Effect.exit(Effect.sync(() => Context.make(key, wrappedFor(registration, key, Context.getUnsafe(provider.services, key)))))
+    const given = yield* Effect.exit(Effect.sync(() => Context.make(key, options.deliver(key, Context.getUnsafe(provider.services, key)))))
     if (Exit.isFailure(given)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(given.cause))}`, given.cause)
     wrapped.push(given.value)
   }

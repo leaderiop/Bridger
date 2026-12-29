@@ -5,6 +5,7 @@ import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, type UnknownRealm } from "./Errors.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
+import type { MandatoryInterceptions, NamedInterception } from "./Interception.js"
 import { isLazy, type Declared, type Installable } from "./Plugin.js"
 import { DEFAULT, keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { present } from "./internal/present.js"
@@ -23,6 +24,10 @@ export interface Registry {
   /** The versions that some of them declare (`BridgerOptions.baseContracts`), by service. */
   readonly baseContracts: ReadonlyMap<string, Context.Key<unknown, unknown>>
   readonly realms: ReadonlyMap<string, Realm>
+  /** Around every service that the host gives to anybody (`BridgerOptions.mandatory`). */
+  readonly mandatory: MandatoryInterceptions
+  /** Those that a list can name (`BridgerOptions.mandatoryCatalog`), by id. */
+  readonly catalog: ReadonlyMap<string, NamedInterception<unknown>>
   /** What plugins may provide in the "default" realm (`BridgerOptions.shared`). */
   readonly shared: ReadonlySet<string> | "anything"
   /** In registration order, by `keyOf`. */

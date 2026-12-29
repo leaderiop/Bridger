@@ -122,7 +122,7 @@ it.effect("BEH-BR-153, 155: the list is read at the call, and only a removal get
   expect(given).toEqual([
     { request: { operation: "remove" }, options: { drain: "1 second", force: true } },
     { request: { operation: "reconfigure", config: { override: { raw: { port: 1 } } } }, options: undefined },
-    { config: { port: 1 }, disabled: false, scope: "default" }
+    { config: { port: 1 }, disabled: false, mandatory: [], allowChildren: true, scope: "default" }
   ])
 }))
 

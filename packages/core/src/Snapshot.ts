@@ -55,6 +55,10 @@ const Common = {
   scope: Schema.optionalKey(Schema.String),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,
+  /** Whether it may mount others. */
+  allowChildren: Schema.Boolean,
+  /** The services whose use by it, and by all that it mounts, its installation or that of a parent puts something around. */
+  mandatoryServiceIds: Strings,
   /** Of a plugin that was installed by its manifest: whether its code is there now. */
   lazy: Schema.optionalKey(Schema.Struct({ loaded: Schema.Boolean })),
   meta: Schema.optionalKey(Schema.Struct({ version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), description: Schema.optionalKey(Schema.String) }))
@@ -172,8 +176,8 @@ export const PluginInspection = Schema.Struct({
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Natural, running: Schema.Boolean })),
   /** What it does while services of `optional` are there; `running` is false while one of `keys` is missing. */
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
-  /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with its realm, its own installation or that of a parent. */
-  interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["realm", "install", "inherited"]), id: Schema.optionalKey(Schema.String) })),
+  /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with its realm, its own installation or that of a parent; "mandatory" for those that nothing can leave away. */
+  interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["realm", "install", "inherited", "mandatory"]), id: Schema.optionalKey(Schema.String) })),
   /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */

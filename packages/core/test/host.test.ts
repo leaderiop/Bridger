@@ -18,6 +18,8 @@ const slow = (id: string, gate: Deferred.Deferred<void, string>, log: Array<stri
   }))
 })
 const ids = (requires: ReadonlyArray<string>, provides: ReadonlyArray<string>, optional: ReadonlyArray<string> = []) => ({ requires, optional, provides })
+/** Of a plugin that was installed without conditions, in a snapshot. */
+const shown = (...of: Parameters<typeof ids>) => ({ ...ids(...of), allowChildren: true, mandatoryServiceIds: [] })
 const failureOf = (s: HostSnapshot, id: string) => { const p = s.plugins.find((x) => x.id === id); return p?.state === "failed" ? p.failure : undefined }
 
 it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts once all it requires is active", () => Effect.gen(function* () {
@@ -27,12 +29,12 @@ it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts 
   const waiting = yield* host.awaitIdle()
   expect(waiting.plugins).toMatchObject([{ id: "c", state: "waiting", missingServiceIds: ["test/B", "test/A"] }, { id: "b", state: "waiting", missingServiceIds: ["test/A"] }])
   const handle = yield* host.install(a)
-  expect((yield* host.snapshot).plugins[2]).toEqual({ id: "a", realm: "default", ...ids([], ["test/A"]), state: "starting", loading: false, activation: 1, providerIds: [] })
+  expect((yield* host.snapshot).plugins[2]).toEqual({ id: "a", realm: "default", ...shown([], ["test/A"]), state: "starting", loading: false, activation: 1, providerIds: [] })
   const done = yield* host.awaitIdle()
   expect(done.plugins).toEqual([
-    { id: "c", realm: "default", ...ids(["test/B", "test/A"], ["test/C"]), state: "active", activation: 3, providerIds: [{ id: "b", realm: "default", activation: 2 }, { id: "a", realm: "default", activation: 1 }], health: "unknown" },
-    { id: "b", realm: "default", ...ids(["test/A"], ["test/B"]), state: "active", activation: 2, providerIds: [{ id: "a", realm: "default", activation: 1 }], health: "unknown" },
-    { id: "a", realm: "default", ...ids([], ["test/A"]), state: "active", activation: 1, providerIds: [], health: "unknown" }
+    { id: "c", realm: "default", ...shown(["test/B", "test/A"], ["test/C"]), state: "active", activation: 3, providerIds: [{ id: "b", realm: "default", activation: 2 }, { id: "a", realm: "default", activation: 1 }], health: "unknown" },
+    { id: "b", realm: "default", ...shown(["test/A"], ["test/B"]), state: "active", activation: 2, providerIds: [{ id: "a", realm: "default", activation: 1 }], health: "unknown" },
+    { id: "a", realm: "default", ...shown([], ["test/A"]), state: "active", activation: 1, providerIds: [], health: "unknown" }
   ])
   expect(done.availableServiceIds).toEqual(["@bridger/core/Events", "@bridger/core/Host", "test/A", "test/B", "test/C"])
   expect(yield* handle.state).toBe("active")
@@ -398,7 +400,7 @@ it.effect("BEH-BR-046, 105: a plugin whose cleanup fails or hangs stays visible 
   yield* host.awaitIdle()
   const closing = yield* Effect.forkChild(close)
   yield* settle
-  expect((yield* host.snapshot).plugins).toContainEqual({ id: "patient", realm: "default", ...ids([], []), state: "stopping", reason: "shutdown", next: "gone", parked: false })
+  expect((yield* host.snapshot).plugins).toContainEqual({ id: "patient", realm: "default", ...shown([], []), state: "stopping", reason: "shutdown", next: "gone", parked: false })
   yield* TestClock.adjust("5 seconds")
   yield* Fiber.join(closing)
   const s = yield* host.snapshot

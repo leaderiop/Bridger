@@ -3,6 +3,7 @@ import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
 import { HostLink } from "../src/HostLink.js"
 import { keeping } from "../src/Lifecycle.js"
+import { UNBOUND } from "../src/Policy.js"
 import { principalFor } from "../src/Principal.js"
 import { DEFAULT, defaultRealm, keyOf, type Realm } from "../src/Realm.js"
 import { awaitBuild, become, isUnderway, type Activation, type Drive, type Flight, type Registration, type Request, type Status, type Stopping } from "../src/Registration.js"
@@ -15,7 +16,7 @@ export const drive = (): Drive => ({ expiry: Effect.never, force: false, over: D
 export const flight = (target: Registration, request: Request, of: Drive): Flight => ({ ...of, target, request, outcome: Deferred.makeUnsafe() })
 
 export const world = () => {
-  const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: Context.empty(), baseContracts: new Map(), realms: new Map([[DEFAULT, everywhere]]), shared: "anything", plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: Context.empty(), baseContracts: new Map(), mandatory: [], catalog: new Map(), realms: new Map([[DEFAULT, everywhere]]), shared: "anything", plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   let runs = 0
   /** Adds an active plugin that provides `key`, with what it requires captured from those that are there. */
   const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere, scope }: { readonly parent?: Registration; readonly realm?: Realm; readonly scope?: string } = {}) => {
@@ -24,7 +25,7 @@ export const world = () => {
       leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {
-      def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), intercept: { source: "install", list: [] }, link: HostLink.none, discardedFailures: 0,
+      def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), intercept: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0,
       status: { state: "active", running, built: { services: Context.make(key, name), captured: Context.mergeAll<Array<unknown>>(), config: Effect.runSync(SubscriptionRef.make<unknown>(undefined)) }, leaving: Deferred.makeUnsafe() },
       ...(parent?.status.state === "active" && { parent: { registration: parent, running: parent.status.running, mounted: origin, bond: { state: "kept" } } })
     }

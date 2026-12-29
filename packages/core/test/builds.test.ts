@@ -6,6 +6,7 @@ import { CurrentCorrelation, CurrentOrigin } from "../src/Attribution.js"
 import { makeBuilds, type Builds } from "../src/Builds.js"
 import { HostLink } from "../src/HostLink.js"
 import type { Fail } from "../src/PluginRuntime.js"
+import { UNBOUND } from "../src/Policy.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
 import { awaitBuild, isUnderway, nameOf, type Registration } from "../src/Registration.js"
 import { atOnce } from "../src/Scheduler.js"
@@ -34,7 +35,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {
-    const r: Registration = { def, realm: defaultRealm, intercept: { source: "install", list: [] }, link: HostLink.none, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
+    const r: Registration = { def, realm: defaultRealm, intercept: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
     plugins.set(keyOf(nameOf(r)), r)
     return r
   })), (r) => Effect.as(settle, r))

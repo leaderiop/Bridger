@@ -62,6 +62,8 @@ export const HostEvent = Schema.Union([
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("listener-failed"), event: Schema.String, listenerId: Schema.String, message: Schema.String }),
   /** A listener had `bound` calls in flight, and `emit` dropped the next. Once more with `ended` when it has room again, and `dropped` then counts them all. */
   Schema.Struct({ ...OfPlugin, plugin: Schema.optionalKey(PluginId), type: Schema.Literal("listener-overflow"), event: Schema.String, listenerId: Schema.String, bound: Schema.Natural, dropped: Schema.Natural, ended: Schema.optionalKey(Schema.Literal(true)) }),
+  /** `plugin` may not mount the plugin that would have been `childId`. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("child-refused"), childId: PluginId }),
   /** Something needs a dormant plugin: it starts, or waits for what it requires. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-triggered"), trigger: LazyTrigger }),
   /** Nothing has needed the plugin for as long as its `idle` says: it is dormant again, without its code. */

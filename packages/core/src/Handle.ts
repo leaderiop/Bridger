@@ -3,10 +3,11 @@ import type { Duration, Effect } from "effect"
 import type { OperationContext, OperationOptions } from "./Attribution.js"
 import type { ActivationFailed, CleanupError, HostClosed, PluginRemoved, RemoveError, StopError, UnknownPlugin, WaitTimeout, WouldDeadlock } from "./Errors.js"
 import type { Interceptions } from "./Interception.js"
+import type { InstallPolicy } from "./Policy.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
 
 /** `Raw` is the encoded form of the plugin's configuration. */
-export interface InstallOptions<Raw = unknown> extends OperationOptions {
+export interface InstallOptions<Raw = unknown> extends OperationOptions, InstallPolicy {
   /** Replaces the configuration source for this plugin. Decoded at each activation, not here. */
   readonly config?: Raw
   /** Registers the plugin without starting it; it holds none of the services it provides. */

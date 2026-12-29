@@ -5,12 +5,13 @@ import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { CleanupError, Conflict, type OperationError } from "./Errors.js"
 import type { HostLink } from "./HostLink.js"
-import type { Interception, Interceptions } from "./Interception.js"
+import type { Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { LazyTrigger } from "./internal/manifest.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { Placed } from "./Places.js"
 import * as Plugin from "./Plugin.js"
+import type { Policy } from "./Policy.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
 import type { CleanupFailure, Health, PluginFailure, PluginId, PrincipalRef } from "./Snapshot.js"
@@ -274,6 +275,8 @@ export interface Registration {
   readonly parent?: Owner & { readonly mounted: Origin; bond: Bond }
   /** Given with its own installation, or with that of the plugin that mounted it. */
   readonly intercept: { readonly source: "install" | "inherited"; readonly list: Interceptions }
+  /** Given with its installation, and with those of the plugins that it is a part of. */
+  readonly policy: Policy
   /** Of one that a `reconcile` installed: the scope of that. */
   readonly scope?: string
   override?: Override
@@ -485,16 +488,6 @@ export const incoming = (r: Registration): Replacing | undefined => {
   const request = pendingOf(r)?.request
   return request?.operation !== "replace" || isHostStop(r) ? undefined : request
 }
-
-/** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
-export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [
-  ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })),
-  ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
-]
-const isFor = <S>(interception: Interception<unknown>, { key }: Context.Key<unknown, S>): interception is Interception<S> => interception.key.key === key
-/** The service as `r` gets it. Throws what a `wrap` throws. */
-export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, service: S): S => interceptionsOf(r).reduce((inner, { interception }) =>
-  isFor(interception, key) ? interception.wrap(inner, { pluginId: r.def.id, realm: r.realm.id }) : inner, service)
 
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */

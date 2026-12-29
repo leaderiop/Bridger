@@ -11,6 +11,7 @@ import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
+import type { Policy } from "./Policy.js"
 import { actingOwner, refOf } from "./Principal.js"
 import type { Outcome, Registration } from "./Registration.js"
 import { isClosing, untilClosing, type Registry } from "./Resolver.js"
@@ -50,9 +51,11 @@ export const DONE = done(undefined), NOOP: Outcome<void, never> = { ...DONE, how
 export interface Subject<E> {
   readonly target?: PluginId
   /** What is there now under that name, and what a record shows of it. */
-  readonly installed?: () => { readonly def: Plugin.Installable; readonly shown: RecordDraft["before"] } | undefined
+  readonly installed?: () => { readonly def: Plugin.Installable; readonly policy: Policy; readonly shown: RecordDraft["before"] } | undefined
   /** The definition it brings; else that of the plugin counts. */
   readonly def?: Plugin.Installable
+  /** Of an `install`: what comes with it. */
+  readonly policy?: Policy
   /** What can be refused before the request is recorded, and what that found out. */
   readonly check?: Effect.Effect<Found | void, E>
 }
@@ -109,7 +112,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   readonly nextId: Effect.Effect<string>
   /** Makes a text of the plugin's own fit for a record. */
   readonly redacted: (tag: string, message: string) => NonNullable<AuditRecord["error"]>
-  readonly registry: Pick<Registry, "life">
+  readonly registry: Pick<Registry, "life" | "catalog">
 }): Oversight => {
   /** Otherwise a call can run in the fiber of its caller; not so a `reconcile`, of which an interruption would leave a part undone. */
   const isWired = audit !== undefined || gate !== undefined || fingerprinter !== undefined
@@ -124,11 +127,11 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     return { _tag, message: text("message") || fields.flatMap(([name, value]) => ["_tag", "message", "id", "realm"].includes(name) ? [] : [`${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`]).join(", ") || _tag }
   }
   /** What stays the same about one call that is put on record or before the gate. */
-  const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {
+  const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, policy, target }: Subject<unknown>, mine: string, role: Role) => {
     const { actor: { display, id, kind }, onBehalfOf, reason } = who, correlationId = who.correlationId || mine, labels = who.annotations ?? Annotations.empty, cause = causeOf(role)
     const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId, ...only("onBehalfOf", onBehalfOf) }
     return {
-      operation, def, installed, target, mine, role, labels, request, closes: operation === "shutdown", forPlugin: onBehalfOf !== undefined, acknowledges: operation === "acknowledgeAuditDegraded",
+      operation, def, installed, policy, target, mine, role, labels, request, closes: operation === "shutdown", forPlugin: onBehalfOf !== undefined, acknowledges: operation === "acknowledgeAuditDegraded",
       common: { ...request, ...(audit && recorded(labels)), ...only("causationId", cause), ...only("undoes", role.as === "undo" ? cause : undefined) }
     }
   }
@@ -150,6 +153,10 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const there = installed()?.def.manifest, brought = def ? def.manifest : there
     return { ...only("definition", definition && { ...definition, ...only("manifest", brought) }), ...only("previousManifest", operation === "replace" ? there : undefined) }
   }
+  const imposedOn = ({ installed, policy = installed()?.policy }: Overseeing): Pick<OperationRequest, "allowChildren" | "mandatoryInterceptions"> => policy ? {
+    allowChildren: policy.allowChildren,
+    mandatoryInterceptions: policy.mandatory.map((x) => ({ serviceId: x.key.key, ...only("id", x.id !== undefined && registry.catalog.get(x.id) === x ? x.id : undefined) }))
+  } : {}
   const asRequested = ({ common, installed }: Overseeing, presented: Presented) =>
     ({ ...common, ...presented, ...only("before", installed()?.shown) })
   /** It has a record of its own, which the `reconcile` that it is part of counts. */
@@ -159,7 +166,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const { operation, target } = o
     // A list is no change in itself: each of its changes is asked about. The application may always close its host, and a plugin may not.
     if (!gate || operation === "reconcile" || (o.closes && !o.forPlugin)) return
-    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
+    const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
     // It closes already, which is what a shutdown asks for.
     if (!refused || (o.closes && refused === "host-closed")) return
     const error = rejection(refused === "host-closed" ? { by: "host", reason: refused } : refused)

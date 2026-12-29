@@ -3,7 +3,7 @@ import { Cause, Effect, Exit, Option, Semaphore, type Duration } from "effect"
 import type { OperationOptions } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { targetOf, type DesiredPlugin } from "./Desired.js"
-import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
+import { Conflict, DuplicatePlugin, InvalidDefinition, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import type { InstallOptions, RemoveOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
@@ -14,6 +14,7 @@ import { present } from "./internal/present.js"
 import { isLeaving, type Asked } from "./Legality.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
+import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, pendingOf, type Own, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
@@ -31,7 +32,7 @@ export interface ReconcileOptions {
 }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
-export type EntryError = Exclude<OperationError, ReconcileError | ReplaceError | ReplaceRolledBack> | Superseded
+export type EntryError = Exclude<OperationError, ReconcileError | ReplaceError | ReplaceRolledBack> | Superseded | PolicyMismatch
 /** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. Whether one that was started also runs is its state, not part of this. */
 export interface ReconcileReport {
   readonly installed: ReadonlyArray<PluginId>
@@ -46,7 +47,7 @@ export interface ReconcileReport {
 }
 
 type Action =
-  | { readonly do: "install"; readonly def: Plugin.Installable; readonly config: unknown; readonly disabled: boolean }
+  | { readonly do: "install"; readonly def: Plugin.Installable; readonly config: unknown; readonly disabled: boolean; readonly policy: Policy }
   | { readonly do: "replace"; readonly def: Plugin.Installable; readonly config: Own }
   /** Without a value the plugin gives up the one it has. */
   | { readonly do: "reconfigure"; readonly config: Own }
@@ -57,7 +58,7 @@ interface Step {
   readonly realm: Realm
   readonly actions: ReadonlyArray<Action>
   /** What is there afterwards. */
-  readonly leaves: "nothing" | { readonly def: Plugin.Installable; readonly disabled: boolean }
+  readonly leaves: "nothing" | { readonly def: Plugin.Installable; readonly disabled: boolean; readonly policy: Policy }
 }
 interface Diff {
   readonly steps: ReadonlyArray<Step>
@@ -84,6 +85,19 @@ const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action
   // Off first and on last, so that nothing is built that would stop again at once.
   if (entry.disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
   return isOff || pendingOf(r)?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
+}
+
+/** Its list of interceptions names one that there is not, or one twice. */
+const misnamed = ({ catalog }: Registry, { mandatoryInterceptions: ids = [] }: DesiredPlugin, { id }: PluginId) => {
+  const wrong = ids.find((x, i) => !catalog.has(x) || ids.indexOf(x) !== i)
+  return wrong === undefined ? undefined : new InvalidDefinition({ id, reason: catalog.has(wrong) ? `mandatoryInterceptions names ${wrong} twice` : `mandatoryInterceptions names ${wrong}, which the host does not know` })
+}
+/** What the plugin has for as long as it is installed, and the entry wants otherwise. */
+const mismatched = ({ policy }: Registration, { allowChildren = true, mandatoryInterceptions: ids = [] }: DesiredPlugin, target: PluginId) => {
+  const has = policy.mandatory.map(({ id }) => id), fields: PolicyMismatch["fields"] = [
+    ...(has.length !== ids.length || ids.some((id, i) => id !== has[i]) ? ["mandatoryInterceptions" as const] : []), ...(policy.allowChildren !== allowChildren ? ["allowChildren" as const] : [])
+  ]
+  return fields.length > 0 ? new PolicyMismatch({ ...target, fields }) : undefined
 }
 
 /** By what the definitions declare: the ones that provide what `x` requires, as it means it in its realm. */
@@ -126,7 +140,7 @@ const rehearsal = (registry: Registry) => {
     }
     if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
     if (leaves === "nothing") plugins.delete(name)
-    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, link: HostLink.none, discardedFailures: 0, status: { state: leaves.disabled ? "disabled" : "waiting" } })
+    else plugins.set(name, { def: leaves.def, realm, intercept: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: { state: leaves.disabled ? "disabled" : "waiting" } })
     return undefined
   }
 }
@@ -138,18 +152,19 @@ type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
 const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: string, prune: boolean): Diff => {
   const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = []
   for (const entry of desired) listed.set(keyOf(targetOf(entry)), (listed.get(keyOf(targetOf(entry))) ?? 0) + 1)
-  const refusalOf = ({ plugin }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
+  const refusalOf = (entry: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
     if ((listed.get(keyOf(target)) ?? 0) > 1) return new InvalidDefinition({ id: target.id, reason: "the list names it more than once" })
     if (!registry.realms.has(target.realm)) return new UnknownRealm({ id: target.realm })
     if (r && r.scope !== scope) return new DuplicatePlugin(target)
-    return checkDefinition(plugin) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
+    return checkDefinition(entry.plugin) ?? misnamed(registry, entry, target) ?? (r && mismatched(r, entry, target)) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
   }
   for (const entry of desired) {
     const target = targetOf(entry), r = registry.plugins.get(keyOf(target)), reason = refusalOf(entry, target, r), { config, disabled = false, plugin: def } = entry
     if (reason) { rejected.push({ ...target, reason }); continue }
-    const actions: ReadonlyArray<Action> = r ? actionsFor(r, entry) : [{ do: "install", def, config, disabled }]
+    const policy = policyWithin(UNBOUND, { ...entry, mandatory: (entry.mandatoryInterceptions ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
+    const actions: ReadonlyArray<Action> = r ? actionsFor(r, entry) : [{ do: "install", def, config, disabled, policy }]
     if (actions.length === 0) unchanged.push(target)
-    else entries.push({ target, realm: present(registry.realms.get(target.realm), `the realm ${target.realm}`), actions, leaves: { def, disabled } })
+    else entries.push({ target, realm: present(registry.realms.get(target.realm), `the realm ${target.realm}`), actions, leaves: { def, disabled, policy } })
   }
 
   // First what stops, dependents before their providers: that makes room for what comes.
@@ -193,7 +208,7 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     // By now somebody else may have installed another one under that name, which is not the list's to change.
     const own = () => { const r = find(registry, target); return r?.scope === scope ? r : undefined }
     switch (action.do) {
-      case "install": return install(ask, target, action.def, { config: action.config, disabled: action.disabled }, scope)
+      case "install": return install(ask, target, action.def, { config: action.config, disabled: action.disabled, ...action.policy }, scope)
       case "replace": return operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target)
       case "reconfigure": return operate(ask, { operation: "reconfigure", config: action.config }, own, target)
       case "disable": case "enable": return operate(ask, { operation: action.do }, own, target)

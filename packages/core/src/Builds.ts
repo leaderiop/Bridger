@@ -21,6 +21,7 @@ import type { Health, PluginFailure } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
 import { identified } from "./Telemetry.js"
 import { about, up, type Transitions } from "./Transitions.js"
+import { toPlugin } from "./Wrapping.js"
 
 export interface Builds {
   /**
@@ -198,7 +199,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, signal(r, running)), { config, buildTimeout, closeTimeout, keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, signal(r, running)), { config, buildTimeout, closeTimeout, deliver: toPlugin(registry, owner), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)

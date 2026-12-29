@@ -30,7 +30,7 @@ describe("BEH-BR-244: dormant", () => {
     yield* host.install(a.plugin)
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toEqual({
-      id: "a", realm: "default", provides: ["test/A"], requires: [], optional: [], state: "dormant", lazy: { loaded: false }, meta: { version: "1.0.0", description: "It does a" },
+      id: "a", realm: "default", provides: ["test/A"], requires: [], optional: [], allowChildren: true, mandatoryServiceIds: [], state: "dormant", lazy: { loaded: false }, meta: { version: "1.0.0", description: "It does a" },
       triggers: [forA, { _tag: "OnContribution", registry: "menu", id: "x" }, PING]
     })
     expect([(yield* host.snapshot).availableServiceIds.includes("test/A"), a.loads]).toEqual([false, 0])
@@ -503,7 +503,7 @@ describe("BEH-BR-252: an idle return", () => {
       const { background, install } = yield* Plugin.Runtime
       yield* background("kids", Effect.scoped(Effect.andThen(install(service("kid", B, [])), Deferred.await(kids))).pipe(Effect.ignore))
       return "a"
-    })) }), { idle: "10 seconds" }), up = Effect.map(entry(host, "app"), (x) => x?.state)
+    })) }), { idle: "10 seconds", manifest: { mounts: ["kid"] } }), up = Effect.map(entry(host, "app"), (x) => x?.state)
     yield* host.install(app.plugin)
     yield* host.wake(forA)
     yield* pass("25 seconds")

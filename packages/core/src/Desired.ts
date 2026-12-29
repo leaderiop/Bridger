@@ -9,6 +9,10 @@ interface DesiredFields {
   readonly config?: unknown
   /** Installed, but not running. */
   readonly disabled?: boolean
+  /** With what the plugin is installed: of `BridgerOptions.mandatoryCatalog`, by id, the innermost first. Default: nothing. An entry that wants something else than the plugin has is refused (`PolicyMismatch`). */
+  readonly mandatoryInterceptions?: ReadonlyArray<string>
+  /** As for `Host.install`, and refused like the above. */
+  readonly allowChildren?: boolean
   /** Default: "default". */
   readonly realm?: string
 }

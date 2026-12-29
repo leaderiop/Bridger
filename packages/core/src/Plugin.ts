@@ -1,5 +1,5 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import type { Conflict, HostClosed, InstallError } from "./Errors.js"
+import type { ChildNotAllowed, Conflict, HostClosed, InstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
@@ -56,7 +56,7 @@ export interface RuntimeShape {
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed, Scope.Scope>
+  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   /** That of this run of the plugin, as `CurrentPlugin` gives it. */
@@ -231,8 +231,8 @@ export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R
  * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
  * disable and enable them by. `awaitActive` of its handle waits for every member, and fails with the first that has failed.
  */
-export const group = (id: string, members: ReadonlyArray<Any>): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed, void> => {
-  const grouped: Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed, void> & { readonly group: true } = {
+export const group = (id: string, members: ReadonlyArray<Any>): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> => {
+  const grouped: Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: true } = {
     ...define({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(members, (member) => install(member), { discard: true }))) }),
     group: true
   }

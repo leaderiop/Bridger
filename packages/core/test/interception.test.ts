@@ -24,7 +24,7 @@ const value = <X>(x: X) => Effect.succeed(x)
 
 it("BEH-BR-151: an interception may be an object of a class", () => {
   class Tagging { readonly key = A; readonly #tag = "x"; wrap(inner: string) { return `${this.#tag}(${inner})` } }
-  expect(Interception.make(new Tagging()).wrap("a", { pluginId: "p", realm: "default" })).toBe("x(a)")
+  expect(Interception.make(new Tagging()).wrap("a", { id: "p", realm: "default" })).toBe("x(a)")
 })
 
 it.effect("BEH-BR-151: those of the realm come first, then its own or, without any, those of the parent", () => Effect.gen(function* () {
@@ -62,7 +62,7 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
 
 it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists as they were at the call; they outlast a replace", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = [], calls: Array<string> = []
-  const counted = (by: string): Interception<string> => Interception.make({ key: A, wrap: (inner, { pluginId, realm }) => { calls.push(`${by} for ${pluginId}@${realm}`); return `${by}${calls.length}(${inner})` } })
+  const counted = (by: string): Interception<string> => Interception.make({ key: A, wrap: (inner, { id, realm }) => { calls.push(`${by} for ${id}@${realm}`); return `${by}${calls.length}(${inner})` } })
   const own = [counted("own")], shared = [counted("realm")]
   const defining = host.defineRealm("r", { isolate: [], interceptors: shared })
   shared.push(tag("late"))

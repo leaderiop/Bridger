@@ -8,7 +8,7 @@ import { leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
 import { actingAs } from "./Principal.js"
-import { isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Registration.js"
+import { isUp, nameOf, type Activation, type Background, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -20,13 +20,13 @@ const messageOf = (cause: Cause.Cause<unknown>) => messagesOf(Exit.failCause(cau
 const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 
 /** What a build gets for one key of `optional`. */
-const optionalOf = <S>(registration: Registration, leases: Leases, key: Context.Key<unknown, S>): Plugin.OptionalService<S> => ({
+const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.OptionalService<S> => ({
   key,
   isThere: Effect.sync(() => leases.available([key])),
   use: (run, options) => Effect.suspend(() => {
     // `run` may itself fail because some other service is not there.
     let granted = false
-    return Effect.catchIf(Effect.asSome(leases.useAll([key], (get) => { granted = true; return run(wrappedFor(registration, key, get(key))) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
+    return Effect.catchIf(Effect.asSome(leases.useAll([key], (get) => { granted = true; return run(get(key)) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
   })
 })
 
@@ -54,7 +54,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
     return Effect.void
   })
 
-  const optionals = (def.optional ?? []).map((key) => optionalOf(registration, leases, key))
+  const optionals = (def.optional ?? []).map((key) => optionalOf(leases, key))
   let registered = 0
 
   const runtime: Plugin.RuntimeShape = {
@@ -98,7 +98,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
         const failure = yield* leases.useAll(keys, (get) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
           work.running = true
           const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(
-            Effect.suspend(() => run(optionalServicesOf(named, (key) => wrappedFor(registration, key, get(key))))), Effect.never)))
+            Effect.suspend(() => run(optionalServicesOf(named, get))), Effect.never)))
           const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { messages = messagesOf(exit) })
           const exit = yield* Effect.onInterrupt(restore(Effect.raceFirst(Fiber.await(fiber), Effect.as(left, undefined))), () => end)
           if (exit === undefined) yield* end

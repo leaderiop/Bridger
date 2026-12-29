@@ -57,7 +57,7 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
   const shown = (r: Registration): RecordDraft["before"] => isInstalled(registry, r) ? { state: r.status.state, ...versionOf(r.def), revision: revision() } : undefined
   const installedAs: Transitions["installedAs"] = (find) => () => {
     const r = find()
-    return r && { def: r.def, shown: shown(r) }
+    return r && { def: r.def, policy: r.policy, shown: shown(r) }
   }
   const note: Transitions["note"] = (w, operation, r, origin, more = {}, recordId) => {
     // An idle return is one fact, told when it is over: a trigger may have it start again in the same change.

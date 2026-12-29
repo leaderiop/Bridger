@@ -56,6 +56,10 @@ export class IncompatibleContract extends Schema.TaggedError<IncompatibleContrac
   required: Schema.String, provided: Schema.optionalKey(Schema.String),
   missingMethods: Schema.Array(Schema.String), mismatchedMethods: Schema.Array(Schema.String)
 }) {}
+/** The plugin `parentId` may not mount the plugin that would have been `childId`; `reason` says who says so. Nothing was registered. */
+export class ChildNotAllowed extends Schema.TaggedError<ChildNotAllowed>()("ChildNotAllowed", { parentId: PluginId, childId: PluginId, reason: Schema.String }) {}
+/** The list wants something else for a plugin than it was installed with, in what nothing can change while it is installed. Nothing was done to it: remove it first. */
+export class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatch", { ...Plugin, fields: Schema.Array(Schema.Literals(["mandatoryInterceptions", "allowChildren"])) }) {}
 /** No plugin of that name is installed. */
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {}
 /** No realm of that name is defined. */

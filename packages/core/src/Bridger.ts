@@ -8,6 +8,7 @@ import { makeAuditWriter, showing, type AuditWriter } from "./AuditWriter.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
+import type { MandatoryInterceptions, NamedInterception } from "./Interception.js"
 import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
@@ -41,6 +42,10 @@ export interface BridgerOptions<EBase = never> {
    * Default: anything may be provided there.
    */
   readonly shared?: Keys
+  /** Around every service that the host gives to anybody, outside all else that wraps it. */
+  readonly mandatory?: MandatoryInterceptions
+  /** Those that an entry of a list for `Host.reconcile` can name in `mandatoryInterceptions`. They apply only where they are named. */
+  readonly mandatoryCatalog?: ReadonlyArray<NamedInterception<unknown>>
   /** The versions of services in `base`, such as `Contract.make(…)` or `Contract.at(…)`: a plugin that requires one with a contract is only installed if its version fits. */
   readonly baseContracts?: ReadonlyArray<Contract<unknown, unknown> | ContractProvision<unknown, unknown>>
   /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
@@ -82,7 +87,7 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-type Limits = Required<Omit<BridgerOptions, "base" | "baseContracts" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "base" | "baseContracts" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
@@ -106,6 +111,11 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
   for (const contract of options.baseContracts ?? []) {
     const problem = referenceProblem(contract, "provides")
     if (problem !== undefined) return Effect.die(new Error(`BridgerOptions.baseContracts: ${problem}`))
+  }
+  const named = new Set<string>()
+  for (const { id } of options.mandatoryCatalog ?? []) {
+    if (typeof id !== "string" || id === "" || named.has(id)) return Effect.die(new Error(`BridgerOptions.mandatoryCatalog must have an id of its own for each entry, and ${JSON.stringify(id)} is none`))
+    named.add(id)
   }
   // A misspelt name would switch the control off without a word.
   const unknown = options.attribution?.requireReason?.find((name) => !Mutation.literals.includes(name))
@@ -136,6 +146,8 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     baseContracts,
+    mandatory: [...options.mandatory ?? []],
+    catalog: new Map((options.mandatoryCatalog ?? []).map((interception) => [interception.id, interception])),
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
