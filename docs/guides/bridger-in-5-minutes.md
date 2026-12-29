@@ -1,9 +1,9 @@
 # Bridger in 5 minutes
 
-Status: **partly executable.** The names follow
-the [core specification](../../references/core/overview.md) and the
-[kit specification](../../references/kit/overview.md). Snippets 1 to 4 are
-compiled in CI (`type-checked: yes`); the `bridger` commands of 5 are the prototype CLI's (`prototypes/host-core/src/cli.ts`), except `pack`, `publish` and `countersign`.
+Status: **runs.** The blocks of this page are the files of one small program.
+[`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them against
+`packages/core` and `packages/kit`, runs them, and compares what they print
+with what this page says. Nothing is left out: what you read is all there is.
 
 Bridger composes an application from **plugins**. A plugin declares the
 services it **requires** and **provides**; a **host** starts each plugin when
@@ -12,9 +12,9 @@ never closes a provider under a call in flight.
 
 ## 1. Declare two services
 
-```ts
-// type-checked: yes
-import { Context, Effect } from "effect"
+```ts product
+// services.ts
+import { Context, type Effect } from "effect"
 
 export class Logger extends Context.Service<Logger, {
   readonly log: (message: string) => Effect.Effect<void>
@@ -31,20 +31,16 @@ other.
 
 ## 2. Write two plugins
 
-<!-- prelude
-import { Context } from "effect"
-class Logger extends Context.Service<Logger, { readonly log: (message: string) => Effect.Effect<void> }>()("example/Logger") {}
-class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => Effect.Effect<string> }>()("example/Greeter") {}
--->
-```ts
-// type-checked: yes
-import { Effect, Schema } from "effect"
+```ts product
+// plugins.ts
 import { definePlugin } from "@bridger/kit"
+import { Console, Effect, Schema } from "effect"
+import { Greeter, Logger } from "./services.js"
 
 export const logger = definePlugin({
   id: "example/logger",
   provides: Logger,
-  make: Effect.succeed({ log: (message: string) => Effect.log(message) })
+  make: Effect.succeed({ log: (message: string) => Console.log(`log: ${message}`) })
 })
 
 export const greeter = definePlugin({
@@ -53,124 +49,103 @@ export const greeter = definePlugin({
   provides: Greeter,
   config: Schema.Struct({ greeting: Schema.String }),
   make: ({ config }) => Effect.gen(function* () {
-    const log = yield* Logger
+    const { log } = yield* Logger
     return {
-      greet: (name: string) => log.log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`))
+      greet: (name) => log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`))
     }
   })
 })
 ```
 
-`definePlugin` writes the Effect `Layer` for you. If `make` uses a service you
-did not list in `requires`, the compiler says so in one line:
+`make` is an Effect that returns what the plugin provides, or a function of
+the configuration that returns such an Effect. `definePlugin` turns it into the
+Effect `Layer` that a host builds.
 
-```text
-KitTypeError<"example/greeter: make uses a service that requires does not declare", Logger>
+If `make` uses a service that `requires` does not list, the compiler says so.
+Without `requires: [Logger],` the second plugin does not compile, and the error
+ends with:
+
+```text error without requires: [Logger],
+"example/greeter: make uses example/Logger, which requires does not list"
 ```
-
-No `as const`, no casts.
 
 ## 3. Run them in a host
 
-<!-- prelude
-import { Context, Schema } from "effect"
-import { definePlugin } from "@bridger/kit"
-class Logger extends Context.Service<Logger, { readonly log: (message: string) => Effect.Effect<void> }>()("example/Logger") {}
-class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => Effect.Effect<string> }>()("example/Greeter") {}
-const logger = definePlugin({ id: "example/logger", provides: Logger, make: Effect.succeed({ log: (message: string) => Effect.log(message) }) })
-const greeter = definePlugin({
-  id: "example/greeter", requires: [Logger], provides: Greeter, config: Schema.Struct({ greeting: Schema.String }),
-  make: ({ config }) => Effect.gen(function* () {
-    const log = yield* Logger
-    return { greet: (name: string) => log.log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`)) }
-  })
-})
--->
-```ts
-// type-checked: yes
-import { Effect } from "effect"
-import { Bridger, type Actor } from "@bridger/core"
-
-const operator: Actor = { id: "user-42", kind: "user", display: "J. Doe" }
-const ctx = { context: { actor: operator, reason: "first run" } }
+```ts product
+// main.ts
+import { Bridger } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { greeter, logger } from "./plugins.js"
+import { Greeter } from "./services.js"
 
 const program = Effect.scoped(Effect.gen(function* () {
-  const host = yield* Bridger.make({ attribution: { require: true } })
+  const host = yield* Bridger.make()
+  const state = Effect.map(host.inspect("example/greeter"), (greeter) => `greeter is ${greeter.state}`)
 
-  yield* host.install(greeter, { ...ctx, config: { greeting: "Hello" } })  // waiting: Logger missing
-  yield* host.install(logger, ctx)                                          // logger starts, then greeter
-  yield* host.awaitIdle
+  yield* host.install(greeter, { config: { greeting: "Hello" } })
+  yield* host.awaitIdle()
+  yield* Console.log(yield* state) // there is no Logger yet
 
-  const text = yield* host.use(Greeter, (g) => g.greet("Ada"))
-  yield* Effect.log(text)                                                   // "Hello, Ada!"
+  yield* host.install(logger)
+  yield* host.awaitIdle() // logger has started, and then greeter
+  yield* Console.log(yield* host.use(Greeter, ({ greet }) => greet("Ada")))
 
-  yield* host.remove("example/logger", ctx)
-  // greeter stops first (its finalizers may still use Logger), then logger closes;
-  // greeter stays installed and waits for a Logger to return.
+  yield* host.remove("example/logger") // greeter stops first, while its Logger still works
+  yield* Console.log(yield* state)
 }))
 
-Effect.runPromise(program)
+// A host logs each step at the level "Info"
+await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
-Order did not matter: `greeter` waited until a `Logger` existed. Every change
-carried an actor and a reason; with an audit sink wired, each would produce a
-sequenced record.
+It prints:
+
+```text output of main.ts
+greeter is waiting
+log: greeting Ada
+Hello, Ada!
+greeter is waiting
+```
+
+Order did not matter: `greeter` waited until there was a `Logger`. When the
+`Logger` left, `greeter` stayed installed and waits for another one. At the end
+of the program the scope closes, and with it the host and every plugin.
 
 ## 4. Test one plugin
 
-<!-- prelude
-import { Context, Schema } from "effect"
+A plugin needs only a host and something that provides what it requires:
+
+```ts product
+// greeter.test.ts
+import { Bridger } from "@bridger/core"
 import { definePlugin } from "@bridger/kit"
-class Logger extends Context.Service<Logger, { readonly log: (message: string) => Effect.Effect<void> }>()("example/Logger") {}
-class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => Effect.Effect<string> }>()("example/Greeter") {}
-const greeter = definePlugin({
-  id: "example/greeter", requires: [Logger], provides: Greeter, config: Schema.Struct({ greeting: Schema.String }),
-  make: ({ config }) => Effect.gen(function* () {
-    const log = yield* Logger
-    return { greet: (name: string) => log.log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`)) }
-  })
-})
--->
-```ts
-// type-checked: yes
+import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { expect } from "vitest"
-import { PluginTest, it } from "@bridger/kit/testing"
+import { greeter } from "./plugins.js"
+import { Greeter, Logger } from "./services.js"
 
-it.plugin("greets with the configured greeting", greeter, {
-  provide: [PluginTest.stub(Logger, { log: () => Effect.void })],
-  config: { greeting: "Hello" }
-}, (t) => Effect.gen(function* () {
-  expect(yield* t.use(Greeter, (g) => g.greet("Ada"))).toBe("Hello, Ada!")
-}))
+it.effect("greets with the configured greeting, and logs it", () => Effect.scoped(Effect.gen(function* () {
+  const logged: Array<string> = []
+  const host = yield* Bridger.make()
+  yield* host.install(definePlugin({
+    id: "test/logger",
+    provides: Logger,
+    make: Effect.succeed({ log: (message: string) => Effect.sync(() => { logged.push(message) }) })
+  }))
+  const { awaitActive } = yield* host.install(greeter, { config: { greeting: "Good day" } })
+  yield* awaitActive()
+
+  expect(yield* host.use(Greeter, ({ greet }) => greet("Ada"))).toBe("Good day, Ada!")
+  expect(logged).toEqual(["greeting Ada"])
+})))
 ```
 
-The test runs on a deterministic test host. When it ends, it fails if a
-lease is still held, if a plugin failed unexpectedly, or if shutdown reported
-a failure.
-
-## 5. Develop with reload
-
-```text
-$ bridger create my-app --template app
-$ bridger dev
-dev host started: 2 plugins active
-saved src/greeter.ts → replace example/greeter
-cold start: example/greeter (no handoff declared)
-```
-
-`bridger dev` replaces changed plugins through the host's own `replace`, on a
-host it owns. It refuses to start when the entry wires an audit sink
-(`AuditSink`), an operation gate (`OperationGate`) or a configuration
-fingerprinter (`ConfigFingerprinter`), unless it is the kit's in-memory
-development double.
+A host made for tests, with steps and faults, is
+[being built](./planned.md#in-an-open-pull-request).
 
 ## Where next
 
 - Writing plugins: [plugin author guide](./plugin-author-guide.md)
-- Implementing a contract without Effect: [partner SDK guide](./partner-sdk-guide.md)
-- Holding an error tag: [error catalog](./error-catalog.md)
+- What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-11-10, audit round 2 — `bridger dev` refuses any `AuditSink`, `OperationGate` or `ConfigFingerprinter` other than the kit's in-memory doubles, as kit BEH-KT-026 says (CCR-BR-034).
-
-Change log: 2026-11-11, audit round 6 (SPEC-AUDIT-06) — the `bridger dev` output prints "cold start: <id> (no handoff declared)" as kit BEH-KT-026 requires (PL16, CCR-BR-038).
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md).

@@ -19,7 +19,7 @@
       "inputs": ["packages/*/src/**"]
     },
     "//#coverage": {
-      "inputs": ["packages/*/{src,test}/**", "packages/*/package.json", "scripts/**", "vitest.config.ts"]
+      "inputs": ["packages/*/{src,test}/**", "packages/*/package.json", "scripts/**", "docs/guides/**", "tsconfig.test.json", "vitest.config.ts"]
     },
     // Reads the whole repository (it checks which planned paths exist) and takes under a second.
     "//#spec:verify": { "cache": false }
