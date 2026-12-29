@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-019                                              |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.7 (2026-12-29): amendment: `RealmHandle` replaces the `realm` options (CCR-BR-086)<br>0.6 (2026-12-29): amendment: a realm refuses by default what it does not isolate (CCR-BR-085)<br>0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.8 (2026-12-29): amendment: `BridgerOptions.shared` (CCR-BR-087)<br>0.7 (2026-12-29): amendment: `RealmHandle` replaces the `realm` options (CCR-BR-086)<br>0.6 (2026-12-29): amendment: a realm refuses by default what it does not isolate (CCR-BR-085)<br>0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -72,6 +72,10 @@ The same mechanism invites a dangerous reading. A word like "realm" or "isolate"
 - **Addressing.** A realm is something one calls, not something each call names: `defineRealm` and `Host.realm(id)` give a `RealmHandle` with the operations on plugins and the leases, and `install`, `replace`, `use`, `useAll` and `lease` lose their `realm` option. A forgotten option acted on the default realm without a word. Whether an application has tenants is its own choice, so both kinds are served: one realm is `host.use(…)` as before, and code for one tenant is given that tenant's handle. The operations of `Host` stay those of the default realm.
 - Rejected: **no implied default**, `host.default.use(…)`. Nothing could then be meant for a tenant and reach the default realm, but every application without tenants would name a realm at each call for a mistake that it cannot make. Rejected too: **refusing at run time** a call without a realm once others are defined; defining a realm would break calls elsewhere that were right.
 - What remains: code that holds the host can still call it where it meant a tenant, and an entry of a `reconcile` without `realm` means "default". An application with tenants hands out handles, not the host, and keeps what belongs to a tenant out of the default realm.
+
+**Amendments (2026-12-29, CCR-BR-087)**:
+
+- **What tenants share.** `BridgerOptions.shared` lists the services that plugins may provide in the default realm; a plugin that provides or requires any other there is refused. It closes what CCR-BR-086 left open for an application that has tenants and code that holds the host; an application that does not use it is as before. Rejected: a switch that refuses every plugin there, since a shared service could then be no plugin (`shared: []` is that switch for whoever wants it); a second type of host without `install` and `use`, since plugins get the host by one key with one type; a warning in the log, since the plugin would still be in the wrong place.
 
 ## References
 

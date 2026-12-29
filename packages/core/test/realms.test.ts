@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect"
 import { GateRefused, Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, Plugin, ServiceUnavailable, UnknownRealm } from "../src/index.js"
-import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing } from "./support.js"
+import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing, D } from "./support.js"
 import { it } from "./watched.js"
 
 /** Says which provider it was built with. */
@@ -85,6 +85,48 @@ it.effect("BEH-BR-146: a realm refuses a plugin that would provide a service to 
   yield* inTenant.replace(named("x", "new"))
   yield* host.awaitIdle()
   expect(yield* inTenant.use(A, value)).toBe("new")
+  yield* close
+}))
+
+it.effect("BEH-BR-146: a host that says what tenants share refuses whatever else would be in the default realm, or be looked for there", () => Effect.gen(function* () {
+  const { close, host } = yield* closable({ base: Context.make(C, "base"), shared: [B] })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A] }), inOpen = yield* host.defineRealm("open", { isolate: [], provideNonIsolated: "allow" })
+  const reason = `not-shared: ${A.key}`, user = Plugin.define({ id: "user", requires: [A], provides: [], build: Layer.empty })
+  // Shared, the application's own, and the tenant's own.
+  yield* host.install(service("b", B, [C]))
+  yield* inTenant.install(service("a", A, [B, C]))
+  yield* inTenant.install(user)
+  const { revision } = yield* host.awaitIdle()
+  for (const install of [
+    host.install(service("a", A, [])), host.install(service("a", A, []), { disabled: true }), host.install(user),
+    inOpen.install(service("a", A, [])), inOpen.install(user)
+  ]) expect(failureOf(yield* Effect.exit(install))).toMatchObject({ _tag: "InvalidDefinition", reason })
+  expect(failureOf(yield* Effect.exit(host.replace(service("b", B, [A]))))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "InvalidDefinition", reason } })
+  expect((yield* host.reconcile([{ plugin: user }], { prune: false })).rejected).toMatchObject([{ id: "user", realm: "default", reason: { _tag: "InvalidDefinition", reason } }])
+  // What the realm itself refuses comes first: there, to isolate it is the way out.
+  expect(failureOf(yield* Effect.exit(inTenant.install(service("d", D, []))))).toMatchObject({ reason: `non-isolated-provide-in-realm: ${D.key}` })
+  expect(failureOf(yield* Effect.exit(host.install(service("c", C, []))))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
+  expect(yield* host.snapshot).toMatchObject({ revision })
+  expect(where(yield* host.snapshot)).toEqual({ "b@default": "active", "a@tenant": "active", "user@tenant": "active" })
+  // An optional service may be missing. A child is refused like any other plugin, and its parent hears of it.
+  yield* host.install(Plugin.define({ id: "asks", requires: [], provides: [], optional: [A], build: Layer.empty }))
+  yield* inTenant.install(Plugin.define({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const { install } = yield* Plugin.Runtime
+    expect(failureOf(yield* Effect.exit(install(service("kid", A, []), { realm: "default" })))).toMatchObject({ _tag: "InvalidDefinition", reason })
+  })) }))
+  yield* host.awaitIdle()
+  expect(where(yield* host.snapshot)).toMatchObject({ "asks@default": "active", "p@tenant": "active" })
+  yield* close
+}))
+
+it.effect("BEH-BR-146: tenants that share nothing have the application's own services in common, and no other", () => Effect.gen(function* () {
+  const { close, host } = yield* closable({ base: Context.make(C, "base"), shared: [] })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A] })
+  expect(failureOf(yield* Effect.exit(host.install(service("b", B, []))))).toMatchObject({ _tag: "InvalidDefinition", reason: `not-shared: ${B.key}` })
+  yield* inTenant.install(service("a", A, [C]))
+  yield* host.awaitIdle()
+  expect(yield* inTenant.use(A, value)).toBe("a")
+  expect(failureOf(yield* Effect.exit(host.use(A, value)))).toEqual(new ServiceUnavailable({ serviceId: A.key }))
   yield* close
 }))
 

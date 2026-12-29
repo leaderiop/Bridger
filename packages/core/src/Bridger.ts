@@ -12,6 +12,7 @@ import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Lifecycle.js"
+import type { Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
 
@@ -29,6 +30,13 @@ export interface BridgerOptions<EBase = never> {
    * built before any plugin starts and released after the last one stops.
    */
   readonly base?: Context.Context<never> | Layer.Layer<never, EBase>
+  /**
+   * For an application with tenants, each in a realm of its own: the services that they share, which are the only ones that
+   * plugins may provide in the "default" realm. A plugin that provides or requires any other is refused, unless its realm
+   * isolates it or `base` has it. So nothing that was meant for a tenant ends up with all. `[]`: they share `base` alone.
+   * Default: anything may be provided there.
+   */
+  readonly shared?: Keys
   /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
@@ -68,7 +76,7 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-type Limits = Required<Omit<BridgerOptions, "base" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "base" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
@@ -116,6 +124,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     hostId,
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
+    shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
     buildTimeout,
