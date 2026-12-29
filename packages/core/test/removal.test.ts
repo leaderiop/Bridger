@@ -707,9 +707,9 @@ it.effect("INV-BR-006, BEH-BR-140: a plugin that closes as an event reaches it d
   // Hundreds of installs: more than the usual 5 seconds on a busy machine.
 }), { timeout: 30_000 })
 
-it.effect("BEH-BR-086: a lease that is taken back before its callback has begun ends all the same", () => Effect.gen(function* () {
+it.effect.each([0, 1, 2, 3])("BEH-BR-086: a lease that is taken back before its callback has begun ends all the same (%i turns later)", (turns) => Effect.gen(function* () {
   const { host } = yield* installed([])
-  for (let ops = 1; ops <= 60; ops++) for (let turns = 0; turns < 4; turns++) {
+  for (let ops = 1; ops <= 60; ops++) {
     yield* host.install(service("a", A, []))
     yield* host.awaitIdle()
     const using = yield* givingWay(ops)(Effect.exit(host.use(A, () => Effect.never)))
@@ -728,12 +728,14 @@ const random = (seed: number) => (below: number) => { seed = (seed * 1103515245 
 const RUNS = Number(process.env["RACE_RUNS"] ?? 150), FROM = Number(process.env["RACE_FROM"] ?? 1)
 if (!(Number.isInteger(RUNS) && RUNS > 0 && Number.isInteger(FROM))) throw new Error("RACE_RUNS and RACE_FROM have to be integers: a run without seeds would pass")
 
+/** Seeds in one test, so that its time limit does not depend on how many there are. */
+const PART = 15
 const count = (list: Array<number>, n: number, by: 1 | -1) => list[n] = the(list[n]) + by
 const Told = Event.emit("random/told"), Asked = Event.parallel("random/asked"), Found = Event.check("random/found"), Wrapped = Event.waterfall("random/wrapped")
-it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest", () => Effect.gen(function* () {
+for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005, 006, 009: whatever order things happen in, nothing closes under a user of it, and the host always comes to rest (from seed ${first})`, () => Effect.gen(function* () {
   // Four plugins; each mounts "k" for as long as it runs and "s" now and then, which provide the next four keys and the four after those.
   const keys: Plugin.Keys = [A, B, C, D, ...Array.from({ length: 8 }, (_, i) => Context.Service<string, string>(`test/K${i}`))], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]], likes = [3, 2, 3, 0]
-  for (let seed = FROM; seed < FROM + RUNS; seed++) {
+  for (let seed = first; seed < Math.min(first + PART, FROM + RUNS); seed++) {
     const pick = random(seed), wrong: Array<string> = [], open = keys.map(() => 0), users = keys.map(() => 0), kids = new Map<string, ChildHandle>()
     const pause = Effect.suspend(() => pick(3) === 0 ? Effect.sleep(pick(400)) : Effect.yieldNow)
     // What a plugin does when it hears an event: it may last, fail, or dispatch another.
@@ -897,4 +899,4 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     }
     expect({ seed, wrong, open, users, folded }).toEqual({ seed, wrong: [], open: keys.map(() => 0), users: keys.map(() => 0), folded: states({ ...yield* host.snapshot, plugins: left }) })
   }
-}), 30_000 + RUNS * 50)
+}), 30_000)

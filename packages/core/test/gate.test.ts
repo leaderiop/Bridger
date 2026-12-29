@@ -171,10 +171,15 @@ it.effect("BEH-BR-108: a closing host waits for no gate, and what it was asked i
   expect(told(the(records.at(-1)))).toBe("shutdown completed")
 }))
 
-it.effect("BEH-BR-108: whenever the close comes, what the caller is told is what the trail says", () => Effect.gen(function* () {
-  const ends = new Set<string>()
+it.effect.each([
   // `late`: the close begins only when the call may be through already.
-  for (const late of [0, 60]) for (const answer of [Effect.void, no("not today")]) for (let delay = 0; delay < 30; delay++) {
+  { late: 0, gate: "allows", expected: ["HostClosed: rejected host-closed", "HostClosed: requested,failed the host is closing or closed"] },
+  { late: 0, gate: "refuses", expected: ["HostClosed: rejected host-closed", "OperationRejected: rejected not today"] },
+  { late: 60, gate: "allows", expected: ["done: requested,completed"] },
+  { late: 60, gate: "refuses", expected: ["OperationRejected: rejected not today"] }
+] as const)("BEH-BR-108: whenever the close comes, what the caller is told is what the trail says (the gate $gate, $late turns late)", ({ expected, gate, late }) => Effect.gen(function* () {
+  const ends = new Set<string>(), answer = gate === "allows" ? Effect.void : no("not today")
+  for (let delay = 0; delay < 30; delay++) {
     let close: Effect.Effect<unknown> = Effect.void
     const { host, records } = yield* guardedHost(chain(), () => Effect.andThen(close, answer))
     close = Effect.forkDetach(Effect.andThen(Effect.forEach(Array.from({ length: late }), () => Effect.yieldNow, { discard: true }), host.shutdown()))
@@ -185,7 +190,7 @@ it.effect("BEH-BR-108: whenever the close comes, what the caller is told is what
     const failure = field(failureOf(exit), "_tag"), own = records.filter((r) => r.operation === "remove").map((r) => `${r.phase}${r.error ? ` ${r.error.message}` : ""}`)
     ends.add(`${typeof failure === "string" ? failure : "done"}: ${own.join()}`)
   }
-  expect([...ends].sort()).toEqual(["HostClosed: rejected host-closed", "HostClosed: requested,failed the host is closing or closed", "OperationRejected: rejected not today", "done: requested,completed"])
+  expect([...ends].sort()).toEqual(expected)
 }))
 
 it.effect.each(["restart", "abort"] as const)("BEH-BR-218: an approval holds for the definition the gate was told of (%s)", (operation) => Effect.gen(function* () {
