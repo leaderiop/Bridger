@@ -39,27 +39,28 @@ import { Greeter, Logger } from "./services.js"
 
 export const logger = definePlugin({
   id: "example/logger",
-  provides: Logger,
-  make: Effect.succeed({ log: (message: string) => Console.log(`log: ${message}`) })
-})
+  provides: { logger: Logger }
+}, () => Effect.succeed({
+  logger: { log: (message) => Console.log(`log: ${message}`) }
+}))
 
 export const greeter = definePlugin({
   id: "example/greeter",
   requires: [Logger],
-  provides: Greeter,
-  config: Schema.Struct({ greeting: Schema.String }),
-  make: ({ config }) => Effect.gen(function* () {
-    const { log } = yield* Logger
-    return {
-      greet: (name) => log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`))
-    }
-  })
-})
+  provides: { greeter: Greeter },
+  config: Schema.Struct({ greeting: Schema.String })
+}, ({ config }) => Effect.gen(function* () {
+  const { log } = yield* Logger
+  return {
+    greeter: { greet: (name) => log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`)) }
+  }
+}))
 ```
 
-`make` is an Effect that returns what the plugin provides, or a function of
-the configuration that returns such an Effect. `definePlugin` turns it into the
-Effect `Layer` that a host builds.
+The first argument says what the plugin is. The second, `make`, is a function
+that returns an Effect of what the plugin provides, under the names that
+`provides` gives. `definePlugin` turns it into the Effect `Layer` that a host
+builds.
 
 If `make` uses a service that `requires` does not list, the compiler says so.
 Without `requires: [Logger],` the second plugin does not compile, and the error
@@ -129,9 +130,10 @@ it.effect("greets with the configured greeting, and logs it", () => Effect.scope
   const host = yield* Bridger.make()
   yield* host.install(definePlugin({
     id: "test/logger",
-    provides: Logger,
-    make: Effect.succeed({ log: (message: string) => Effect.sync(() => { logged.push(message) }) })
-  }))
+    provides: { logger: Logger }
+  }, () => Effect.succeed({
+    logger: { log: (message) => Effect.sync(() => { logged.push(message) }) }
+  })))
   const { awaitActive } = yield* host.install(greeter, { config: { greeting: "Good day" } })
   yield* awaitActive()
 

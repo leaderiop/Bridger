@@ -1,20 +1,18 @@
-// `definePlugin`: core's `Plugin.define` for a build written as an Effect that returns what the plugin provides (references/kit behaviour 01).
+// `definePlugin`: core's `Plugin.define` for a build written as a function that returns an Effect of what the plugin provides (references/kit behaviour 01).
 import { Plugin } from "@bridger/core"
 import { Context, Effect, Layer, Predicate, type Scope, type Stream } from "effect"
 
 type Keys = Plugin.Keys
-type Key = Keys[number]
-type KeyRecord = Readonly<Record<string, Key>>
+/** The services that a plugin provides, each under the name by which `make` returns it. */
+type Provided = Readonly<Record<string, Keys[number]>>
 type Fields = Readonly<Record<string, unknown>>
-/** One service, several by name, or none. */
-type Provided = Key | KeyRecord | undefined
 
 type ShapeOf<K> = K extends Context.Key<unknown, infer S> ? S : never
 /** What `make` returns for `provides`. */
-type Implementation<P> = P extends Key ? ShapeOf<P> : P extends KeyRecord ? { readonly [N in keyof P]: ShapeOf<P[N]> } : void
-type ListOf<P> = P extends Key ? readonly [P] : P extends KeyRecord ? ReadonlyArray<P[keyof P]> : readonly []
+type Implementation<P> = [keyof P] extends [never] ? void : { readonly [N in keyof P]: ShapeOf<P[N]> }
+type ListOf<P> = [keyof P] extends [never] ? readonly [] : ReadonlyArray<P[keyof P]>
 
-/** What a `make` that is a function is given: `Plugin.Config`, without a way to read a volatile field that is out of date. */
+/** What `make` is given: `Plugin.Config`, without a way to read a volatile field that is out of date. */
 export interface MakeContext<C, V extends PropertyKey = never> {
   /** Decoded at the start of the activation. The type leaves out the volatile fields: they are read from `current` or `changes`. */
   readonly config: [V] extends [never] ? C : C extends unknown ? Omit<C, V> : never
@@ -23,7 +21,7 @@ export interface MakeContext<C, V extends PropertyKey = never> {
   /** The current value first, then every change, latest-wins. */
   readonly changes: Stream.Stream<C>
 }
-type Make<A, E, R, C, V extends PropertyKey> = Effect.Effect<A, E, R> | ((context: MakeContext<C, V>) => Effect.Effect<A, E, R>)
+type Make<A, E, R, C, V extends PropertyKey> = (context: MakeContext<C, V>) => Effect.Effect<A, E, R>
 
 type OptionalsOf<O extends Keys> = O[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? Plugin.Optional<I> : never) : never
 /** All that `Plugin.define` lets a build use, and the scope that `Layer.effect` gives it. */
@@ -36,15 +34,15 @@ type Undeclared<I> = I extends Plugin.Optional<infer J> ? `Plugin.Optional(${Nam
 type Text<N> = N extends string ? N : "a member"
 /** The members of `S` that `A` lacks or has with another type. */
 type Faults<A, S> = S extends object ? { [N in keyof S]-?: N extends keyof A ? A[N] extends S[N] ? never : `${Text<N>} has another type` : `${Text<N>} is missing` }[keyof S] : "it has another type"
-type Mismatch<A, P> = P extends Key ? `make does not return ${Named<P>}: ${Faults<A, ShapeOf<P>>}`
-  : P extends KeyRecord ? { [N in keyof P & string]: N extends keyof A ? A[N] extends ShapeOf<P[N]> ? never : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
-  : "make returns a value, but the definition has no provides"
+type Mismatch<A, P> = [keyof P] extends [never] ? "make returns a value, but the definition has no provides"
+  : { [N in keyof P & string]: N extends keyof A ? A[N] extends ShapeOf<P[N]> ? never : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
 /** What `make` returns that `provides` does not name. */
-type Unnamed<A, P> = P extends Key ? never : P extends KeyRecord ? Exclude<keyof A, keyof P> : never
+type Unnamed<A, P> = [keyof P] extends [never] ? never : Exclude<keyof A, keyof P>
 type Problem<Id extends string, M, P, Uses> = M extends Effect.Effect<infer A, unknown, infer R>
-  ? `${Id}: ${[R] extends [Uses] ? [Unnamed<A, P>] extends [never] ? Mismatch<A, P> : `make returns ${Text<Unnamed<A, P>>}, which provides does not name` : `make uses ${Undeclared<Exclude<R, Uses>>}`}` : `${Id}: make is not an Effect or a function that returns one`
+  ? `${Id}: ${[R] extends [Uses] ? [Unnamed<A, P>] extends [never] ? Mismatch<A, P> : `make returns ${Text<Unnamed<A, P>>}, which provides does not name` : `make uses ${Undeclared<Exclude<R, Uses>>}`}` : `${Id}: make is not a function that returns an Effect`
 
-type Made<M> = M extends Effect.Effect<unknown, unknown, unknown> ? M : M extends (...args: never) => infer X ? X : M
+/** What `make` returns, if it is a function. */
+type Made<M> = M extends (...args: never) => infer X ? X : "no function"
 /** Compared by itself: an `Effect` of anything is assignable to an `Effect<void>`. */
 type SuccessOf<M> = M extends Effect.Effect<infer A, unknown, unknown> ? A : never
 /**
@@ -59,28 +57,25 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
   readonly id: Id
   /** Default: none. */
   readonly requires?: Requires
-  /** One key, or a record of them, whose names `make` then returns. Without it `make` returns nothing. */
+  /** The keys of the services, each under a name of your choice, by which `make` returns it. Default: none, and `make` returns nothing. */
   readonly provides?: P
   /** Top-level `config` fields that may change without a restart. */
   readonly volatile?: ReadonlyArray<V>
 }
 
 /**
- * Defines a plugin from an Effect that returns what it provides, or from a function of its configuration that returns such an
- * Effect. The result is what `Plugin.define` returns for `Layer.effect(provides, make)`; for any other layer, use that.
+ * Defines a plugin whose services `make` returns. The result is what `Plugin.define` returns for a `Layer` that provides them; for
+ * a layer that you have already, use that. `make` stands beside the definition and not in it, as only then the compiler knows the
+ * types of the parameters of the methods that it returns.
  * A service that only a returned method reaches, at call time, is invisible to the compiler and must still be listed in `requires`.
  */
-export function definePlugin<const Id extends string, E, M, const P extends Provided = undefined, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends keyof C & string = never>(
-  spec: PluginSpec<Id, Requires, P, C, Raw, Optionals, V> & {
-    readonly make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>>, Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>>, NoInfer<C>, V>>
-  }
+export function definePlugin<const Id extends string, E, M, const P extends Provided = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends keyof C & string = never>(
+  definition: PluginSpec<Id, Requires, P, C, Raw, Optionals, V>,
+  make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>>, Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>>, NoInfer<C>, V>>
 ): Plugin.Plugin<Requires, ListOf<P>, E, C, Raw, Optionals>
 // The types of the fields are lost from here on, which takes no assertion: this overload is not visible to callers.
-export function definePlugin({ make, provides, requires = [], ...rest }: PluginSpec<string, Keys, Provided, Fields, unknown, Keys, string> & { readonly make: Make<unknown, unknown, unknown, Fields, never> }): Plugin.Any {
-  // Asked first: a key is an Effect, and a function too
-  const made = Effect.isEffect(make) ? make : Effect.flatMap(Plugin.Config<Fields>(), ({ value, current, changes }) => make({ config: value, current, changes }))
-  if (provides === undefined) return Plugin.define({ ...rest, requires, provides: [], build: Layer.effectDiscard(made) })
-  if (Context.isKey(provides)) return Plugin.define({ ...rest, requires, provides: [provides], build: Layer.effect(provides, made) })
+export function definePlugin({ provides = {}, requires = [], ...rest }: PluginSpec<string, Keys, Provided, Fields, unknown, Keys, string>, make: Make<unknown, unknown, unknown, Fields, never>): Plugin.Any {
+  const made = Effect.flatMap(Plugin.Config<Fields>(), ({ value, current, changes }) => make({ config: value, current, changes }))
   // A service that is missing all the same is left out, and the host reports it.
   const build = Layer.effectContext(Effect.map(made, (services) => Context.makeUnsafe<unknown>(new Map(
     Object.entries(provides).flatMap(([name, { key }]) => Predicate.hasProperty(services, name) ? [[key, services[name]]] : [])

@@ -7,7 +7,7 @@ import { definePlugin } from "../src/index.js"
 class Db extends Context.Service<Db, { readonly url: string }>()("kit/Db") {}
 class Reader extends Context.Service<Reader, { readonly read: Effect.Effect<string> }>()("kit/Reader") {}
 class Writer extends Context.Service<Writer, { readonly write: (to: string) => Effect.Effect<string> }>()("kit/Writer") {}
-const db = definePlugin({ id: "db", provides: Db, make: Effect.succeed({ url: "pg://a" }) })
+const db = definePlugin({ id: "db", provides: { db: Db } }, () => Effect.succeed({ db: { url: "pg://a" } }))
 const Settings = Schema.Struct({ table: Schema.String, max: Schema.Number })
 
 /** What a host says of `plugin`, installed beside `db`. */
@@ -24,13 +24,13 @@ describe("definePlugin", () => {
     const reader = Effect.map(Db, ({ url }) => ({ read: Effect.succeed(url) }))
     const both = Effect.map(reader, (made) => ({ reader: made, writer: { write: Effect.succeed } }))
     const pairs: ReadonlyArray<readonly [Plugin.Any, Plugin.Any]> = [
-      [definePlugin({ id: "p", requires: [Db], provides: Reader, make: reader }),
+      [definePlugin({ id: "p", requires: [Db], provides: { reader: Reader } }, () => Effect.map(reader, (made) => ({ reader: made }))),
         Plugin.define({ id: "p", requires: [Db], provides: [Reader], build: Layer.effect(Reader, reader) })],
-      [definePlugin({ id: "p", requires: [Db], provides: { reader: Reader, writer: Writer }, make: both }),
+      [definePlugin({ id: "p", requires: [Db], provides: { reader: Reader, writer: Writer } }, () => both),
         Plugin.define({ id: "p", requires: [Db], provides: [Reader, Writer], build: Layer.effectContext(Effect.map(both, (made) => Context.add(Context.make(Reader, made.reader), Writer, made.writer))) })],
-      [definePlugin({ id: "p", requires: [Db], make: Effect.asVoid(Db) }),
+      [definePlugin({ id: "p", requires: [Db] }, () => Effect.asVoid(Db)),
         Plugin.define({ id: "p", requires: [Db], provides: [], build: Layer.effectDiscard(Db) })],
-      [definePlugin({ id: "p", make: Effect.fail("disk on fire") }),
+      [definePlugin({ id: "p", provides: {} }, () => Effect.fail("disk on fire")),
         Plugin.define({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("disk on fire")) })]
     ]
     for (const [short, long] of pairs) {
@@ -46,22 +46,21 @@ describe("definePlugin", () => {
       id: "p", requires: [Db], optional: [Writer], config: Settings, volatile: ["max"], meta: { version: "1.0.0" }, closeTimeout: "forever",
       health: { check: Effect.void, every: "1 second", timeout: "1 second", failureThreshold: 3 }
     } as const
-    const { build, ...made } = definePlugin({ ...given, provides: Reader, make: () => { ran = true; return Effect.succeed({ read: Effect.succeed("") }) } })
+    const { build, ...made } = definePlugin({ ...given, provides: { reader: Reader } }, () => { ran = true; return Effect.succeed({ reader: { read: Effect.succeed("") } }) })
     expect(made).toStrictEqual({ ...given, provides: [Reader] })
     expect(Layer.isLayer(build)).toBe(true)
     expect(ran).toBe(false)
   })
 
-  it.effect("BEH-KT-001, BEH-KT-003: a function gets the decoded configuration, and follows a volatile field without a restart", () => Effect.scoped(Effect.gen(function* () {
+  it.effect("BEH-KT-001, BEH-KT-003: make gets the decoded configuration, and follows a volatile field without a restart", () => Effect.scoped(Effect.gen(function* () {
     let starts = 0
     const reader = definePlugin({
-      id: "reader", provides: Reader, config: Settings, volatile: ["max"],
-      make: ({ config, current, changes }) => Effect.gen(function* () {
-        starts += 1
-        const first = yield* Stream.runHead(changes)
-        return { read: Effect.map(current, ({ max }) => `${config.table} ${max} ${first._tag}`) }
-      })
-    })
+      id: "reader", provides: { reader: Reader }, config: Settings, volatile: ["max"]
+    }, ({ config, current, changes }) => Effect.gen(function* () {
+      starts += 1
+      const first = yield* Stream.runHead(changes)
+      return { reader: { read: Effect.map(current, ({ max }) => `${config.table} ${max} ${first._tag}`) } }
+    }))
     const host = yield* Bridger.make()
     yield* host.install(reader, { config: { table: "orders", max: 1 } })
     yield* host.awaitIdle()
@@ -71,25 +70,15 @@ describe("definePlugin", () => {
     expect(starts).toBe(1)
   })))
 
-  it.effect("a key is an Effect and a function: as `make` it is the Effect", () => Effect.scoped(Effect.gen(function* () {
-    class Alias extends Context.Service<Alias, { readonly url: string }>()("kit/Alias") {}
-    const host = yield* Bridger.make()
-    yield* host.install(db)
-    yield* host.install(definePlugin({ id: "alias", requires: [Db], provides: Alias, make: Db }))
-    yield* host.awaitIdle()
-    expect(yield* host.use(Alias, ({ url }) => Effect.succeed(url))).toBe("pg://a")
-  })))
-
   it.effect("make may acquire resources, use the runtime, and an optional service", () => Effect.scoped(Effect.gen(function* () {
     const log: Array<string> = []
     const plugin = definePlugin({
-      id: "p", optional: [Db],
-      make: Effect.gen(function* () {
-        yield* Effect.acquireRelease(Effect.sync(() => log.push("open")), () => Effect.sync(() => log.push("closed")))
-        yield* Plugin.Optional(Db)
-        yield* (yield* Plugin.Runtime).background("work", Effect.sync(() => log.push("work")))
-      })
-    })
+      id: "p", optional: [Db]
+    }, () => Effect.gen(function* () {
+      yield* Effect.acquireRelease(Effect.sync(() => log.push("open")), () => Effect.sync(() => log.push("closed")))
+      yield* Plugin.Optional(Db)
+      yield* (yield* Plugin.Runtime).background("work", Effect.sync(() => log.push("work")))
+    }))
     const host = yield* Bridger.make()
     yield* host.install(plugin)
     yield* host.awaitIdle()
@@ -99,7 +88,7 @@ describe("definePlugin", () => {
 
   it.effect("BEH-KT-001: a service that make leaves out, which only untyped code can, is reported by the host", () => Effect.gen(function* () {
     // @ts-expect-error `writer` is missing
-    const plugin = definePlugin({ id: "p", provides: { reader: Reader, writer: Writer }, make: Effect.succeed({ reader: { read: Effect.succeed("") } }) })
+    const plugin = definePlugin({ id: "p", provides: { reader: Reader, writer: Writer } }, () => Effect.succeed({ reader: { read: Effect.succeed("") } }))
     const [seen] = yield* observed(plugin)
     if (seen?.state !== "failed" || seen.failure.phase === "cleanup") throw new Error("the plugin should have failed")
     expect(seen.failure.code).toBe("NotProvided")

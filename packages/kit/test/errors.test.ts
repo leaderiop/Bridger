@@ -13,68 +13,86 @@ const Settings = Schema.Struct({ host: Schema.String, retries: Schema.Number })
 const sent = Effect.succeed(1), send = (to: string) => Effect.log(to)
 export { Plugin, Db, Cache, Mailer, Settings, sent, send, definePlugin }
 `
-const says = (type: string) => new RegExp(`^Type '.*' is not assignable to type '${type.replace(/[()|.]/g, "\\$&")}'\\.$`)
+const says = (type: string) => new RegExp(`^Argument of type '[^\n]*' is not assignable to parameter of type '${type.replace(/[()|.]/g, "\\$&")}'\\.$`)
 
 const MISTAKES: Record<string, readonly [definition: string, ...messages: ReadonlyArray<string | RegExp>]> = {
   "a service that requires does not list": [
-    `{ id: "mail", requires: [Db], provides: Mailer, make: Effect.gen(function* () { yield* Db; yield* Cache; return { send, sent } }) }`,
+    `{ id: "mail", requires: [Db], provides: { mailer: Mailer } }, () => Effect.gen(function* () { yield* Db; yield* Cache; return { mailer: { send, sent } } })`,
     says(`"mail: make uses app/Cache, which requires does not list"`)
   ],
-  "two of them, in a function": [
-    `{ id: "mail", provides: Mailer, config: Settings, make: ({ config }) => Effect.gen(function* () { yield* Db; yield* Cache; yield* Effect.log(config.host); return { send, sent } }) }`,
+  "two of them": [
+    `{ id: "mail", provides: { mailer: Mailer }, config: Settings }, ({ config }) => Effect.gen(function* () { yield* Db; yield* Cache; yield* Effect.log(config.host); return { mailer: { send, sent } } })`,
     says(`"mail: make uses app/Cache, which requires does not list" | "mail: make uses app/Db, which requires does not list"`)
   ],
   "a service that optional does not list": [
-    `{ id: "mail", make: Effect.asVoid(Plugin.Optional(Cache)) }`,
+    `{ id: "mail" }, () => Effect.asVoid(Plugin.Optional(Cache))`,
     says(`"mail: make uses Plugin.Optional(app/Cache), which optional does not list"`)
   ],
   "a configuration of another type": [
-    `{ id: "mail", config: Settings, make: Effect.asVoid(Plugin.Config<string>()) }`,
+    `{ id: "mail", config: Settings }, () => Effect.asVoid(Plugin.Config<string>())`,
     says(`"mail: make uses a Plugin.Config of another type than config decodes to"`)
   ],
   "a missing member": [
-    `{ id: "mail", provides: Mailer, make: Effect.succeed({ send }) }`,
-    says(`"mail: make does not return app/Mailer: sent is missing"`)
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send } })`,
+    says(`"mail: make does not return app/Mailer as mailer: sent is missing"`)
   ],
   "a member of another type": [
-    `{ id: "mail", provides: Mailer, make: Effect.succeed({ send: (to: number) => Effect.log(to), sent }) }`,
-    says(`"mail: make does not return app/Mailer: send has another type"`)
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to: number) => Effect.log(to), sent } })`,
+    says(`"mail: make does not return app/Mailer as mailer: send has another type"`)
   ],
-  "a service missing from the record": [
-    `{ id: "mail", provides: { mailer: Mailer, db: Db }, make: Effect.succeed({ mailer: { send, sent } }) }`,
+  "a missing service": [
+    `{ id: "mail", provides: { mailer: Mailer, db: Db } }, () => Effect.succeed({ mailer: { send, sent } })`,
     says(`"mail: make does not return app/Db as db"`)
   ],
-  "a service of another shape in the record": [
-    `{ id: "mail", provides: { mailer: Mailer, db: Db }, make: Effect.succeed({ mailer: { send, sent }, db: { url: 1 } }) }`,
+  "a service of another shape": [
+    `{ id: "mail", provides: { mailer: Mailer, db: Db } }, () => Effect.succeed({ mailer: { send, sent }, db: { url: 1 } })`,
     says(`"mail: make does not return app/Db as db: url has another type"`)
   ],
-  "a service that the record does not name": [
-    `{ id: "mail", provides: { db: Db }, make: Effect.succeed({ mailer: { send, sent }, db: { url: "" } }) }`,
+  "a service that provides does not name": [
+    `{ id: "mail", provides: { db: Db } }, () => Effect.succeed({ mailer: { send, sent }, db: { url: "" } })`,
     says(`"mail: make returns mailer, which provides does not name"`)
   ],
+  "the only service without its name": [
+    `{ id: "mail", provides: { db: Db } }, () => Effect.succeed({ url: "" })`,
+    says(`"mail: make returns url, which provides does not name"`)
+  ],
+  "nothing, where a service is due": [
+    `{ id: "mail", provides: { db: Db } }, () => Effect.void`,
+    says(`"mail: make does not return app/Db as db"`)
+  ],
   "a forgotten provides": [
-    `{ id: "mail", make: Effect.succeed({ send, sent }) }`,
+    `{ id: "mail" }, () => Effect.succeed({ mailer: { send, sent } })`,
     says(`"mail: make returns a value, but the definition has no provides"`)
   ],
   "no Effect": [
-    `{ id: "mail", provides: Db, make: () => ({ url: "" }) }`,
-    says(`"mail: make is not an Effect or a function that returns one"`)
+    `{ id: "mail", provides: { db: Db } }, () => ({ db: { url: "" } })`,
+    says(`"mail: make is not a function that returns an Effect"`)
+  ],
+  "an Effect in place of the function": [
+    `{ id: "mail", provides: { db: Db } }, Effect.succeed({ db: { url: "" } })`,
+    says(`"mail: make is not a function that returns an Effect"`)
+  ],
+  "a key in place of the function": [
+    `{ id: "mail", requires: [Db], provides: { db: Db } }, Db`,
+    says(`"mail: make is not a function that returns an Effect"`)
+  ],
+  "a key that is not under a name": [
+    `{ id: "mail", provides: Db }, () => Effect.succeed({ url: "" })`,
+    /^Type 'typeof Db' is not assignable to type 'Readonly<Record<string, Key<unknown, unknown>>>'/
   ],
   "a misspelt volatile field": [
-    `{ id: "mail", config: Settings, volatile: ["retrys"], make: Effect.void }`,
+    `{ id: "mail", config: Settings, volatile: ["retrys"] }, () => Effect.void`,
     `Type '"retrys"' is not assignable to type '"host" | "retries"'.`
   ],
   "a volatile field read from config": [
-    `{ id: "mail", config: Settings, volatile: ["retries"], make: ({ config }) => Effect.log(config.retries) }`,
+    `{ id: "mail", config: Settings, volatile: ["retries"] }, ({ config }) => Effect.log(config.retries)`,
     /^Property 'retries' does not exist on type 'Omit<.*, "retries">'\.$/
   ],
-  // The compiler looks into a call such as `Effect.succeed(...)` before it knows `provides`.
-  "a method parameter without a type, when make is an Effect": [
-    `{ id: "mail", provides: Mailer, make: Effect.succeed({ send: (to) => Effect.log(to), sent }) }`,
-    "Parameter 'to' implicitly has an 'any' type."
+  "none: a method parameter needs no type, in a value": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to) => Effect.log(to.length), sent } })`
   ],
-  "the same, when make is a function: nothing is wrong": [
-    `{ id: "mail", provides: Mailer, config: Settings, make: ({ config }) => Effect.succeed({ send: (to) => Effect.log(config.host, to.length), sent }) }`
+  "none: nor in a generator, with a configuration and among several services": [
+    `{ id: "mail", requires: [Cache], provides: { mailer: Mailer, db: Db }, config: Settings }, ({ config }) => Effect.gen(function* () { yield* Cache; return { db: { url: "" }, mailer: { send: (to) => Effect.log(config.host, to.length), sent } } })`
   ]
 }
 

@@ -34,38 +34,37 @@ import { definePlugin } from "@bridger/kit"
 import { Console, Effect, Layer } from "effect"
 import { Database, Logger, Reader, Writer } from "./services.js"
 
-// 1. One service: make returns it
+// 1. One service: provides gives it a name, and make returns it under that name
 export const logger = definePlugin({
   id: "example/logger",
-  provides: Logger,
-  make: Effect.succeed({ log: (message: string) => Console.log(`log: ${message}`) })
-})
+  provides: { logger: Logger }
+}, () => Effect.succeed({
+  logger: { log: (message) => Console.log(`log: ${message}`) }
+}))
 
-// 2. Several services: a record of keys, and make returns a record with the same names
+// 2. Several services: the same, with several names
 export const store = definePlugin({
   id: "example/store",
   requires: [Database],
-  provides: { reader: Reader, writer: Writer },
-  make: Effect.gen(function* () {
-    const { rows } = yield* Database
-    return {
-      reader: { read: (id: string) => Effect.sync(() => rows.get(id)) },
-      writer: { write: (id: string, text: string) => Effect.sync(() => { rows.set(id, text) }) }
-    }
-  })
-})
+  provides: { reader: Reader, writer: Writer }
+}, () => Effect.gen(function* () {
+  const { rows } = yield* Database
+  return {
+    reader: { read: (id) => Effect.sync(() => rows.get(id)) },
+    writer: { write: (id, text) => Effect.sync(() => { rows.set(id, text) }) }
+  }
+}))
 
 // 3. No service: make registers listeners or starts work, and returns nothing
 export const OrderPlaced = Event.parallel<{ readonly id: string }>("example/order-placed")
 export const audit = definePlugin({
   id: "example/order-audit",
-  requires: [Bridger.Events, Logger],
-  make: Effect.gen(function* () {
-    const events = yield* Bridger.Events
-    const { log } = yield* Logger
-    yield* events.on(OrderPlaced, (order) => log(`order ${order.id}`)) // goes with the plugin
-  })
-})
+  requires: [Bridger.Events, Logger]
+}, () => Effect.gen(function* () {
+  const events = yield* Bridger.Events
+  const { log } = yield* Logger
+  yield* events.on(OrderPlaced, (order) => log(`order ${order.id}`)) // goes with the plugin
+}))
 
 // 4. You already have a Layer: core's own form
 export const database = Plugin.define({
@@ -90,8 +89,6 @@ cannot tell the two apart. Rules worth remembering:
   Get your services in `make`, as above, and the question does not come up.
 - **One shape per definition.** If `provides` would depend on a run-time flag,
   write two definitions and install the one you need.
-- **Types of method parameters.** Where `make` is an Effect, annotate them
-  (`(message: string) => ...`). Where it is a function, the compiler knows them.
 - **What `make` acquires is released when the plugin stops**, after all that
   depend on it. It may use `Effect.acquireRelease` and `Effect.addFinalizer`.
 
@@ -100,7 +97,7 @@ cannot tell the two apart. Rules worth remembering:
 | Mistake | The error on `make` ends with |
 | ------- | ----------------------------- |
 | a service that `requires` does not list | `"example/store: make uses example/Database, which requires does not list"` |
-| a member is missing or has another type | `"example/mailer: make does not return example/Mailer: send is missing"` |
+| a member is missing or has another type | `"example/mailer: make does not return example/Mailer as mailer: send is missing"` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
 ## Configuration
@@ -113,13 +110,12 @@ import { Mailer } from "./services.js"
 
 export const mailer = definePlugin({
   id: "example/mailer",
-  provides: Mailer,
+  provides: { mailer: Mailer },
   config: Schema.Struct({ host: Schema.String, retries: Schema.Number }),
-  volatile: ["retries"], // may change without a restart
-  make: ({ config, current }) => Effect.succeed({
-    send: (to) => Effect.map(current, ({ retries }) => `to ${to} by ${config.host}, ${retries} tries`)
-  })
-})
+  volatile: ["retries"] // may change without a restart
+}, ({ config, current }) => Effect.succeed({
+  mailer: { send: (to) => Effect.map(current, ({ retries }) => `to ${to} by ${config.host}, ${retries} tries`) }
+}))
 ```
 
 The host decodes the configuration before `make` runs. If that fails, the
@@ -145,16 +141,15 @@ import { Mailer } from "./services.js"
 
 export const notifier = definePlugin({
   id: "example/notifier",
-  optional: [Mailer],
-  make: Effect.gen(function* () {
-    const mailer = yield* Plugin.Optional(Mailer)
-    const { whenAvailable } = yield* Plugin.Runtime
-    yield* whenAvailable({ mailer }, ({ mailer }) => Effect.andThen(
-      Effect.addFinalizer(() => Console.log("mail is off")),
-      Effect.flatMap(mailer.send("ada"), (text) => Console.log(`mail is on: ${text}`))
-    ))
-  })
-})
+  optional: [Mailer]
+}, () => Effect.gen(function* () {
+  const mailer = yield* Plugin.Optional(Mailer)
+  const { whenAvailable } = yield* Plugin.Runtime
+  yield* whenAvailable({ mailer }, ({ mailer }) => Effect.andThen(
+    Effect.addFinalizer(() => Console.log("mail is off")),
+    Effect.flatMap(mailer.send("ada"), (text) => Console.log(`mail is on: ${text}`))
+  ))
+}))
 ```
 
 `whenAvailable` runs its function each time the service comes, and releases
