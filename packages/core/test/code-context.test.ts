@@ -8,7 +8,7 @@ import { it } from "./watched.js"
 
 class Outside extends Context.Service<Outside, string>()("test/Outside") {}
 class Starter extends Context.Service<Starter, { readonly start: Effect.Effect<void> }>()("test/Starter") {}
-const label = (id: string, flows: ReadonlyArray<"events" | "audit">) => Annotation.key<string>(id, { schema: Schema.String, combine: (_, b) => b, monotonic: false, flows })
+const label = (id: string, flows: ReadonlyArray<"events" | "audit">) => Annotation.key(id, { schema: Schema.String, combine: (_, b) => b, monotonic: false, flows })
 const Shared = label("test/shared", ["events"]), Private = label("test/private", ["audit"])
 const Emitted = Event.make<[]>()("test/emitted", { mode: "emit" }), Asked = Event.make<[]>()("test/asked", { mode: "parallel" })
 const Wrapped = Event.make<[], void>()("test/wrapped", { mode: "waterfall" })
@@ -72,8 +72,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     }))
     yield* settle
   })))
-  yield* as("reconfigure")(host.reconfigure("p"))
-  yield* as("reconfigure")(host.reconfigure("p", "own"))
+  yield* as("reconfigure")(host.reconfigure("p", "source"))
+  yield* as("reconfigure")(host.reconfigure("p", { config: "own" }))
   yield* host.awaitIdle()
   yield* close
   expect(seen).toMatchInlineSnapshot(`

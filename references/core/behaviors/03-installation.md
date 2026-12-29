@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)<br>0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)<br>0.4 (2026-11-08): generic `install` overload takes the branded `Plugin`; `UnknownRealm` at the linearization point after a retirement (CCR-BR-022)<br>0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)<br>0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)<br>0.4 (2026-11-08): generic `install` overload takes the branded `Plugin`; `UnknownRealm` at the linearization point after a retirement (CCR-BR-022)<br>0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -46,9 +46,9 @@ rules are not repeated here.
 
 ```ts
 // illustrative — not type-checked
-install<R extends Keys, P extends Keys, E, C>(
-  plugin: Plugin<R, P, E, C>,                  // the branded value Plugin.define returns (01)
-  options?: InstallOptions
+install<Raw>(
+  plugin: Plugin.Configured<Raw>,              // the branded value Plugin.define returns (01)
+  options?: InstallOptions<NoInfer<Raw>>
 ): Effect.Effect<PluginHandle,
   | InstallError | ConfigFingerprintUnavailable | HostClosed
   | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
@@ -305,9 +305,9 @@ plugin fails; that policy is theirs, built on `changes` and `awaitActive`.
 
 ```ts
 // illustrative — not type-checked
-interface InstallOptions extends OperationOptions {
+interface InstallOptions<Raw = unknown> extends OperationOptions {   // Raw: the encoded form of the plugin's configuration
   readonly realm?: string                             // default "default" (17)
-  readonly config?: unknown                           // initial override, as reconfigure would set (11)
+  readonly config?: Raw                               // initial override, as reconfigure would set (11)
   readonly disabled?: boolean                         // register without activating (BEH-BR-023)
   readonly intercept?: readonly Interception<any>[]   // (17)
   readonly mandatory?: readonly MandatoryInterception<any>[]  // inherited by every descendant (28, BEH-BR-260)
@@ -317,7 +317,7 @@ interface InstallOptions extends OperationOptions {
 
 ```
 REQUIREMENT: `options.config`, when given, MUST be stored as the plugin's
-             configuration override, exactly as `reconfigure(ref, raw)`
+             configuration override, exactly as `reconfigure(ref, { config })`
              would store it, and decoded at each activation
              (11 — Configuration).
 ```
@@ -327,6 +327,15 @@ REQUIREMENT: `install` MUST NOT decode `options.config` at the call and MUST
              NOT fail with `ConfigInvalid`. A value that does not decode
              MUST fail the activation with phase "activation" and a
              `ConfigInvalid` cause, like any other activation outcome.
+```
+
+```
+REQUIREMENT: The type of `options.config` MUST be the encoded form of the
+             plugin's own `config` schema: a value of another form, a field
+             the schema does not know in a literal, and any value for a
+             plugin without a schema MUST NOT compile. Where only
+             `Plugin.Any` is known, as in a list, the type is `unknown` and
+             the decoding is the check (CCR-BR-076).
 ```
 
 ```

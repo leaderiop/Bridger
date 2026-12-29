@@ -1,7 +1,6 @@
 // What becomes of an operation on an installed plugin (references/core behaviour 08): by the operation in flight on it (BEH-BR-072), else by what it does (BEH-BR-071, 073, 074). Reads the registry; the host carries out what this says.
-import { Equal } from "effect"
 import type { Conflict } from "./Errors.js"
-import { isParked, isQueued, type Active, type Change, type Flight, type Leaked, type Registration, type Status, type Stopping } from "./Registration.js"
+import { isParked, isQueued, isSameConfig, type Active, type Change, type Flight, type Leaked, type Registration, type Status, type Stopping } from "./Registration.js"
 import { isBereft, isParkedForGood, leavingProvider, returnsWith, type Registry } from "./Resolver.js"
 import type { Operation } from "./Snapshot.js"
 
@@ -66,7 +65,7 @@ const meets = (flight: Flight, operation: Operation, config: Change["config"]): 
   const cell = IN_FLIGHT[flight.operation][operation]
   switch (cell) {
     case "joins": case "overtakes": return { kind: cell, flight }
-    case "if equal": return { kind: Equal.equals(config?.override?.raw, flight.config?.override?.raw) ? "joins" : "overtakes", flight }
+    case "if equal": return { kind: isSameConfig(config?.override, flight.config?.override) ? "joins" : "overtakes", flight }
     case "refused": return undefined
   }
 }

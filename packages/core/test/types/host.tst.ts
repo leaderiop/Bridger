@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
-import { Context, Effect, type Scope } from "effect"
+import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, type Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -55,8 +55,8 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.restart("a")).e).type.toBe<Stop>()
   expect(effectOf(handle.restart()).e).type.toBe<Stop>()
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
-  expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError | ReplaceRolledBack>()
-  expect(effectOf(host.reconfigure("a", { port: 1 })).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
+  expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>()
+  expect(effectOf(host.reconfigure("a", { config: { port: 1 } })).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
   expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | WouldDeadlock | HostClosed>()
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
   expect(effectOf(host.abort("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | HostClosed>()
@@ -73,8 +73,36 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith({})
 })
 
-test("an interception gives back what it was given", () => {
-  expect<Interception<{ readonly query: () => number }>>().type.toBeAssignableFrom({ key: Db, wrap: (db: { readonly query: () => number }) => db })
-  expect<Interception<{ readonly query: () => number }>>().type.not.toBeAssignableFrom({ key: Db, wrap: () => "no database" })
-  expect(host.install).type.toBeCallableWith(Plugin.group("suite", []), { intercept: [{ key: Log, wrap: (log: string) => log }] })
+test("an interception is made for its key: it takes and gives that service, and no literal passes for one", () => {
+  expect(Interception.make({ key: Db, wrap: (db) => ({ query: () => db.query() + 1 }) })).type.toBe<Interception<{ readonly query: () => number }>>()
+  expect(Interception.make).type.not.toBeCallableWith({ key: Db, wrap: () => "no database" })
+  expect(Interception.make).type.not.toBeCallableWith({ key: Db, wrap: (n: number) => n * 2 })
+  const suite = Plugin.group("suite", [])
+  expect(host.install).type.toBeCallableWith(suite, { intercept: [Interception.make({ key: Log, wrap: (log) => log }), Interception.make({ id: "slow", key: Db, wrap: (db) => db })] })
+  expect(host.install).type.not.toBeCallableWith(suite, { intercept: [{ key: Db, wrap: (n: number) => n * 2 }] })
+  expect(host.defineRealm).type.not.toBeCallableWith("tenant", { isolate: [], interceptors: [{ key: Db, wrap: (n: number) => n * 2 }] })
+})
+
+test("a configuration has the encoded form of the plugin's own schema; where only `Any` is known, it can be anything", () => {
+  const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.NumberFromString, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
+  const plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
+  expect(host.install).type.toBeCallableWith(tuned, { config: { port: "1" } })
+  expect(host.install).type.toBeCallableWith(tuned)
+  expect(host.install).type.not.toBeCallableWith(tuned, { config: { port: 1 } })
+  expect(host.install).type.not.toBeCallableWith(tuned, { config: { port: "1", hots: "db" } })
+  expect(host.install).type.not.toBeCallableWith(plain, { config: {} })
+  expect(host.install).type.toBeCallableWith(loaded, { config: 1 })
+  expect(host.replace).type.toBeCallableWith(tuned, { config: { port: "1" }, onFailure: { rollback: plain } })
+  expect(host.replace).type.not.toBeCallableWith(tuned, { config: { prot: "1" } })
+  expect(host.replace).type.not.toBeCallableWith(plain, { config: {} })
+  expect(host.replace).type.toBeCallableWith(loaded, { config: 1 })
+})
+
+test("a reconfigure says what to: a value, or the source; what comes third is not taken for either", () => {
+  const by = { context: { actor: { id: "ada", kind: "user" } } } as const
+  expect(host.reconfigure).type.toBeCallableWith("a", { config: undefined }, by)
+  expect(host.reconfigure).type.toBeCallableWith("a", "source", by)
+  expect(host.reconfigure).type.not.toBeCallableWith("a", by)
+  expect(host.reconfigure).type.not.toBeCallableWith("a", undefined, by)
+  expect(host.reconfigure).type.not.toBeCallableWith("a")
 })

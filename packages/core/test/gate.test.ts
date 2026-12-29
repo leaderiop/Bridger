@@ -50,7 +50,7 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
 
 it.effect("BEH-BR-219: a request names the fields that would change, never their values", () => Effect.gen(function* () {
   const { asked, host } = yield* guardedHost([tunable()], () => Effect.void, { options: { config: () => Effect.succeed({ n: 1 }) } })
-  yield* host.reconfigure("a", { n: 2, secret: "hunter2" }, by("1"))
+  yield* host.reconfigure("a", { config: { n: 2, secret: "hunter2" } }, by("1"))
   expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, annotations: Annotations.empty, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] } }])
 }))
 

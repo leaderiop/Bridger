@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-019                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -29,7 +29,7 @@ The same mechanism invites a dangerous reading. A word like "realm" or "isolate"
 - **Resolution rule.** A plugin installed in realm *R* resolves each required or optional key as follows: if the key is in *R*'s `isolate` list, only providers installed in *R* count; otherwise providers in the default realm count. Isolated keys never leak out of *R*. Base services belong to the default realm: a realm that isolates a key the base also provides gets its own provider slot for it, which a plugin installed in the realm may fill, and the base service is invisible there. The host-owned keys `Bridger.Host` and `Bridger.Events` cannot be isolated (`InvalidRealm`), so that every realm resolves the one host and the one bus.
 - **Per-realm uniqueness.** Plugin IDs are unique per realm, and so are provider slots for isolated keys; dependency-cycle and `DuplicateProvider` checks run per resolution scope. The same definition can therefore be installed in two realms that isolate its provided keys.
 - **Addressing.** Plugin-addressed operations take a `PluginRef` (`string` for the default realm, or `{ id, realm }`); `use`, `useAll` and `lease` take a `realm` option. Snapshots record each plugin's `realm`; `HostSnapshot.realms` lists each realm's isolated keys and available service IDs.
-- **Interception.** An `Interception<S>` (`{ key, wrap(service, consumer) }`), set by `InstallOptions.intercept`, by the realm, or inherited from a parent plugin, makes the consumer receive `wrap(service, { pluginId, realm })` when its provider is captured. It is applied once per activation and cannot see other consumers. Leases stay on the provider, not on the wrapper.
+- **Interception.** An `Interception<S>` (`Interception.make({ key, wrap(service, consumer) })`), set by `InstallOptions.intercept`, by the realm, or inherited from a parent plugin, makes the consumer receive `wrap(service, { pluginId, realm })` when its provider is captured. It is applied once per activation and cannot see other consumers. Leases stay on the provider, not on the wrapper.
 - **Not a security boundary.** A realm changes resolution only. It does not isolate memory, globals, modules or base services, and it is not an access-control mechanism; an interception wrapper that leaks the underlying object is the author's responsibility. Process or browser sandboxing of untrusted code is a core exclusion ([ADR-BR-027](../decisions/027-core-exclusions.md)).
 - **Publication of non-isolated keys (settled).** SPEC.md does not state where a non-isolated key provided by a plugin installed in a non-default realm is published. Read together with "a definition that must run twice is installed into two realms that isolate its keys" (API decisions row 4), the consistent reading is adopted: a key that is not isolated in realm *R*, provided by a plugin installed in *R*, is published in the default realm's provider slot, and is subject to `DuplicateProvider` there. [17 — Realms and interception](../behaviors/17-realms-and-interception.md) specifies it.
 

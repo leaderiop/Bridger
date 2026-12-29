@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -177,7 +177,7 @@ interface OperationOptions { readonly context?: OperationContext }
 
 interface InstallOptions extends OperationOptions { /* realm, config, disabled, intercept */ }
 interface RemoveOptions  extends OperationOptions { /* drain, force */ }
-interface ReplaceOptions extends RemoveOptions    { /* realm, cold */ }
+interface ReplaceOptions extends RemoveOptions    { /* realm, config, cold */ }
 
 // G = Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 // Only the GxP additions are shown here. Full signatures and the complete
@@ -195,7 +195,7 @@ interface ReplaceOptions extends RemoveOptions    { /* realm, cold */ }
 // enable(ref, options?: OperationOptions)            G    (new OperationOptions parameter)
 // abort(ref, options?: OperationOptions)             G    (08 — Operation Legality)
 // retryCleanup(ref, options?: OperationOptions)      G    (08 — Operation Legality)
-// reconfigure(ref, config?, options?: OperationOptions & HandoffCallOptions)
+// reconfigure(ref, { config } | "source", options?: OperationOptions & HandoffCallOptions)
 //                                                    G    (new OperationOptions parameter)
 // defineRealm(id, options, operation?: OperationOptions)
 //                                                    G    (new OperationOptions parameter)
@@ -444,8 +444,9 @@ step  check / action                  failure                    records written
  3    audit-degraded latch            AuditUnavailable           none
  4    validation (UnknownPlugin,      the validation error       none
       definition checks; for
-      `reconfigure` only, decoding
-      a supplied config value)
+      `reconfigure` and `replace`,
+      decoding a supplied config
+      value)
  4a   configuration fingerprints      ConfigFingerprintUnavailable
       (when a ConfigFingerprinter                                none
       is wired and the call supplies
@@ -591,7 +592,9 @@ receive an error.
 
 ```
 REQUIREMENT: Configuration values MUST be decoded at step 4 for
-             `reconfigure` only, and not for a `reconfigure` of a
+             `reconfigure` and for `replace` with `config`, the latter with
+             the new definition's schema (07 — Replacement and
+             Reactivation, BEH-BR-050; CCR-BR-076), and only for them, and not for a `reconfigure` of a
              registration not yet loaded, which is treated like `install`
              (27 — Manifest and Lazy Activation, BEH-BR-247). `install` MUST NOT decode
              `options.config` at the call: an override that does not decode
@@ -613,7 +616,7 @@ BEH-BR-197; 25 — Operation Gate, BEH-BR-219).
 // illustrative — not type-checked
 interface Fingerprint { readonly path: string; readonly fingerprint: string }
 interface FingerprintQuery {
-  readonly operation: "install" | "reconfigure"
+  readonly operation: "install" | "replace" | "reconfigure"
   readonly target: { readonly id: string; readonly realm: string }
 }
 class ConfigFingerprinter extends Context.Service<ConfigFingerprinter, {
@@ -644,7 +647,11 @@ REQUIREMENT: Step 4a MUST run only when a `ConfigFingerprinter` is wired
                where the form is "raw" and the candidate paths are the
                top-level keys of the supplied value (27 — Manifest and
                Lazy Activation, BEH-BR-247);
-             - a `reconcile` entry whose action is one of these two
+             - `replace` with `config`: as `reconfigure` with a value, the
+               value being decoded with the new definition's schema; for a
+               lazy definition not loaded, form "raw" and the top-level
+               keys (CCR-BR-076);
+             - a `reconcile` entry whose action is one of these three
                (18 — Reconciliation and Confluence).
              When the call has no candidate paths, the port MUST NOT be
              called. With no `ConfigFingerprinter` wired, step 4a MUST be
@@ -833,7 +840,7 @@ established something it needs. Attribution comes before the latch, so that
 even a refusal for audit unavailability is decided for a known caller.
 Validation comes before the gate, so that an approver is never asked to
 authorize a change that cannot happen (an unknown plugin, an undecodable
-`reconfigure` value) and the gate sees the configuration paths the call
+`reconfigure` or `replace` value) and the gate sees the configuration paths the call
 changes. Fingerprints (step 4a) come after validation, so that the port is
 never handed the value of a call that cannot happen, and before the gate, so
 that an approval can bind to them. The refusal list (step 4b) comes before

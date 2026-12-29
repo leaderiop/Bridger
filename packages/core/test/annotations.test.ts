@@ -6,8 +6,8 @@ import { Actor, Annotation, AnnotationEntry, Annotations, AuditWriteFailed, Call
 import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next, the, field, including } from "./support.js"
 import { it } from "./watched.js"
 
-const text = (id: string, flows: ReadonlyArray<Flow> = ["audit"], monotonic = false) => Annotation.key<string>(id, { schema: Schema.String, combine: (a, b) => `${a}+${b}`, monotonic, flows })
-const Ticket = text("acme/ticket", ["gate", "audit", "wire"]), Site = text("acme/site", ["gate"], true), Quiet = text("acme/quiet", [])
+const text = (id: string, flows: ReadonlyArray<Flow> = ["audit"]) => Annotation.key(id, { schema: Schema.String, combine: (a, b) => `${a}+${b}`, monotonic: false, flows })
+const Ticket = text("acme/ticket", ["gate", "audit", "wire"]), Site = Annotation.key("acme/site", { ...text("", ["gate"]), monotonic: true }), Quiet = text("acme/quiet", [])
 const one = <X>(key: AnnotationKey<X>, value: X) => Annotations.add(Annotations.empty, key, value)
 const taint = (...labels: Array<string>) => Annotation.add(Annotation.Taint, new Set(labels))
 const labelled = (annotations: Annotations): OperationOptions => ({ context: { actor: ann, annotations } })
@@ -56,6 +56,7 @@ it.effect("BEH-BR-289: a fiber carries what is added around it; what can only be
     expect(yield* Annotation.get(Ticket)).toEqual(Option.some("T-1"))
     expect(yield* now.pipe(Annotation.replace(Ticket, Option.some("T-2")), taint("mail"))).toEqual({ "acme/ticket": "T-2", "bridger:taint": ["web", "mail"] })
     expect(yield* now.pipe(Annotation.replace(Ticket, Option.none()))).toEqual({ "bridger:taint": ["web"] })
+    // @ts-expect-error The compiler refuses a key that it knows to be only ever combined.
     expect(failureOf(yield* Effect.exit(now.pipe(Annotation.replace(Annotation.Taint, Option.none()))))).toMatchObject({ _tag: "MonotonicAnnotation", id: "bridger:taint" })
     const died = yield* Effect.exit(now.pipe(Annotation.replace(text("bridger:taint"), Option.none())))
     expect(Exit.isFailure(died) && Cause.hasDies(died.cause)).toBe(true)
@@ -129,7 +130,7 @@ it.effect("BEH-BR-293: a label that cannot or must not be recorded is named and 
     const { annotations, annotationsOmitted } = the((yield* next(sink.records))[0])
     return [annotations?.map(({ key }) => key), annotationsOmitted]
   })
-  const any = (id: string, schema: Schema.Codec<unknown, unknown> = Schema.Any) => Annotation.key<unknown>(id, { schema, combine: (_, b) => b, monotonic: false, flows: ["audit"] })
+  const any = (id: string, schema: Schema.Codec<unknown, unknown> = Schema.Any) => Annotation.key(id, { schema, combine: (_, b) => b, monotonic: false, flows: ["audit"] })
   const loop: { self?: unknown } = {}
   loop.self = loop
   const Secret = Schema.Struct({ in: Schema.RedactedFromValue(Schema.String) }), secret = Redacted.make("hunter2")
@@ -181,7 +182,7 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
   yield* Deferred.succeed(late, undefined)
   yield* TestClock.adjust("1 second")
   expect(yield* next(seen)).toEqual([`fork: none, ${none}`, `check: none, ${none}`])
-  yield* around(host.reconfigure("a", { n: 2 }))
+  yield* around(host.reconfigure("a", { config: { n: 2 } }))
   expect((yield* next(seen)).sort()).toEqual(["background", "build", "close", "fingerprint", "fork", "select"].map((where) => `${where}: none, ${none}`))
   yield* around(host.use(A, () => Effect.andThen(probe("service"), work)))
   expect((yield* next(seen)).sort()).toEqual([`later: none, ${none}`, "service: bridger:taint, u-1"])
@@ -279,7 +280,7 @@ it("BEH-BR-296: labels cross to another host as entries, for the keys that both 
   expect(entries.map(({ key }) => key)).toEqual(["acme/ticket", "bridger:provenance", "bridger:taint"])
   const sent = Schema.decodeUnknownSync(Schema.Array(AnnotationEntry))(JSON.parse(JSON.stringify(entries))), got = Annotations.decode(sent, [Annotation.Taint, Annotation.Provenance])
   expect([shown(got.bag), got.rejected]).toEqual([{ "bridger:taint": ["web"], "bridger:provenance": [{ source: "mail" }] }, ["acme/ticket"]])
-  const picky = Annotation.key<string>("acme/picky", { schema: Schema.String, combine: () => { throw new Error("no") }, monotonic: false, flows: ["wire"] })
+  const picky = Annotation.key("acme/picky", { schema: Schema.String, combine: () => { throw new Error("no") }, monotonic: false, flows: ["wire"] })
   const odd = Annotations.decode([{ key: "acme/ticket", value: 7 }, { key: "bridger:taint", value: ["x"] }, { key: "acme/picky", value: "1" }, { key: "acme/picky", value: "2" }], [Ticket, text("bridger:taint"), picky])
   expect([odd.bag.keys, odd.bag.get(picky), odd.rejected]).toEqual([["acme/picky"], Option.some("1"), ["acme/ticket", "bridger:taint", "acme/picky"]])
 })

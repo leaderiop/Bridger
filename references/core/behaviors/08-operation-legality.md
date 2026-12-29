@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -94,7 +94,8 @@ REQUIREMENT: A plugin MUST run at most one transition step at any time,
 ```
 
 ```
-REQUIREMENT: While a `reconfigure` reads and decodes its configuration, a later
+REQUIREMENT: While a `reconfigure`, or a `replace` with `config`, reads and
+             decodes its configuration, a later
              call on the plugin MUST wait for it to reach its linearization
              point or to be interrupted, except `abort`, which waits for
              nothing, and shutdown. The wait is bounded, as the read is, by
@@ -150,8 +151,8 @@ points in arrival order.
 REQUIREMENT: A call MUST pass, in order: the `HostClosed` check;
              attribution; the audit latch; `UnknownPlugin` and definition
              checks (`InstallError`, `ReplaceError`, and `ConfigInvalid` for
-             a value supplied to `reconfigure` of a registration already
-             loaded — a value for one not yet loaded is stored undecoded,
+             a value supplied to `replace`, or to `reconfigure` of a
+             registration already loaded — a value for one not yet loaded is stored undecoded,
              27 — Manifest and Lazy Activation, BEH-BR-247); the
              configuration fingerprints (step 4a); the refusal list (step
              4b); the `OperationGate`; the `requested` audit record; the
@@ -522,7 +523,7 @@ BEH-BR-072 while an operator operation is in flight (parked or not, and
 including a call that resumed a parked system stop), by
 BEH-BR-073 while a system stop runs or is parked, and by BEH-BR-074 and
 BEH-BR-080 for how a parked stop resumes and what a cascade does to it. A
-`reconfigure` with a value is decoded before anything else (`ConfigInvalid`
+`reconfigure` or a `replace` with a value is decoded before anything else (`ConfigInvalid`
 leaves everything untouched, [11 — Configuration](./11-configuration.md));
 `reconfigure` of a `starting` plugin always rebuilds, because the build in
 flight read the old value.

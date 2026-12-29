@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-07                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)<br>0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)<br>0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)<br>0.12 (2026-11-22): BEH-BR-055 `CleanupError.causes` (improvement report 03, R2)<br>0.11 (2026-11-21): BEH-BR-049 `ReplaceOptions.onFailure` and `ReplaceRolledBack` (improvement report 01, L4, R4)<br>0.10 (2026-11-11): BEH-BR-050 a child's sub-scope close or unmount ends a parked `replace`'s intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.9 (2026-11-11): BEH-BR-050 a parked `replace`'s intent is also ended by a child's sub-scope close or unmount of a stop parked outside its parent's stop (CL2); BEH-BR-055 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05); BEH-BR-049 `ReplaceOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
+> | Change History | 0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)<br>0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)<br>0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)<br>0.12 (2026-11-22): BEH-BR-055 `CleanupError.causes` (improvement report 03, R2)<br>0.11 (2026-11-21): BEH-BR-049 `ReplaceOptions.onFailure` and `ReplaceRolledBack` (improvement report 01, L4, R4)<br>0.10 (2026-11-11): BEH-BR-050 a child's sub-scope close or unmount ends a parked `replace`'s intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.9 (2026-11-11): BEH-BR-050 a parked `replace`'s intent is also ended by a child's sub-scope close or unmount of a stop parked outside its parent's stop (CL2); BEH-BR-055 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05); BEH-BR-049 `ReplaceOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
 
 ---
 
@@ -50,18 +50,19 @@ rules are not repeated here.
 
 ```ts
 // illustrative — not type-checked
-replace<R extends Keys, P extends Keys, E, C>(plugin: Plugin<R, P, E, C>, options?: ReplaceOptions):
+replace<Raw>(plugin: Plugin.Configured<Raw>, options?: ReplaceOptions<NoInfer<Raw>>):
   Effect.Effect<void,
-    | ReplaceError | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+    | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 // and, as in 02 — Host Construction (BEH-BR-013), the non-generic overload:
 replace(plugin: Plugin.Any | LazyPluginDefinition, options?: ReplaceOptions):
   Effect.Effect<void,
-    | ReplaceError | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+    | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 
-interface ReplaceOptions extends RemoveOptions {
+interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
   readonly realm?: string   // realm of the plugin being replaced (default "default")
+  readonly config?: Raw     // the override from now on, of the form the new definition decodes; absent: none (BEH-BR-054)
   readonly cold?: boolean   // skip a handoff (34, BEH-BR-353); default false
   readonly onFailure?: "stay-failed" | { readonly rollback: Plugin.Any | LazyPluginDefinition }   // default "stay-failed"
 }
@@ -209,6 +210,17 @@ REQUIREMENT: A definition that fails a check MUST fail the call with
 ```
 
 ```
+REQUIREMENT: A `replace` with `config` MUST decode it with the new
+             definition's schema before anything is stopped, wired ports or
+             not. A value that does not decode MUST fail the call with
+             `ConfigInvalid`, MUST emit `config-rejected`, and MUST leave
+             all of that untouched. For a lazy definition not loaded, whose
+             schema is in code not loaded, the value MUST be stored
+             undecoded, as `install` stores it (27 — Manifest and Lazy
+             Activation, BEH-BR-247; CCR-BR-076).
+```
+
+```
 REQUIREMENT: From the moment a replace is accepted until it completes or
              its intent is ended (08 — Operation Legality, BEH-BR-080), the
              host MUST reserve both the old and the new definition's provider
@@ -331,9 +343,11 @@ version and digest, so an operator sees which definition failed.
 > **Satisfies:** [URS-BR-002](../urs.md#urs-br-002-remove-or-replace-a-plugin-safely-while-it-is-in-use), [URS-BR-007](../urs.md#urs-br-007-configure-plugins-safely-including-secrets-and-live-changes)
 
 ```
-REQUIREMENT: `replace` MUST drop the plugin's configuration override; the
-             new definition's first activation MUST read the configuration
-             source (11 — Configuration). A rollback (BEH-BR-049) MUST bring
+REQUIREMENT: `replace` MUST drop the plugin's configuration override. With
+             `config`, that value MUST be the new override, stored when the
+             plugin lands, as the definition is; without it, the new
+             definition's first activation MUST read the configuration
+             source (11 — Configuration; CCR-BR-076). A rollback (BEH-BR-049) MUST bring
              the dropped override back when its definition is the very one
              the forward `replace` took out, and MUST read the source
              otherwise (CCR-BR-052).
@@ -371,7 +385,9 @@ The override is dropped because the new definition may declare a different
 schema: an old override decoded against it would fail, or decode into
 something nobody intended. That reason does not hold for a rollback to the
 definition the override belonged to, which without it would come back as
-something else than what ran before. A disabled plugin stays disabled because disabling
+something else than what ran before. A definition whose schema asks for
+another configuration is given it by the call that brings it: `replace` and
+then `reconfigure` would first build it with a configuration it refuses. A disabled plugin stays disabled because disabling
 was a decision about the plugin, not about one version of its code.
 
 ## BEH-BR-055: A stop that fails its cleanup ends in failed(cleanup) and reports CleanupError

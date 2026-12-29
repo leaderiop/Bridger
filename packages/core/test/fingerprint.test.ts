@@ -23,7 +23,7 @@ it.effect("BEH-BR-188, 197, 219: a reconfigure is approved and recorded with the
   const { asked, host, records, requests, selected } = yield* stampedHost()
   expect(yield* host.controls).toMatchObject({ wired: { fingerprinter: true } })
   expect([selected, asked]).toEqual([[], []])
-  yield* host.reconfigure("a", { n: 2, db: { host: "x", pool: 9 }, secret: "hunter2" }, by("1"))
+  yield* host.reconfigure("a", { config: { n: 2, db: { host: "x", pool: 9 }, secret: "hunter2" } }, by("1"))
   yield* host.awaitIdle()
   const query = { operation: "reconfigure", target: id("a"), form: "decoded" }, change = { paths: ["n", "db.pool", "secret"], fingerprints: [f("n", 2), f("db.pool", 9)] }
   expect(selected).toEqual([{ ...query, paths: change.paths }])
@@ -31,9 +31,9 @@ it.effect("BEH-BR-188, 197, 219: a reconfigure is approved and recorded with the
   expect(requests.map((r) => r.configChange)).toEqual([change])
   expect((yield* next(records)).map((r) => [r.phase, r.configChange])).toEqual([["requested", change], ["system", undefined], ["completed", change], ["system", undefined]])
   // Only what changes, and a field that goes has no value.
-  yield* host.reconfigure("a", { n: 2, db: { host: "y", pool: 9 } })
+  yield* host.reconfigure("a", { config: { n: 2, db: { host: "y", pool: 9 } } })
   expect(the(asked[1]).entries).toEqual([{ path: "db.host", value: "y" }])
-  yield* host.reconfigure("a", { n: 2 })
+  yield* host.reconfigure("a", { config: { n: 2 } })
   expect(the(asked[2]).entries).toEqual([{ path: "db", value: undefined }])
 }))
 
@@ -46,13 +46,13 @@ it.effect("BEH-BR-188, 197: an install shows the fields as they were given; with
   const change = { paths: ["n", "db", "secret"], fingerprints: [f("n", "seven"), f("db", { host: "x", pool: 1 })] }
   expect((yield* next(records)).filter((r) => r.phase !== "system").map((r) => r.configChange)).toEqual([change, change])
   selected.length = 0
-  yield* host.reconfigure("a", { n: 1 })
+  yield* host.reconfigure("a", { config: { n: 1 } })
   yield* host.awaitIdle()
   yield* next(records)
-  yield* host.reconfigure("a", { n: 1 })
+  yield* host.reconfigure("a", { config: { n: 1 } })
   yield* host.restart("a")
   // It clears the override; the source is nobody's change.
-  yield* host.reconfigure("a")
+  yield* host.reconfigure("a", "source")
   yield* host.awaitIdle()
   yield* host.remove("a")
   yield* host.install(tunable())
@@ -67,20 +67,20 @@ it.effect("BEH-BR-188, 197: an install shows the fields as they were given; with
 
 it.effect("BEH-BR-197: a clear names the fields it was stored for, without fingerprints", () => Effect.gen(function* () {
   const { host, records } = yield* stampedHost()
-  yield* host.reconfigure("a", { n: 2 })
+  yield* host.reconfigure("a", { config: { n: 2 } })
   yield* host.awaitIdle()
   yield* next(records)
-  yield* host.reconfigure("a")
+  yield* host.reconfigure("a", "source")
   expect((yield* next(records)).filter((r) => r.phase !== "system").map((r) => r.configChange)).toEqual([{ paths: ["n", "db"] }, { paths: ["n", "db"] }])
 }))
 
 it.effect("BEH-BR-197, 199: the fields that go back name no other's fingerprint", () => Effect.gen(function* () {
   const { host, records } = yield* stampedHost(undefined, { drainTimeout: "1 second" })
-  yield* host.reconfigure("a", { n: 2, db: { host: "x", pool: 2 } })
+  yield* host.reconfigure("a", { config: { n: 2, db: { host: "x", pool: 2 } } })
   yield* host.awaitIdle()
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
-  yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { n: 3, db: { host: "x", pool: 2 } })))
+  yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: { n: 3, db: { host: "x", pool: 2 } } })))
   yield* pass("1 second")
   yield* next(records)
   yield* host.abort("a")
@@ -93,13 +93,13 @@ it.effect("BEH-BR-197: a clear after an install names the fields the install gav
   yield* host.install(tunable(), { config: { n: 7 } })
   yield* host.awaitIdle()
   yield* next(records)
-  yield* host.reconfigure("a")
+  yield* host.reconfigure("a", "source")
   expect(the((yield* next(records))[0]).configChange).toEqual({ paths: ["n"] })
 }))
 
 it.effect("BEH-BR-188: when the port selects nothing it sees no value, and the paths stay", () => Effect.gen(function* () {
   const { asked, host, records } = yield* stampedHost()
-  yield* host.reconfigure("a", { n: 1, db: { host: "x", pool: 1 }, secret: "hunter2" })
+  yield* host.reconfigure("a", { config: { n: 1, db: { host: "x", pool: 1 }, secret: "hunter2" } })
   expect(asked).toEqual([])
   expect(the((yield* next(records))[0]).configChange).toEqual({ paths: ["secret"] })
 }))
@@ -110,13 +110,13 @@ it.effect("BEH-BR-192: the port does not learn who asks, or for which request", 
     known.push(yield* CurrentActor, yield* CurrentCorrelation.get)
     return entries.map(({ path }) => ({ path, fingerprint: "x" }))
   }))
-  yield* Effect.provideService(CurrentCorrelation.with("request")(host.reconfigure("a", { n: 2 })), CurrentActor, ann)
+  yield* Effect.provideService(CurrentCorrelation.with("request")(host.reconfigure("a", { config: { n: 2 } })), CurrentActor, ann)
   expect(known).toMatchObject([{ id: "bridger:unattributed" }, Option.none()])
 }))
 
 it.effect("BEH-BR-188: the answers are ordered like the fields, and carried as they are", () => Effect.gen(function* () {
   const { host, records } = yield* stampedHost(({ entries }) => Effect.succeed(entries.map(({ path }) => ({ path, fingerprint: `k1:${path}`, value: "leak" })).reverse()))
-  yield* host.reconfigure("a", { n: 2, db: { host: "y", pool: 2 } })
+  yield* host.reconfigure("a", { config: { n: 2, db: { host: "y", pool: 2 } } })
   expect(the((yield* next(records))[0]).configChange).toEqual({ paths: ["n", "db.host", "db.pool"], fingerprints: [{ path: "n", fingerprint: "k1:n" }, { path: "db.host", fingerprint: "k1:db.host" }, { path: "db.pool", fingerprint: "k1:db.pool" }] })
 }))
 
@@ -134,7 +134,7 @@ it.effect.each<readonly [string, string, () => Effect.Effect<unknown, unknown>, 
   const { host } = yield* Effect.provideService(approval.guarded(sink.wired(installed([tunable()], { config: () => Effect.succeed({ n: 1 }) }))), ConfigFingerprinter, { select, fingerprint })
   yield* settle
   const before = yield* host.snapshot, told = [sink.records.length, approval.asked.length]
-  const failure = yield* Effect.flip(host.reconfigure("a", { n: 2 }, by("1"))).pipe(Effect.provide(layer))
+  const failure = yield* Effect.flip(host.reconfigure("a", { config: { n: 2 } }, by("1"))).pipe(Effect.provide(layer))
   expect(failure).toMatchObject({ _tag: "ConfigFingerprintUnavailable", operation: "reconfigure", message: `configuration fingerprints unavailable: ${why}` })
   expect(lines).toEqual([`Error Bridger: reconfigure a@default: configuration fingerprints unavailable: ${why}`])
   yield* settle
@@ -149,14 +149,14 @@ it.effect("BEH-BR-011, 188: a port that takes too long is stopped, and holds nob
   const { host, records, requests } = yield* stampedHost(() => the(answers.shift()))
   const before = yield* host.snapshot
   for (const expected of [1, 1]) {
-    const call = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { n: 2 })))
+    const call = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: { n: 2 } })))
     yield* pass("4 seconds")
     expect(call.pollUnsafe()).toBeUndefined()
     yield* pass("1 second")
     expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "ConfigFingerprintUnavailable", message: matching(/timeout$/) })
     expect(stopped).toBe(expected)
   }
-  const call = yield* Effect.forkChild(host.reconfigure("a", { n: 2 }))
+  const call = yield* Effect.forkChild(host.reconfigure("a", { config: { n: 2 } }))
   yield* settle
   yield* Fiber.interrupt(call)
   yield* settle
@@ -166,12 +166,12 @@ it.effect("BEH-BR-011, 188: a port that takes too long is stopped, and holds nob
 
 it.effect("BEH-BR-197, 200: whoever carries on a parked reconfigure records its fingerprints; one that ends goes back to those of what stays", () => Effect.gen(function* () {
   const { asked, host, records } = yield* stampedHost(undefined, { drainTimeout: "1 second" })
-  yield* host.reconfigure("a", { n: 2, db: { host: "x", pool: 1 } }, by("old"))
+  yield* host.reconfigure("a", { config: { n: 2, db: { host: "x", pool: 1 } } }, by("old"))
   yield* host.awaitIdle()
   const park = (value: unknown, open: Deferred.Deferred<void>) => Effect.gen(function* () {
     yield* holding(host, A, open)
     yield* settle
-    yield* Effect.forkChild(Effect.exit(host.reconfigure("a", value, by("parked"))))
+    yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: value }, by("parked"))))
     yield* pass("1 second")
     asked.length = 0
     yield* next(records)
@@ -202,7 +202,7 @@ it.effect("BEH-BR-197, 200: whoever carries on a parked reconfigure records its 
 it.effect("BEH-BR-197: with another definition the value may become another, so its fingerprints hold no longer", () => Effect.gen(function* () {
   const open = yield* Deferred.make<void>(), { stamped } = fingerprints(({ entries }) => Effect.as(Deferred.await(open), entries.map(({ path }) => ({ path, fingerprint: "x" }))))
   const { host } = yield* stamped(installed([tunable()], { config: source }))
-  const call = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { n: 2 })))
+  const call = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: { n: 2 } })))
   yield* settle
   yield* host.replace(tunable("2"))
   yield* host.awaitIdle()
@@ -215,9 +215,21 @@ it.effect("BEH-BR-197: with another definition the value may become another, so 
 it.effect("BEH-BR-197: two fields with one name are not told apart by a fingerprint", () => Effect.gen(function* () {
   const { stamped } = fingerprints(), dotted = Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Unknown, build: Layer.succeed(A, "a") })
   const { host } = yield* stamped(installed([dotted], { config: () => Effect.succeed({}) }))
-  yield* host.reconfigure("a", { a: { b: 1 }, "a.b": 1 })
+  yield* host.reconfigure("a", { config: { a: { b: 1 }, "a.b": 1 } })
   yield* host.awaitIdle()
-  expect(yield* Effect.flip(host.reconfigure("a", { a: { b: 2 }, "a.b": 3 }))).toMatchObject({ message: "configuration fingerprints unavailable: ambiguous paths" })
+  expect(yield* Effect.flip(host.reconfigure("a", { config: { a: { b: 2 }, "a.b": 3 } }))).toMatchObject({ message: "configuration fingerprints unavailable: ambiguous paths" })
+}))
+
+it.effect("BEH-BR-054, 188, 197: a replace is approved and recorded with what its configuration changes, and refused for one that does not fit", () => Effect.gen(function* () {
+  const { asked, host, records, requests } = yield* stampedHost()
+  yield* host.replace(tunable("2"), { ...by("1"), config: { n: 2, db: { host: "x", pool: 1 } } })
+  yield* host.awaitIdle()
+  const change = { paths: ["n"], fingerprints: [f("n", 2)] }
+  expect(asked).toEqual([{ operation: "replace", target: id("a"), form: "decoded", entries: [{ path: "n", value: 2 }] }])
+  expect(requests).toMatchObject([{ operation: "replace", definition: { version: "2" }, configChange: change }])
+  expect((yield* next(records)).filter((r) => r.operation === "replace")).toMatchObject([{ phase: "requested", configChange: change }, { phase: "completed", configChange: change }])
+  expect(yield* Effect.flip(host.replace(tunable("3"), { config: { n: "s3cret" } }))).toMatchObject({ _tag: "ConfigInvalid" })
+  expect([requests.length, yield* next(records)]).toEqual([1, []])
 }))
 
 it.effect("BEH-BR-197: nobody can change a value once it was approved", () => Effect.gen(function* () {
@@ -226,7 +238,7 @@ it.effect("BEH-BR-197: nobody can change a value once it was approved", () => Ef
     return entries.map(({ path }) => ({ path, fingerprint: "x" }))
   }))
   const given = { n: 5, db: { host: "x", pool: 5 }, secret: "s" }
-  yield* host.reconfigure("a", given)
+  yield* host.reconfigure("a", { config: given })
   given.db.pool = 666
   yield* host.restart("a")
   yield* host.awaitIdle()
@@ -242,10 +254,10 @@ it.effect("BEH-BR-197: nobody can change a value once it was approved", () => Ef
 it.effect("INV-BR-026: a fingerprinter alone changes no outcome, and a host asks the one it was built with", () => Effect.gen(function* () {
   const { asked, stamped } = fingerprints()
   const { host } = yield* installed([tunable()], { config: source })
-  yield* stamped(host.reconfigure("a", { n: 2 }))
+  yield* stamped(host.reconfigure("a", { config: { n: 2 } }))
   expect(asked).toEqual([])
   const alone = yield* stamped(installed([tunable()], { config: source }))
-  yield* alone.host.reconfigure("a", { n: 2 })
+  yield* alone.host.reconfigure("a", { config: { n: 2 } })
   yield* alone.host.awaitIdle()
   expect(states(yield* alone.host.snapshot)).toEqual({ a: "active" })
   expect(asked).toHaveLength(1)

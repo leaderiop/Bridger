@@ -6,8 +6,8 @@ import { limitOf } from "./internal/duration.js"
 /** Where the host may carry a label: to listeners of events, to the gate, to the capability policy, into the call log, into the audit trail, or, for a companion, to another host. */
 export type Flow = "events" | "gate" | "policy" | "callLog" | "audit" | "wire"
 
-/** A kind of label, declared once by whoever owns it. The host reads none but `Annotation.Deadline`. */
-export interface AnnotationKey<A> {
+/** A kind of label, declared once by whoever owns it. The host reads none but `Annotation.Deadline`. `Monotonic` is known wherever the key itself is. */
+export interface AnnotationKey<A, Monotonic extends boolean = boolean> {
   /** "domain/name". Ids that begin with "bridger:" are the host's own. */
   readonly id: string
   /** Encodes the value for a record or a transport, as JSON. */
@@ -15,7 +15,7 @@ export interface AnnotationKey<A> {
   /** What stays when a value meets one that is there: the first, the last, both. */
   combine(this: void, current: A, incoming: A): A // a method, so that keys of any value fit one list
   /** Once set, it can only be combined, through this API: neither replaced nor removed. */
-  readonly monotonic: boolean
+  readonly monotonic: Monotonic
   /** A key with "audit" or "callLog" must never hold a configuration value or a secret: a trail is kept long and read widely. */
   readonly flows: ReadonlyArray<Flow>
 }
@@ -57,16 +57,16 @@ class Bag implements Annotations {
 const entriesOf = (bag: Annotations) => Bag.entriesOf(bag) ?? new Map<string, Entry>()
 const empty: Annotations = new Bag(new Map())
 
-const key = <A>(id: string, options: Omit<AnnotationKey<A>, "id">): AnnotationKey<A> => Object.freeze({ ...options, id, flows: Object.freeze([...options.flows]) })
+const key = <A, Monotonic extends boolean>(id: string, options: Omit<AnnotationKey<A, Monotonic>, "id">): AnnotationKey<A, Monotonic> => Object.freeze({ ...options, id, flows: Object.freeze([...options.flows]) })
 /** Those of `a`, then what `b` adds, up to `limit`. */
 const appended = <A>(same: (x: A, y: A) => boolean, limit: number) => (a: ReadonlyArray<A>, b: ReadonlyArray<A>): ReadonlyArray<A> =>
   b.reduce((all, x) => all.length >= limit || all.some((y) => same(x, y)) ? all : [...all, x], a)
-const Deadline = key<{ readonly at: number }>("bridger:deadline", { schema: Schema.Struct({ at: Schema.Finite }), combine: (a, b) => b.at < a.at ? b : a, monotonic: true, flows: ["events", "gate", "policy", "callLog"] })
-const Taint = key<ReadonlySet<string>>("bridger:taint", { schema: Schema.ReadonlySet(Schema.String), combine: (a, b) => new Set([...a, ...b]), monotonic: true, flows: ["events", "gate", "policy", "callLog", "audit", "wire"] })
+const Deadline = key("bridger:deadline", { schema: Schema.Struct({ at: Schema.Finite }), combine: (a, b) => b.at < a.at ? b : a, monotonic: true, flows: ["events", "gate", "policy", "callLog"] })
+const Taint = key("bridger:taint", { schema: Schema.ReadonlySet(Schema.String), combine: (a, b) => new Set([...a, ...b]), monotonic: true, flows: ["events", "gate", "policy", "callLog", "audit", "wire"] })
 const Source = Schema.Struct({ source: Schema.String, ref: Schema.optionalKey(Schema.String) })
-const Provenance = key<ReadonlyArray<typeof Source.Type>>("bridger:provenance", { schema: Schema.Array(Source), combine: appended((x, y) => x.source === y.source && x.ref === y.ref, 32), monotonic: true, flows: ["events", "gate", "policy", "callLog", "audit", "wire"] })
+const Provenance = key("bridger:provenance", { schema: Schema.Array(Source), combine: appended((x, y) => x.source === y.source && x.ref === y.ref, 32), monotonic: true, flows: ["events", "gate", "policy", "callLog", "audit", "wire"] })
 const Provider = Schema.Struct({ id: Schema.String, realm: Schema.String, version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String) })
-const Via = key<ReadonlyArray<typeof Provider.Type>>("bridger:via", { schema: Schema.Array(Provider), combine: appended((x, y) => x.id === y.id && x.realm === y.realm, 8), monotonic: true, flows: ["gate", "policy", "callLog", "audit"] })
+const Via = key("bridger:via", { schema: Schema.Array(Provider), combine: appended((x, y) => x.id === y.id && x.realm === y.realm, 8), monotonic: true, flows: ["gate", "policy", "callLog", "audit"] })
 const OWN: ReadonlySet<unknown> = new Set([Deadline, Taint, Provenance, Via])
 
 const set = <A>(bag: Annotations, key: AnnotationKey<A>, value: (current: Option.Option<A>) => Option.Option<A>): Annotations => {
@@ -147,8 +147,8 @@ export const Annotation = {
   key,
   /** Runs an effect with `value` combined into the labels it carries. */
   add: <A>(key: AnnotationKey<A>, value: NoInfer<A>) => during((bag) => add(bag, key, value)),
-  /** Runs an effect with this value alone, or without one. Dies with `MonotonicAnnotation` for a key that is only ever combined. */
-  replace: <A>(key: AnnotationKey<A>, value: Option.Option<NoInfer<A>>) => during((bag) => replace(bag, key, value)),
+  /** Runs an effect with this value alone, or without one. It compiles only for a key that is known not to be monotonic; should another get here all the same, it dies with `MonotonicAnnotation`. */
+  replace: <A>(key: AnnotationKey<A, false>, value: Option.Option<NoInfer<A>>) => during((bag) => replace(bag, key, value)),
   current,
   get: <A>(key: AnnotationKey<A>): Effect.Effect<Option.Option<A>> => Effect.map(current, (bag) => bag.get(key)),
   /** When the caller stops waiting, in milliseconds of `Clock`. It shortens a timeout that a wait already has, and nothing else. The earlier one counts. */

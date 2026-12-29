@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers<br>0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)<br>0.7 (2026-11-10): BEH-BR-003 rule (h) also rejects a `health.every` or `health.timeout` that is not a positive finite duration, rule (j) names the contract causes of 26, and the Settled note no longer claims a complete set, pointing to the manifest and `idle` causes of 27 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-08): BEH-BR-001 Settled: `Plugin.Any` re-checked against effect 4.0.0; host-core prototype finding G-P15 not adopted, with reason (CCR-BR-029)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers<br>0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)<br>0.7 (2026-11-10): BEH-BR-003 rule (h) also rejects a `health.every` or `health.timeout` that is not a positive finite duration, rule (j) names the contract causes of 26, and the Settled note no longer claims a complete set, pointing to the manifest and `idle` causes of 27 (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -39,11 +39,11 @@ and `handoff` are not implemented.
 type Keys = readonly (Context.Key<any, any> | ContractReference)[]
 type ContractReference = Contract | ContractRequirement | ContractProvision   // 26 — Versioned Contracts, BEH-BR-227
 
-type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void> = {
+type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never> = {
   readonly id: string
   readonly requires: Requires                          // const tuple; the type-level source of truth
   readonly provides: Provides
-  readonly config?: Schema.Codec<C, unknown>           // 11 — Configuration
+  readonly config?: Schema.Codec<C, Raw>               // 11 — Configuration; Raw: the encoded form, which a caller gives
   readonly volatile?: readonly (keyof NoInfer<C> & string)[]   // 11 — Configuration
   readonly optional?: Keys                             // 15 — Optional and Reactive Dependencies
   readonly meta?: {
@@ -72,12 +72,12 @@ type IdentifiersOf<K extends Keys> =                       // union of key ident
   K[number] extends infer X ? (X extends Context.Key<infer I, any> ? I : never) : never
 
 declare const PluginTypeId: unique symbol
-type Plugin<Requires extends Keys, Provides extends Keys, E, C> =
-  PluginDefinition<Requires, Provides, E, C> & { readonly [PluginTypeId]: typeof PluginTypeId }   // phantom brand
+type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never> =
+  PluginDefinition<Requires, Provides, E, C, Raw> & { readonly [PluginTypeId]: typeof PluginTypeId }   // phantom brand
 
-Plugin.define<const Requires extends Keys, const Provides extends Keys, E, C = void>(
-  definition: PluginDefinition<Requires, Provides, E, C>
-): Plugin<Requires, Provides, E, C>
+Plugin.define<const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never>(
+  definition: PluginDefinition<Requires, Provides, E, C, Raw>
+): Plugin<Requires, Provides, E, C, Raw>
 
 interface PluginAny {                       // exported as Plugin.Any
   readonly [PluginTypeId]: typeof PluginTypeId
@@ -93,6 +93,9 @@ interface PluginAny {                       // exported as Plugin.Any
   readonly health?: unknown
   readonly build: Layer.Layer<never, unknown, any>   // Layer is contravariant in ROut: never is the top
 }
+// What install and replace take: `config` is then of this plugin's Raw. never: it has no schema, so no `config`;
+// unknown: only Plugin.Any is known, and the value is checked when it is decoded.
+interface PluginConfigured<Raw> extends PluginAny { readonly config?: Schema.Codec<unknown, Raw> }   // exported as Plugin.Configured
 ```
 
 `install` also accepts a `LazyPluginDefinition`, registered from its manifest

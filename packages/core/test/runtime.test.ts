@@ -269,7 +269,7 @@ it.effect("BEH-BR-046, 090: work that fails to clean up after itself is a failed
 it.effect("BEH-BR-090: restarts follow the schedule and touch nothing but the work; when it gives up, the plugin fails", () => Effect.gen(function* () {
   for (const [restart, delays] of [[undefined, [1, 2, 4, 8, 16]], [Schedule.upTo(Schedule.spaced("3 seconds"), { times: 2 }), [3, 3]]] as const) {
     let runs = 0
-    const { host } = yield* installed([working(({ background }) => background("loop", Effect.suspend(() => Effect.andThen(Effect.sleep("1 second"), ++runs % 2 ? Effect.fail("lost") : Effect.die("lost"))), { onFailure: "restart", ...(restart && { restart }) }))])
+    const { host } = yield* installed([working(({ background }) => background("loop", Effect.suspend(() => Effect.andThen(Effect.sleep("1 second"), ++runs % 2 ? Effect.fail("lost") : Effect.die("lost"))), { onFailure: restart ? { restart } : "restart" }))])
     const { revision } = yield* host.snapshot
     for (const [restarts, delay] of delays.entries()) {
       yield* pass("1 second")

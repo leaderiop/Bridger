@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-08                                            |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.3 (2026-11-10): BEH-GX-057 `GatedOperation` excludes `reconcile`; BEH-GX-063 a rule naming `reconcile` is refused with `GxpLayerInvalid`, as one naming `shutdown`, since the policy is evaluated per entry action; BEH-GX-060 `requireFingerprints` no longer names `reconcile` (M4) (CCR-GX-006)<br>0.2 (2026-11-09): Navigation: 07 withdrawn (C-09) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): `requireFingerprints` on a rule for `replace` (CCR-GX-047)<br>0.3 (2026-11-10): BEH-GX-057 `GatedOperation` excludes `reconcile`; BEH-GX-063 a rule naming `reconcile` is refused with `GxpLayerInvalid`, as one naming `shutdown`, since the policy is evaluated per entry action; BEH-GX-060 `requireFingerprints` no longer names `reconcile` (M4) (CCR-GX-006)<br>0.2 (2026-11-09): Navigation: 07 withdrawn (C-09) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -200,7 +200,8 @@ REQUIREMENT: `validity` MUST be at least 1 minute and at most 30 days.
 
 ```
 REQUIREMENT: `requireFingerprints` MUST be refused with `GxpLayerInvalid` on a
-             rule none of whose operations is `install` or `reconfigure`,
+             rule none of whose operations is `install`, `replace` or
+             `reconfigure`,
              and on any rule when `GxpLayer.make` was given
              `fingerprints: "not-used"` or an eligibility list with no
              entries (BEH-GX-004), since every configuration change under the
@@ -219,7 +220,7 @@ plugin, closing the gap core leaves between a version label and the code
 that runs ([RSK-BR-017](../../core/gxp/03-risk-assessment.md#rsk-br-017) residual). `requireFingerprints` binds the approval
 to the configuration values, through HMACs only
 ([13 — Config Fingerprints](./13-config-fingerprints.md)); without it, an
-approval of a `reconfigure` covers the changed paths but not the values.
+approval of a `reconfigure`, or of a `replace` with `config`, covers the changed paths but not the values.
 
 ## BEH-GX-061: A policy is identified by its digest, and a ticket is valid only under the policy it was issued under
 

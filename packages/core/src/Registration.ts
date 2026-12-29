@@ -1,5 +1,5 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
-import { Context, Deferred, Effect, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
+import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { CleanupError, type OperationError } from "./Errors.js"
@@ -45,6 +45,8 @@ export interface Drive {
 }
 /** The plugin's own raw configuration, which takes the place of the source. */
 export interface Override { readonly raw: unknown; /** What a record said of it when it was stored. */ readonly change?: ConfigChange }
+/** None, for the source, is not the same as one that is `undefined`. */
+export const isSameConfig = (a: Override | undefined, b: Override | undefined) => a && b ? Equal.equals(a.raw, b.raw) : a === b
 /** What an operation brings along. It takes effect only when the operation does, so one that is ended leaves nothing to undo. */
 export interface Change {
   /** What a `replace` puts in place. */
@@ -199,7 +201,7 @@ export interface Registration {
   correlation?: string | undefined
   /** The operation in flight on this plugin, also while it is parked. */
   pending?: Flight
-  /** Set while a `reconfigure` reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
+  /** Set while a `reconfigure`, or a `replace` that brings one, reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
   configuring?: Deferred.Deferred<void>
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
   discardedFailures: number

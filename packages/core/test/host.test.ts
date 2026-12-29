@@ -303,10 +303,12 @@ it.effect("BEH-BR-097, 103: a source that fails or a value that does not decode 
   const seen: Array<unknown> = []
   const host = yield* Bridger.make({ config: (id) => id === "fails" ? Effect.fail("s3cret") : id === "hangs" ? Effect.never : Effect.die("s3cret"), buildTimeout: "5 seconds" })
   for (const id of ["fails", "dies", "hangs"]) yield* host.install(configured(id, seen))
-  yield* host.install(configured("bad", seen), { config: { port: "s3cret" } })
+  // What the compiler refuses of a plugin that it knows, a loader may still bring.
+  const loader = (plugin: Plugin.Any, config: unknown) => host.install(plugin, { config })
+  yield* loader(configured("bad", seen), { port: "s3cret" })
   const quoting = Schema.String.check(Schema.makeFilter((value) => `bad ${value}`))
-  yield* host.install({ ...configured("quotes", seen), config: Schema.Struct({ key: quoting }) }, { config: { key: "s3cret" } })
-  yield* host.install({ ...configured("whole", seen), config: Schema.Number }, { config: "s3cret" })
+  yield* loader({ ...configured("quotes", seen), config: Schema.Struct({ key: quoting }) }, { key: "s3cret" })
+  yield* loader({ ...configured("whole", seen), config: Schema.Number }, "s3cret")
   const provided = yield* Bridger.make({ config: ConfigProvider.fromUnknown({ p: { port: "s3cret", key: "s3cret" } }) })
   yield* provided.install(configured("p", seen))
   yield* settle

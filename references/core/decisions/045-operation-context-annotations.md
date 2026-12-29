@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-045                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-030                                 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-10): Status names the ADRs this one amends (ADR-BR-030), pairing their "amended by" (C22) (CCR-BR-034)<br>0.2 (2026-11-08): flow "wire" and `Annotations.decode` for host boundaries (`Deadline` never crosses); `CallerContext` for served calls; a deadline shortens only a given per-call timeout of `use`/`useAll` (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018) |
+> | Change History | 0.4 (2026-12-29): The type of a key says whether it is monotonic (CCR-BR-076)<br>0.3 (2026-11-10): Status names the ADRs this one amends (ADR-BR-030), pairing their "amended by" (C22) (CCR-BR-034)<br>0.2 (2026-11-08): flow "wire" and `Annotations.decode` for host boundaries (`Deadline` never crosses); `CallerContext` for served calls; a deadline shortens only a given per-call timeout of `use`/`useAll` (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018) |
 
 ---
 
@@ -22,7 +22,7 @@ Companions need to carry labels along a chain of work — taint and provenance f
 
 ## Decision
 
-- **Typed keys declared by their owner**, each with a schema, a mandatory `combine`, a `monotonic` flag and a fixed list of flows: `events`, `gate`, `policy`, `callLog`, `audit`, `wire`. Core carries a key only along its declared flows; `wire` decides what a companion may send to another host or process, as `Annotations.encode` entries rebuilt by `Annotations.decode` and combined into the receiver's bag (BEH-BR-296).
+- **Typed keys declared by their owner**, each with a schema, a mandatory `combine`, a `monotonic` flag, which its type carries (CCR-BR-076), and a fixed list of flows: `events`, `gate`, `policy`, `callLog`, `audit`, `wire`. Core carries a key only along its declared flows; `wire` decides what a companion may send to another host or process, as `Annotations.encode` entries rebuilt by `Annotations.decode` and combined into the receiver's bag (BEH-BR-296).
 - **One immutable bag**, on `OperationContext.annotations` for host mutations and ambient in `@bridger/core/CurrentAnnotations` for everything else.
 - **Three core keys**: `Deadline` (earlier wins; the only one core reads, to shorten the per-call timeout of `use`/`useAll` when one is given, the gate and the capability policy — never audit, drain, build or shutdown bounds; never sent across a host boundary), `Taint` (union) and `Provenance` (append, bounded), both carried but never interpreted.
 - **Propagation** follows the rule of BEH-BR-187: inherited through service calls, emptied at every entry point of plugin code, filtered to "events" keys across the bus, filtered per flow into gate and policy requests. A supplied context cannot remove a monotonic key. Code served on behalf of an invoker with a captured context (a registry handler) runs inside `CallerContext.serve`, which carries the invoker's actor and annotations and leaves the principal alone (BEH-BR-292).

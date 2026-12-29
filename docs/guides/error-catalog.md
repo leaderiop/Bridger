@@ -23,7 +23,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `install`, `replace`, `enable`
 
-- **Cause.** Another plugin (or the base) already holds the provider slot for the key in this resolution scope (`providerId`, with `providerRealm` for a plugin).
+- **Cause.** Another plugin (or the base) already holds the provider slot for the key in this resolution scope (`provider`: its `{ id, realm }`, or "base").
 - **Example.** Two plugins both list `Logger` in `provides` in the same realm.
 - **Fix.** Remove or disable the other provider, isolate the key in a realm, or for several implementations use a registry and selector (BEH-BR-307).
 
@@ -56,7 +56,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 *error* · origin: core · raised by: `replace` with `onFailure: { rollback }` (BEH-BR-049)
 
 - **Cause.** The new build failed and the rollback `replace` ran; the error carries `id`, `phase`, `message`, `rollback` (whether the previous definition is running again) and `rollbackMessage` when the rollback itself failed.
-- **Example.** `host.replace("db", broken, { onFailure: { rollback: true } })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
+- **Example.** `host.replace(broken, { onFailure: { rollback: working } })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
 - **Fix.** Fix the new definition's build; read `rollback` to know whether the old one is serving.
 
 ### SettleTimeout
@@ -104,15 +104,15 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 *error* · origin: core · raised by: every operation once shutdown begins (`Realm.ephemeral` creation included); a `reconcile` without `atomic` cut by shutdown; `Plugin.Runtime.unmount` once the host has closed
 
 - **Cause.** The host is shutting down or closed. A `reconcile` without `atomic` that shutdown cuts issues no further action and fails with it; the entry actions already completed stay applied and recorded (BEH-BR-157). `Plugin.Runtime.unmount` fails with it only once the host has closed; called during shutdown, it waits for the child's removal under shutdown's limits (BEH-BR-126).
-- **Example.** A background fiber calls `host.use(...)` after the scope closed.
+- **Example.** A background fiber calls `host.install(...)` after the scope closed. (`host.use` fails with `ServiceUnavailable` then.)
 - **Fix.** Do not call the host after `shutdown`; in tests, check scope boundaries. After a cut `reconcile`, run it again on the next host.
 
 ### ConfigInvalid
 
-*error* · origin: core · raised by: `reconfigure`; activation failure cause
+*error* · origin: core · raised by: `reconfigure`; `replace` with config; activation failure cause
 
 - **Cause.** The configuration did not decode; `message` names paths and expected forms.
-- **Example.** `reconfigure("example/mailer", { retries: "three" })`; message: `retries: expected number`.
+- **Example.** `reconfigure("example/mailer", { config: { retries: "three" } })`; message: `retries: expected number`.
 - **Fix.** Correct the paths named; values are never shown.
 
 ### CleanupError
@@ -285,10 +285,10 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### ConfigFingerprintUnavailable
 
-*error* · origin: core · raised by: `install` with config, `reconfigure` with a value
+*error* · origin: core · raised by: `install` or `replace` with config, `reconfigure` with a value
 
 - **Cause.** The wired `ConfigFingerprinter` failed, timed out or answered malformed.
-- **Example.** `reconfigure("x", { apiKey })` while the fingerprinter times out.
+- **Example.** `reconfigure("x", { config: { apiKey } })` while the fingerprinter times out.
 - **Fix.** Fix the fingerprinter; nothing was changed or recorded.
 
 ### ConfigFingerprintFailed

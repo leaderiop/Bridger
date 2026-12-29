@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-10                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.13 (2026-11-11): BEH-BR-090 a background fiber interrupted by the revocation of a scoped lease it holds is a failure under its policy ("fail-plugin" reports a runtime failure, "restart" restarts it, "ignore" logs it), shown in `inspect` (C4); BEH-BR-089 `Plugin.Runtime.unmount` may fail with `CleanupError` (C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-095 the cascades with no caller include the stops of a child's own dependents during its sub-scope close or unmount (CL3) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.13 (2026-11-11): BEH-BR-090 a background fiber interrupted by the revocation of a scoped lease it holds is a failure under its policy ("fail-plugin" reports a runtime failure, "restart" restarts it, "ignore" logs it), shown in `inspect` (C4); BEH-BR-089 `Plugin.Runtime.unmount` may fail with `CleanupError` (C3) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -50,8 +50,7 @@ interface PluginRuntime {
     name: string,
     effect: Effect.Effect<A, E, Scope.Scope>,
     options?: {
-      readonly onFailure?: "fail-plugin" | "restart" | "ignore"
-      readonly restart?: Schedule.Schedule<unknown, unknown>
+      readonly onFailure?: "fail-plugin" | "restart" | { readonly restart: Schedule.Schedule<unknown, unknown> } | "ignore"
     }
   ) => Effect.Effect<void, never, Scope.Scope>
   // Report an unrecoverable condition detected by the plugin itself (BEH-BR-091).
@@ -68,9 +67,9 @@ interface PluginRuntime {
   ) => Effect.Effect<void, never, Scope.Scope>
   // Children: behaviour 14. The non-generic overload takes any definition (Plugin.Any, 01).
   readonly install: {
-    <R extends Keys, P extends Keys, E, C>(child: Plugin<R, P, E, C>, options?: InstallOptions):
+    <Raw>(child: Plugin.Configured<Raw>, options?: MountOptions<NoInfer<Raw>>):
       Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
-    (child: Plugin.Any, options?: InstallOptions):
+    (child: Plugin.Any, options?: MountOptions):
       Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
   }
   // Removes one of this activation's children on someone's request, recorded with that
@@ -226,7 +225,7 @@ REQUIREMENT: The host MUST supervise each background fiber from outside it
              failure or defect; an interruption by the revocation of a
              scoped lease the fiber holds (09 — Leases, BEH-BR-086); an
              interruption by the activation scope closing — and applies
-             the policy to it. Under "restart", the host MUST fork the
+             the policy to it. Under "restart" or `{ restart }`, the host MUST fork the
              effect again into the activation scope after the delay the
              given `restart` schedule yields for that attempt, a schedule
              the supervisor steps, since a retry wrapped inside the fiber
@@ -296,8 +295,10 @@ say whether that is acceptable. The policy is applied by a supervisor
 outside the fiber, because an interruption ends the fiber before any
 wrapper inside it could react.
 
-**Settled here.** (1) When `onFailure` is "restart" and no `restart`
-schedule is given, a default schedule is applied that is bounded (finite
+**Settled here.** (1) `{ restart: schedule }` is "restart" with a schedule of
+the plugin's own. The schedule is part of the policy, so that none can be
+given which no policy uses (CCR-BR-076). For "restart" alone a default
+schedule is applied that is bounded (finite
 attempts) and spaced (non-zero delay): five restarts, after 1, 2, 4, 8 and 16
 seconds (CCR-BR-053). (2) When a restart schedule is exhausted, the final failure is
 handled as "fail-plugin". Both settle a gap in SPEC.md in the direction that

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-ADR-012                                           |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-11-22): `reversibility` is part of what a ticket binds, when the request carries it (improvement report 06, R4)<br>0.4 (2026-11-11): `config.form` is a label of the operation, also for a reconfigure of a registration not yet loaded (PL6); `cold` bound as an optional member of version 2 (core CCR-BR-038 coupling) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.3 (2026-11-10): An empty value the request carries is bound as carried, not dropped (H7) (CCR-GX-006)<br>0.2 (2026-11-09): Binding version 2: `onBehalfOf`, `undo` and request-only `manifestDigest`, `allowChildren`, `mandatoryInterceptions`; gate-flow annotations and `previousManifest` deliberately not bound (F-01) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.6 (2026-12-29): `form` of a `replace` with `config` (CCR-GX-047)<br>0.5 (2026-11-22): `reversibility` is part of what a ticket binds, when the request carries it (improvement report 06, R4)<br>0.4 (2026-11-11): `config.form` is a label of the operation, also for a reconfigure of a registration not yet loaded (PL6); `cold` bound as an optional member of version 2 (core CCR-BR-038 coupling) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.3 (2026-11-10): An empty value the request carries is bound as carried, not dropped (H7) (CCR-GX-006)<br>0.2 (2026-11-09): Binding version 2: `onBehalfOf`, `undo` and request-only `manifestDigest`, `allowChildren`, `mandatoryInterceptions`; gate-flow annotations and `previousManifest` deliberately not bound (F-01) (CCR-GX-002)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -33,7 +33,7 @@ A signature must be bound to exactly the change it approves (URS-GX-007; Part 11
     readonly target?: { readonly id: string; readonly realm: string }
     readonly definition?: { readonly version?: string; readonly digest?: string }
     readonly config?: {
-      readonly form: "raw" | "decoded"                    // install → raw, reconfigure → decoded (ADR-BR-039): a label of the operation; a reconfigure
+      readonly form: "raw" | "decoded"                    // install → raw, replace and reconfigure → decoded (ADR-BR-039): a label of the operation; a reconfigure
                                                           // of a registration not yet loaded carries fingerprints of the raw value (BEH-GX-102)
       readonly paths: ReadonlyArray<string>               // as on the request's configChange, in its order
       readonly fingerprints?: ReadonlyArray<{ readonly path: string; readonly fingerprint: string }>  // as on the request
