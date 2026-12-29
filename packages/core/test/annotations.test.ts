@@ -174,7 +174,7 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
     work = Effect.scoped(Effect.andThen(runtime.background("later", probe("later")), settle))
     return "a"
   })) })
-  const port = { select: () => Effect.as(probe("select"), ["n"]), fingerprint: () => Effect.as(probe("fingerprint"), [{ path: "n", fingerprint: stamp(1) }]) }
+  const port = { forChange: () => Effect.as(probe("choose"), () => () => Effect.as(probe("fingerprint"), stamp(1))) }
   const { host } = yield* Effect.provideService(closable({ config: () => Effect.succeed({ n: 1 }) }), ConfigFingerprinter, port)
   const around = <X, E, R>(call: Effect.Effect<X, E, R>) => Effect.provideService(call, CurrentActor, ann).pipe(taint("web"))
   yield* around(host.install(a))
@@ -183,7 +183,7 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
   yield* TestClock.adjust("1 second")
   expect(yield* next(seen)).toEqual([`fork: none, ${none}`, `check: none, ${none}`])
   yield* around(host.reconfigure("a", { config: { n: 2 } }))
-  expect((yield* next(seen)).sort()).toEqual(["background", "build", "close", "fingerprint", "fork", "select"].map((where) => `${where}: none, ${none}`))
+  expect((yield* next(seen)).sort()).toEqual(["background", "build", "choose", "close", "fingerprint", "fork"].map((where) => `${where}: none, ${none}`))
   yield* around(host.use(A, () => Effect.andThen(probe("service"), work)))
   expect((yield* next(seen)).sort()).toEqual([`later: none, ${none}`, "service: bridger:taint, u-1"])
 }))

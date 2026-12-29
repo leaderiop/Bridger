@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-13                                            |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.4 (2026-12-29): BEH-GX-102: a proposal for a `replace` with `config` (CCR-GX-047)<br>0.3 (2026-11-11): BEH-GX-097 `select` filters by the `form` core now passes in its query (core CCR-BR-037); BEH-GX-102 the caller passes form "raw" for a `reconfigure` of a registration not yet loaded, as core does (BEH-BR-247) (G3) (CCR-GX-008)<br>0.2 (2026-11-10): BEH-GX-100 a finite non-integer number, or an integer beyond ±(2^53 − 1), is in the fingerprint domain, written as RFC 8785 writes it, as everywhere in the canonical form (INV-GX-012); only `NaN` and ±infinity are outside (M6) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.5 (2026-12-29): BEH-GX-097, 100, 102: `forChange` in place of `select` and `fingerprint`; no "path-not-selected" (CCR-GX-059)<br>0.4 (2026-12-29): BEH-GX-102: a proposal for a `replace` with `config` (CCR-GX-047)<br>0.3 (2026-11-11): BEH-GX-097 `select` filters by the `form` core now passes in its query (core CCR-BR-037); BEH-GX-102 the caller passes form "raw" for a `reconfigure` of a registration not yet loaded, as core does (BEH-BR-247) (G3) (CCR-GX-008)<br>0.2 (2026-11-10): BEH-GX-100 a finite non-integer number, or an integer beyond ±(2^53 − 1), is in the fingerprint domain, written as RFC 8785 writes it, as everywhere in the canonical form (INV-GX-012); only `NaN` and ±infinity are outside (M6) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -58,33 +58,23 @@ declare function hmacFingerprinter(options: {
   readonly scope: string                               // the deployment, as for tickets (BEH-GX-065)
 }): Layer.Layer<ConfigFingerprinter, GxpLayerInvalid>
 // provides core's port (BEH-BR-188, step 4a):
-//   select({ operation, target, form, paths })                 → the eligible paths, no value seen
-//   fingerprint({ operation, target, form, entries })          → one { path, fingerprint } per entry
+//   forChange({ operation, target, form })   → (path) => eligible ? (value) => fingerprint : undefined
 ```
 
 ```
-REQUIREMENT: `select` MUST return exactly the candidate paths that the
-             eligibility list admits for the query's target and `form`
-             (BEH-GX-098), the form core passes in the query and then hands
-             `fingerprint` for the same call (BEH-BR-188, step 4a), in the
-             order of the candidates, without duplicates. It MUST NOT read the key provider, and it receives
-             no value.
+REQUIREMENT: What `forChange` answers with MUST give a function for exactly
+             the paths that the eligibility list admits for the query's
+             target and `form` (BEH-GX-098; BEH-BR-188, step 4a), and
+             `undefined` for every other. Neither MUST read the key
+             provider, and neither receives a value.
 ```
 
 ```
-REQUIREMENT: `fingerprint` MUST return one `{ path, fingerprint }` per entry
-             it is given, in the order given, each computed as BEH-GX-099
-             states with one key read once for the whole call (BEH-GX-107).
-             It MUST fail the whole call with `ConfigFingerprintFailed`
-             (BEH-GX-100) when any entry cannot be fingerprinted; it MUST NOT
-             return a partial answer.
-```
-
-```
-REQUIREMENT: `fingerprint` MUST refuse, with `ConfigFingerprintFailed`
-             "path-not-selected", an entry whose path the eligibility list
-             does not admit, so that a value core should not have sent is
-             never fingerprinted.
+REQUIREMENT: The function of a path MUST answer with the fingerprint of the
+             value it is given, computed as BEH-GX-099 states, with one key
+             read once for all paths of the change (BEH-GX-107). It MUST
+             fail with `ConfigFingerprintFailed` (BEH-GX-100) when the value
+             cannot be fingerprinted, which fails the whole call.
 ```
 
 ```
@@ -97,10 +87,10 @@ REQUIREMENT: Building the layer MUST validate `scope` (non-blank, at most 128
 ```
 
 The two-step shape is core's ([ADR-BR-039](../../core/decisions/039-config-fingerprint-port.md)) and the companion keeps it
-strictly: `select` decides from paths alone, so a value whose path is not on
-the list never leaves core. Re-checking the selection inside `fingerprint` is
-defence in depth against a core defect or a hand-written caller that hands
-over more than was selected. Core then checks the answer's shape, carries
+strictly: eligibility is decided from paths alone, so a value whose path is not
+on the list never leaves core. There is no function that would fingerprint such
+a value, so nothing has to be checked a second time (CCR-GX-059). Core then
+checks the answer's format, carries
 the strings unchanged on the request and both records, and fails the call
 closed when the port fails ([BEH-BR-219](../../core/behaviors/25-operation-gate.md), [BEH-BR-197](../../core/behaviors/23-audit-sink-and-record.md), REQ-BR-055,
 REQ-BR-056).
@@ -247,7 +237,7 @@ equal. The input is the one ADR-GX-017 fixes; adding the realm would be a
 | anything else (a string with a lone surrogate, an invalid `Date`, `Map`, `Set`, `Uint8Array`, a class instance, a function, a symbol) | outside the domain |
 
 ```
-REQUIREMENT: `fingerprint` MUST map each entry's value by the table before
+REQUIREMENT: The function of a path MUST map the value by the table before
              canonicalising, and MUST fail with `ConfigFingerprintFailed`
              when any part of the value is outside the domain, when the
              mapped value is nested more than 32 levels deep, or when its
@@ -256,11 +246,11 @@ REQUIREMENT: `fingerprint` MUST map each entry's value by the table before
 
 ```
 REQUIREMENT: Every failure of the fingerprinter — a value outside the domain,
-             a path not selected, the key provider failing, dying or timing
+             the key provider failing, dying or timing
              out, a key id outside the pattern, a test key without the
              fixture marker (BEH-GX-106) — MUST be `ConfigFingerprintFailed`
              whose `message` is exactly one fixed tag: "value-outside-domain",
-             "path-not-selected", "key-unavailable", "key-id-invalid" or
+             "key-unavailable", "key-id-invalid" or
              "test-key-without-fixture". The message MUST NOT contain the
              path, the value, the key id or the provider's text.
 ```
@@ -386,7 +376,7 @@ REQUIREMENT: For form "decoded", `proposeFingerprints` MUST decode `value`
              with the definition's own configuration schema, as core decodes
              a `reconfigure` or `replace` value at step 4 (BEH-BR-188); for form "raw" it
              MUST use `value` as given and read top-level keys only. It MUST
-             then select from `paths` with the same `select` and fingerprint
+             then select from `paths` with the same eligibility and fingerprint
              the value at each selected path with the same code as
              `hmacFingerprinter`, under the provider's current key.
 ```

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-14                                            |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.2 (2026-12-29): BEH-GX-107 follows `forChange` (CCR-GX-059)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -144,9 +144,11 @@ key, wherever it is found.
 > **Regulatory:** supports EU GMP Annex 11 §12.1; 21 CFR 11.10(e)
 
 ```
-REQUIREMENT: `fingerprint` and `proposeFingerprints` MUST call `current`
-             exactly once per call and use that key for every entry of the
-             call, so that one call never mixes keys. The companion MUST NOT
+REQUIREMENT: The fingerprinter, for each change of which it selects a path,
+             and `proposeFingerprints` MUST call `current` exactly once per
+             call and use that key for every path of the call, so that one
+             call never mixes keys. When no path is selected `current` MUST
+             NOT be called. The companion MUST NOT
              keep a key from one call to the next; a provider MAY cache
              internally.
 ```

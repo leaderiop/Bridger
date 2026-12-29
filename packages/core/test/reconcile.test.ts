@@ -409,7 +409,7 @@ it.effect("BEH-BR-108, 157: a closing host ends the list, whose outcome is on re
 
 it.effect("BEH-BR-108: an outcome that comes after the close is lost, said to be, and not written late", () => Effect.gen(function* () {
   const { records, wired } = audit(), { layer, lines } = logged(), stuck = yield* Deferred.make<void>()
-  const never = fingerprints(() => Effect.as(Deferred.await(stuck), []))
+  const never = fingerprints(() => Effect.as(Deferred.await(stuck), "x"))
   const { host } = yield* wired(never.stamped(closable({ fingerprintTimeout: "1 hour", shutdownTimeout: "5 seconds" })))
   const call = yield* fork(host.reconcile([listing(versioned("p", "1"), { config: { port: 1 } })], by("late")))
   const closing = yield* fork(Effect.provide(host.shutdown(), layer))

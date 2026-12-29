@@ -5,11 +5,10 @@ import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
 import { ConfigFingerprintUnavailable } from "./Errors.js"
 import { copied } from "./internal/copied.js"
-import { present } from "./internal/present.js"
 import { detached } from "./internal/detached.js"
 import type { PluginId } from "./Snapshot.js"
 
-export type Fingerprint = NonNullable<ConfigChange["fingerprints"]>[number]
+/** The change that fingerprints are wanted for. */
 export interface FingerprintQuery {
   readonly operation: "install" | "replace" | "reconfigure"
   readonly target: PluginId
@@ -26,13 +25,17 @@ export class ConfigFingerprintFailed extends Schema.TaggedError<ConfigFingerprin
  * fails or needs longer than `fingerprintTimeout`, those calls fail with `ConfigFingerprintUnavailable`.
  */
 export class ConfigFingerprinter extends Context.Service<ConfigFingerprinter, {
-  /** Which of the fields that change it wants to see. It gets the value of no other. */
-  readonly select: (query: FingerprintQuery & { readonly paths: ReadonlyArray<string> }) => Effect.Effect<ReadonlyArray<string>, ConfigFingerprintFailed>
-  /** One for each entry: up to 200 of the characters A-Z a-z 0-9 . _ : -. The value of a field that the change takes away is `undefined`. */
-  readonly fingerprint: (query: FingerprintQuery & { readonly entries: ReadonlyArray<{ readonly path: string; readonly value: unknown }> }) => Effect.Effect<ReadonlyArray<Fingerprint>, ConfigFingerprintFailed>
+  /**
+   * Asked once for each change. What it gives is asked for every field that changes, by its path ("db.pool.max"), before any
+   * value is shown: it answers with what makes the fingerprint of that field, or with nothing when its value is to stay in the
+   * host. A fingerprint is up to 200 of the characters A-Z a-z 0-9 . _ : -. The value of a field that the change takes away is
+   * `undefined`. The fingerprints of one change are made at the same time.
+   */
+  readonly forChange: (query: FingerprintQuery) => Effect.Effect<(path: string) => ((value: unknown) => Effect.Effect<string, ConfigFingerprintFailed>) | undefined, ConfigFingerprintFailed>
 }>()("@bridger/core/ConfigFingerprinter") {}
 
-const FORMAT = /^[A-Za-z0-9._:-]{1,200}$/
+/** Not only of texts: the port may come from code that no compiler has checked. */
+const isFingerprint = (given: unknown): given is string => typeof given === "string" && /^[A-Za-z0-9._:-]{1,200}$/.test(given)
 
 /** What a record says of a change to the configuration, given what each changed field becomes. It never fails with a text of the port's. */
 export const describeChange = (port: ConfigFingerprinter["Service"] | undefined, timeout: Duration.Duration, query: FingerprintQuery, entries: ReadonlyArray<{ readonly path: string; readonly value: unknown }>): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
@@ -40,16 +43,20 @@ export const describeChange = (port: ConfigFingerprinter["Service"] | undefined,
   if (!port || paths.length === 0) return Effect.succeed({ paths })
   const refused = (why: string) => Effect.fail(new ConfigFingerprintUnavailable({ operation: query.operation, message: `configuration fingerprints unavailable: ${why}` }))
   const answer = detached(() => Effect.gen(function* () {
-    const selection = yield* port.select({ ...query, paths: [...paths] }), selected = new Set(selection)
-    if (selected.size !== selection.length || selection.some((path) => !paths.includes(path))) return yield* refused("selection outside the changed paths")
-    if (selected.size === 0) return { paths }
-    const chosen = entries.filter(({ path }) => selected.has(path))
+    const makerFor = yield* port.forChange({ ...query }), makers = new Map(paths.map((path) => [path, makerFor(path)]))
+    const chosen = entries.flatMap(({ path, value }) => {
+      const make = makers.get(path)
+      return make ? [{ path, value, make }] : []
+    })
+    if (chosen.length === 0) return { paths }
     // A field "a.b" beside a field "b" of "a": a fingerprint could stand for either.
-    if (chosen.length !== selected.size) return yield* refused("ambiguous paths")
-    const given = yield* port.fingerprint({ ...query, entries: chosen.map(({ path, value }) => ({ path, value: copied(value) })) })
-    const byPath = new Map(given.map(({ fingerprint, path }) => [path, fingerprint]))
-    if (given.length !== chosen.length || chosen.some(({ path }) => { const x: unknown = byPath.get(path); return typeof x !== "string" || !FORMAT.test(x) })) return yield* refused("malformed answer")
-    return { paths, fingerprints: chosen.map(({ path }) => ({ path, fingerprint: present(byPath.get(path), "a fingerprint") })) }
+    if (new Set(chosen.map(({ path }) => path)).size < chosen.length) return yield* refused("ambiguous paths")
+    // All at once, so that a port which asks a remote signer waits for it once, and can put the fields in one request.
+    const fingerprints = yield* Effect.forEach(chosen, ({ make, path, value }) => Effect.suspend(() => make(copied(value))).pipe(
+      // One that dies refuses the call; it is no defect of the host's.
+      Effect.catchDefect(() => refused("defect")),
+      Effect.flatMap((fingerprint) => isFingerprint(fingerprint) ? Effect.succeed({ path, fingerprint }) : refused("malformed answer"))), { concurrency: "unbounded" })
+    return { paths, fingerprints }
   // It sees values, so it does not learn whose they are.
   })).pipe(Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
   return Effect.flatMap(Effect.timeoutOption(answer, timeout), (ended): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
