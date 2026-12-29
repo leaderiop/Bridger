@@ -50,8 +50,10 @@ export const availableIn = (registry: Registry, realm: Realm): ReadonlyArray<str
   ...[...registry.base.mapUnsafe.keys()].filter((id) => isBase(registry, realm, id)),
   ...Array.from(registry.plugins.values()).flatMap((r) => r.status.state === "active" ? r.def.provides.map(({ key }) => key).filter((id) => sharesSlot(r.realm, realm, id)) : [])
 ].sort()
+/** A plugin by what its definition declares, installed or not. */
+export type Defined = Pick<Registration, "def" | "realm">
 /** Whether `consumer` requires a service that means `provider` to it, once that is active. */
-export const isRequiredBy = (provider: Registration, consumer: Registration): boolean =>
+export const isRequiredBy = (provider: Defined, consumer: Defined): boolean =>
   consumer.def.requires.some(({ key }) => sharesSlot(provider.realm, consumer.realm, key) && provider.def.provides.some((k) => k.key === key))
 
 /**

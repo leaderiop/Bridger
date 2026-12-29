@@ -16,13 +16,13 @@ export const world = () => {
   const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: Context.empty(), realms: new Map([[DEFAULT, everywhere]]), shared: "anything", plugins, life: { state: "open" } }
   let runs = 0
   /** Adds an active plugin that provides `key`, with what it requires captured from those that are there. */
-  const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere }: { readonly parent?: Registration; readonly realm?: Realm } = {}) => {
+  const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere, scope }: { readonly parent?: Registration; readonly realm?: Realm; readonly scope?: string } = {}) => {
     const running: Activation = {
       number: ++runs, providers: new Map(requires.map(({ key }) => [key, the(resolve(registry, realm, key))])), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
       leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {
-      def: service(name, key, requires), realm, intercept: { source: "install", list: [] }, discardedFailures: 0,
+      def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), intercept: { source: "install", list: [] }, discardedFailures: 0,
       status: { state: "active", running, built: { services: Context.make(key, name), captured: Context.mergeAll<Array<unknown>>(), config: Effect.runSync(SubscriptionRef.make<unknown>(undefined)) }, leaving: Deferred.makeUnsafe() },
       ...(parent?.status.state === "active" && { parent: { registration: parent, running: parent.status.running, mounted: origin, bond: { state: "kept" } } })
     }

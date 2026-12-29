@@ -1,5 +1,5 @@
 // The host: the only place that changes a plugin's state (references/core behaviours 03 to 06 and 08, 13 for events and `inspect`, and 12 for the close of its scope).
-import { Cause, Clock, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, Option, Scope, Semaphore, Stream, SubscriptionRef, Context } from "effect"
+import { Cause, Clock, Deferred, Duration, Effect, Equal, Exit, Fiber, HashSet, Option, Scope, Stream, SubscriptionRef, Context } from "effect"
 import { type AuditUnavailable, CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DrainTimeout, DuplicateRealm, HostClosed, IdleTimeout, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, Superseded, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type OperationError, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
@@ -19,7 +19,7 @@ import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
-import { done, makeOversight, outdated, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
+import { done, makeOversight, outdated, versionOf, type Ask, type Call, type Found } from "./Oversight.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { answerAfterCleanup, hasLeaked, lostTo, unwantedOf, verdictOnBuild, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
 import { awaitWithin, build, type AfterReconfigure, type BuildFailure, changesBetween, close, closeAgain, closeFailed, keeping, leakedWith, remainsOf, tryConfig, verdictOnConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
@@ -30,7 +30,7 @@ import { makePlaces } from "./Places.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
-import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
+import { makeReconcile, type ReconcileError, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { ActivePlugin, become, buildOf, cleanupError, configOf, configuredOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, waitsFor, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type UnderLock, type Why, type Writer } from "./Revisions.js"
@@ -1256,53 +1256,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }), done))
   }
 
-  // ---- making the plugins match a list (behaviour 18)
-  /** One list at a time: two would each act on what the other is changing. */
-  const turn = yield* Semaphore.make(1)
-  const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfigured", enable: "enabled", disable: "disabled", remove: "removed" } as const satisfies Record<Action["do"], keyof ReconcileReport>
-  /** The operation that a caller would use for it. */
-  const perform = (ask: Ask, { realm, target }: Step, action: Action, scope: string, pruning: RemoveOptions): Effect.Effect<unknown, OperationError> => {
-    // By now somebody else may have installed another one under that name, which is not the list's to change.
-    const own = () => { const r = find(registry, target); return r?.scope === scope ? r : undefined }
-    switch (action.do) {
-      case "install": return installs(ask, { id: realm.id, realm: realmNamed(realm.id) }, action.def, { config: action.config, disabled: action.disabled }, scope)
-      case "replace": return asked(ask, { operation: "replace", def: action.def, config: ownConfig(action.config) }, own, target)
-      case "reconfigure": return asked(ask, { operation: "reconfigure", config: ownConfig(action.config) }, own, target)
-      case "disable": case "enable": return asked(ask, { operation: action.do }, own, target)
-      case "remove": return asked(ask, { operation: "remove" }, own, target, pruning)
-    }
-  }
-  const carryOut = ({ ask, mayGoOn }: ListCall, { rejected, steps, unchanged }: Diff, scope: string, pruning: RemoveOptions) => Effect.gen(function* () {
-    const report: { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [...unchanged], rejected: [...rejected] }
-    for (const step of steps) for (const action of step.actions) {
-      yield* mayGoOn
-      const exit = yield* Effect.exit(perform(ask, step, action, scope, pruning))
-      if (Exit.isSuccess(exit)) { report[LISTS[action.do]].push(step.target); continue }
-      const error = Exit.findErrorOption(exit)
-      if (Option.isNone(error)) return yield* Effect.failCause(Cause.fromReasons<never>(exit.cause.reasons.filter((x) => !Cause.isFailReason(x))))
-      const { value: reason } = error
-      switch (reason._tag) {
-        // They concern the whole list.
-        case "HostClosed": case "AuditUnavailable": case "Unattributed": case "ReasonRequired": return yield* reason
-        // Only a `replace` with something to fall back to, which a list never asks for.
-        case "ReplaceRolledBack": return yield* Effect.die(reason)
-        default: report.rejected.push({ ...step.target, reason: reason._tag === "ReplaceError" ? reason.cause : reason })
-      }
-      break
-    }
-    yield* mayGoOn
-    return report
+  const reconcile = makeReconcile({
+    registry: () => registry, between: (read) => revisions.between(read), byList: oversight.byList, operate: asked,
+    install: (ask, { realm }, def, options, scope) => installs(ask, { id: realm, realm: realmNamed(realm) }, def, options, scope)
   })
-  const reconcile: Host["reconcile"] = (given, { prune = true, pruneDrain, pruneForce, scope = "default", ...options } = {}) => {
-    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), pruning: RemoveOptions = { ...only("drain", pruneDrain), ...only("force", pruneForce) }
-    const now = () => diff(registry, desired, scope, prune), operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
-    return lendingHere(oversight.byList<ReconcileReport, ReconcileError>(options, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
-      if (isClosing(registry)) return yield* new HostClosed()
-      const found = yield* revisions.locked(() => Effect.sync(now))
-      yield* list.reasonFor(operations(found))
-      return done(yield* carryOut(list, found, scope, pruning))
-    }), () => Semaphore.release(turn, 1)))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself
-  }
 
   /** A plugin given by its id alone is one of this realm. */
   const operationsIn = <E>(into: Target<E>): RealmOperations<PluginRef, E> => {
@@ -1335,7 +1292,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   const host: Host = {
     ...operationsIn({ id: DEFAULT, realm: Effect.succeed(defaultRealm) }),
-    reconcile,
+    reconcile: (desired, options) => lendingHere(reconcile(desired, options)),
     defineRealm: (id, given, asked) => {
       const realm = realmOf(id, given)
       const check = Effect.suspend((): Effect.Effect<void, InvalidRealm | DuplicateRealm> => {
