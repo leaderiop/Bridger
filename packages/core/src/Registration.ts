@@ -49,8 +49,8 @@ export interface Override { readonly raw: unknown; /** What a record said of it 
 export interface Change {
   /** What a `replace` puts in place. */
   readonly def?: Plugin.Any
-  /** What takes its place again should it fail. */
-  readonly fallback?: Plugin.Any
+  /** What takes its place again should it fail. Made once for each call, so that it tells one `replace` from another by the same definition. */
+  readonly fallback?: { readonly def: Plugin.Any }
   /** Without `override` the source counts again. A `reconfigure` that joins an operation in flight sets it there. */
   config?: { readonly override: Override | undefined; /** What it changes; absent when nobody records or approves it, and when it clears nothing. */ readonly change?: ConfigChange | undefined }
 }
@@ -191,7 +191,7 @@ export interface Registration {
   readonly scope?: string
   override?: Override
   /** Held for a `replace` that still waits to see whether `def` starts. */
-  fallback?: { readonly def: Plugin.Any; readonly override: Override | undefined }
+  fallback?: { readonly asked: NonNullable<Change["fallback"]>; readonly override: Override | undefined }
   /** Written by `become` alone. */
   readonly status: Status
   lastBuildMs?: number

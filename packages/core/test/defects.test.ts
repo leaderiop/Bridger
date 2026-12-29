@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Clock, Deferred, Effect, Exit, type Fiber, Layer, Logger, Scope } from "effect"
 import { Bridger, Plugin } from "../src/index.js"
-import { A, audit, B, broken, C, fork, holding, pass, service, settle, changed } from "./support.js"
+import { A, ann, audit, B, broken, C, closable, fork, holding, pass, service, settle, states, changed } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const failing = Effect.map(Clock.Clock, (clock) => {
@@ -93,3 +93,35 @@ for (const { closes, failed, name, story } of [
       }
       expect(stuck).toEqual([])
     }), 20_000)
+
+for (const stops of ["unmount", "restart of the parent"] as const)
+  it.effect(`BEH-BR-107, 126: a child whose repeated cleanup dies still goes when it has to: ${stops}`, () => {
+    let armed = false
+    const log = Logger.make(({ message }) => {
+      if (!armed || !String(message).includes("a finalizer failed")) return
+      armed = false
+      throw new Error("out of order")
+    })
+    return Effect.gen(function* () {
+      const { host } = yield* closable(), until = yield* Deferred.make<void>(), mounting = yield* Deferred.make<Plugin.RuntimeShape>()
+      let closing: Effect.Effect<void> = Effect.die("busy")
+      const child = service("kid", C, [], [], Effect.suspend(() => closing))
+      yield* host.install(Plugin.define({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+        const runtime = yield* Plugin.Runtime
+        yield* runtime.install(child)
+        yield* Deferred.succeed(mounting, runtime)
+      })) }))
+      yield* host.awaitIdle()
+      const { unmount } = yield* Deferred.await(mounting)
+      yield* fork(host.disable("app/kid"))
+      closing = Effect.andThen(Deferred.await(until), Effect.die("busy"))
+      armed = true
+      const cleaning = yield* fork(host.retryCleanup("app/kid"))
+      const waiting = yield* fork(stops === "unmount" ? unmount("app/kid", { context: { actor: ann } }) : host.restart("app"))
+      yield* Deferred.succeed(until, undefined)
+      yield* pass("1 minute")
+      expect([armed, cleaning.pollUnsafe() !== undefined, waiting.pollUnsafe() !== undefined]).toEqual([false, true, true])
+      expect(states(yield* host.awaitIdle())).toEqual(stops === "unmount" ? { app: "active" } : { app: "active", "app/kid": "active" })
+      closing = Effect.void
+    }).pipe(Effect.provide(Logger.layer([log])))
+  })

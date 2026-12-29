@@ -56,7 +56,7 @@ export const isRequiredBy = (provider: Registration, consumer: Registration): bo
  * What a plugin holds the services and dependencies of. Any state but `disabled` counts, so that timing never decides who
  * provides a service (BEH-BR-019), and a `replace` holds those of every definition it may still put in place (BEH-BR-050).
  */
-const held = (r: Registration): ReadonlyArray<Plugin.Any> => r.status.state === "disabled" ? [] : [r.def, incoming(r), incoming(r) && r.pending?.fallback, r.fallback?.def].filter((def) => def !== undefined)
+const held = (r: Registration): ReadonlyArray<Plugin.Any> => r.status.state === "disabled" ? [] : [r.def, incoming(r), incoming(r) && r.pending?.fallback?.def, r.fallback?.asked.def].filter((def) => def !== undefined)
 
 /** Where a definition is or will be: its realm, and for a child the plugin that mounts it. */
 export type Site = Pick<Registration, "realm"> & { readonly parent?: Pick<Owner, "registration"> }
