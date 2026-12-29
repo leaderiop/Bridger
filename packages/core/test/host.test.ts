@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, Plugin, PluginInspection } from "../src/index.js"
+import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, NextConfig, Plugin, PluginInspection } from "../src/index.js"
 import { A, B, C, closable, settle, states, the, loaded, containing, matching, based } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -290,7 +290,7 @@ it.effect("BEH-BR-098: configuration comes from the ambient provider, a given on
   const hosts = [
     yield* Effect.provideService(Bridger.make(), ConfigProvider.ConfigProvider, provider),
     yield* Bridger.make({ config: provider }),
-    yield* Bridger.make({ config: (id) => Effect.succeed({ ...raw, port: id.length }) })
+    yield* Bridger.make({ config: ({ id }) => Effect.succeed({ ...raw, port: id.length }) })
   ]
   for (const host of hosts) {
     yield* host.install(configured("p", seen))
@@ -301,9 +301,49 @@ it.effect("BEH-BR-098: configuration comes from the ambient provider, a given on
   expect(seen).toEqual([25, 25, 1, 7].map((port) => [port, "s3cret", true, "Some"]))
 }))
 
+it.effect("BEH-BR-098: a function is told the plugin with its realm, at the build and at each check of a call, and for a child", () => Effect.gen(function* () {
+  const seen: Array<unknown> = [], ports: Record<string, number> = { "default p": 1, "acme p": 2, "globex p": 3, "acme parent/kid": 4 }, asked: Array<unknown> = []
+  const host = yield* Bridger.make({ config: (plugin) => Effect.sync(() => { asked.push(plugin); return { ...raw, port: ports[`${plugin.realm} ${plugin.id}`] } }) })
+  const acme = yield* host.defineRealm("acme", { isolate: [] }), globex = yield* host.defineRealm("globex", { isolate: [] })
+  for (const realm of [host, acme, globex]) {
+    yield* realm.install(configured("p", seen))
+    yield* host.awaitIdle()
+  }
+  yield* acme.install(Plugin.define({ id: "parent", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(configured("kid", seen)))) }))
+  yield* host.awaitIdle()
+  expect(seen).toEqual([1, 2, 3, 4].map((port) => [port, "s3cret", true, "Some"]))
+  // The check of a call reads for the same plugin as the build after it.
+  asked.length = 0
+  ports["acme p"] = 5
+  yield* acme.reconfigure("p", NextConfig.source)
+  yield* host.awaitIdle()
+  expect([seen.at(-1), asked]).toEqual([[5, "s3cret", true, "Some"], [{ id: "p", realm: "acme" }, { id: "p", realm: "acme" }]])
+}))
+
+it.effect("BEH-BR-098: a realm can have a source of its own, which counts in place of that of the host", () => Effect.gen(function* () {
+  const seen: Array<unknown> = [], provider = ConfigProvider.fromUnknown({ p: raw, acme: { p: { ...raw, port: 2 } }, empty: {} })
+  const host = yield* Bridger.make({ config: provider })
+  const acme = yield* host.defineRealm("acme", { isolate: [], config: ConfigProvider.nested(provider, "acme") })
+  const own = yield* host.defineRealm("own", { isolate: [], config: ({ id, realm }) => Effect.succeed({ ...raw, port: `${realm}/${id}`.length }) })
+  const plain = yield* host.defineRealm("plain", { isolate: [] }), empty = yield* host.defineRealm("empty", { isolate: [], config: ConfigProvider.nested(provider, "empty") })
+  for (const realm of [host, acme, own, plain, empty]) {
+    yield* realm.install(configured("p", seen))
+    yield* host.awaitIdle()
+  }
+  expect(seen).toEqual([25, 2, 5, 25].map((port) => [port, "s3cret", true, "Some"]))
+  // What the realm's source lacks is not looked for in that of the host.
+  expect(yield* empty.inspect("p")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: "no configuration was given" } })
+  // A value of the plugin's own still comes first, and dropping it leads back to the realm's source.
+  yield* acme.reconfigure("p", NextConfig.value({ ...raw, port: 9 }))
+  yield* host.awaitIdle()
+  yield* acme.reconfigure("p", NextConfig.source)
+  yield* host.awaitIdle()
+  expect(seen.slice(4)).toEqual([9, 2].map((port) => [port, "s3cret", true, "Some"]))
+}))
+
 it.effect("BEH-BR-097, 103: a source that fails or a value that does not decode fails the activation, by path and without the value", () => Effect.gen(function* () {
   const seen: Array<unknown> = []
-  const host = yield* Bridger.make({ config: (id) => id === "fails" ? Effect.fail("s3cret") : id === "hangs" ? Effect.never : id === "absent" ? Effect.succeed(undefined) : Effect.die("s3cret"), buildTimeout: "5 seconds" })
+  const host = yield* Bridger.make({ config: ({ id }) => id === "fails" ? Effect.fail("s3cret") : id === "hangs" ? Effect.never : id === "absent" ? Effect.succeed(undefined) : Effect.die("s3cret"), buildTimeout: "5 seconds" })
   for (const id of ["fails", "dies", "hangs", "absent"]) yield* host.install(configured(id, seen))
   // What the compiler refuses of a plugin that it knows, a loader may still bring.
   const loader = (plugin: Plugin.Any, config: unknown) => host.install(plugin, { config })

@@ -21,7 +21,7 @@ export const ConfigChange = Schema.Struct({
   fingerprints: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String })))
 })
 export type ConfigChange = typeof ConfigChange.Type
-/** Where the configuration of a plugin comes from: a call gave it, the host's source has it, or its definition takes none. "unknown": it takes one only if its code says so, which is not loaded, and its manifest names none. */
+/** Where the configuration of a plugin comes from: a call gave it, the source has it, or its definition takes none. "unknown": it takes one only if its code says so, which is not loaded, and its manifest names none. */
 const ConfigOrigin = Schema.Literals(["caller", "source", "none", "unknown"])
 /**
  * Where it came from before a `replace` or a `reconfigure`, and where it comes from with it. What a call had given is dropped

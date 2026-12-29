@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.73 (2026-12-29): CCR-BR-078 registered (CCR-BR-078)
+- 0.72 (2026-12-29): CCR-BR-077 registered (CCR-BR-077)
 - 0.71 (2026-12-29): CCR-BR-076 registered (CCR-BR-076)
 - 0.70 (2026-12-29): CCR-BR-075 registered (CCR-BR-075)
 - 0.69 (2026-12-29): CCR-BR-074 registered (CCR-BR-074)
@@ -191,6 +193,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.65 (2026-12-29): CCR-BR-075 row (CCR-BR-075)
+- 0.64 (2026-12-29): CCR-BR-074 row (CCR-BR-074)
 - 0.63 (2026-12-29): CCR-BR-073 row (CCR-BR-073)
 - 0.62 (2026-12-28): CCR-BR-072 row (CCR-BR-072)
 - 0.61 (2026-12-28): CCR-BR-071 row (CCR-BR-071)
@@ -379,6 +383,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)
+- 0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)
 - 0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)
 - 0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)
 - 0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)
@@ -558,6 +564,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)
 - 0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)
 - 0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)
 - 0.7 (2026-11-09): BEH-BR-101 the `reconfigure` union adds `ConfigFingerprintUnavailable`, as BEH-BR-013 (C-01) (CCR-BR-032)

@@ -54,7 +54,7 @@ it.effect("BEH-BR-122: a child is configured under its full name, or by its pare
   const seen: Array<string> = []
   const asked: Array<string> = []
   const kid = (name: string) => Plugin.define({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ value }) => { seen.push(value) })) })
-  const { host } = yield* installed([parent((runtime) => Effect.andThen(runtime.install(kid("one")), Effect.andThen(runtime.install(kid("two"), { config: "given" }), runtime.install(kid("three"), { disabled: true }))))], { config: (name) => Effect.sync(() => { asked.push(name); return `from ${name}` }) })
+  const { host } = yield* installed([parent((runtime) => Effect.andThen(runtime.install(kid("one")), Effect.andThen(runtime.install(kid("two"), { config: "given" }), runtime.install(kid("three"), { disabled: true }))))], { config: ({ id }) => Effect.sync(() => { asked.push(id); return `from ${id}` }) })
   expect(seen.toSorted()).toEqual(["from app/one", "given"])
   expect(asked).toEqual(["app/one"])
   expect(states(yield* host.snapshot)).toMatchObject({ "app/three": "disabled" })
