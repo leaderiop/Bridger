@@ -4,7 +4,7 @@ import { Effect, Exit, Struct, SubscriptionRef } from "effect"
 import { verdictOnConfig } from "../src/Configuration.js"
 import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
 import { leakedWith, remainsOf } from "../src/Lifecycle.js"
-import { become, driveOf, runOf, verdictOnClose, type AtClose, type Flight, type Request } from "../src/Registration.js"
+import { become, driveOf, isAtRest, runOf, verdictOnClose, verdictOnRemoval, type AtClose, type AtRemoval, type Flight, type Request } from "../src/Registration.js"
 import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
 import { ask, drive, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
@@ -184,6 +184,19 @@ describe("BEH-BR-105, 106: a close of the host", () => {
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} a plugin that is ${standing}`, () => {
     const kind = EXPECTED[standing], { status } = given(standing, "stays").kid, brings = kind === "stops" || kind === "takes over" || kind === "resumes" || kind === "lets close"
     expect(verdictOnClose(status)).toEqual({ kind, ...(brings && { status }) })
+  })
+})
+
+describe("BEH-BR-121: the removal of a child", () => {
+  const EXPECTED: Readonly<Record<Standing, AtRemoval["kind"]>> = {
+    waiting: "forgets", queued: "forgets", building: "waits", clearing: "waits", active: "stops", draining: "waits", parked: "waits", closing: "waits",
+    broken: "forgets", leaked: "forgets", cleaning: "lets end", disabled: "forgets"
+  }
+  for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} one that is ${standing}`, () => {
+    const kind = EXPECTED[standing], { kid } = given(standing, "stays"), { status } = kid
+    expect(verdictOnRemoval(status)).toEqual({ kind, ...(kind === "stops" && { status }), ...(kind === "waits" && { running: runOf(kid) }) })
+    // Both ask whether it can go in one step.
+    expect(isAtRest(status)).toBe(kind === "forgets")
   })
 })
 

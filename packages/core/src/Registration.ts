@@ -366,6 +366,24 @@ export const verdictOnClose = (status: Status): AtClose => {
     }
   }
 }
+/** What the removal of a child does with it. */
+export type AtRemoval =
+  /** It is at rest (`isAtRest`), leaked as it may be. */
+  | { readonly kind: "forgets" }
+  | { readonly kind: "stops"; readonly status: Active }
+  /** A build is left to end, and a stop that somebody else began too. */
+  | { readonly kind: "waits"; readonly running: Activation }
+  /** `cleanAgain` drops it when it is through. */
+  | { readonly kind: "lets end" }
+export const verdictOnRemoval = (status: Status): AtRemoval => {
+  switch (status.state) {
+    case "waiting": case "disabled": return { kind: "forgets" }
+    case "starting": return status.phase === "queued" ? { kind: "forgets" } : { kind: "waits", running: status.running }
+    case "active": return { kind: "stops", status }
+    case "stopping": return { kind: "waits", running: status.running }
+    case "failed": return isCleaning(status) ? { kind: "lets end" } : { kind: "forgets" }
+  }
+}
 /** Until its scope has closed (`ended` tells), or what had failed in its cleanup has run again (`cleanAgain` tells). */
 export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
   switch (status.state) {

@@ -7,7 +7,7 @@ import { wholeMillis } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
-import { build, closeFailed, HOST_DIED, keeping, remainsOf, type BuildFailure } from "./Lifecycle.js"
+import { build, HOST_DIED, keeping, type BuildFailure } from "./Lifecycle.js"
 import { makePlaces } from "./Places.js"
 import type * as Plugin from "./Plugin.js"
 import { watchHealth, type Fail } from "./PluginRuntime.js"
@@ -23,8 +23,7 @@ import { about, up, type Transitions } from "./Transitions.js"
 export interface Builds {
   /**
    * Part of every change: begins what can begin, in order of becoming ready, then of registration (BEH-BR-034). A closing host
-   * has nothing left that waits or is queued. A build names what it follows from, so a change that makes a plugin ready is part
-   * of a request (`correlated`): without one its build dies before it has begun.
+   * has nothing left that waits or is queued. A build is part of the request that made its plugin ready, if there was one.
    */
   readonly startReady: (w: Writer) => Effect.Effect<void>
   /** That of a plugin that is about to be registered. */
@@ -38,7 +37,7 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, isRecorded, nextId, nextRecordId, registry, revisions, runtimeOf, staleFailureLimit, stallWarning, stops: { alone, beginStop, clear, discard, ended, giveUpOn }, transitions: { failed, move, note } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, isRecorded, nextId, nextRecordId, registry, revisions, runtimeOf, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -133,7 +132,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
       become(w, r, building)
       w.event({ type: "build-started", ...about(r) })
-      w.after(Effect.updateContext(activate(r, building), () => madeReadyIn))
+      w.after(Effect.updateContext(correlated(undefined, nextId)(activate(r, building)), () => madeReadyIn))
     }))
   })
 
@@ -163,7 +162,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     const message = signal?.message ?? otherwise
     return { message, failure: { phase: "activation", code: "RuntimeFailed", message }, end: (clear) => Effect.as(clear, []) }
   }
-  /** Clears what a failed build leaves: its children, then its scope. */
+  /** Says that the build has failed, and has what it leaves cleared. */
   const clearFailed = (r: Registration, { config, running }: Building, broken: BuildFailure, durationMs: number, mine: Origin) => Effect.gen(function* () {
     const { failure } = broken
     let unwanted: Unwanted | undefined, drive = alone(mine)
@@ -176,10 +175,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     })
     // It has left its place.
     yield* places.refill
-    const leaks = yield* following(drive.origin)(closeFailed(r, running, broken, clear(r, drive), closeTimeout))
-    // A discarded build has not failed its plugin; what it leaked has.
-    const remains = unwanted && leaks.length === 0 ? remainsOf(undefined, []) : remainsOf(failure, leaks)
-    yield* following(drive.origin)(ended(r, running, remains, unwanted?.why))
+    yield* endUnborn(r, running, { kind: "failed", drive, broken, unwanted })
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
@@ -188,14 +184,14 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
     if (outcome === "active") return
-    yield* outcome === "broke" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine) : discard(r, running, outcome)
+    yield* outcome === "broke" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine) : endUnborn(r, running, { kind: "built", drive: outcome })
   })
   const activate = (r: Registration, building: Building): Effect.Effect<void> => rescued(buildOnce(r, building), Effect.suspend(() => {
     const { running } = building
     // Its build is over, however far it came: it is cleared like one that has failed.
-    if (buildOf({ registration: r, running })) return rescued(Effect.flatMap(origin, (mine) => clearFailed(r, building, brokeWhileBuilding(running, HOST_DIED), 0, mine)), giveUpOn(r, running))
+    if (buildOf({ registration: r, running })) return rescued(Effect.flatMap(origin, (mine) => clearFailed(r, building, brokeWhileBuilding(running, HOST_DIED), 0, mine)), endUnborn(r, running, { kind: "died" }))
     // It is up, and only the news of that was lost.
-    return isUp({ registration: r, running }) ? onItsOwn(revisions.commit(nothing)) : giveUpOn(r, running)
+    return isUp({ registration: r, running }) ? onItsOwn(revisions.commit(nothing)) : endUnborn(r, running, { kind: "died" })
   }))
 
   // ---- a plugin that breaks while it runs (behaviour 10)

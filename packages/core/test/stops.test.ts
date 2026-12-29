@@ -2,32 +2,20 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Duration, Effect, Exit, Fiber, Option, type Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { DrainTimeout, Superseded, type HostEvent, type HostSnapshot } from "../src/index.js"
+import { DrainTimeout, Superseded } from "../src/index.js"
 import { leasing } from "../src/Lease.js"
 import { pendingOf, runOf, type Drive, type Flight, type Registration, type Request } from "../src/Registration.js"
-import { makeRevisions } from "../src/Revisions.js"
-import { makeStops } from "../src/Stops.js"
-import { makeTransitions } from "../src/Transitions.js"
-import { A, B, brief, id, pass, settle, the } from "./support.js"
+import { A, B, id, pass, settle, the } from "./support.js"
 import { it } from "./watched.js"
-import { drive, flight, world } from "./world.js"
+import { wired } from "./wired.js"
+import { drive, flight, origin } from "./world.js"
 
 const made = Effect.gen(function* () {
-  const { add, plugins, registry } = world(), log: Array<string> = []
-  const revisions = yield* makeRevisions({
-    hostId: "h", eventBuffer: 16, audit: undefined, complete: () => Effect.void,
-    snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } }),
-    observe: (event: HostEvent) => Effect.sync(() => { log.push(brief(event)) })
-  })
-  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
-  const stops = makeStops({
-    registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, drainTimeout: Duration.seconds(30), closeTimeout: Duration.seconds(30),
-    fulfil: (w, r, { kind }) => {
-      log.push(`${r.def.id} ${kind}`)
-      transitions.move(w, r, { state: "disabled" }, { trigger: "operator" })
-      return Exit.void
-    }
-  })
+  const { add, log, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
+    log.push(`${r.def.id} ${kind}`)
+    move(w, r, { state: "disabled" }, { trigger: "operator" })
+    return Exit.void
+  } })
   const asked = (r: Registration, request: Request, limit: Duration.Input, more: Partial<Drive> = {}): Flight => flight(r, request, { ...drive(), expiry: Effect.sleep(limit), ...more })
   /** Begins what the operation asks of a plugin that runs. */
   const begin = (r: Registration, of: Flight) => Effect.andThen(revisions.commit((w) => Effect.sync(() => {
@@ -104,4 +92,34 @@ it.effect("a parked stop that is taken back runs on, and its operation is forgot
   yield* Deferred.succeed(gate, undefined)
   yield* TestClock.adjust("1 hour")
   expect([phaseOf(a), pendingOf(a)]).toEqual(["active", undefined])
+}).pipe(Effect.scoped))
+
+it.effect("ADR-BR-038: a removed child is seen off under a limit of its own, whatever holds it, and its parent goes on", () => Effect.gen(function* () {
+  const { add, asked, begin, stops, log, revisions } = yield* made, app = add("app", A), kid = add("kid", B, [], { parent: app }), gate = yield* Deferred.make<void>()
+  yield* use(kid, gate)
+  const first = asked(kid, { operation: "disable" }, "1 second")
+  yield* begin(kid, first)
+  yield* pass("1 second")
+  expect(phaseOf(kid)).toBe("parked")
+  log.length = 0
+  yield* revisions.commit((w) => Effect.sync(() => {
+    const own = stops.alone(origin)
+    the(kid.parent).bond = { state: "leaving", by: "unmount", drive: own }
+    stops.seeOff(w, kid, own)
+  }))
+  yield* settle
+  expect([phaseOf(kid), log]).toEqual(["draining", ["stop-resumed kid unmount ends disable"]])
+  // Nobody is left to repeat a call, so it takes the lease back and does not park.
+  yield* pass("30 seconds")
+  expect(log.slice(1)).toEqual(["lease-revoked kid 1", "plugin-removed kid"])
+  expect(phaseOf(app)).toBe("active")
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-121: a removed child that is at rest is gone at once", () => Effect.gen(function* () {
+  const { add, asked, begin, stops, log, revisions } = yield* made, kid = add("kid", B, [], { parent: add("app", A) })
+  yield* begin(kid, asked(kid, { operation: "disable" }, "1 second"))
+  expect(phaseOf(kid)).toBe("disabled")
+  log.length = 0
+  yield* revisions.commit((w) => Effect.sync(() => { stops.seeOff(w, kid, stops.alone(origin)) }))
+  expect(log).toEqual(["plugin-removed kid"])
 }).pipe(Effect.scoped))

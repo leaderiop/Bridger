@@ -1,19 +1,19 @@
 // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
-import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
+import { Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
 import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
+import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
 import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
 import type { InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
-import { type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
+import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
 import { makeConfigurations, ownFrom, ownOf, type ConfigSource, type Found } from "./Configuration.js"
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
-import { wholeMillis } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
@@ -30,11 +30,11 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { makeReconcile, type ReconcileError, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
-import { ActivePlugin, isBusy, nameOf, untilAtRest, type Drive, type Outcome, type Registration } from "./Registration.js"
-import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry } from "./Resolver.js"
+import { ActivePlugin, nameOf, type Outcome, type Registration } from "./Registration.js"
+import { availableIn, checkInstall, find, isClosing, isInstalled, untilClosing, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { makeStops, type Stops } from "./Stops.js"
-import { identified, makeTelemetry } from "./Telemetry.js"
+import { makeTelemetry } from "./Telemetry.js"
 import { about, makeTransitions, type Transitions } from "./Transitions.js"
 import type { CloseReport, HostSnapshot, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
 
@@ -201,14 +201,12 @@ export interface HostConfig {
   readonly stallWarning: Duration.Input | "never"
 }
 
-/** Time that has passed since, which setting the wall clock does not change (BEH-BR-209). */
-const stopwatch = Effect.map(Clock.monotonicTimeNanos, (began) => Effect.map(Clock.monotonicTimeNanos, (now) => Duration.nanos(now - began)))
 /** Of a snapshot: it is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
 const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
   const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>())
-  const { audit } = options, closeBegun = Deferred.makeUnsafe<void>()
+  const { audit } = options
   const configurations = makeConfigurations({ source: options.config, buildTimeout: options.buildTimeout, fingerprinter: options.fingerprinter, fingerprintTimeout: options.controls.fingerprintTimeout })
   /** For a record that others follow from before it is written. Without a sink there is none, and no identifier is used up. */
   const nextRecordId = audit ? options.nextId : Effect.undefined
@@ -229,7 +227,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     try { return { _tag, message: String(options.auditMessage(message)) } } catch { return { _tag, message: "withheld: auditMessage failed" } }
   }
   // ---- changing state
-  const oversight = makeOversight({ ...options, redacted, isClosing: () => isClosing(registry), closeBegun: Deferred.await(closeBegun) })
+  const oversight = makeOversight({ ...options, redacted, isClosing: () => isClosing(registry), closeBegun: Effect.suspend(() => untilClosing(registry)) })
   /** Tells of what the audit trail lacks, if the snapshot does not show it yet. */
   const showAudit = (w: Writer) => {
     if (!audit) return
@@ -240,10 +238,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** What every change brings about at once: builds that can begin, and the end of a host in which nothing runs any more. */
   const complete = (w: Writer) => Effect.andThen(builds.startReady(w), Effect.sync(() => {
     showAudit(w)
-    if (registry.life.state === "closing" && !Array.from(plugins.values()).some(({ status }) => isBusy(status))) {
-      registry.life = { ...registry.life, state: "closed" }
-      w.event({ type: "closed" })
-    }
+    close.complete(w)
     // A closed host counts none, or what leaked in it would be counted for as long as the process lives.
     telemetry.show(registry.life.state !== "closed" ? Array.from(plugins.values(), ({ status }) => status.state) : [])
   }))
@@ -257,50 +252,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     builds.follows(w, r, r.status)
     return handleOf(r)
   }
-
-  // ---- the close
-  /** Builds that run are left to end, bounded by `buildTimeout`; everything without a scope is unregistered at once (BEH-BR-105). */
-  const stopAll = (timeout: Duration.Input, origin: Origin) => Effect.gen(function* () {
-    const passed = yield* stopwatch
-    // One limit for the whole close, not one per stop; nobody is left to repeat a call, so it takes the leases back.
-    const drive: Drive = { expiry: Effect.flatMap(passed, (spent) => Effect.sleep(Duration.subtract(Duration.fromInputUnsafe(timeout), spent))), force: true, over: Deferred.makeUnsafe(), origin, settled: false }
-    const live = yield* revisions.commit((w) => {
-      registry.life = { state: "closing", origin }
-      Deferred.doneUnsafe(closeBegun, Exit.void)
-      const live: Array<Effect.Effect<void>> = []
-      for (const r of Array.from(plugins.values())) {
-        live.push(untilAtRest(r))
-        stops.closeDown(w, r, drive)
-      }
-      return Effect.succeed(live)
-    })
-    yield* Effect.all(live, { concurrency: "unbounded", discard: true })
-    // One that was given up may have ended without a word: this tells of it, and that the host has closed.
-    if (registry.life.state !== "closed") yield* revisions.commit(nothing)
-    yield* oversight.endLists(Duration.subtract(Duration.fromInputUnsafe(timeout), yield* passed))
-    const report: CloseReport = {
-      stopped: stops.told.stopped,
-      failed: [
-        ...Array.from(stops.told.overran, ([r, leases]) => ({ ...nameOf(r), cause: "drain" as const, message: `${leases} still in use after ${Duration.toMillis(options.drainTimeout)} ms` })),
-        // Only a leak outlives the close.
-        ...Array.from(plugins.values()).flatMap((r) => r.status.state === "failed" ? [{ ...nameOf(r), cause: "cleanup" as const, message: r.status.failure.message }] : [])
-      ],
-      forced: Array.from(stops.told.forced, nameOf), durationMs: wholeMillis(yield* passed), audit: showing(audit, "lastWritten")
-    }
-    return report
-  })
-  let end: { readonly origin: Origin; readonly report: Deferred.Deferred<CloseReport>; readonly over: Deferred.Deferred<void> } | undefined
-  /** Begins the one close of this host, or joins it. `over` follows `onClose`, which may itself ask for the report. */
-  const shutdown = (origin: Origin, timeout: Duration.Input, unheard: boolean): Effect.Effect<Outcome<CloseReport, never>> => Effect.flatMap(Effect.uninterruptible(Effect.suspend(() => {
-    if (end) return Effect.succeed({ report: end.report, how: { as: "joined", by: end.origin } as const })
-    const { over, report } = end = { origin, report: Deferred.makeUnsafe<CloseReport>(), over: Deferred.makeUnsafe<void>() }
-    return Effect.as(Effect.forkDetach(onItsOwn(Effect.gen(function* () {
-      const result = yield* stopAll(timeout, origin)
-      yield* Deferred.succeed(report, result)
-      if (unheard) for (const { cause, id, message, realm } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`).pipe(identified({ id, realm }))
-      yield* Effect.catchCause(Effect.suspend(() => options.onClose(result)), (cause) => Effect.logError("Bridger: onClose failed", cause))
-    }).pipe(Effect.onExit((exit) => Effect.andThen(Exit.isFailure(exit) ? Deferred.failCause(report, exit.cause) : Effect.void, Deferred.succeed(over, undefined)))))), { report })
-  })), ({ report, ...how }) => Effect.map(Effect.exit(Deferred.await(report)), (exit) => ({ exit, ...how })))
 
   // ---- the host's members
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
@@ -403,7 +354,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     snapshot: Effect.suspend(() => revisions.snapshot),
     changes,
     events: Stream.suspend(() => revisions.events),
-    shutdown: ({ timeout = options.shutdownTimeout, ...asked } = {}) => Effect.suspend(() => end && Deferred.isDoneUnsafe(end.report) ? Deferred.await(end.report) : oversight.byCaller(asked)("shutdown", { check: mayClose }, ({ origin }) => Effect.andThen(mayClose, shutdown(origin, timeout, false))).pipe(Effect.catchTag(["HostClosed", "AuditUnavailable", "OperationRejected"], Effect.die))), // neither a missing record nor a gate keeps a host from closing,
+    shutdown: ({ timeout = options.shutdownTimeout, ...asked } = {}) => Effect.suspend(() => close.reported() ?? oversight.byCaller(asked)("shutdown", { check: mayClose }, ({ origin }) => Effect.andThen(mayClose, close.shutdown(origin, timeout, false))).pipe(Effect.catchTag(["HostClosed", "AuditUnavailable", "OperationRejected"], Effect.die))), // neither a missing record nor a gate keeps a host from closing,
     acknowledgeAuditDegraded: (options) => oversight.byCaller(options)("acknowledgeAuditDegraded", {}, () => revisions.locked(({ commit }): Effect.Effect<Outcome<void, HostClosed>, HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       // Its request is written, and so is every record before it. The latch stays set for what was lost since.
@@ -429,16 +380,17 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
   const bus = makeBus({ ...options, scope: busScope, tell: (event) => revisions.report((w) => { w.event(event) }) })
-  const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), realms, shared: options.shared, plugins, life: { state: "open" } }
+  const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), realms, shared: options.shared, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   const leasesIn = makeLeases(registry, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { builds.follows(w, r, status) } }), { installedAs }: Transitions = transitions
   const stops: Stops = makeStops({
-    registry, revisions, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId, closeBegun: Deferred.await(closeBegun),
+    registry, revisions, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId,
     // Each needs the other: an operation begins a stop, and the end of that carries the operation out. No stop ends before both are there.
     fulfil: (...end) => operations.fulfil(...end)
   })
+  const close: Close = makeClose({ registry, revisions, stops, audit, drainTimeout: options.drainTimeout, endLists: oversight.endLists, onClose: options.onClose })
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
   const builds: Builds = makeBuilds({
@@ -449,13 +401,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const children: Children = makeChildren({ registry, revisions, transitions, stops, builds, nextId: options.nextId, nextRecordId, register })
   const operations: Operations = makeOperations({ registry, revisions, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, lending: lendingHere })
   const reconcile = makeReconcile({
-    registry: () => registry, between: (read) => revisions.between(read), byList: oversight.byList, operate: operations.operate,
+    registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
     install: (ask, { realm }, def, options, scope) => installs(ask, { id: realm, realm: realmNamed(realm) }, def, options, scope)
   })
   yield* Effect.addFinalizer(() => Effect.suspend(() => {
-    const begun = end && Deferred.isDoneUnsafe(end.report) ? Effect.void : oversight.closing(({ origin }) => shutdown(origin, options.shutdownTimeout, true))
+    const begun = close.reported() ? Effect.void : oversight.closing(({ origin }) => close.shutdown(origin, options.shutdownTimeout, true))
     // The outcome of a shutdown that somebody else asked for may still be on its way: after this the writer takes no more.
-    return Effect.andThen(begun, Effect.andThen(Effect.suspend(() => Deferred.await(present(end, "the close").over)), oversight.settledUp))
+    return Effect.andThen(begun, Effect.andThen(close.over, oversight.settledUp))
   }))
   // The snapshot after the last would have to be another.
   if (audit) audit.onLoss(onItsOwn(revisions.locked(({ commit }) =>

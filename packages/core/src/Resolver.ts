@@ -1,5 +1,5 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
-import { HashSet, type Context } from "effect"
+import { Deferred, Effect, HashSet, type Context } from "effect"
 import type { Origin } from "./Attribution.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, InvalidDefinition, type InstallError, type UnknownRealm } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -9,9 +9,9 @@ import { present } from "./internal/present.js"
 import { driveOf, incoming, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
-/** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `origin` is the shutdown's. */
+/** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
 export type Life =
-  | { readonly state: "open" }
+  | { readonly state: "open"; readonly over: Deferred.Deferred<void> }
   | { readonly state: "closing"; readonly origin: Origin }
   | { readonly state: "closed"; readonly origin: Origin }
 
@@ -23,10 +23,12 @@ export interface Registry {
   readonly shared: ReadonlySet<string> | "anything"
   /** In registration order, by `keyOf`. */
   readonly plugins: ReadonlyMap<string, Registration>
-  /** That of the host, which alone changes it. */
+  /** That of the host. Only `Close` changes it. */
   readonly life: Life
 }
 export const isClosing = ({ life }: Registry) => life.state !== "open"
+/** Until the close of the host has begun. */
+export const untilClosing = (registry: Registry): Effect.Effect<void> => Effect.suspend(() => registry.life.state === "open" ? Deferred.await(registry.life.over) : Effect.void)
 
 /** Whether the application itself provides the service to that realm. */
 const isBase = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(realm, serviceId) === DEFAULT && base.mapUnsafe.has(serviceId)
