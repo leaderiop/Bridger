@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -47,14 +47,21 @@ function of the list and the registrations) and `packages/core/src/Host.ts`
 ```ts
 // illustrative — not type-checked
 interface DesiredPlugin {
-  readonly id: string                    // must equal plugin.id; repeated so diffs and overlays can address an entry
   readonly plugin: Plugin.Any | LazyPluginDefinition   // any definition, no cast (01, BEH-BR-001); lazy (27, BEH-BR-244)
+  readonly id?: never                    // the entry has the id of its plugin
   readonly config?: unknown              // the override the plugin should hold; absent = no override
   readonly disabled?: boolean            // default false
   readonly realm?: string                // default "default"
   readonly mandatoryInterceptions?: readonly string[]  // ids in BridgerOptions.mandatoryCatalog, in order; default []
   readonly allowChildren?: boolean       // default true (28, BEH-BR-263)
 }
+
+// Changes the entry of that id and realm, whatever its plugin.
+interface DesiredChange extends Omit<DesiredPlugin, "plugin" | "id"> {
+  readonly id: string
+  readonly plugin?: never
+}
+type DesiredPatch = DesiredPlugin | DesiredChange
 
 // The application names the mandatory interceptions a desired list may cite.
 interface RegisteredInterception<S> extends MandatoryInterception<S> {   // 28, BEH-BR-260
@@ -113,15 +120,18 @@ interface Host {
 declare const Desired: {
   overlay(
     base: readonly DesiredPlugin[],
-    patch: readonly (Partial<DesiredPlugin> & { readonly id: string })[]
+    patch: readonly DesiredPatch[]
   ): readonly DesiredPlugin[]
 }
 ```
 
 ```
-REQUIREMENT: An entry is addressed by the pair (id, realm ?? "default").
-             An entry whose `id` differs from `plugin.id` MUST be rejected
-             with `InvalidDefinition { id, reason }` and MUST cause no action.
+REQUIREMENT: An entry is addressed by the pair (`plugin.id`, realm ??
+             "default"), written (id, realm) below. It MUST NOT take an `id`
+             of its own: one that has one MUST NOT compile, so that a name
+             kept elsewhere, as in a row or a manifest, is not taken for
+             that of the plugin. Whoever turns such a row into an entry MUST
+             compare the two (CCR-BR-079).
 ```
 
 ```
@@ -168,15 +178,17 @@ REQUIREMENT: `Desired.overlay(base, patch)` MUST be a pure function: it MUST
              perform no I/O, read no host, clock or identifier service, and
              MUST NOT mutate `base` or `patch`. It MUST apply the patches in
              array order, each to the entry of `base` with the same
-             (id, realm ?? "default"); when several patches address one
+             (id, realm ?? "default"), where the id of a `DesiredPlugin` is
+             that of its plugin; when several patches address one
              entry, the later wins field by field. `config` MUST be merged
              deeply: plain-object values are merged key by key, recursively,
              and every other value (an array, a primitive) in a later patch
              replaces the earlier one. Every other field present in a patch
              MUST replace the entry's field. The result MUST keep the order
              of `base`; a patch whose (id, realm) addresses no entry of
-             `base` MUST be appended, in patch order, when it carries a
-             `plugin`, and MUST otherwise be dropped.
+             `base` MUST be appended, in patch order, when it is a
+             `DesiredPlugin`, and MUST be dropped when it is a
+             `DesiredChange`.
 ```
 
 `Desired.overlay` is the building block for profiles, bundles and local
@@ -184,9 +196,8 @@ overrides: a shipped list, a site profile and an operator's patch are
 combined before the result is handed to `reconcile`. Keeping it pure means
 the list `reconcile` receives depends only on its inputs, so convergence
 (BEH-BR-159) holds for overlaid lists as for hand-written ones. It validates
-nothing: a merged entry whose `id` differs from its `plugin.id`, or two
-entries that share a key, are rejected by `reconcile` (above), not by the
-overlay.
+nothing: two entries that share a key are rejected by `reconcile` (above),
+not by the overlay.
 
 `config` in an entry means "the override this plugin should hold". An entry
 without `config` therefore asks for *no* override, so that the source
@@ -218,7 +229,7 @@ described `Desired.overlay` in prose only ("merges patches by `id` in order,
 later wins, `config` merged deeply"). It is specified above: patches are
 matched by (id, realm), not by `id` alone, consistent with how entries are
 addressed; a patch that addresses no entry becomes a new entry only if it
-carries a `plugin`, since without one it is not a `DesiredPlugin` and the
+is a `DesiredPlugin`, since a `DesiredChange` has nothing to install and the
 overlay has no error channel to report it through. (4) A desired list is
 data — read from a file, a database or a federation authority, shown in a
 plan, compared with `expect` — so an entry names its mandatory interceptions

@@ -133,9 +133,8 @@ const inCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 export const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, scope: string, prune: boolean): Diff => {
   const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = []
   for (const entry of desired) listed.set(keyOf(targetOf(entry)), (listed.get(keyOf(targetOf(entry))) ?? 0) + 1)
-  const refusalOf = ({ id, plugin }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
-    if (id !== plugin.id) return new InvalidDefinition({ id, reason: `the entry holds the definition of ${plugin.id}` })
-    if ((listed.get(keyOf(target)) ?? 0) > 1) return new InvalidDefinition({ id, reason: "the list names it more than once" })
+  const refusalOf = ({ plugin }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
+    if ((listed.get(keyOf(target)) ?? 0) > 1) return new InvalidDefinition({ id: target.id, reason: "the list names it more than once" })
     if (!registry.realms.has(target.realm)) return new UnknownRealm({ id: target.realm })
     if (r && r.scope !== scope) return new DuplicatePlugin(target)
     return checkDefinition(plugin) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)

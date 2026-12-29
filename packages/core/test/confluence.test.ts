@@ -52,14 +52,16 @@ it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last 
   const { close, host } = yield* closable({ concurrency: 1 })
   yield* host.defineRealm("tenant", { isolate })
   // One entry for each plugin: which of two providers of one service would win depends on who came first.
-  const entries = lists.map((list) => [...new Map(list.map((x) => [x.at, x])).values()].map(({ at, disabled, realm, version }) => ({ id: at, realm, disabled, plugin: { ...defs[at], meta: { version, digest: version } } })))
+  const entries = lists.map((list) => [...new Map(list.map((x) => [x.at, x])).values()].map(({ at, disabled, realm, version }) => ({ id: at, realm, disabled, version })))
+  // The generated name stays beside the entry: that of a plugin is any string.
+  const listed = (list: (typeof entries)[number]) => list.map(({ disabled, id, realm, version }) => ({ realm, disabled, plugin: { ...defs[id], meta: { version, digest: version } } }))
   for (const list of entries) {
-    expect((yield* host.reconcile(list)).rejected).toEqual([])
+    expect((yield* host.reconcile(listed(list))).rejected).toEqual([])
     if (wait) yield* rests(host.awaitIdle())
   }
   yield* rests(host.awaitIdle())
   const last = entries.at(-1) ?? [], before = yield* host.snapshot
-  expect((yield* host.reconcile(last)).unchanged).toEqual(last.map(({ id, realm }) => ({ id, realm })))
+  expect((yield* host.reconcile(listed(last))).unchanged).toEqual(last.map(({ id, realm }) => ({ id, realm })))
   expect((yield* host.snapshot).revision).toBe(before.revision)
   const desired: Desired = last.map(({ disabled, id, realm }) => ({ enabled: !disabled, reg: { id, realm, requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
   expect(shown(before.plugins)).toEqual(shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })))

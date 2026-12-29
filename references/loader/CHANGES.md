@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `loader/README.md`
 
+- 0.7 (2026-11-10): Register row CCR-LD-005 (round 2 findings of the specification audit of 2026-11-09: P23); CCR register rows put in ascending order, as in the other trees; follow-ups added to row CCR-LD-005; `SignatureInvalid` and `RevocationStoreFailed` follow-up added (CCR-LD-005)
 - 0.6 (2026-11-09): Register row CCR-LD-004 (specification audit of 2026-11-09: F-06, M-02, M-03, M-06, C-16); contents row 09 and ADR-LD-008; honest-claims limit 3 and the remote dependency restated; honest-claims limit 3, ADR-LD-005 title and the remote row: guests run outside the host's runtime, not necessarily in another process (independent review); CCR-LD-004 row: resolutions of the independent review (guest wording, `stampRemote` error) (CCR-LD-004)
 - 0.5 (2026-11-08): CCR-LD-003 extended with revision 2, resolutions of the round-2 agent review (R3-01–R3-05, R3-14–R3-16; offline review F3, F4, F29) (CCR-LD-003)
 - 0.4 (2026-11-08): Register row CCR-LD-003; contents 07 and 08, ADR-LD-006–007; core dependencies 24 and 28; open questions answered (G60, G61) and G56 answered (round 2: recheck items 11, 12, 15; core alignment) (CCR-LD-003)

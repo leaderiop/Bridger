@@ -1,10 +1,11 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, type OperationRejected, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
+declare const row: { readonly id: string; readonly plugin: Plugin.Any }
 
 test("the host's key names its type, and what `make` and the key yield", () => {
   expect<Bridger.Host>().type.toBe<Host>()
@@ -67,6 +68,11 @@ test("an operation fails only with what its row of the legality tables allows", 
   // The gate answers for each change of a list, so its refusal is in the report.
   expect(effectOf(host.reconcile([])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
   expect(host.reconcile).type.not.toBeCallableWith([{ id: "a" }])
+  expect(host.reconcile).type.toBeCallableWith([{ plugin: row.plugin, config: 1 }])
+  // The plugin says what it is called: a row that has a name of its own does not pass for an entry.
+  expect(host.reconcile).type.not.toBeCallableWith([row])
+  expect(Desired.overlay).type.toBeCallableWith([{ plugin: row.plugin }], [{ plugin: row.plugin }, { id: "a", disabled: true }])
+  expect(Desired.overlay).type.not.toBeCallableWith([{ plugin: row.plugin }], [row])
   expect(effectOf(host.shutdown()).e).type.toBe<Exclude<Refusal, AuditUnavailable | OperationRejected> | WouldDeadlock>()
   expect<Effect.Error<ReturnType<typeof host.acknowledgeAuditDegraded>>>().type.toBe<Refusal | HostClosed>()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith()
