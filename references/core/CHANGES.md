@@ -213,6 +213,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.81 (2026-12-29): CCR-BR-090 row (CCR-BR-090)
+- 0.80 (2026-12-29): CCR-BR-089 row (CCR-BR-089)
 - 0.79 (2026-12-29): CCR-BR-088 row (CCR-BR-088)
 - 0.78 (2026-12-29): CCR-BR-087 row (CCR-BR-087)
 - 0.77 (2026-12-29): CCR-BR-086 row (CCR-BR-086)
@@ -375,6 +377,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.16 (2026-11-11): `Conflict` lists `reason?` ("cold-mismatch") (CL5) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.15 (2026-11-11): `WouldDeadlock` row: `unmount` also refuses on `CurrentTransition` (CL5); `CleanupError` row: raised by `Plugin.Runtime.unmount` when the child's cleanup fails (C3); `HostClosed` row: `unmount` only once the host has closed (CL11) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): `WouldDeadlock` row: `Plugin.Runtime.unmount` raises it whenever the caller holds a lease in the child's removal set (H1, C1) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): The `WouldDeadlock` row names `Plugin.Runtime.unmount` and states that a sub-scope finalizer never raises it (C3); the `ChildNotAllowed` row names parent and child as `{ id, realm }` (C5); the `drain-timeout` event carries `realm` and `target` as a record (CL2) (SPEC-AUDIT-06) (CCR-BR-038)
@@ -765,6 +768,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.9 (2026-11-22): BEH-BR-168 `Broker.make`, a stable facade that leases each call on a contribution of a contract registry, so a provider swap restarts no dependent (report 02 R3, D-03, D-12)
 - 0.8 (2026-11-11): BEH-BR-162 `Options.report` (default true); BEH-BR-163 a registry made with `report: false` reports nothing (CL4); BEH-BR-168 excepts such registries (C4); BEH-BR-163 `ActivePlugin` also gives an `IncompatibleContract` its `providerRealm` (CL7) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.7 (2026-11-11): BEH-BR-163 a registry the event bus keeps a listener list in reports nothing (CL9); `ActivePlugin` may also give an `IncompatibleContract` its `providerId` (CL10) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.6 (2026-11-10): BEH-BR-163 and BEH-BR-168 a registry reports a contribution by calling `ActivePlugin.report` in the scope of `add` and reaches the host only through that value (C12) (CCR-BR-036)
@@ -901,6 +905,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)
 - 0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-11): `IncompatibleContract` gains `dependentRealm` and `providerRealm`, absent for a registry, "base" and "application", so both sides are named by id and realm (BEH-BR-147; round-5 residual of C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-232 a proxy's accepted range is `"^" + V`, inside the `ContractRange` grammar and, for major 0, within one minor (C9) (CCR-BR-036)

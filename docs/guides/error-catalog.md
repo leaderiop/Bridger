@@ -255,8 +255,8 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `ContributionRegistry.add`
 
-- **Cause.** A contribution with this id exists in the registry.
-- **Example.** Two plugins add a menu entry with id `"menu/settings"` to one registry.
+- **Cause.** A contribution with this id exists in the registry, for the same realm or for all; `owner` names its plugin, and is absent when the application added it.
+- **Example.** Two plugins add a menu entry with id `"menu/settings"` to one registry. In two tenants the same id is fine, unless the default realm has it too.
 - **Fix.** Use a unique id per contribution.
 
 ### ContributionUnavailable

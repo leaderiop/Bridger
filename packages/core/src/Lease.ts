@@ -8,6 +8,7 @@ import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
 import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
+import { CalledIn } from "./internal/calledIn.js"
 import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
 import { absenteeOf, accepts, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
@@ -263,7 +264,7 @@ export const makeLeases = (
         const admitted = admit(keys)
         if (Effect.isEffect(admitted)) return admitted
         const { first, on, span, taking } = admitted, scope = Scope.makeUnsafe()
-        const work = Effect.ensuring(Effect.suspend(() => run(taking(route, scope))), Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)))
+        const work = Effect.ensuring(Effect.suspend(() => run(taking(route, scope))), Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)), Effect.provideService(CalledIn, realm.id))
         return { on, over: begin(), use: (runLeased) => runWithin(runLeased, on, work, {
           timeout, first: first === undefined ? undefined : { kind: "service", id: first },
           tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ of }) => of.id === first)?.plugin))

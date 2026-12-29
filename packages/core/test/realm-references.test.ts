@@ -16,7 +16,7 @@ it.effect("BEH-BR-147: a handle takes what its realm reports, and no plugin of a
   ]
   for (const call of calls) expect(String(failureOf(yield* Effect.exit(call)))).toBe("Error: the handle of realm acme was given plugin a of realm default")
   yield* settle
-  expect((yield* host.snapshot).plugins.map((x) => [x.realm, x.state]).sort()).toEqual([["acme", "active"], ["default", "active"]])
+  expect((yield* host.snapshot).plugins.map((x) => `${x.realm} ${x.state}`).sort()).toEqual(["acme active", "default active"])
   for (const plugin of installed) yield* acme.remove(plugin)
   // The host still reaches every realm.
   expect(Exit.isSuccess(yield* Effect.exit(host.awaitSettled([...installed, handle.plugin])))).toBe(true)

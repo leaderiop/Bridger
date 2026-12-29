@@ -159,13 +159,13 @@ it.effect("an entry that removes its own plugin is refused at once, as a listene
 }))
 
 // ---- tenants
-it.effect("gap 3: a registry of the application is one for all tenants: the second one fails, and each sees the other", () => Effect.gen(function* () {
+it.effect("a registry of the application serves all tenants, and each sees its own entries (it was gap 3)", () => Effect.gen(function* () {
   const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.effect(Menu, ContributionRegistry.make<MenuItem>({ name: "menu" })) }) })
   for (const name of ["acme", "globex"]) yield* (yield* host.defineRealm(name, { isolate: [] })).install(contributor("orders"))
   yield* host.awaitIdle()
-  expect(yield* states(host)).toEqual({ "acme:orders": "active", "globex:orders": "failed" })
+  expect(yield* states(host)).toEqual({ "acme:orders": "active", "globex:orders": "active" })
   const seen = yield* (yield* host.realm("globex")).use(Menu, (items) => items.view)
-  expect(seen.entries.map((x) => x.owner?.realm)).toEqual(["acme"])
+  expect(seen.entries.map((x) => x.owner?.realm)).toEqual(["globex"])
 }))
 it.effect("tenants, with the registry provided by a plugin in each realm: nothing is shared", () => Effect.gen(function* () {
   const host = yield* Bridger.make({ shared: [] })

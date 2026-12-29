@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.21                                                        |
+> | Revision       | 0.22                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>0.9 (2026-11-22): BEH-BR-168 `Broker.make`, a stable facade that leases each call on a contribution of a contract registry, so a provider swap restarts no dependent (report 02 R3, D-03, D-12)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -94,14 +94,18 @@ namespace ContributionRegistry {
     readonly revocations: Stream.Stream<HoldRevoked>              // BEH-BR-167; a notification feed, not a log
     readonly add: (id: string, value: A, options?: AddOptions) =>
       Effect.Effect<void, DuplicateContribution, Scope.Scope>
+    readonly forRealm: (realm: string) => RegistryReader<A>       // BEH-BR-165
   }
-  interface ContractRegistry<A> extends RegistryReader<A, ImplementationEntry<A>> {   // 26, BEH-BR-233
+  interface ContractReader<A> extends RegistryReader<A, ImplementationEntry<A>> {   // 26, BEH-BR-233
     readonly name: string
-    readonly revocations: Stream.Stream<HoldRevoked>
     readonly contract: Contract<unknown, A>
+    readonly within: (range: ContractRange) => Effect.Effect<RegistryReader<A, ImplementationEntry<A>>>
+  }
+  interface ContractRegistry<A> extends ContractReader<A> {
+    readonly revocations: Stream.Stream<HoldRevoked>
     readonly add: (id: string, value: A, options: ImplementationOptions<A>) =>
       Effect.Effect<void, DuplicateContribution | IncompatibleContract, Scope.Scope>
-    readonly within: (range: ContractRange) => Effect.Effect<RegistryReader<A, ImplementationEntry<A>>>
+    readonly forRealm: (realm: string) => ContractReader<A>
   }
   interface HoldRevoked {
     readonly registry: string                       // RegistryOptions.name
@@ -181,10 +185,14 @@ BEH-BR-233).
 
 ```
 REQUIREMENT: `add(id, value)` MUST register `value` under `id` for the
-             lifetime of the caller's `Scope`. When `id` is already
-             registered — or is still being removed (BEH-BR-164) — `add` MUST
-             fail with `DuplicateContribution { id }` and MUST register
-             nothing.
+             lifetime of the caller's `Scope`, for the realm of the entry's
+             `owner`; one without an owner is of the default realm. When `id`
+             is already registered where a reader could see both — or is
+             still being removed there (BEH-BR-164) — `add` MUST fail with
+             `DuplicateContribution { id, owner? }`, whose `owner` is that of
+             the one in the way, and MUST register nothing. So an id is
+             unique within a realm together with the default realm, and two
+             other realms MAY each have it (CCR-BR-134).
 ```
 
 ```
@@ -305,6 +313,35 @@ contributions drain, before the new activation runs `add` again.
 > **Satisfies:** [URS-BR-014](../urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
 
 ```
+REQUIREMENT: `get`, `view`, `changes`, `use`, `useAll` and `acquire` MUST be
+             about one realm, and MUST act as if there were only the
+             contributions of that realm and those of the default realm.
+             The realm MUST be that of the plugin on whose behalf the
+             calling fiber runs (28, BEH-BR-257). For the application's own
+             code it MUST be the one from which the innermost `use` or
+             `useAll` around it took a service, and "default" outside of
+             any. `changes` keeps the realm it was subscribed with
+             (CCR-BR-134).
+```
+
+```
+REQUIREMENT: `forRealm(R)` MUST give a reader that is about R whoever
+             calls it. A registry knows no host, so an R that is not defined
+             MUST give what is there for all, and no error. A reader from
+             `within` of it MUST be about R too. `revision` MUST stay the
+             registry's, and so counts what belongs to other realms
+             (CCR-BR-134).
+```
+
+**Settled here (CCR-BR-134).** The rule is that of services: what a name means
+depends on the realm that asks. A plugin that adds an entry sees it, whatever
+its realm, and nobody has to remember to filter. A service that the application
+got with `lease`, or a fiber that it started outside of `use`, carries no realm:
+there `forRealm` says it. That an entry of a tenant can stand in the way of one
+that is for all is the price of one meaning per id: hiding the shared one
+instead would let a tenant's plugin replace it without a word.
+
+```
 REQUIREMENT: `view` and `useAll` MUST present entries ordered by `priority`
              ascending, ties broken by `id` (code-unit order). The order of
              two entries MUST NOT change between revisions while both remain.
@@ -323,8 +360,8 @@ REQUIREMENT: Each view entry MUST carry `owner` — the plugin id and realm
              that `@bridger/core/ActivePlugin` held when its `add` was
              called — and MUST omit it when the reference was absent (a
              contribution made by the application). `owner` is diagnostic
-             attribution (13, BEH-BR-119): core MUST NOT use it to
-             authorize anything, and it is not the plugin principal
+             attribution (13, BEH-BR-119) and says for which realm the entry
+             is: core MUST NOT use it to authorize anything, and it is not the plugin principal
              (28, BEH-BR-257). A reader from `within(range)` MUST keep it.
 ```
 
@@ -554,7 +591,9 @@ REQUIREMENT: Each call to a facade member MUST choose one contribution when
              When the chosen contribution is withdrawn between the choice
              and the lease, the call MUST choose again once. A call on a
              withdrawing contribution completes on it (BEH-BR-167); a later
-             call never reaches it.
+             call never reaches it. The view is that of the realm of the
+             call (BEH-BR-165), so a realm's implementation answers only
+             calls made in that realm (CCR-BR-134).
 ```
 
 ```

@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)
 - 0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)
 - 0.10 (2026-11-11): Register row CCR-KT-008 (round 5 findings of the specification audit of 2026-11-11: H9, PL18, PL19, PL20, PL21); `Plugin.Any` described as core's (PL18) (CCR-KT-008)
 - 0.9 (2026-11-10): Register row CCR-KT-007 (round 4 findings of the specification audit of 2026-11-10: L3, A1, CL2, PL3, PL13; catalog aligned) (CCR-KT-007)

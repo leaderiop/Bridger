@@ -214,8 +214,12 @@ export class GenerationDrainTimeout extends Schema.TaggedError<GenerationDrainTi
 }
 
 /** The registry has a contribution with this id, or had one that is still being removed. Nothing was added. */
-export class DuplicateContribution extends Schema.TaggedError<DuplicateContribution>()("DuplicateContribution", { id: Schema.String }) {
-  override get message() { return `contribution ${this.id} is there already, or is still being removed` }
+export class DuplicateContribution extends Schema.TaggedError<DuplicateContribution>()("DuplicateContribution", {
+  id: Schema.String,
+  /** The plugin that has the id; absent when the application does. */
+  owner: Schema.optionalKey(PluginId)
+}) {
+  override get message() { return `contribution ${this.id} is there already, or is still being removed: it is of ${this.owner ? named(this.owner) : "the application"}` }
 }
 /** The generation named `name` takes no callers now: its owner has closed the admission, or it has ended. */
 export class AdmissionClosed extends Schema.TaggedError<AdmissionClosed>()("AdmissionClosed", { name: Schema.String }) {
