@@ -1,0 +1,357 @@
+// Carries out how plugins stop and how their runs end: under the limits of whoever asked for it, and as `Ending` decides (references/core behaviours 06 to 08; ADR-BR-038).
+import { Deferred, Duration, Effect, Exit, Option } from "effect"
+import { following, type Origin } from "./Attribution.js"
+import { hasLeaked, answerAfterCleanup, lostTo, verdictOnCleanup, verdictOnEnd, type AfterRun } from "./Ending.js"
+import { DrainTimeout, HostClosed, Superseded, UnknownPlugin, type CleanupError, type OperationError } from "./Errors.js"
+import { takenBack } from "./ConfigFingerprinter.js"
+import { only } from "./internal/only.js"
+import { onItsOwn, rescued } from "./internal/rescued.js"
+import { noLeases, revoke } from "./Lease.js"
+import type { AtRest } from "./Legality.js"
+import { close, closeAgain, HOST_DIED, leakedWith, remainsOf, type Remains } from "./Lifecycle.js"
+import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
+import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, type Registry } from "./Resolver.js"
+import type { Revisions, Why, Writer } from "./Revisions.js"
+import type { PluginFailure, PluginId } from "./Snapshot.js"
+import { identified, traced, type Telemetry } from "./Telemetry.js"
+import { about, up, type Transitions } from "./Transitions.js"
+
+/** Waits until a stop is over: it has ended, or the drive it ran under gave up. */
+export const stepOf = (r: Registration, running: Activation): Effect.Effect<void> => {
+  const { status } = r, end = Deferred.await(running.ended)
+  return status.state === "stopping" && status.phase !== "closing" ? Effect.raceFirst(end, Deferred.await(status.drive.over)) : end
+}
+
+/** Who takes a parked stop up again. */
+export type Resumer = { readonly asked: "operator"; readonly flight: Flight } | { readonly asked: "cascade" | "shutdown"; readonly drive: Drive }
+export interface Stops {
+  /** A drive for a stop that nobody waits for and could decide: at the limit it takes the leases back. */
+  readonly alone: (origin: Origin) => Drive
+  /** Hides the plugin and all that depends on it in one revision (BEH-BR-042). What is being built is left to end: that is discarded later. */
+  readonly beginStop: (w: Writer, r: Registration, status: Active, drive: Drive, system: boolean, why: Why, failure?: PluginFailure) => void
+  /** Takes a parked stop up again. Only a call for this very plugin, its `flight`, keeps an operation alive (BEH-BR-080). */
+  readonly resume: (w: Writer, r: Registration, status: Stopping, by: Resumer) => void
+  /** All that waits or stops for `from` goes on for the operation that overtook it, under that one's limits. */
+  readonly takeOver: (w: Writer, from: Flight, to: Flight) => void
+  /** Takes back parked stops, of which nothing has closed yet. */
+  readonly undo: (w: Writer, back: ReadonlyMap<Registration, Stopping>, origin: Origin) => void
+  /** Has a plugin go with the host, under the drive of the close. */
+  readonly closeDown: (w: Writer, r: Registration, drive: Drive) => void
+  /** Removes the children of a run that goes without having been active, before it closes (BEH-BR-125). */
+  readonly clear: (r: Registration, drive: Drive) => Effect.Effect<void>
+  /** Ends a run that was built and that nobody wants: it stops before it was ever active. */
+  readonly discard: (r: Registration, running: Activation, drive: Drive) => Effect.Effect<void>
+  /** Until the run is over, however it stops by now, or the host closes. Past the limit of `drive` it takes the leases back. */
+  readonly awaitGone: (r: Registration, running: Activation, drive: Drive) => Effect.Effect<void>
+  /** The activation holds nothing any more, or has leaked. `why` it leaves its state, for whatever is not a leak. */
+  readonly ended: (r: Registration, running: Activation, remains: Remains, why?: Why) => Effect.Effect<void>
+  /**
+   * For a run whose step has died where it cannot be begun again: it fails with what it may still hold, and nobody waits for it
+   * any longer. Only by the step that was to end the run.
+   */
+  readonly giveUpOn: (r: Registration, running: Activation) => Effect.Effect<void>
+  /** Runs what failed in a cleanup again, in a fiber of the host. */
+  readonly cleanAgain: (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.Effect<void>
+  /** What the report of the close needs and the last snapshot does not show. `overran`: with the leases that were still in use. */
+  readonly told: { readonly stopped: ReadonlyArray<PluginId>; readonly overran: ReadonlyMap<Registration, number>; readonly forced: ReadonlySet<Registration> }
+}
+export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, nextRecordId, registry, revisions, telemetry, transitions: { drop, failed, move, note, unregister } }: {
+  readonly registry: Registry
+  readonly revisions: Revisions
+  readonly transitions: Transitions
+  readonly telemetry: Pick<Telemetry, "time">
+  readonly drainTimeout: Duration.Duration
+  readonly closeTimeout: Duration.Duration
+  /** Nothing when nobody records. */
+  readonly nextRecordId: Effect.Effect<string | undefined>
+  /** Done when the close of the host begins. */
+  readonly closeBegun: Effect.Effect<void>
+  /** Does what the operation in flight comes to, now that nothing of the plugin runs. `unchecked`: that operation, if it meets a state which it was not checked against. */
+  readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
+}): Stops => {
+  const { plugins } = registry
+  const stopped: Array<PluginId> = [], overran = new Map<Registration, number>(), forced = new Set<Registration>()
+  const alone = (origin: Origin): Drive => ({ expiry: Effect.sleep(drainTimeout), force: true, over: Deferred.makeUnsafe(), origin, settled: false })
+
+  // ---- how a run ends
+  /** Tells whoever asked something of a child that is gone: only a `remove` has got what it wanted (BEH-BR-073). */
+  const answerGone = (w: Writer, r: Registration, pending: Flight | undefined, exit: Exit.Exit<void, CleanupError>) => {
+    if (pending) settle(w, pending, pending.request.operation === "remove" ? exit : Exit.fail(new UnknownPlugin(nameOf(r))))
+  }
+  /** `why` it leaves its state, for whatever is not a leak. */
+  const endedAs = (w: Writer, r: Registration, next: AfterRun, why: Why) => {
+    const leaks = (left: Leaked) => move(w, r, left, { trigger: "system" })
+    switch (next.kind) {
+      case "goes with the host":
+        if (next.stopped) stopped.push(nameOf(r))
+        return unregister(w, r)
+      // `ended` lets the second one go in the next revision.
+      case "leaks": case "leaks, then goes": return leaks(next.left)
+      case "goes":
+        if (next.onRecord) unregister(w, r)
+        else drop(w, r, next.drive.origin)
+        return answerGone(w, r, next.flight, Exit.void)
+      case "rests": return move(w, r, next.as, why)
+      case "fails the operation":
+        leaks(next.left)
+        return settle(w, next.flight, Exit.fail(cleanupError(r, next.left.failure)))
+      case "carries out": return settle(w, next.flight, fulfil(w, r, next.verdict))
+      case "meets":
+        if (next.left.state === "failed") leaks(next.left)
+        else move(w, r, next.left, why)
+        return settle(w, next.flight, fulfil(w, r, next.verdict, next.flight.request))
+    }
+  }
+  const ended = (r: Registration, running: Activation, remains: Remains, why: Why = { trigger: "system" }) => Effect.gen(function* () {
+    if (hasLeaked(remains)) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${remains.leaks.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r)))
+    const recordId = yield* nextRecordId
+    yield* revisions.locked(({ commit }) => {
+      const { origin: from, record, next } = verdictOnEnd(registry, r, remains)
+      const change = commit((w) => Effect.sync(() => {
+        if (record) note(w, record.operation, r, from, failed(record.failure), recordId)
+        endedAs(w, r, next, why)
+      }))
+      if (next.kind !== "leaks, then goes") return following(from)(change)
+      return following(from)(Effect.andThen(change, commit((w) => Effect.sync(() => {
+        drop(w, r, { ...from, recordId })
+        answerGone(w, r, next.flight, Exit.fail(cleanupError(r, next.left.failure)))
+      }))))
+    })
+    yield* Deferred.succeed(running.ended, undefined)
+  })
+  const giveUpOn = (r: Registration, running: Activation): Effect.Effect<void> => {
+    const remains = () => leakedWith(undefined, [{ message: HOST_DIED }, ...running.failed.splice(0)])
+    // Else the change itself was made, and only the news of it lost.
+    const unfinished = () => isInstalled(registry, r) && runOf(r) === running
+    const orderly = Effect.suspend(() => unfinished() && driveOf(r) ? ended(r, running, remains()) : revisions.commit((w) => Effect.sync(() => {
+      const fate = fateOf(registry, r)
+      if (isInstalled(registry, r) && isAtRest(r.status) && isGoing(fate)) drop(w, r, fate.drive.origin)
+    })))
+    // Whatever is broken still is: nothing more can be published, but whoever waits is told.
+    return Effect.ensuring(onItsOwn(orderly), revisions.locked((lock) => Effect.sync(() => {
+      const pending = pendingOf(r)
+      if (unfinished()) {
+        const leaked = remains()
+        become(lock, r, leaked)
+        if (pending) Deferred.doneUnsafe(pending.outcome, Exit.succeed({ exit: Exit.fail(cleanupError(r, leaked.failure)) }))
+      }
+      Deferred.doneUnsafe(running.ended, Exit.void)
+    })))
+  }
+  const cleaned = (w: Writer, r: Registration, remains: Remains) => {
+    const verdict = verdictOnCleanup(registry, r, remains), rests = () => move(w, r, { state: "disabled" }, { trigger: "operator" })
+    switch (verdict.kind) {
+      case "leaks": return become(w, r, verdict.left)
+      case "leaks, then goes":
+        become(w, r, verdict.left)
+        return drop(w, r, verdict.drive.origin)
+      case "goes with the host":
+        stopped.push(nameOf(r))
+        return unregister(w, r)
+      case "rests": return rests()
+      case "rests, then goes":
+        rests()
+        return drop(w, r, verdict.drive.origin)
+    }
+  }
+  const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit((w) => Effect.sync(() => {
+    // Which of them have run again is not known, so none is kept to be tried once more.
+    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
+  }))), Effect.suspend(() =>
+    Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: answerAfterCleanup(registry, r) })))))
+  const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
+    const left = yield* closeAgain(r, leaks, closeTimeout)
+    const exit = yield* revisions.commit((w) => Effect.sync(() => {
+      cleaned(w, r, remainsOf(undefined, left))
+      return answerAfterCleanup(registry, r)
+    }))
+    yield* Deferred.succeed(over, undefined)
+    yield* Deferred.succeed(outcome, { exit })
+  })
+
+  // ---- how it stops
+  /** Decides what a drive's callers get. They get it after the change that decided it is published. */
+  const settle = (w: Writer, drive: Drive | Flight, exit: Exit.Exit<void, OperationError>, how?: Outcome<void, OperationError>["how"]) => {
+    if (drive.settled) return
+    drive.settled = true
+    if (isFlight(drive)) w.after(Deferred.succeed(drive.outcome, { exit, ...only("how", how) }))
+    w.after(Deferred.succeed(drive.over, undefined))
+  }
+  /** Begins the stop of all that goes before `r` does. A child that holds nothing is gone at once; one that is being cleaned up again goes after that. */
+  const cascade = (w: Writer, r: Registration, drive: Drive) => {
+    for (const child of childrenOf(registry, r)) if (isAtRest(child.status)) drop(w, child, drive.origin)
+    for (const { d } of dependentsOf(registry, r))
+      if (d.status.state === "active") beginStop(w, d, d.status, drive, true, lostTo(r))
+  }
+
+  const beginStop = (w: Writer, r: Registration, { built, running }: Active, drive: Drive, system: boolean, why: Why, failure?: PluginFailure) => {
+    move(w, r, { state: "stopping", running, built, phase: "draining", system, drive, childGone: false, ...(failure && { failure }) }, why)
+    w.after(stop(r, running, drive))
+    cascade(w, r, drive)
+    for (const d of plugins.values())
+      if (isQueued(d.status) && isRequiredBy(r, d)) move(w, d, { state: "waiting" }, lostTo(r))
+  }
+
+  /** What a record says of a parked operation that will not be carried out, and of the configuration it does not bring. */
+  const endOf = ({ origin, request, target }: Flight) => ({ ...only("endsIntentOf", origin.recordId), ...only("configChange", takenBack(configOf(request)?.change, target.override?.change)) })
+  const resume = (w: Writer, r: Registration, status: Stopping, by: Resumer) => {
+    const flight = by.asked === "operator" ? by.flight : undefined, drive = by.asked === "operator" ? by.flight : by.drive
+    const pending = flight ? undefined : pendingOf(r), fate = fateOf(registry, r), who = fate.kind === "removed" && fate.drive === drive ? fate.by : by.asked
+    if (pending) note(w, "intent-ended", r, drive.origin, endOf(pending))
+    w.event({ type: "stop-resumed", ...about(r), by: who, ...(pending && { endsIntent: pending.request.operation }) })
+    become(w, r, { ...status, phase: "draining", system: status.system || !flight, drive })
+    w.after(stop(r, status.running, drive))
+  }
+  const takeOver = (w: Writer, from: Flight, to: Flight) => {
+    const { status } = to.target
+    if ("awaitedBy" in status && status.awaitedBy === from) awaitBuild(w, status, to)
+    for (const r of plugins.values()) if (r.status.state === "stopping" && r.status.drive === from) {
+      const { phase, running } = r.status
+      become(w, r, { ...r.status, drive: to })
+      if (phase !== "closing") w.after(stop(r, running, to))
+    }
+    settle(w, from, Exit.fail(new Superseded(nameOf(from.target))), { as: "overtaken", by: to.origin })
+  }
+
+  /** Waits for `step`, which `who` holds up. Past the limit it takes the leases of `who` back and waits on, or gives up for the whole drive: then it ends early, and the drive is settled. */
+  const within = (step: Effect.Effect<void>, who: Registration, running: Activation, drive: Drive): Effect.Effect<void> => Effect.gen(function* () {
+    if (yield* Effect.raceFirst(Effect.as(step, true), Effect.as(drive.expiry, false))) return
+    if (!drive.force) return yield* giveUp(drive, who, running)
+    yield* takeBack(who, running, drive)
+    yield* step
+  })
+  /** As one step: nobody else ends a lease that is marked already, so whoever takes the stop over meanwhile must not cut it short. */
+  const takeBack = (who: Registration, running: Activation, drive: Drive) => Effect.uninterruptible(Effect.suspend(() => {
+    const { count, interrupt } = revoke(running)
+    if (count === 0) return Effect.void
+    if (isClosing(registry)) forced.add(who)
+    // Whatever becomes of the report: they are marked, so nobody else would end them.
+    return Effect.ensuring(revisions.report((w) => {
+      note(w, "lease-revoked", who, drive.origin)
+      w.event({ type: "lease-revoked", ...about(who), leases: count })
+    }), interrupt)
+  }))
+  /** The call fails, and every stop of its own that has not begun to close stays where it is (BEH-BR-074). */
+  const giveUp = (drive: Drive, who: Registration, { leases }: Activation) => revisions.locked(({ commit }) => drive.settled ? Effect.void : commit((w) => {
+    const other = (r: Registration) => drive.target && drive.target !== r ? { target: nameOf(drive.target) } : {}
+    w.event({ type: "drain-timeout", ...about(who), leases: leases.size, ...other(who) })
+    for (const r of plugins.values()) if (r.status.state === "stopping" && r.status.drive === drive && r.status.phase !== "closing") {
+      const { running } = r.status
+      become(w, r, { ...r.status, phase: "parked" })
+      w.event({ type: "stop-parked", ...about(r), leases: running.leases.size, ...other(r) })
+    }
+    settle(w, drive, Exit.fail(new DrainTimeout({ ...nameOf(who), leases: leases.size, ...other(who) })))
+    return Effect.void
+  }))
+  /** Until the dependent has closed, or `drive` is settled, which whoever waits has to look at. Its stop may run under this drive, under another, or under none, parked (BEH-BR-079, 080). */
+  const awaitDependent = (d: Registration, running: Activation, drive: Drive): Effect.Effect<void> => Effect.suspend(() => {
+    if (Deferred.isDoneUnsafe(running.ended) || drive.settled) return Effect.void
+    const { status } = d
+    if (status.state === "stopping" && status.drive === drive) return Effect.raceFirst(Deferred.await(running.ended), Deferred.await(drive.over))
+    const step = isParked(status)
+      ? revisions.commit((w) => { if (d.status === status && !drive.settled) resume(w, d, status, { asked: "cascade", drive }); return Effect.void })
+      : within(stepOf(d, running), d, running, drive)
+    return Effect.andThen(step, awaitDependent(d, running, drive))
+  })
+
+  /** Until all that goes before `r` has gone, or `drive` is settled. */
+  const alongside = (r: Registration, drive: Drive) => Effect.all([
+    ...dependentsOf(registry, r).map((x) => awaitDependent(x.d, x.running, drive)),
+    ...childrenOf(registry, r).filter(({ status }) => isCleaning(status)).map(untilAtRest)
+  ], { concurrency: "unbounded", discard: true })
+  const clear = (r: Registration, drive: Drive) => Effect.gen(function* () {
+    if (childrenOf(registry, r).length === 0) return
+    yield* revisions.locked(({ commit }) => isClosing(registry) ? Effect.void : commit((w) => Effect.sync(() => { cascade(w, r, drive) })))
+    yield* untilClosing(alongside(r, drive))
+    // The shutdown has begun to stop them, under a limit of its own.
+    for (const child of childrenOf(registry, r)) yield* untilAtRest(child)
+  })
+  const untilClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, closeBegun)
+
+  /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
+  const stopOnce = (r: Registration, running: Activation, drive: Drive, closes: () => void): Effect.Effect<void> => Effect.gen(function* () {
+    // A close gives every plugin until its one limit, but reports who needed more than a plugin normally gets.
+    const drained = !isClosing(registry) ? noLeases(running) : Effect.flatMap(Effect.timeoutOption(noLeases(running), drainTimeout), (inTime) => {
+      if (Option.isSome(inTime)) return Effect.void
+      overran.set(r, running.leases.size)
+      return noLeases(running)
+    })
+    const ready = alongside(r, drive).pipe(
+      Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(within(drained, r, running, drive), Effect.sync(telemetry.time("wait"))))))
+    yield* Effect.raceFirst(ready, Deferred.await(drive.over))
+    const isOwn = yield* revisions.locked((lock) => Effect.sync(() => {
+      const { status } = r
+      if (drive.settled || status.state !== "stopping" || status.drive !== drive) return false
+      closes()
+      become(lock, r, { ...status, phase: "closing" })
+      return true
+    }))
+    return isOwn ? yield* closeStopped(r, running) : undefined
+  }).pipe(traced("stop", nameOf(r), running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
+  const stop = (r: Registration, running: Activation, drive: Drive): Effect.Effect<void> => {
+    /** Set by the stop that closes the scope: from there on the run is its own to end. */
+    let closing = false
+    const closes = () => { closing = true }, once = stopOnce(r, running, drive, closes)
+    /** Its provider closes next, so it has to be closed itself, whatever cannot be told or waited for any more. */
+    const atOnce = revisions.locked((lock) => Effect.sync(() => {
+      closes()
+      if (r.status.state === "stopping") become(lock, r, { ...r.status, phase: "closing" })
+    })).pipe(Effect.andThen(Effect.suspend(() => revoke(running).interrupt)), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
+    const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
+      if (closing) return giveUpOn(r, running)
+      const { status } = r
+      // Else another stop has taken over, or the drive gave up: the run is not this one's to end.
+      return status.state === "stopping" && status.running === running && status.drive === drive && !drive.settled ? goOn : Effect.void
+    })
+    // Nothing has closed when it dies the first time, so beginning again repeats nothing.
+    return rescued(once, orElse(rescued(once, orElse(rescued(atOnce, giveUpOn(r, running))))))
+  }
+  const closeStopped = (r: Registration, running: Activation) => Effect.tap(close(r, running, closeTimeout), (leaks) =>
+    leaks.length > 0 ? Effect.annotateCurrentSpan("leaks", leaks.length) : Effect.void)
+  /** Outside the stop's span: what the host starts next is not part of the stop. */
+  const stopEnded = (r: Registration, running: Activation) => (leaks: ReadonlyArray<Leak>) => {
+    const failure = r.status.state === "stopping" ? r.status.failure : undefined
+    return ended(r, running, remainsOf(failure, leaks))
+  }
+  const discard = (r: Registration, running: Activation, drive: Drive) => following(drive.origin)(
+    Effect.flatMap(traced("stop", nameOf(r), running.number)(Effect.andThen(clear(r, drive), closeStopped(r, running))), stopEnded(r, running)))
+  const awaitGone: Stops["awaitGone"] = (r, running, drive) => untilClosing(awaitDependent(r, running, drive))
+  const undo: Stops["undo"] = (w, back, origin) => {
+    for (const [x, { built, running }] of back) {
+      const pending = pendingOf(x)
+      if (pending) note(w, "intent-ended", x, origin, endOf(pending))
+      w.event({ type: "stop-aborted", ...about(x), ...(pending && { endsIntent: pending.request.operation }) })
+      move(w, x, up(running, built), { trigger: "operator" })
+    }
+  }
+  const closeDown: Stops["closeDown"] = (w, r, drive) => {
+    const pending = pendingOf(r), verdict = verdictOnClose(r.status)
+    // Ends what still waits under a stop that has begun, and with that its limit.
+    const release = ({ drive }: Stopping) => settle(w, drive, Exit.fail(new HostClosed()))
+    switch (verdict.kind) {
+      case "stops": {
+        const { built, running } = verdict.status
+        move(w, r, { state: "stopping", running, built, phase: "draining", system: false, drive, childGone: false }, { trigger: "shutdown" })
+        w.after(stop(r, running, drive))
+        break
+      }
+      case "takes over":
+        release(verdict.status)
+        become(w, r, { ...verdict.status, drive })
+        w.after(stop(r, verdict.status.running, drive))
+        break
+      case "resumes":
+        release(verdict.status)
+        resume(w, r, verdict.status, { asked: "shutdown", drive })
+        break
+      case "lets close":
+        release(verdict.status)
+        become(w, r, { ...verdict.status, drive })
+        break
+      case "forgets": unregister(w, r); break
+      case "lets end": case "keeps": break
+    }
+    if (pending) settle(w, pending, Exit.fail(new HostClosed()))
+  }
+  return { alone, beginStop, resume, takeOver, undo, closeDown, clear, discard, awaitGone, ended, giveUpOn, cleanAgain, told: { stopped, overran, forced } }
+}

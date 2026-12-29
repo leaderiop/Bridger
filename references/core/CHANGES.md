@@ -106,6 +106,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)
 - 0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)
 - 0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)
 - 0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)
@@ -411,6 +412,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/08-operation-legality.md`
 
+- 0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)
+- 0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)
 - 0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)
 - 0.23 (2026-11-22): BEH-BR-074 `abort`: no WouldDeadlock, leases, replayed swallowed signal (improvement report 01 audit)
 - 0.22 (2026-11-21): BEH-BR-071 and BEH-BR-072 are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)
@@ -831,6 +834,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.32 (2026-12-27): Source files of behaviours 01, 02 and 24 that exist (CCR-BR-045)
+- 0.31 (2026-12-27): REQ-BR-092 names inactive declarations (CCR-BR-043)
 - 0.30 (2026-12-27): BEH-BR-235, 236, ADR-BR-055 and REQ-BR-118 rows; the missing rows of checks 115–117; §5 range to check 118 (CCR-BR-042)
 - 0.29 (2026-11-22): §7 Controls cells regenerated from the risk entries and the behaviours' own Risk fields; BEH-BR-337, 248, 323 to 326 and INV-BR-031 dropped where no source names the risk (improvement report 07, R6)
 - 0.28 (2026-11-22): section 2 gains the generated Prototype evidence column (improvement report 07, R8)

@@ -95,6 +95,8 @@ export const verdictOnConfig = ({ def, override, status }: Registration, config:
 
 /** What an activation leaves behind: a plugin that may run again, one that has failed, or one that may still hold something. */
 export type Remains = { readonly state: "waiting" } | Broken | Leaked
+/** What a snapshot and an error say when a step of the host has died; the log has the cause. */
+export const HOST_DIED = "a step of the host died"
 export const leakedWith = (failure: PluginFailure | undefined, leaks: readonly [Leak, ...ReadonlyArray<Leak>]): Leaked => ({ state: "failed", phase: "leaked", leaks, failure: {
   phase: "cleanup", code: "CleanupFailed", causes: leaks.map(({ message }) => ({ message })), message: failure ? `${failure.message}; then its cleanup failed: ${leaks[0].message}` : leaks[0].message
 } })

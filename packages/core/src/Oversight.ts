@@ -3,7 +3,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, identity, Predicate, type Duratio
 import { Annotations, recorded } from "./Annotations.js"
 import { Actor, checkAttribution, correlated, correlation, CurrentOrigin, lacksReason, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
 import type { AuditRecord, ConfigChange } from "./Audit.js"
-import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
+import { versionOf, type AuditWriter, type RecordDraft } from "./AuditWriter.js"
 import type { HostControls } from "./Controls.js"
 import { AuditUnavailable, CleanupError, HostClosed, OperationRejected, ReplaceRolledBack, type ReasonRequired, type Refusal, type Refused } from "./Errors.js"
 import { only } from "./internal/only.js"
@@ -90,7 +90,6 @@ export interface Oversight {
   readonly settledUp: Effect.Effect<void>
 }
 
-export const versionOf = (def: Plugin.Any | undefined) => ({ ...only("version", def?.meta?.version), ...only("digest", def?.meta?.digest) })
 
 /** What a record says of a refusal. The call itself fails with `HostClosed` when the host closes. */
 const rejection = ({ by, reason }: Refused | { readonly by: "host"; readonly reason: "host-closed" }) => ({ _tag: "OperationRejected", message: reason, refusedBy: by })
