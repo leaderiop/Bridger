@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { Actor, Bridger, CurrentActor, CurrentTransition, Event, HeldPlugins, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
-import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including } from "./support.js"
+import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including, based } from "./support.js"
 import { it, plants } from "./watched.js"
 
 /** What a build has: the runtime, and the ways to its optional services. */
@@ -344,7 +344,7 @@ it.effect("BEH-BR-132: a registration that waits does nothing meanwhile, and a s
     yield* whenAvailable({ a: yield* Plugin.Optional(Watched) }, () => Effect.void)
     yield* whenAvailable({ c }, (x) => lit(log)(x.c))
     return "ui"
-  })) })], { base: Layer.succeed(C, "base") })
+  })) })], { base: based(C, "base") })
   yield* settle
   const before = asked
   for (let i = 0; i < 10; i++) yield* settle

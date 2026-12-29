@@ -1,7 +1,7 @@
 // The run-time rules of a definition (BEH-BR-003 a to h, j and k). They repeat what the compiler checks because an untyped loader
 // can hand over anything. Rule (i) comes with handoffs (34).
-import { Context, Predicate, SchemaAST, type Schema } from "effect"
-import { referenceProblem } from "../Contract.js"
+import { Context, Predicate, SchemaAST, Struct, type Schema } from "effect"
+import { referenceProblem, type Position } from "../Contract.js"
 import { InvalidDefinition } from "../Errors.js"
 import type * as Plugin from "../Plugin.js"
 import { isPositiveFinite } from "./duration.js"
@@ -16,21 +16,28 @@ const fieldsOf = (config: Schema.Codec<unknown, unknown>): ReadonlyArray<Propert
 /** `Plugin.Runtime`, `Plugin.Config()` and every `Plugin.Optional(…)`: the host makes them for each activation, so no plugin can provide or wait for one. */
 const isGiven = (id: string) => id.startsWith("@bridger/core/Plugin.")
 
+/** The rule that a list of keys breaks by itself. */
+export const keysProblem = (list: Position, keys: unknown): string | undefined => {
+  if (!Array.isArray(keys)) return `${list} is not a list`
+  const ids = new Set<string>()
+  for (const key of keys) {
+    if (!Context.isKey(key) || typeof key.key !== "string") return `${list} holds something that is not a service key`
+    if (isGiven(key.key)) return `${list} lists ${key.key}, which the host itself gives to every build that asks for it`
+    if (ids.has(key.key)) return `${list} lists ${key.key} twice`
+    const broken = referenceProblem(key, list)
+    if (broken !== undefined) return broken
+    ids.add(key.key)
+  }
+  return undefined
+}
 const problem = (def: Plugin.Any): string | undefined => {
   if (typeof def.id !== "string" || def.id === "" || def.id.trim() !== def.id) return "id is empty, not a string, or has surrounding whitespace"
-  const ids = { requires: new Set<string>(), provides: new Set<string>(), optional: new Set<string>() }
-  for (const list of ["requires", "provides", "optional"] as const) {
-    const keys: unknown = list === "optional" ? def.optional ?? [] : def[list]
-    if (!Array.isArray(keys)) return `${list} is not a list`
-    for (const key of keys) {
-      if (!Context.isKey(key) || typeof key.key !== "string") return `${list} holds something that is not a service key`
-      if (isGiven(key.key)) return `${list} lists ${key.key}, which the host itself gives to every build that asks for it`
-      if (ids[list].has(key.key)) return `${list} lists ${key.key} twice`
-      const broken = referenceProblem(key, list)
-      if (broken !== undefined) return broken
-      ids[list].add(key.key)
-    }
+  const lists = { requires: def.requires, provides: def.provides, optional: def.optional ?? [] }
+  for (const list of Struct.keys(lists)) {
+    const broken = keysProblem(list, lists[list])
+    if (broken !== undefined) return broken
   }
+  const idsOf = (keys: Plugin.Keys) => new Set(keys.map(({ key }) => key)), ids = { requires: idsOf(lists.requires), provides: idsOf(lists.provides), optional: idsOf(lists.optional) }
   for (const [a, b] of [["requires", "provides"], ["requires", "optional"], ["provides", "optional"]] as const)
     for (const id of ids[a]) if (ids[b].has(id)) return `${id} is in both ${a} and ${b}`
   if (def.volatile !== undefined) {

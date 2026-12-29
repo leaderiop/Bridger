@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm"
 import { expect } from "@effect/vitest"
 import { Arbitrary, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect"
 import { Generation, Plugin } from "../src/index.js"
-import { A, closable, errorOf, failureOf, fork, id, installed, logged, matching, pass, settle, states } from "./support.js"
+import { A, closable, errorOf, failureOf, fork, id, installed, logged, matching, pass, settle, states, based } from "./support.js"
 import { it } from "./watched.js"
 
 type Gen<X = string> = Generation.Generation<X>
@@ -249,7 +249,7 @@ it.effect("BEH-BR-169, 174: only the plugin that made it changes it, or the appl
 }))
 
 it.effect("BEH-BR-169: a plugin may change its own, and nobody but the application one that the application made", () => Effect.gen(function* () {
-  const { generation } = yield* made(), { host } = yield* closable({ base: Context.make(Model, generation) }), log: Array<string> = []
+  const { generation } = yield* made(), { host } = yield* closable({ base: based(Model, generation) }), log: Array<string> = []
   yield* host.install(Plugin.define({ id: "own", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const mine = yield* Generation.make("one")
     yield* mine.closeAdmission

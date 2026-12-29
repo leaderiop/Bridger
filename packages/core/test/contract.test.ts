@@ -196,20 +196,19 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   expect(yield* refused(host.useAll({ a: wants, b: wants.range("~2.4") }, () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
 }))
 
-it.effect("BEH-BR-227: the base declares its versions with baseContracts", () => Effect.gen(function* () {
-  const base = Context.make(Audit, impl).pipe(Context.add(Plain, impl)), made = (baseContracts: Bridger.BridgerOptions["baseContracts"]) => closable({ base, ...(baseContracts && { baseContracts }) })
-  const { host } = yield* made([audit("2.2.0")])
+it.effect("BEH-BR-227: the base declares its versions where it lists its services", () => Effect.gen(function* () {
+  const made = (key: Context.Key<Audit, AuditShape>) => closable({ base: Bridger.base({ provides: [key, Plain], build: Layer.merge(Layer.succeed(Audit, impl), Layer.succeed(Plain, impl)) }) })
+  const { host } = yield* made(audit("2.2.0"))
   yield* host.install(consumer(audit("2.2.0")))
   yield* host.install(consumer(Audit, "plain"))
   yield* host.awaitIdle()
   expect((yield* host.inspect("consumer")).contracts).toEqual({ requires: [{ serviceId: "test/Audit@2", range: "^2.2.0", bound: "2.2.0" }], provides: [] })
   expect((yield* entry(host, "plain"))?.state).toBe("active")
   expect(yield* refused(host.install(consumer(audit("2.3.0"), "other")))).toMatchObject({ provider: "base", provided: "2.2.0" })
-  const undeclared = yield* refused((yield* made(undefined)).host.install(consumer(audit("2.2.0"))))
+  const undeclared = yield* refused((yield* made(Audit)).host.install(consumer(audit("2.2.0"))))
   expect(undeclared).toMatchObject({ _tag: "IncompatibleContract", provider: "base" })
   expect(undeclared).not.toHaveProperty("provided")
-  for (const [contracts, message] of [[[audit("2.0")], "BridgerOptions.baseContracts: contract test/Audit@2"], [[Contract.makeUnchecked(Context.Service<Audit, AuditShape>("test/None@1"), { version: "1.0.0", methods: { append: text } })], "BridgerOptions.baseContracts names test/None@1"]] as const)
-    expect(failureOf(yield* Effect.exit(made(contracts)))).toMatchObject({ message: containing(message) })
+  expect(failureOf(yield* Effect.exit(made(audit("2.0"))))).toMatchObject({ message: containing("BridgerOptions.base: contract test/Audit@2") })
 }))
 
 it.effect("BEH-BR-232: inspect tells of the versions of a plugin, and of no plain key", () => Effect.gen(function* () {

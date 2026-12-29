@@ -217,3 +217,16 @@ test("a reconfigure says what to: a value, or the source; what comes third is no
   expect(host.reconfigure).type.not.toBeCallableWith("a", undefined, by)
   expect(host.reconfigure).type.not.toBeCallableWith("a")
 })
+
+test("the base yields all that it declares, and says which keys those are", () => {
+  class Cache extends Context.Service<Cache, number>()("types/Cache") {}
+  const log = Layer.effect(Log, Effect.fail("no log" as const)), needy = Layer.effect(Log, Effect.andThen(Cache, Effect.never))
+  expect(Bridger.base({ provides: [Log], build: log })).type.toBe<Bridger.Base<"no log">>()
+  expect(Bridger.base).type.not.toBeCallableWith({ provides: [Log, Cache], build: log })
+  // It has no plugin to ask.
+  expect(Bridger.base).type.not.toBeCallableWith({ provides: [Log], build: needy })
+  // A context, a layer or a plain object does not say it, or was not compared.
+  expect<Bridger.BridgerOptions<"no log">>().type.not.toBeAssignableFrom<{ base: typeof log }>()
+  expect<Bridger.BridgerOptions>().type.not.toBeAssignableFrom<{ base: { provides: Plugin.Keys; build: Layer.Layer<never> } }>()
+  expect(Bridger.make({ base: Bridger.base({ provides: [Log], build: log }) })).type.toBeAssignableTo<Effect.Effect<Bridger.Host, "no log", Scope.Scope>>()
+})

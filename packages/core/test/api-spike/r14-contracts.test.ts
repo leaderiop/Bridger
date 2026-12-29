@@ -110,7 +110,7 @@ it.effect("8. realms: only the provider that the consumer would get counts, and 
   expect(yield* Effect.flip(sharing.install(checkout()))).toMatchObject({ ...incompatible, dependent: { id: "checkout", realm: "globex" } })
 }))
 it.effect("9. a provider in `base` is named \"base\", and a version that nobody declared satisfies no range", () => Effect.gen(function* () {
-  const old = { base: Context.make(PayOld, { charge }) }, versioned = { ...old, baseContracts: [pay20()] }
+  const old = { base: Bridger.base({ provides: [PayOld], build: Layer.succeed(PayOld, { charge }) }) }, versioned = { base: Bridger.base({ provides: [pay20()], build: Layer.succeed(PayOld, { charge }) }) }
   const error = { ...incompatible, provider: "base" }
   expect(yield* Effect.flip((yield* Bridger.make(versioned)).install(checkout()))).toMatchObject(error)
   const undeclared = yield* Effect.flip((yield* Bridger.make(old)).install(checkout()))

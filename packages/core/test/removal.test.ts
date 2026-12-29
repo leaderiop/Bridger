@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type StopOptions, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, brief, broken, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, fork, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
+import { A, audit, B, brief, broken, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, fork, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching, based } from "./support.js"
 import { it } from "./watched.js"
 
 // ---- removal (behaviour 06)
@@ -232,7 +232,7 @@ it.effect("BEH-BR-081: a service that is not there names the plugin that would p
 it.effect("INV-BR-015: a call with another key object than the provider's gets no lease, whichever of its keys that is", () => Effect.gen(function* () {
   class Copy extends Context.Service<Copy, number>()("test/A") {}
   class BaseCopy extends Context.Service<BaseCopy, number>()("test/C") {}
-  const { host } = yield* installed(chain(), { base: Context.make(C, "base") })
+  const { host } = yield* installed(chain(), { base: based(C, "base") })
   const ran = Effect.die("ran"), mismatch = { _tag: "KeyMismatch", serviceId: "test/A", message: containing("test/A") }
   for (const call of [
     host.use(Copy, () => ran), host.useAll({ B, Copy }, () => ran), Effect.scoped(host.lease({ Copy })),
@@ -240,14 +240,15 @@ it.effect("INV-BR-015: a call with another key object than the provider's gets n
     host.useAll({ A, Copy }, () => ran), host.useAll({ Copy, A }, () => ran), Effect.scoped(host.lease({ A, Copy }))
   ]) expect(yield* errorOf(call)).toMatchObject(mismatch)
   expect([yield* host.inspect("a"), yield* host.inspect("b")]).toMatchObject([{ leases: 0 }, { leases: 0 }])
-  // The known limit: the application's `Context` keeps no key objects to compare with.
-  expect(yield* host.use(BaseCopy, Effect.succeed)).toBe("base")
+  // The base declares its keys as a plugin does.
+  expect(yield* errorOf(host.use(BaseCopy, () => ran))).toMatchObject({ _tag: "KeyMismatch", serviceId: "test/C" })
+  expect(yield* host.use(C, Effect.succeed)).toBe("base")
   yield* host.remove("a")
   expect(yield* errorOf(host.use(Copy, () => ran))).toMatchObject({ _tag: "ServiceUnavailable" })
 }))
 
 it.effect("BEH-BR-082: useAll leases all or none, once per plugin, and hands services over by name", () => Effect.gen(function* () {
-  const { host } = yield* installed(chain(), { base: Context.make(C, "base") })
+  const { host } = yield* installed(chain(), { base: based(C, "base") })
   let ran = false
   expect(yield* Effect.flip(host.useAll({ D, A, first: Context.Service<"z", string>("a/first") }, () => Effect.sync(() => { ran = true })))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "a/first" })
   expect(ran).toBe(false)
@@ -274,7 +275,7 @@ it.effect("BEH-BR-084: the caller's failure, environment and interruption pass t
 }))
 
 it.effect("BEH-BR-087: a call's own limit interrupts the callback, lets it clean up, and is reported", () => Effect.gen(function* () {
-  const { host } = yield* installed(chain(), { base: Context.make(C, "base") })
+  const { host } = yield* installed(chain(), { base: based(C, "base") })
   const seen = yield* recorder(host)
   const log: Array<string> = []
   const never = Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => { log.push("cleaned") })))
@@ -596,7 +597,7 @@ it.effect("BEH-BR-075, 105, 107: a closing host takes over running and parked st
 }))
 
 it.effect("BEH-BR-105: one limit covers the whole close, and nothing is granted meanwhile, not even a service of the application", () => Effect.gen(function* () {
-  const { close, host } = yield* installed(chain(), { shutdownTimeout: "10 seconds", base: Context.make(C, "base") })
+  const { close, host } = yield* installed(chain(), { shutdownTimeout: "10 seconds", base: based(C, "base") })
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle

@@ -31,7 +31,7 @@ import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { makeReconcile, type ReconcileError, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { ActivePlugin, nameOf, type Outcome, type Registration } from "./Registration.js"
-import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry } from "./Resolver.js"
+import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
@@ -195,8 +195,7 @@ export interface Host extends RealmOperations<PluginRef, never> {
 export interface HostConfig {
   readonly hostId: string
   readonly controls: HostControls
-  readonly base: (host: Host) => Context.Context<never>
-  readonly baseContracts: Registry["baseContracts"]
+  readonly base: (host: Host) => Registry["base"]
   readonly shared: Registry["shared"]
   readonly config: ConfigSource
   /** `Infinity` for no limit. */
@@ -413,7 +412,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
   const bus = makeBus({ ...options, isRealm: (id) => realms.has(id), scope: busScope, tell: (event) => revisions.report((w) => { w.event(event) }) })
-  const registry: Registry & { life: Life } = { base: Context.add(options.base(host), Events, bus), baseContracts: options.baseContracts, realms, shared: options.shared, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const registry: Registry & { life: Life } = { base: withService(options.base(host), Events, bus), realms, shared: options.shared, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   const oversight = makeOversight({ ...options, redacted, registry })
   const leasesIn = makeLeases(registry, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
   // Everything above uses it only once the host runs.

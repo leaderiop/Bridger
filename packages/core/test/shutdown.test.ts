@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { type Context, Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
 import { Bridger, CloseReport, IdGenerator, Plugin } from "../src/index.js"
-import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass, the } from "./support.js"
+import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass, the, based } from "./support.js"
 import { it } from "./watched.js"
 
 const leaky = <I>(name: string, key: Context.Key<I, string>, message = "busy") => service(name, key, [], [], Effect.die(message))
@@ -202,7 +202,7 @@ it.effect("BEH-BR-108: an onClose that throws is logged, and the rest still clos
   const { layer, lines } = logged()
   return Effect.gen(function* () {
     let released = false
-    const { close, host } = yield* closable({ onClose: () => { throw new Error("no") }, base: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(() => { released = true }))) })
+    const { close, host } = yield* closable({ onClose: () => { throw new Error("no") }, base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sync(() => { released = true }))) }) })
     yield* host.shutdown()
     expect(released).toBe(false)
     yield* close
@@ -212,7 +212,7 @@ it.effect("BEH-BR-108: an onClose that throws is logged, and the rest still clos
 })
 
 it.effect("BEH-BR-109: `closed` stays the last event, for a late subscriber too, whatever still ends afterwards", () => Effect.gen(function* () {
-  const { host } = yield* closable({ eventBuffer: 1, base: Layer.succeed(A, "base") })
+  const { host } = yield* closable({ eventBuffer: 1, base: based(A, "base") })
   yield* Effect.forkChild(Effect.exit(host.use(A, () => Effect.never, { timeout: "5 seconds" })))
   yield* settle
   yield* host.shutdown()

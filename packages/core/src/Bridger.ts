@@ -1,5 +1,5 @@
 // How a host comes into existence (references/core behaviour 02).
-import { ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, Struct, type Scope } from "effect"
+import { Brand, ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, Struct, type Scope } from "effect"
 import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
@@ -9,12 +9,13 @@ import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import { isPositiveFinite, limitOf } from "./internal/duration.js"
+import { keysProblem } from "./internal/definition.js"
 import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Configuration.js"
-import { referenceProblem, type Contract, type ContractProvision } from "./Contract.js"
-import type { Keys } from "./Plugin.js"
+import type { IdentifiersOf, Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
+import { withService, type BaseServices } from "./Resolver.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
 
 /** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
@@ -24,13 +25,26 @@ export type Host = HostInterface
 /** The event bus, which every host provides to its plugins. */
 export const Events = EventsKey
 
+interface Made extends Brand.Brand<"@bridger/core/Bridger.Base"> {}
+const made = Brand.nominal<Made>()({})
+interface Given<Provides extends Keys, Identifiers, E> {
+  /**
+   * The key of each service: a plugin that asks with another key object of the same id gets a `KeyMismatch`. With a version,
+   * such as `Contract.make(…)` or `Contract.at(…)`, a plugin that requires one is only installed if that fits. What `build` has beyond these no plugin can use.
+   */
+  readonly provides: Provides
+  /** Built before any plugin starts and released after the last one stops. What `Layer.succeed` holds stays the caller's to release. */
+  readonly build: Layer.Layer<Identifiers, E>
+}
+/** The application's own services, declared as those of a plugin are. */
+export interface Base<out E = never> extends Given<Keys, never, E>, Made {}
+/** The only way to one: here the compiler checks that `build` yields all that `provides` declares. */
+export const base = <const Provides extends Keys, E = never>(given: Given<Provides, IdentifiersOf<Provides>, E>): Base<E> => ({ provides: given.provides, build: given.build, ...made })
+
 /** The other options of BEH-BR-011 arrive with the behaviours they bound. */
 export interface BridgerOptions<EBase = never> {
-  /**
-   * The application's own services, available to every plugin. A `Context` stays the caller's to release; a `Layer` is
-   * built before any plugin starts and released after the last one stops.
-   */
-  readonly base?: Context.Context<never> | Layer.Layer<never, EBase>
+  /** The application's own services, available to every plugin, as `Bridger.base(…)` declares them. */
+  readonly base?: Base<EBase>
   /**
    * For an application with tenants, each in a realm of its own: the services that they share, which are the only ones that
    * plugins may provide in the "default" realm. A plugin that provides or requires any other is refused, unless its realm
@@ -38,8 +52,6 @@ export interface BridgerOptions<EBase = never> {
    * Default: anything may be provided there.
    */
   readonly shared?: Keys
-  /** The versions of services in `base`, such as `Contract.make(…)` or `Contract.at(…)`: a plugin that requires one with a contract is only installed if its version fits. */
-  readonly baseContracts?: ReadonlyArray<Contract<unknown, unknown> | ContractProvision<unknown, unknown>>
   /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
@@ -79,7 +91,7 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-type Limits = Required<Omit<BridgerOptions, "base" | "baseContracts" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "base" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
@@ -100,14 +112,20 @@ const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits
 const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => {
   const isWrong = <K extends keyof Limits>(name: K, { [name]: value }: Partial<Limits>) => value !== undefined && !DOMAINS[name][0](value)
   for (const name of Struct.keys(DOMAINS)) if (isWrong(name, options)) return Effect.die(new Error(`BridgerOptions.${name} must be ${DOMAINS[name][1]}`))
-  for (const contract of options.baseContracts ?? []) {
-    const problem = referenceProblem(contract, "provides")
-    if (problem !== undefined) return Effect.die(new Error(`BridgerOptions.baseContracts: ${problem}`))
-  }
+  const broken = options.base && keysProblem("provides", options.base.provides)
+  if (broken !== undefined) return Effect.die(new Error(`BridgerOptions.base: ${broken}`))
   // A misspelt name would switch the control off without a word.
   const unknown = options.attribution?.requireReason?.find((name) => !Mutation.literals.includes(name))
   if (unknown !== undefined) return Effect.die(new Error(`BridgerOptions.attribution.requireReason names ${JSON.stringify(unknown)}, which is not an operation`))
   return Effect.void
+})
+
+const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices, E, Scope.Scope> => Effect.gen(function* () {
+  const services = yield* Layer.build(build), keys = new Map(provides.map((key) => [key.key, key]))
+  const absent = [...keys.keys()].filter((id) => !services.mapUnsafe.has(id)), unlisted = [...services.mapUnsafe.keys()].filter((id) => id !== Layer.CurrentMemoMap.key && !keys.has(id))
+  if (absent.length > 0) return yield* Effect.die(new Error(`BridgerOptions.base did not build ${absent.join(", ")}`))
+  if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: the base also builds ${unlisted.join(", ")}, which it does not list in \`provides\`: no plugin can use it`)
+  return { keys, services }
 })
 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
@@ -123,16 +141,13 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   let audit: AuditWriter | undefined
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, showing(audit, "lastNumbered", "lastWritten")))
   if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: sink.value, hostId, nextId, timeout: Duration.toMillis(auditTimeout) })
-  const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
-  const baseContracts = new Map((options.baseContracts ?? []).map((contract) => [contract.key, contract]))
-  for (const serviceId of baseContracts.keys()) if (!base.mapUnsafe.has(serviceId)) return yield* Effect.die(new Error(`BridgerOptions.baseContracts names ${serviceId}, which base does not provide`))
+  const own = yield* buildBase(options.base ?? base({ provides: [], build: Layer.empty }))
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
-    base: (host) => Context.add(base, Host, host),
-    baseContracts,
+    base: (host) => withService(own, Host, host),
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,

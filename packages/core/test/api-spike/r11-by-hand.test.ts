@@ -1,11 +1,12 @@
 // The scenarios of r11-test-host.test.ts without `@bridger/core/testing`, to count lines and see what is lost.
 import { expect, it } from "@effect/vitest"
 import { AuditSink, Bridger, GateRefused, OperationGate, Plugin, type AuditRecord } from "@bridger/core"
-import { Cause, Context, Effect, Exit, Fiber, Layer } from "effect"
+import { Cause, Effect, Exit, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { Db, Invoices, invoices } from "./invoices.js"
 
-const base = Context.make(Db, { insert: (row) => Effect.succeed(row.length) })
+const inserting: Db["Service"] = { insert: (row) => Effect.succeed(row.length) }
+const base = Bridger.base({ provides: [Db], build: Layer.succeed(Db, inserting) })
 const context = { actor: { id: "ada", kind: "user" as const }, correlationId: "c" }
 
 it.effect("a fake dependency", () => Effect.gen(function* () {
@@ -17,7 +18,7 @@ it.effect("a fake dependency", () => Effect.gen(function* () {
 
 it.effect("a fake dependency that is itself a plugin, which leaves and comes back", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const db = Plugin.define({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, Context.get(base, Db)) })
+  const db = Plugin.define({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, inserting) })
   yield* host.install(invoices)
   yield* host.install(db)
   yield* host.awaitIdle()

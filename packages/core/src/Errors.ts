@@ -161,10 +161,10 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
 }
 /**
  * The service is there, but its provider declares it under another key object of the same id: usually a package that is
- * bundled twice, whose copies may differ in type. Not known of a service of `BridgerOptions.base`, which keeps no key objects.
+ * bundled twice, whose copies may differ in type. The other key is that of the caller, or of an interception that the plugin has for the service.
  */
 export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch", Service) {
-  override get message() { return `${this.serviceId}: the provider declares it under another key object of the same id; is a package bundled twice?` }
+  override get message() { return `${this.serviceId}: the provider declares it under another key object of the same id than the one it is used or intercepted with; is a package bundled twice?` }
 }
 /** What a lease is on. The host itself holds a `listener` (by its event) while it runs, and a `plugin` while it checks its health; no caller gets an error about those. */
 export const Leased = Schema.Struct({ kind: Schema.Literals(["service", "contribution", "generation", "listener", "plugin"]), id: Schema.String })

@@ -29,7 +29,7 @@ it.effect("BEH-BR-137: the bus is a base service that no plugin can provide", ()
   const mine: EventBus = {}
   expect(Bridger.Events.key).toBe("@bridger/core/Events")
   expect(yield* Effect.flip(host.install(Plugin.define({ id: "fake", requires: [], provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, mine) })))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
-  expect(yield* (yield* bus({ base: Context.make(Bridger.Events, mine) })).host.use(Bridger.Events, Effect.succeed)).not.toBe(mine)
+  expect(yield* (yield* bus({ base: Bridger.base({ provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, mine) }) })).host.use(Bridger.Events, Effect.succeed)).not.toBe(mine)
 }))
 
 it.effect("BEH-BR-138: an event has one mode, also for whoever goes around the types", () => Effect.gen(function* () {

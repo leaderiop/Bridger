@@ -527,7 +527,7 @@ it.effect("BEH-BR-108: a scope that ends during a shutdown waits for the last re
 
 it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; nothing changes its last snapshot", () => Effect.gen(function* () {
   let broken = false
-  const { close, host } = yield* audited([service("a", A, [])], { auditTimeout: "1 second", base: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }, audit(() => broken ? Effect.fail(down()) : Effect.void))
+  const { close, host } = yield* audited([service("a", A, [])], { auditTimeout: "1 second", base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }) }, audit(() => broken ? Effect.fail(down()) : Effect.void))
   const retrying = yield* Effect.forkChild(Effect.exit(host.retry("a")))
   yield* Fiber.join(retrying)
   broken = true
@@ -541,7 +541,7 @@ it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; not
   yield* Effect.forkChild(close)
   yield* pass("1 minute")
   // Here it is only the outcome of the shutdown that comes too late, while the base is still being released.
-  const other = yield* audited([], { auditTimeout: "1 second", base: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }, audit((r) => r.operation === "shutdown" && r.phase === "completed" ? Effect.fail(down()) : Effect.void))
+  const other = yield* audited([], { auditTimeout: "1 second", base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }) }, audit((r) => r.operation === "shutdown" && r.phase === "completed" ? Effect.fail(down()) : Effect.void))
   yield* Effect.forkChild(other.close)
   yield* settle
   const last = yield* other.host.snapshot

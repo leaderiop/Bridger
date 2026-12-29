@@ -6,6 +6,7 @@ const made = Brand.nominal<Made>()({})
 interface Given<S> {
   /** What `inspect` calls it. */
   readonly id?: string
+  /** As the provider declares the service: under another key object of the same id, or for a version that the provider does not have, the plugin does not get it. */
   readonly key: Context.Key<unknown, S>
   /**
    * Called for each plugin by itself: once per start for a service it requires, and at each use of an optional one. If it throws,
