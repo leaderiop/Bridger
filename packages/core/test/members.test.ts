@@ -12,7 +12,7 @@ it("the members are those of the object and of its classes, by name", () => {
   class Base { constructor(readonly own = 1) {} hidden() { return 1 } }
   class Kind extends Base { [mark] = 1; get read(): number { throw new Error("not now") } override hidden() { return 2 } }
   expect([...membersOf(new Kind())].sort()).toEqual(["hidden", "own", "read"])
-  expect([...methodsOf(new Kind())]).toEqual(["hidden"])
+  expect([...methodsOf(new Kind()).keys()]).toEqual(["hidden"])
   expect([...membersOf(Object.create(null))]).toEqual([])
   for (const none of ["text", undefined, null, () => 1]) expect([...membersOf(none)]).toEqual([])
 })
@@ -32,8 +32,8 @@ it("a view is the service to all who use it: class, state, identity of methods, 
   // `adjust` calls `get` of the service itself.
   Effect.runSync(view.adjust("x"))
   expect(called).toEqual(["has", "get", "adjust"])
-  const list = { *[Symbol.iterator]() { yield 1 }, f: () => 1 }, shown = viewOf(list, plain)
-  expect([[...shown], Object.keys(shown)]).toEqual([[1], ["f"]])
+  const list = { size: 1, *[Symbol.iterator]() { yield this.size }, f: () => 1 }, shown = viewOf(list, plain)
+  expect([[...shown], Object.keys(shown), Object.keys(view)]).toEqual([[1], ["size", "f"], Object.keys(real)])
 })
 
 it("what is no object is left alone, and a function is one method", () => {

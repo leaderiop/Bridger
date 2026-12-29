@@ -1,7 +1,7 @@
 // What a consumer gets of a service, as a policy decides (BEH-BR-273, 274, 275, 281 and 282).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
-import { Actor, Annotation, Bridger, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
+import { Actor, Annotation, Bridger, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
 import { A, ann, B, brief, closable, entry, failureOf, fork, logged, pass, recorder, service, settle, states, the, untyped } from "./support.js"
@@ -58,13 +58,14 @@ it.effect("BEH-BR-273: a contract is named with the version that its provider de
 it.effect("BEH-BR-273: the policy runs as the application, with the labels it may see and without the actor", () => Effect.gen(function* () {
   const seen: Array<unknown> = []
   const { host } = yield* withPolicy({ resolve: (request) => Effect.gen(function* () {
-    seen.push([yield* CurrentActor, (yield* CurrentAnnotations).keys])
+    seen.push([yield* CurrentActor, (yield* CurrentAnnotations).keys, yield* CurrentPlugin.get])
     return all(request)
   }) })
   yield* host.install(stocked())
+  yield* host.install(taker([]))
   yield* host.awaitIdle()
   yield* host.use(Stock, () => Effect.void).pipe(Effect.provideService(CurrentActor, ann), Annotation.add(label("acme/secret", []), "s"))
-  expect(seen).toEqual([[Actor.unattributed, []]])
+  expect(seen).toEqual([1, 2].map(() => [Actor.unattributed, [], Option.none()]))
 }))
 
 it.effect("BEH-BR-274: a refused required service fails the activation, and `retry` asks again", () => Effect.gen(function* () {
@@ -169,7 +170,9 @@ it.effect("BEH-BR-274: a policy that fails with something else, or throws, has r
     const { host } = yield* withPolicy({ resolve })
     yield* host.install(stocked())
     yield* host.awaitIdle()
-    expect(yield* Effect.flip(host.use(Stock, () => Effect.void))).toEqual(refused("policy-defect"))
+    const { layer, lines } = logged()
+    expect(yield* Effect.flip(Effect.provide(host.use(Stock, () => Effect.void), layer))).toEqual(refused("policy-defect"))
+    expect(lines[0]).toContain("Error Bridger: the capability policy failed, so application@default does not get test/Stock")
   }
 }))
 
@@ -180,6 +183,7 @@ it.effect("BEH-BR-274: the time to decide ends with `resolutionTimeout`, or the 
   const own = yield* fork(host.use(Stock, () => Effect.void)), soon = yield* fork(host.use(Stock, () => Effect.void).pipe(Annotation.add(Annotation.Deadline, { at: 500 }))), past = yield* fork(host.use(Stock, () => Effect.void).pipe(Annotation.add(Annotation.Deadline, { at: 0 })))
   const over = () => [past, soon, own].map((call) => call.pollUnsafe() !== undefined)
   expect(over()).toEqual([true, false, false])
+  expect(failureOf(yield* Fiber.join(past))).toEqual(refused("policy-timeout"))
   yield* pass("500 millis")
   expect(over()).toEqual([true, true, false])
   yield* pass("1500 millis")
@@ -204,7 +208,7 @@ it.effect("BEH-BR-274: a caller that is interrupted while the policy decides hol
 }))
 
 it.effect("BEH-BR-275: a grant of some members gives an object with these, where the others are denied or absent", () => Effect.gen(function* () {
-  const { host } = yield* guardedBy(({ route, serviceId }) => route === "use" ? { serviceId, members: "all" } : { serviceId, members: ["get", "site"] }), real = stock(), got: Array<StockShape> = []
+  const { host } = yield* guardedBy(({ route }) => route === "use" ? Grant.all(Stock) : Grant.of(Stock, { methods: ["get", "site"] })), real = stock(), got: Array<StockShape> = []
   yield* host.install(stocked(real))
   yield* host.install(taker(got))
   yield* host.awaitIdle()
@@ -231,6 +235,17 @@ it.effect("BEH-BR-275: with a contract a denied method gives what it always give
   }))
 }))
 
+it.effect("BEH-BR-275: a service that is a function, or a plain value, is granted as a whole or not at all", () => Effect.gen(function* () {
+  class Twice extends Context.Service<Twice, (n: number) => number>()("test/Twice") {}
+  let members: Grant["members"] = "all"
+  const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members }), { base: Context.merge(Twice.context((n) => n * 2), A.context("a")) })
+  const both = Effect.zip(Effect.exit(host.use(Twice, (twice) => Effect.sync(() => twice(2)))), host.use(A, Effect.succeed))
+  expect(yield* both).toEqual([Exit.succeed(4), "a"])
+  members = []
+  const [twice, a] = yield* both
+  expect([failureOf(twice), a]).toEqual([new CapabilityDenied({ serviceId: "test/Twice", consumer: "application@default", member: "" }), {}])
+}))
+
 it.effect("BEH-BR-275: a grant of all adds nothing: two consumers have the same object", () => Effect.gen(function* () {
   const { host } = yield* guardedBy(all), got: Array<StockShape> = []
   for (const plugin of [stocked(), taker(got), taker(got, "other")]) yield* host.install(plugin)
@@ -240,13 +255,14 @@ it.effect("BEH-BR-275: a grant of all adds nothing: two consumers have the same 
 
 it.effect("BEH-BR-275: narrowing is outside every interception, which is asked for nothing that is not granted", () => Effect.gen(function* () {
   const calls: Array<string> = []
-  const spy = Interception.mandatory({ key: Stock, wrap: (inner) => ({ ...inner, site: inner.site, total: inner.total, get: inner.get.bind(inner), adjust: (item) => { calls.push(item); return Effect.void }, has: () => true }) })
+  let wraps = 0
+  const spy = Interception.mandatory({ key: Stock, wrap: (inner) => (wraps++, { ...inner, site: inner.site, total: inner.total, get: inner.get.bind(inner), adjust: (item) => { calls.push(item); return Effect.void }, has: () => true }) })
   const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members: ["has"] }), { mandatory: [spy] })
   yield* host.install(stocked())
   yield* host.awaitIdle()
   const exit = yield* Effect.exit(host.use(Stock, (service) => { expect(service.has("none")).toBe(true); return service.adjust("x") }))
   expect(failureOf(exit)).toBeInstanceOf(CapabilityDenied)
-  expect(calls).toEqual([])
+  expect([calls, wraps]).toEqual([[], 1])
 }))
 
 it.effect("BEH-BR-275: a grant on the host lets a plugin read it and change nothing", () => Effect.gen(function* () {
@@ -281,7 +297,7 @@ const changing = (first: Now) => Effect.gen(function* () {
 const isDenied = (service: StockShape) => { try { service.has("x"); return false } catch (error) { expect(error).toBeInstanceOf(CapabilityDenied); return true } }
 
 it.effect("BEH-BR-281: what somebody has can be narrowed and restored, for calls that begin later", () => Effect.gen(function* () {
-  const { change, got, host } = yield* changing("all"), gate = yield* Deferred.make<void>()
+  const { change, got, host, lines } = yield* changing("all")
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   const service = the(got[0]), events = yield* recorder(host)
@@ -297,9 +313,9 @@ it.effect("BEH-BR-281: what somebody has can be narrowed and restored, for calls
   expect(failureOf(yield* Effect.exit(later))).toBeInstanceOf(CapabilityDenied)
   expect(states(yield* host.snapshot)).toMatchObject({ taker: "active" })
   expect(events).toMatchObject([{ type: "resolution-refused", plugin: { id: "taker" }, route: "required" }])
+  expect(lines).toEqual(['Warn Bridger: plugin:taker@default does not get test/Stock: "lapsed"'])
   yield* change("all")
   expect(yield* later).toBe("north:x")
-  yield* Deferred.succeed(gate, undefined)
 }))
 
 it.effect("BEH-BR-281: a call in progress keeps the grant it began with", () => Effect.gen(function* () {
@@ -335,8 +351,29 @@ it.effect("BEH-BR-281: it asks again about what matches and is still held, and n
   expect(Object.keys(leased).sort()).toEqual(["adjust", "get", "has"])
   yield* Scope.close(scope, Exit.void)
   yield* host.remove("taker")
-  yield* change(["nothing"])
-  expect([who(), isDenied(the(got[1]))]).toEqual([["other required"], true])
+  const events = yield* recorder(host)
+  yield* change(["has", "nothing"])
+  expect([who(), isDenied(the(got[1])), events.map(brief)]).toEqual([["other required"], true, ["resolution-refused other"]])
+}))
+
+it.effect("BEH-BR-281: what was refused is not asked about again, nor told of once it is given back; one slow answer holds up no other", () => Effect.gen(function* () {
+  const { answer, asked, change, host } = yield* changing("no"), scope = yield* Scope.make(), events = yield* recorder(host)
+  yield* Effect.exit(host.use(Stock, () => Effect.void))
+  yield* change("all")
+  expect(asked).toEqual([])
+  // Its deadline was that of the call.
+  const { stock } = yield* Scope.provide(host.lease({ stock: Stock }), scope).pipe(Annotation.add(Annotation.Deadline, { at: 1000 }))
+  const other = yield* Scope.provide(host.lease({ stock: Stock }), scope)
+  yield* pass("2 seconds")
+  yield* change([])
+  yield* change("all")
+  expect([isDenied(stock), isDenied(other.stock)]).toEqual([false, false])
+  yield* change("hang")
+  expect(asked).toHaveLength(2)
+  answer.now = []
+  yield* Scope.close(scope, Exit.void)
+  yield* pass("5 seconds")
+  expect(events.filter(({ type }) => type === "resolution-refused")).toEqual([])
 }))
 
 it.effect("BEH-BR-281: an answer that a change has overtaken is asked for again", () => Effect.gen(function* () {
@@ -380,14 +417,24 @@ it.effect("BEH-BR-281: grants stay as they are once `changes` ends or fails, and
 }))
 
 // ---- BEH-BR-282
+it.effect("BEH-BR-282: a value is no service, and stays what it is", () => Effect.gen(function* () {
+  class Sites extends Context.Service<Sites, ReadonlyArray<() => string>>()("test/Sites") {}
+  const sites = [() => "north"], { host } = yield* closable()
+  yield* host.install(Plugin.define({ id: "sites", requires: [], provides: [Sites], build: Layer.succeed(Sites, sites) }))
+  yield* host.awaitIdle()
+  expect(yield* host.use(Sites, (given) => Effect.succeed(given === sites))).toBe(true)
+}))
+
 const viaNow = Effect.map(CurrentAnnotations, (bag) => Option.getOrElse(bag.get(Annotation.Via), () => []).map(({ id }) => id))
 it.effect("BEH-BR-282: while a method runs, `via` names its provider, and those that it calls after it", () => Effect.gen(function* () {
   const { host } = yield* closable({ base: B.context("b") }), seen: Array<ReadonlyArray<string>> = [], got: Array<StockShape> = []
-  const inside = (item: string) => Effect.gen(function* () { seen.push(yield* viaNow); return item })
+  let whole: unknown
+  const inside = (item: string) => Effect.gen(function* () { whole = Option.getOrUndefined((yield* CurrentAnnotations).get(Annotation.Via)); seen.push(yield* viaNow); return item })
   yield* host.install(stocked(stock(inside)))
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   yield* the(got[0]).get("x")
+  expect(whole).toEqual([{ id: "stock", realm: "default", version: "1.2.0", digest: "sha-1" }])
   expect([seen.splice(0), yield* viaNow]).toEqual([[["stock"]], []])
   class Outer extends Context.Service<Outer, { readonly ask: Effect.Effect<unknown, unknown> }>()("test/Outer") {}
   yield* host.install(Plugin.define({ id: "outer", requires: [Stock], provides: [Outer], build: Layer.effect(Outer, Effect.map(Stock, (inner) => ({ ask: Effect.andThen(inner.get("x"), viaNow) }))) }))

@@ -28,9 +28,11 @@ export interface Captures {
 }
 
 type Members = Grant["members"]
-/** What somebody has, or is about to: then a change of the policy means that the answer on its way may be an old one. */
+/** The policy may have changed since: then the answer on its way is an old one. */
+interface Asking { readonly state: "asking"; isOutdated: boolean }
+/** What somebody has, or is about to. */
 type Capture = { readonly request: ResolutionRequest } & { at:
-  | { readonly state: "asking"; isOutdated: boolean }
+  | Asking
   | { readonly state: "held"; readonly granted: Granted; readonly service: unknown } }
 
 const servedBy = ({ owner }: Provider): ServedBy => {
@@ -108,11 +110,11 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
     const granted = (policy: CapabilityPolicyShape, capture: Capture, service: () => unknown) => Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis, bag = yield* CurrentAnnotations, { request } = capture
       return yield* Effect.gen(function* () {
-        let members: Members
+        let members: Members, asking: Asking
         do {
-          capture.at = { state: "asking", isOutdated: false }
+          capture.at = asking = { state: "asking", isOutdated: false }
           members = yield* ask(policy, request, bag, resolutionTimeout)
-        } while (isOutdated(capture))
+        } while (asking.isOutdated)
         return yield* Effect.suspend(() => fitting(request, members, service()))
       }).pipe(Effect.tapError(refused(request, started)))
     })
@@ -155,11 +157,5 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
     followPolicy: !policy || !changes ? Effect.void : Effect.flatMap(
       Effect.exit(asApplication(Stream.runForEach(changes, (again) => Effect.forEach([...captures].filter(({ request }) => isMeant(again, request)), (capture) => askAgain(policy, capture), { concurrency: "unbounded", discard: true })))),
       (end) => Effect.logError("Bridger: `changes` of the capability policy is over, so grants stay as they are now", Exit.isFailure(end) ? end.cause : Cause.empty))
-  }
-}
-const isOutdated = ({ at }: Capture): boolean => {
-  switch (at.state) {
-    case "asking": return at.isOutdated
-    case "held": return false
   }
 }

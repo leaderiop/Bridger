@@ -93,14 +93,15 @@ const isStandIn = <S>(_: S, given: unknown): given is S => typeof given === "obj
 /** What the consumer gets. `granted` names only members that `service` has. */
 export const guarded = <S>(service: S, key: Context.Key<unknown, S>, granted: Granted, nextId: Effect.Effect<string>, recorded: Recorded | undefined): S => {
   const calling = (name: string, method: Method) => answering(key, granted, name, (...args) => Reflect.apply(method, service, args), nextId, recorded)
-  if (granted.members === "all") return isService(service) ? viewOf(service, { method: calling }) : service
+  // One that is itself a function has no names that could be granted: it is there and denied.
+  if (granted.members === "all" || typeof service === "function") return isService(service) ? viewOf(service, { method: calling }) : service
   const names = granted.members, narrowed: object = {}
   if (typeof service === "object" && service !== null) {
     const target: object = service, methods = methodsOf(target)
     for (const name of membersOf(target)) {
-      const member: unknown = methods.has(name) ? Reflect.get(target, name) : undefined
-      if (typeof member === "function") {
-        const call = calling(name, (...args) => Reflect.apply(member, target, args))
+      const method = methods.get(name)
+      if (method) {
+        const call = calling(name, method)
         Object.defineProperty(narrowed, name, { enumerable: true, value: (...args: ReadonlyArray<unknown>) => call(args) })
       } else if (names.includes(name)) Object.defineProperty(narrowed, name, { enumerable: true, get: (): unknown => Reflect.get(target, name) })
     }

@@ -24,7 +24,10 @@ export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!isO
 export const isService = (value: unknown): boolean => isMethod(value) || (isObject(value) && !Effect.isEffect(value) && Object.prototype.toString.call(value) === "[object Object]"
   && [...membersOf(value)].some((name) => { const member = read(value, name); return isMethod(member) || isWork(member) }))
 /** Those of them that can be called. */
-export const methodsOf = (service: object): ReadonlySet<string> => new Set([...membersOf(service)].filter((name) => isCallable(read(service, name))))
+export const methodsOf = (service: object): ReadonlyMap<string, Method> => new Map([...membersOf(service)].flatMap((name) => {
+  const member = read(service, name)
+  return isCallable(member) ? [[name, member] as const] : []
+}))
 
 /** `method` in every respect, but that a call goes through `call`. */
 const calledBy = (method: Method, call: (args: ReadonlyArray<unknown>) => unknown): Method => new Proxy(method, { apply: (_method, _self, args: ReadonlyArray<unknown>) => call(args) })
