@@ -120,7 +120,7 @@ it.effect("BEH-BR-157: what concerns the whole list ends it, and a fault of the 
 it.effect("BEH-BR-153, 155: the list is read at the call, and only a removal gets the limits for one", () => Effect.gen(function* () {
   const { add, registry } = world(), b = add("b", B, [], ours), config = { port: 1 }, { given, reconcile } = making(registry)
   add("a", A, [], ours)
-  const running = reconcile([listing(b.def, { config }), listing(service("c", C, []), { config })], { pruneDrain: "1 second", pruneForce: true })
+  const running = reconcile([listing(b.def, { config }), listing(service("c", C, []), { config })], { prune: { drain: "1 second", force: true } })
   config.port = 2
   yield* running
   expect(given).toEqual([

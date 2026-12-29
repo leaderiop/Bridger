@@ -1,5 +1,5 @@
 // Making the plugins of a realm match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
-import { Cause, Effect, Exit, Option, Semaphore, type Duration } from "effect"
+import { Cause, Effect, Exit, Option, Semaphore } from "effect"
 import type { OperationOptions } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { idOf, type DesiredPlugin } from "./Desired.js"
@@ -7,7 +7,6 @@ import { Conflict, DuplicatePlugin, InvalidDefinition, type UnknownRealm, HostCl
 import type { InstallOptions, RemoveOptions } from "./Handle.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
-import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { isLeaving, type Asked } from "./Legality.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
@@ -21,11 +20,8 @@ import type { PluginId } from "./Snapshot.js"
 export interface ReconcileOptions {
   /** Whose plugins these are, for two lists in one realm. A list changes and removes only those that its own scope has installed there. Default: "default". */
   readonly scope?: string
-  /** Removes the plugins of the scope that the list does not name. Default: true. */
-  readonly prune?: boolean
-  /** `drain` and `force` of those removals, as for `remove`. */
-  readonly pruneDrain?: Duration.Input | "forever"
-  readonly pruneForce?: boolean
+  /** Whether the plugins of the scope that the list does not name are removed; an object gives those removals, and nothing else, their limits, as for `remove`. Default: true. */
+  readonly prune?: boolean | Pick<RemoveOptions, "drain" | "force">
 }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
@@ -228,11 +224,11 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     yield* mayGoOn
     return report
   })
-  return (given: ReadonlyArray<DesiredPlugin>, { prune = true, pruneDrain, pruneForce, scope = "default", ...options }: ReconcileOptions & OperationOptions = {}) => {
-    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), pruning: RemoveOptions = { ...only("drain", pruneDrain), ...only("force", pruneForce) }
+  return (given: ReadonlyArray<DesiredPlugin>, { prune = true, scope = "default", ...options }: ReconcileOptions & OperationOptions = {}) => {
+    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), pruning: RemoveOptions = typeof prune === "object" ? { ...prune } : {}
     const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
     return (realm: Realm): Effect.Effect<ReconcileReport, ReconcileError> => {
-      const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune)
+      const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune !== false)
       return byList<ReconcileReport, ReconcileError>(options, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
         const found = yield* between(() => Effect.sync(now))

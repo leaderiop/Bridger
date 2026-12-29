@@ -87,6 +87,8 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.install).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
   expect(host.replace).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
   expect(host.reconcile).type.not.toBeCallableWith([placed])
+  expect(host.reconcile).type.toBeCallableWith([], { prune: { drain: "1 second", force: true } })
+  expect(host.reconcile).type.not.toBeCallableWith([], { drain: "1 second" })
   expect(Desired.overlay).type.not.toBeCallableWith([], [placed])
   expect(effectOf(realm.reconcile([{ plugin: row.plugin }])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | UnknownRealm>()
 })
