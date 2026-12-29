@@ -624,6 +624,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)
 - 0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)
 - 0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)
 - 0.17 (2026-12-28): The events of leases and parked stops exist (CCR-BR-049)
@@ -704,6 +705,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)
+- 0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)
 - 0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)
 - 0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)
 - 0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)
