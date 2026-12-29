@@ -10,6 +10,7 @@ import { onItsOwn, rescued } from "./internal/rescued.js"
 import { build, HOST_DIED, keeping, type BuildFailure } from "./Lifecycle.js"
 import { makePlaces } from "./Places.js"
 import * as Plugin from "./Plugin.js"
+import { mint, principalFor } from "./Principal.js"
 import { watchHealth, type Fail } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
 import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, pendingOf, type Activation, type Active, type Building, type Built, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
@@ -109,7 +110,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   }
 
   // ---- from ready to active, discarded or failed
-  const queued = (madeReadyIn?: Context.Context<never>): Status => ({ state: "starting", phase: "queued", activation: ++activations, ...only("madeReadyIn", madeReadyIn) })
+  const queued = (madeReadyIn?: Context.Context<never>): Status => ({ state: "starting", phase: "queued", activation: ++activations, revision: revisions.current() + 1, ...only("madeReadyIn", madeReadyIn) })
   const contextAfter = (from: Origin) => following(from)(Effect.context<never>())
   const firstStatus: Builds["firstStatus"] = (realm, def, disabled) => disabled ? { state: "disabled" } : Plugin.isLazy(def) ? { state: "dormant" } : missing(registry, realm, def).length > 0 ? { state: "waiting" } : queued()
   const land: Builds["land"] = (w, r, trigger) => {
@@ -140,10 +141,11 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     // Also for those that find no place yet: each belongs to the change that made it ready.
     for (const { status } of queue) status.madeReadyIn ??= here
     queue.sort((a, b) => a.status.activation - b.status.activation)
-    yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here } }) => Effect.gen(function* () {
+    yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here, revision } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, present(resolve(registry, r.realm, key), `the provider of ${key}`)]))
-      const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
+      const running: Activation = { number, principal: principalFor(r, revision), providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
+      mint({ registration: r, running })
       become(w, r, building)
       w.event({ type: "build-started", ...about(r) })
       const activated: Effect.Effect<void> = Effect.updateContext(correlated(undefined, nextId)(activate(r, building)), () => madeReadyIn)

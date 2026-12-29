@@ -8,11 +8,12 @@ import type { HostLink } from "./HostLink.js"
 import type { Interception, Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { LazyTrigger } from "./internal/manifest.js"
+import type { PluginPrincipal } from "./internal/principal.js"
 import type { Placed } from "./Places.js"
 import * as Plugin from "./Plugin.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
-import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot.js"
+import type { CleanupFailure, Health, PluginFailure, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
@@ -122,6 +123,7 @@ export interface Background {
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation extends Held {
   readonly number: number
+  readonly principal: PluginPrincipal
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
   readonly scope: Scope.Closeable
@@ -164,7 +166,7 @@ export type Course =
   /** Nobody has used or required it for so long that it becomes `dormant` again (BEH-BR-252). `woken`: what starts it anew once it is. */
   | { readonly kind: "idle"; readonly woken?: Woken }
 /** Why a dormant plugin starts, and the change that this follows from: one without a record for a root. */
-export interface Woken { readonly trigger: LazyTrigger; readonly cause: Origin }
+export interface Woken { readonly trigger: LazyTrigger; readonly cause: Origin; /** Of a root: for which plugin somebody asked. */ readonly onBehalfOf?: PrincipalRef }
 
 export interface Stopping {
   readonly state: "stopping"
@@ -190,8 +192,8 @@ export interface Stopping {
   readonly awaitedBy?: Flight | undefined
 }
 
-/** `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
-export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; madeReadyIn?: Context.Context<never> }
+/** `revision` is that of the first snapshot that shows it. `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
+export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; readonly revision: number; madeReadyIn?: Context.Context<never> }
 export interface Building extends Placed {
   readonly state: "starting"
   readonly phase: "building"
@@ -225,8 +227,8 @@ export interface Active {
 
 /** It did not start, or broke while it ran. It holds nothing. */
 export interface Broken { readonly state: "failed"; readonly phase: "broken"; readonly failure: PluginFailure }
-/** Its cleanup failed: `leaks` is what it may still hold, never empty. */
-export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
+/** Its cleanup failed: `leaks` is what the run `of` it may still hold, never empty. */
+export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly of: Activation; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
 
 /** `state` is what a snapshot shows, `phase` what the host has to tell apart within it. */
 export type Status =
@@ -242,7 +244,7 @@ export type Status =
   | Broken
   | Leaked
   /** What failed in its cleanup runs again. `over` tells only that this has ended; every other operation waits for it. */
-  | { readonly state: "failed"; readonly phase: "cleaning"; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
+  | { readonly state: "failed"; readonly phase: "cleaning"; readonly of: Activation; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
   | { readonly state: "disabled" }
 
 /** Whether a child lives as long as the run that mounted it, or the host removes it before. */
@@ -332,6 +334,8 @@ export const isOver = ({ registration: { status }, running }: Owner): boolean =>
 }
 /** Active in this very run: what fails now is no part of a build or of a stop. */
 export const isUp = ({ registration: { status }, running }: Owner) => status.state === "active" && status.running === running
+/** Code may still run for it: it is not over before its scope has closed, and what failed of that may run again. */
+export const mayAct = ({ registration: { status }, running }: Owner) => !Deferred.isDoneUnsafe(running.ended) || (status.state === "failed" && status.phase === "cleaning" && status.of === running)
 /** The build of this very run, while it lasts. */
 export const buildOf = ({ registration: { status }, running }: Owner): Building | undefined => {
   switch (status.state) {

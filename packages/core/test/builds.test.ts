@@ -28,9 +28,9 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   const builds: Builds = makeBuilds({
     registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
     staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
-    runtimeOf: ({ registration }, _cause, fail) => {
+    runtimeOf: ({ registration, running }, _cause, fail) => {
       failOf.set(registration.def.id, fail)
-      return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
+      return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {

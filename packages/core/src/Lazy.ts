@@ -5,11 +5,13 @@ import type { Builds } from "./Builds.js"
 import { HostClosed, UnknownRealm } from "./Errors.js"
 import type { DeclaredContribution, Wake } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
+import { only } from "./internal/only.js"
 import { onItsOwn } from "./internal/rescued.js"
 import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
+import { actingOwner, refOf } from "./Principal.js"
 import { DEFAULT, sharesSlot, type Realm } from "./Realm.js"
-import { become, isIdling, nameOf, type Activation, type Active, type HeldEvent, type Registration, type Status, type Woken } from "./Registration.js"
+import { become, isIdling, nameOf, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
 import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
@@ -109,7 +111,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
           const woken = (r.status.state === "dormant" ? r.status.woken : undefined) ?? (yield* needOf(r))
           if (!woken) break
           const from: Origin = { correlationId: woken.cause.correlationId, recordId: yield* nextRecordId }
-          note(w, "lazy-triggered", r, woken.cause, { trigger: woken.trigger }, from.recordId)
+          note(w, "lazy-triggered", r, woken.cause, { trigger: woken.trigger, ...only("onBehalfOf", woken.onBehalfOf) }, from.recordId)
           w.event({ type: "plugin-triggered", ...about(r), trigger: woken.trigger })
           yield* builds.rouse(w, r, from)
           started.set(r, from)
@@ -125,8 +127,8 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     }
   })
   /** Applies a trigger that has no cause among the changes of the host. Yields those that leave `dormant` with it. */
-  const applied = (under: UnderLock, named: ReadonlyArray<Registration>, trigger: LazyTrigger, correlationId: string, event?: HeldEvent): Effect.Effect<ReadonlyArray<PluginId>> => Effect.gen(function* () {
-    const woken: Woken = { trigger, cause: { correlationId } }
+  const applied = (under: UnderLock, named: ReadonlyArray<Registration>, trigger: LazyTrigger, correlationId: string, owner: Owner | undefined, event?: HeldEvent): Effect.Effect<ReadonlyArray<PluginId>> => Effect.gen(function* () {
+    const woken: Woken = { trigger, cause: { correlationId }, ...only("onBehalfOf", owner && refOf(owner.running.principal)) }
     const keep = Effect.fnUntraced(function* (lock: Pick<UnderLock, "assertLocked">, r: Registration) {
       keepFor(lock, r, woken)
       if (!event || !Plugin.isLazy(r.def)) return
@@ -139,18 +141,18 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return starting.map(nameOf)
   })
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
-  const wake: Lazies["wake"] = (trigger, { correlationId, realm: id = DEFAULT } = {}) => revisions.locked((under) => Effect.gen(function* () {
+  const wake: Lazies["wake"] = (trigger, { correlationId, realm: id = DEFAULT } = {}) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
     if (isClosing(registry)) return yield* new HostClosed()
     const realm = registry.realms.get(id)
     if (!realm) return yield* new UnknownRealm({ id })
-    return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(correlationId)) }
-  }))
+    return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(correlationId), owner) }
+  })))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
     const named = () => Array.from(plugins.values()).filter(isWokenByEvent(event.id))
     if (named().every((r) => verdictOnTrigger(r) === "ignores")) return Effect.void
     const trigger: LazyTrigger = { _tag: "OnEvent", eventId: event.id }
-    return Effect.asVoid(Effect.forkDetach(onItsOwn(revisions.locked((under) => isClosing(registry) ? Effect.void
-      : Effect.flatMap(correlationOf(Option.getOrUndefined(event.correlationId)), (id) => applied(under, named(), trigger, id, event)))), { startImmediately: true }))
+    return Effect.flatMap(actingOwner, (owner) => Effect.asVoid(Effect.forkDetach(onItsOwn(revisions.locked((under) => isClosing(registry) ? Effect.void
+      : Effect.flatMap(correlationOf(Option.getOrUndefined(event.correlationId)), (id) => applied(under, named(), trigger, id, owner, event)))), { startImmediately: true })))
   })
 
   // ---- what ends one that nobody needs

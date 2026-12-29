@@ -11,12 +11,13 @@ import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
+import { actingOwner, refOf } from "./Principal.js"
 import type { Outcome, Registration } from "./Registration.js"
 import { isClosing, untilClosing, type Registry } from "./Resolver.js"
-import type { Mutation, PluginId } from "./Snapshot.js"
+import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
-type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor">
+type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor"> & { /** Never the caller's to say. */ readonly onBehalfOf: PrincipalRef | undefined }
 /** What the gate was told of, so that its approval holds for nothing else (BEH-BR-218). */
 export interface Approval {
   /** Of a call that brings its own definition, that one; else the one that was installed, if there was one. */
@@ -124,10 +125,10 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   }
   /** What stays the same about one call that is put on record or before the gate. */
   const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {
-    const { actor: { display, id, kind }, reason } = who, correlationId = who.correlationId || mine, labels = who.annotations ?? Annotations.empty, cause = causeOf(role)
-    const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId }
+    const { actor: { display, id, kind }, onBehalfOf, reason } = who, correlationId = who.correlationId || mine, labels = who.annotations ?? Annotations.empty, cause = causeOf(role)
+    const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId, ...only("onBehalfOf", onBehalfOf) }
     return {
-      operation, def, installed, target, mine, role, labels, request, closes: operation === "shutdown", acknowledges: operation === "acknowledgeAuditDegraded",
+      operation, def, installed, target, mine, role, labels, request, closes: operation === "shutdown", forPlugin: onBehalfOf !== undefined, acknowledges: operation === "acknowledgeAuditDegraded",
       common: { ...request, ...(audit && recorded(labels)), ...only("causationId", cause), ...only("undoes", role.as === "undo" ? cause : undefined) }
     }
   }
@@ -156,10 +157,11 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   /** Asks the gate, if there is one. A refusal is on record before the caller hears of it. */
   const approval = (o: Overseeing, presented: Presented, waits: Call["waits"]) => Effect.gen(function* () {
     const { operation, target } = o
-    // A list is no change in itself: each of its changes is asked about.
-    if (!gate || operation === "shutdown" || operation === "reconcile") return
+    // A list is no change in itself: each of its changes is asked about. The application may always close its host, and a plugin may not.
+    if (!gate || operation === "reconcile" || (o.closes && !o.forPlugin)) return
     const refused = yield* ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
-    if (!refused) return
+    // It closes already, which is what a shutdown asks for.
+    if (!refused || (o.closes && refused === "host-closed")) return
     const error = rejection(refused === "host-closed" ? { by: "host", reason: refused } : refused)
     if (audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "rejected", error })))) counted(o)
     return yield* refused === "host-closed" ? new HostClosed() : new OperationRejected({ operation, ...only("target", target), refusal: refused })
@@ -225,8 +227,8 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   /** What comes before every call that somebody makes: who that is, and under which id it runs. */
   const attributed = <A, E>(operation: Mutation, { context }: OperationOptions = {}, alsoFor: (() => ReadonlyArray<Mutation>) | undefined, run: (who: Who) => Overseen<A, E>): Overseen<A, E> => Effect.suspend(() => {
     if (isClosing(registry) && operation !== "shutdown") return Effect.fail(new HostClosed())
-    return Effect.flatMap(checkAttribution(operation, context, operation === "acknowledgeAuditDegraded" ? { require: true, requireReason: [operation] } : attribution, alsoFor), (who) =>
-      correlated(context?.correlationId, nextId)(run({ ...who, correlationId: context?.correlationId })))
+    return Effect.flatMap(actingOwner, (owner) => Effect.flatMap(checkAttribution(operation, context, operation === "acknowledgeAuditDegraded" ? { require: true, requireReason: [operation] } : attribution, alsoFor), (who) =>
+      correlated(context?.correlationId, nextId)(run({ ...who, correlationId: context?.correlationId, onBehalfOf: owner && refOf(owner.running.principal) }))))
   })
 
   return {
@@ -241,7 +243,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
       }), { as: "list", tally })
     }),
     undoing: ({ origin, who }) => (operation, subject, change) => who ? overseen(operation, who, subject, change, { as: "undo", of: origin }) : plain(origin, change),
-    closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly("shutdown", undefined, change)),
+    closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, onBehalfOf: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly("shutdown", undefined, change)),
     endLists: (limit) => Effect.gen(function* () {
       if (!audit) return
       const lists = () => [...owing].filter(([, { role }]) => role.as === "list")

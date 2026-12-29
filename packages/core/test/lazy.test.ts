@@ -619,3 +619,19 @@ describe("BEH-BR-252: an idle return", () => {
     expect(yield* drops).toEqual(["dropped ear test/ping timeout"])
   }))
 })
+
+it.effect("BEH-BR-253: the record of what woke a plugin names the plugin that asked, and only that record", () => Effect.gen(function* () {
+  const { records, wired } = audit(), selves: Array<Plugin.RuntimeShape["asSelf"]> = [], heard: Array<unknown> = []
+  const caller = Plugin.define({ id: "caller", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, ({ asSelf }) => { selves.push(asSelf) })) })
+  const a = lazily(service("a", A, []), { manifest: { activation: [forA] } }), b = lazily(service("b", B, [A]), { manifest: { activation: [{ _tag: "OnService", serviceId: "test/B" }] } }), ear = lazily(listening(heard), { manifest: { activation: [PING] } })
+  const { host } = yield* wired(installed([caller])), asSelf = the(selves[0])
+  for (const { plugin } of [a, b, ear]) yield* host.install(plugin)
+  const woken = Effect.map(next(records), (all) => all.flatMap((r) => r.operation === "lazy-triggered" ? [[r.target?.id, r.onBehalfOf?.id, r.actor.id]] : []))
+  yield* next(records)
+  yield* asSelf(host.wake({ _tag: "OnService", serviceId: "test/B" }))
+  yield* host.awaitIdle()
+  expect(yield* woken).toEqual([["b", "caller", "bridger:system"], ["a", undefined, "bridger:system"]])
+  yield* asSelf(host.use(Bridger.Events, (events) => events.emit(Ping, 1)))
+  yield* host.awaitIdle()
+  expect([yield* woken, heard]).toEqual([[["ear", "caller", "bridger:system"]], [1]])
+}))

@@ -17,7 +17,7 @@ import { origin, unlocked } from "./world.js"
 const made = (config: Effect.Effect<unknown>) => Effect.gen(function* () {
   const { add, log, registry, revisions, stops, transitions } = yield* wired({ fulfil: (_transitions, _log, ...end) => operations.fulfil(...end) })
   const ask: Ask = (_operation, _subject, change) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
-  const queue: Builds["land"] = (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", activation: 2 }, { trigger }) }
+  const queue: Builds["land"] = (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", revision: 1, activation: 2 }, { trigger }) }
   const operations: Operations = makeOperations({
     registry, revisions, scheduler: atOnce, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: queue, enter: queue,
     undoing: () => (operation, subject, change) => { log.push(`undoing by ${operation}`); return ask(operation, subject, change) },

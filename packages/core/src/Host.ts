@@ -1,6 +1,6 @@
 // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
 import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
-import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
+import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, ReplaceError, ReplaceRolledBack, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -173,9 +173,9 @@ export interface Host extends RealmOperations<PluginRef, never> {
   /**
    * Stops every plugin, dependents first, and reports what went wrong. The end of the host's scope does the same, but can
    * report only to `onClose` and the log. A second call gets the same report; the first one's `timeout` counts.
-   * Interrupting the caller does not stop the shutdown. The `base` layer is released with the scope, not here.
+   * Interrupting the caller does not stop the shutdown. An operation gate is asked only when a plugin's code calls it. The `base` layer is released with the scope, not here.
    */
-  readonly shutdown: (options?: ShutdownOptions) => Effect.Effect<CloseReport, WouldDeadlock | Exclude<Refusal, AuditUnavailable | OperationRejected>>
+  readonly shutdown: (options?: ShutdownOptions) => Effect.Effect<CloseReport, WouldDeadlock | Exclude<Refusal, AuditUnavailable>>
   /**
    * Allows changes again after records may have gone missing (`HostSnapshot.audit`). It says that a person has
    * looked, so it always needs an actor and a reason that is not blank; it brings no lost record back. Fails while the audit sink still does
@@ -370,7 +370,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     snapshot: Effect.suspend(() => revisions.snapshot),
     changes,
     events: Stream.suspend(() => revisions.events),
-    shutdown: ({ timeout = options.shutdownTimeout, ...asked } = {}) => Effect.suspend(() => close.reported() ?? oversight.byCaller(asked)("shutdown", { check: mayClose }, ({ origin }) => Effect.andThen(mayClose, close.shutdown(origin, timeout, false))).pipe(Effect.catchTag(["HostClosed", "AuditUnavailable", "OperationRejected"], Effect.die))), // neither a missing record nor a gate keeps a host from closing,
+    shutdown: ({ timeout = options.shutdownTimeout, ...asked } = {}) => Effect.suspend(() => close.reported() ?? oversight.byCaller(asked)("shutdown", { check: mayClose }, ({ origin }) => Effect.andThen(mayClose, close.shutdown(origin, timeout, false))).pipe(Effect.catchTag(["HostClosed", "AuditUnavailable"], Effect.die))), // a missing record keeps no host from closing
     acknowledgeAuditDegraded: (options) => oversight.byCaller(options)("acknowledgeAuditDegraded", {}, () => revisions.locked(({ commit }): Effect.Effect<Outcome<void, HostClosed>, HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       // Its request is written, and so is every record before it. The latch stays set for what was lost since.

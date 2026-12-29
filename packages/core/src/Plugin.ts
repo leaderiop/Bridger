@@ -4,6 +4,7 @@ import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
 import { declaredIn } from "./internal/declared.js"
+import type { PluginPrincipal } from "./internal/principal.js"
 import type { FromJson, PluginManifest } from "./internal/manifest.js"
 
 export type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf }
@@ -58,6 +59,13 @@ export interface RuntimeShape {
   readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed, Scope.Scope>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
+  /** That of this run of the plugin, as `CurrentPlugin` gives it. */
+  readonly principal: PluginPrincipal
+  /**
+   * Runs `effect` for this plugin itself. A method of a service runs for whoever calls it, so what it asks of the host counts as asked
+   * for by that one: a plugin that acts on its own account in there says so with this.
+   */
+  readonly asSelf: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()("@bridger/core/Plugin.Runtime") {}
 

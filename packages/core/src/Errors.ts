@@ -132,6 +132,16 @@ export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
 
+/** The code does not run for a plugin. */
+export class NoPluginPrincipal extends Schema.TaggedError<NoPluginPrincipal>()("NoPluginPrincipal", {}) {}
+/** A defect: the code claims to run for the plugin `id`, and no host has said so. */
+export class PrincipalForged extends Schema.TaggedError<PrincipalForged>()("PrincipalForged", { id: Schema.String }) {
+  override get message() { return `code claims to run for plugin ${this.id}, which no host has said` }
+}
+/** A defect: the code still acts for a run of the plugin `id` that is over. */
+export class PrincipalRetired extends Schema.TaggedError<PrincipalRetired>()("PrincipalRetired", { id: Schema.String }) {
+  override get message() { return `code acts for a run of plugin ${this.id} that is over` }
+}
 /** A defect: the plugin may not do this. `subject` is "<registry>/<id>" for what it wanted to add. */
 export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literal("contribute"), subject: Schema.String, reason: Schema.String }) {
   override get message() { return `${this.subject}: ${this.reason}` }

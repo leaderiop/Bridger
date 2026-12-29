@@ -2,6 +2,7 @@
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
+import { asApplication } from "./internal/principal.js"
 import { frozen } from "./internal/wellFormed.js"
 import type * as Plugin from "./Plugin.js"
 
@@ -112,7 +113,8 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     unwritten.delete(pending)
     Deferred.doneUnsafe(pending.written, Exit.void)
   })
-  const loop = yield* Effect.forkDetach(Effect.forever(Effect.flatMap(Queue.take(queue), write)))
+  // Also when it is a plugin that makes the host.
+  const loop = yield* Effect.forkDetach(asApplication(Effect.forever(Effect.flatMap(Queue.take(queue), write))))
 
   yield* Effect.addFinalizer(() => Effect.gen(function* () {
     if (last) yield* Effect.timeoutOption(Deferred.await(last), options.timeout)

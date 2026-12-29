@@ -9,6 +9,9 @@ const Id = { id: Schema.String, realm: Schema.String }
 /** Names a plugin, everywhere. Compares by value with `Equal`. */
 export const PluginId = Schema.Struct(Id)
 export type PluginId = typeof PluginId.Type
+/** On whose behalf something was done: a plugin, as it was installed then. `revision` is that of the snapshot which first showed this run of it `starting`. */
+export const PrincipalRef = Schema.Struct({ ...Id, version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), revision: Schema.Natural })
+export type PrincipalRef = typeof PrincipalRef.Type
 /** A bare string means the plugin of that id in the "default" realm. */
 export type PluginRef = string | PluginId
 

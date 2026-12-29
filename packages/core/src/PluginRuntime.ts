@@ -7,6 +7,7 @@ import { optionalServicesOf } from "./internal/servicesOf.js"
 import { leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
+import { actingAs } from "./Principal.js"
 import { isUp, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -57,7 +58,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
   let registered = 0
 
   const runtime: Plugin.RuntimeShape = {
-    install,
+    install, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
     background: (name, effect, { onFailure = "fail-plugin" } = {}) => {
       const policy = typeof onFailure === "string" ? onFailure : "restart", restart = typeof onFailure === "string" ? RESTARTS : onFailure.restart

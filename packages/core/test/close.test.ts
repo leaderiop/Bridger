@@ -29,7 +29,7 @@ const made = ({ endLists = () => Effect.void, onClose = () => Effect.void }: { r
 /** Holds a lease on the run of `r` until `gate` opens. */
 const use = (r: Registration, gate: Deferred.Deferred<void>): Effect.Effect<unknown, never, Scope.Scope> =>
   Effect.andThen(Effect.forkScoped(leasing(() => ({ on: new Map([[the(runOf(r)), { serviceId: "s" }]]), use: (run) => run(Deferred.await(gate), Fiber.await) }))), settle)
-const put = (r: Registration, standing: "waiting" | "leaked" | "cleaning") => { become(unlocked, r, PUT[standing]()) }
+const put = (r: Registration, standing: "waiting" | "leaked" | "cleaning") => { become(unlocked, r, PUT[standing](r)) }
 
 it.effect("BEH-BR-105: all that the close does at once is one revision, the first in which the host closes", () => Effect.gen(function* () {
   const { add, close, log, registry } = yield* made(), gate = yield* Deferred.make<void>(), a = add("a", A)

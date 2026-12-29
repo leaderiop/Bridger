@@ -2,7 +2,7 @@
 import { Context, Schema, type Effect } from "effect"
 import { AnnotationEntry } from "./Annotations.js"
 import { LazyTrigger } from "./internal/manifest.js"
-import { Mutation, PluginId, PluginState } from "./Snapshot.js"
+import { Mutation, PluginId, PluginState, PrincipalRef } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
 const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
@@ -77,6 +77,8 @@ export const AuditRecord = Schema.Struct({
   resumes: Text,
   /** Of "unmount-requested": for whom the parent removes its child. */
   requestedBy: Schema.optionalKey(Schema.Struct({ actor: ActorRef, reason: Text })),
+  /** The plugin on whose behalf the code ran that made the call, or that woke the plugin of a "lazy-triggered". The host says so; it is no actor. */
+  onBehalfOf: Schema.optionalKey(PrincipalRef),
   /** Of "lazy-triggered": what started the plugin. */
   trigger: Schema.optionalKey(LazyTrigger),
   /** How many records had been lost to a full queue when this one got its number. */

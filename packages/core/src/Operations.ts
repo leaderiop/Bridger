@@ -149,10 +149,10 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       case "goes with the operation": return undefined
     }
   }
-  const cleanupRetried = (lock: UnderLock, { outcome }: Asking, r: Registration, { failure, leaks }: Leaked): Decided => {
+  const cleanupRetried = (lock: UnderLock, { outcome }: Asking, r: Registration, { failure, leaks, of }: Leaked): Decided => {
     const cleaned = Deferred.makeUnsafe<void>()
-    become(lock, r, { state: "failed", phase: "cleaning", failure, over: cleaned })
-    return Effect.as(Effect.forkDetach(cleanAgain(r, leaks, cleaned, outcome)), Deferred.await(outcome))
+    become(lock, r, { state: "failed", phase: "cleaning", of, failure, over: cleaned })
+    return Effect.as(Effect.forkDetach(cleanAgain(r, of, leaks, cleaned, outcome)), Deferred.await(outcome))
   }
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
   const accepted = ({ call, limits, request }: Asking, r: Registration, then: Attempt): Decided => {

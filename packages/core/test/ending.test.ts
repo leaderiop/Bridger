@@ -22,7 +22,8 @@ const given = (standing: Standing, fate: Fate["kind"]) => {
   }
   return { registry, app, kid, going }
 }
-const left = leakedWith(undefined, [{ message: "still stuck" }]), clean = remainsOf({ kind: "asked" }, []), broke = remainsOf({ kind: "broken", failure: { phase: "runtime", code: "RuntimeFailed", message: "no route" } }, [])
+const of = the(runOf(world().add("gone", A)))
+const left = leakedWith(of, undefined, [{ message: "still stuck" }]), clean = remainsOf(of, { kind: "asked" }, []), broke = remainsOf(of, { kind: "broken", failure: { phase: "runtime", code: "RuntimeFailed", message: "no route" } }, [])
 
 describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
   const mine = { correlationId: "mine", recordId: undefined }, theirs = { correlationId: "theirs", recordId: undefined }
