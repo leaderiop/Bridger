@@ -102,7 +102,7 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
       seeOff(w, r, drive)
     })) : Effect.void))
     // A removal waits for no place, so neither does what follows it.
-    yield* builds.lend(parent)(scheduler.waits(nameOf(r), nameOf(parent.registration), Stream.runDrain(Stream.takeUntil(revisions.changes, isDecided))))
+    yield* builds.lend(parent)(scheduler.waits(nameOf(r), nameOf(parent.registration), "remove", Stream.runDrain(Stream.takeUntil(revisions.changes, isDecided))))
     if (stays()) yield* dismiss(r, by, asked)
   })
   return { mount }

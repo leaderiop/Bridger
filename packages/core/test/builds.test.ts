@@ -16,7 +16,7 @@ import { drive, flight } from "./world.js"
 const made = (concurrency = Infinity) => Effect.gen(function* () {
   const failOf = new Map<string, Fail>(), causes: Array<string | undefined> = []
   const { log, plugins, registry, revisions, stops, transitions }: Effect.Success<ReturnType<typeof wired>> = yield* wired({
-    complete: (w) => Effect.andThen(Effect.map(CurrentOrigin, (cause) => { causes.push(cause) }), builds.startReady(w)), follows: (w, r, status) => { builds.follows(w, r, status) },
+    complete: (w) => Effect.andThen(Effect.map(CurrentOrigin, ({ recordId }) => { causes.push(recordId) }), builds.startReady(w)), follows: (w, r, status) => { builds.follows(w, r, status) },
     fulfil: ({ move }, log, w, r, { kind }) => {
       log.push(`${r.def.id} ${kind}`)
       if (kind === "disables") move(w, r, { state: "disabled" }, { trigger: "operator" })

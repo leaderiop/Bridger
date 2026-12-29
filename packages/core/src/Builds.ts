@@ -133,7 +133,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       become(w, r, building)
       w.event({ type: "build-started", ...about(r) })
       const activated: Effect.Effect<void> = Effect.updateContext(correlated(undefined, nextId)(activate(r, building)), () => madeReadyIn)
-      w.after(Effect.andThen(scheduler.begins("build", nameOf(r)), activated))
+      w.after(Effect.andThen(scheduler.begins("build", nameOf(r), "system-start"), activated))
     }))
   })
 
