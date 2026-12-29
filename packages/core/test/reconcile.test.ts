@@ -109,6 +109,14 @@ it.effect("BEH-BR-155: a list speaks for its realm alone, whatever the scope is 
   expect(yield* at).toEqual(["b@acme by hand", "c@acme site"])
 }))
 
+it.effect("BEH-BR-155: an entry that names a realm is refused, and runs in none", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  yield* host.defineRealm("acme", { isolate: [] })
+  const report = yield* host.reconcile([Object.assign(listing(service("a", A, [])), { realm: "acme" }), listing(service("b", B, []))])
+  expect(report).toMatchObject({ installed: [one("b")], rejected: [{ ...one("a"), reason: { _tag: "InvalidDefinition" } }] })
+  expect((yield* host.snapshot).plugins.map((p) => p.id)).toEqual(["b"])
+}))
+
 it.effect("BEH-BR-155: the host and the handle of the default realm keep one list", () => Effect.gen(function* () {
   const { host } = yield* closable(), same = yield* host.realm("default")
   yield* host.reconcile([listing(a), listing(b)])

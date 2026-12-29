@@ -138,7 +138,9 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
   const { realm } = domain, isOwn = isPartOf(domain)
   const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = []
   for (const entry of desired) listed.set(idOf(entry), (listed.get(idOf(entry)) ?? 0) + 1)
-  const refusalOf = ({ plugin }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
+  const refusalOf = ({ plugin, realm: named }: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
+    // The types rule it out, but a list may come from a file: taken for one of this realm, it would run for the wrong tenant.
+    if (named !== undefined) return new InvalidDefinition({ id: target.id, reason: "a list is that of one realm, and its entries name none: give each realm its own, by `reconcile` of its handle" })
     if ((listed.get(target.id) ?? 0) > 1) return new InvalidDefinition({ id: target.id, reason: "the list names it more than once" })
     if (r && !isOwn(r)) return new DuplicatePlugin(target)
     return checkDefinition(plugin) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
