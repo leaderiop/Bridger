@@ -268,14 +268,6 @@ export const isBuilding = (status: Status): status is Building => status.state =
 /** Its stop waits for somebody to take it up again. */
 export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
 export const isCleaning = (status: Status) => status.state === "failed" && status.phase === "cleaning"
-/** Its next build has not begun. */
-export const isUnbuilt = (status: Status): boolean => {
-  switch (status.state) {
-    case "waiting": return true
-    case "starting": return isQueued(status)
-    case "active": case "stopping": case "failed": case "disabled": return false
-  }
-}
 /** Something of it still runs that ends by itself. */
 export const isBusy = (status: Status): boolean => {
   switch (status.state) {
