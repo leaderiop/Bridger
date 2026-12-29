@@ -60,5 +60,8 @@ it.each<[string, object, string]>([
   ["h", { health: { ...health, failureThreshold: NaN } }, "health.failureThreshold"],
   ["h", { health: { ...health, every: 0 } }, "health.every"],
   ["h", { health: { ...health, timeout: "Infinity" } }, "health.timeout"],
-  ["h", { closeTimeout: 0 }, "closeTimeout"]
+  ["h", { closeTimeout: 0 }, "closeTimeout"],
+  ["k", { requires: [Plugin.Optional(A)] }, "requires lists @bridger/core/Plugin.Optional:test/A, which the host"],
+  ["k", { optional: [Plugin.Config()] }, "optional lists @bridger/core/Plugin.Config, which the host"],
+  ["k", { provides: [Plugin.Runtime] }, "provides lists @bridger/core/Plugin.Runtime, which the host"]
 ])("BEH-BR-003 (%s) refuses %o", (_, change, reason) => { expect(reasonOf(change)).toContain(reason) })

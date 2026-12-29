@@ -1,4 +1,4 @@
-// The run-time rules of a definition (BEH-BR-003 a to h). They repeat what the compiler checks because an untyped loader
+// The run-time rules of a definition (BEH-BR-003 a to h, and k). They repeat what the compiler checks because an untyped loader
 // can hand over anything. Rules (i) and (j) come with handoffs (34) and contracts (26).
 import { Context, Predicate, SchemaAST, type Schema } from "effect"
 import { InvalidDefinition } from "../Errors.js"
@@ -12,6 +12,9 @@ const fieldsOf = (config: Schema.Codec<unknown, unknown>): ReadonlyArray<Propert
   return decoded._tag === "Objects" ? decoded.propertySignatures.map((p) => p.name) : []
 }
 
+/** `Plugin.Runtime`, `Plugin.Config()` and every `Plugin.Optional(…)`: the host makes them for each activation, so no plugin can provide or wait for one. */
+const isGiven = (id: string) => id.startsWith("@bridger/core/Plugin.")
+
 const problem = (def: Plugin.Any): string | undefined => {
   if (typeof def.id !== "string" || def.id === "" || def.id.trim() !== def.id) return "id is empty, not a string, or has surrounding whitespace"
   const ids = { requires: new Set<string>(), provides: new Set<string>(), optional: new Set<string>() }
@@ -20,6 +23,7 @@ const problem = (def: Plugin.Any): string | undefined => {
     if (!Array.isArray(keys)) return `${list} is not a list`
     for (const key of keys) {
       if (!Context.isKey(key) || typeof key.key !== "string") return `${list} holds something that is not a service key`
+      if (isGiven(key.key)) return `${list} lists ${key.key}, which the host itself gives to every build that asks for it`
       if (ids[list].has(key.key)) return `${list} lists ${key.key} twice`
       ids[list].add(key.key)
     }
