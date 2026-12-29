@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)<br>0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -45,7 +45,7 @@ dependent that a provider's stop requires (BEH-BR-043); its *cascade root* is
 what began the provider's stop — an operator call (the *cascading call*), a
 runtime failure, a dependency-loss stop, a refused background restart (a
 refused `whenAvailable` re-run included), or shutdown; the close of a child's
-sub-scope and `Plugin.Runtime.unmount` remove a child without a cascade
+sub-scope and `ChildHandle.unmount` remove a child without a cascade
 (14 — Children and Groups, BEH-BR-121), and are the root, with no caller, of
 the cascades that stop the child's own dependents. A stop is *parked* when
 its drain expired without `force`, or when the failing call that drove it
@@ -688,7 +688,7 @@ REQUIREMENT: When an operator call reaches its linearization point while the
              `next` "disabled" for a refused background restart (28 —
              Plugin Principal and Mandatory Policy, BEH-BR-267), or
              "remove" with `next` "gone" for a child's removal by its
-             sub-scope close or `Plugin.Runtime.unmount`, a take-over's
+             sub-scope close or `ChildHandle.unmount`, a take-over's
              included (14 — Children and Groups, BEH-BR-121, BEH-BR-126);
              not parked — with no
              operator operation in flight, the call MUST wait,
@@ -705,7 +705,7 @@ REQUIREMENT: A system stop that no call has resumed MUST NOT be redirected
 ```
 
 ```
-REQUIREMENT: When a child's sub-scope close or `Plugin.Runtime.unmount` has
+REQUIREMENT: When a child's sub-scope close or `ChildHandle.unmount` has
              taken over a stop of the child begun outside its parent's stop
              (14 — Children and Groups, BEH-BR-121), the operation that
              owned that stop, and every operator call waiting on it or
@@ -746,7 +746,7 @@ How long the wait lasts depends on the stop. A runtime-failure stop, and a
 dependency-loss stop whose cascade has no caller at its root (a runtime
 failure, a dependency-loss stop with no operator call at its root, a refused
 background restart, or a child's removal by its sub-scope close or
-`Plugin.Runtime.unmount`, for the stops of the child's own dependents —
+`ChildHandle.unmount`, for the stops of the child's own dependents —
 14 — Children and Groups, BEH-BR-121, BEH-BR-126), drain
 under `BridgerOptions.drainTimeout` and revoke on expiry
 ([10 — Runtime Failure and Health](./10-runtime-failure-and-health.md),
@@ -859,7 +859,7 @@ REQUIREMENT: A parked stop MUST NOT complete by itself, even when its leases
                before the parent's stop has begun (from the revision in
                which the parent becomes `stopping`, its activation fails or shutdown begins), the
                sub-scope it was mounted under closes, or
-               `Plugin.Runtime.unmount` is called for it (14 — Children and
+               `ChildHandle.unmount` is called for it (14 — Children and
                Groups, BEH-BR-121, BEH-BR-126).
              A call MUST resume it under that call's `drain` and `force`
              options (or the host default); a cascade and shutdown MUST
@@ -1352,7 +1352,7 @@ REQUIREMENT: When the cascade has no caller at its root — a runtime failure,
              a dependency-loss stop with no operator call at its root, a
              refused background restart (28 — Plugin Principal and
              Mandatory Policy, BEH-BR-267), shutdown, or a child's removal
-             by its sub-scope close or `Plugin.Runtime.unmount` (for the
+             by its sub-scope close or `ChildHandle.unmount` (for the
              stops of the child's own dependents; 14 — Children and Groups,
              BEH-BR-121, BEH-BR-126) — the stop MUST
              drain under `BridgerOptions.drainTimeout`, MUST NOT park, and MUST revoke
@@ -1397,7 +1397,7 @@ REQUIREMENT: When D is a child of P, P's stop MUST remove D — stop it, then
              close, whatever services D holds (06 — Removal, BEH-BR-043;
              14 — Children and Groups, BEH-BR-121, BEH-BR-125). When D's
              removal or a take-over of D's stop was begun by its sub-scope
-             close or `Plugin.Runtime.unmount` before P's stop began, P's
+             close or `ChildHandle.unmount` before P's stop began, P's
              cascade MUST wait for that removal and start none of its own:
              it neither removes D again nor resumes a stop that removal
              owns; only shutdown takes it over (12 — Shutdown and Hosting,
@@ -1507,7 +1507,7 @@ REQUIREMENT: When a cascade needs D stopped and D's stop is parked
 ```
 REQUIREMENT: A child's stop parked outside its parent's stop and resumed,
              before the parent's stop has begun, by the close of its
-             sub-scope or by `Plugin.Runtime.unmount` is not a cascade: it MUST be resumed as 14 — Children and Groups
+             sub-scope or by `ChildHandle.unmount` is not a cascade: it MUST be resumed as 14 — Children and Groups
              (BEH-BR-121) states, under `BridgerOptions.drainTimeout`,
              revoking on expiry and never parking, ending any parked
              operator intent with its `intent-ended` record, and emitting

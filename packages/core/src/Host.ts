@@ -4,7 +4,7 @@ import { type AuditUnavailable, CleanupError, ConfigFingerprintUnavailable, Conf
 import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
-import type { InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
+import type { ChildHandle, InstallOptions, PluginHandle, RemoveOptions } from "./Handle.js"
 import { HeldPlugins, makeLeases, noLeases, revoke, type UseOptions } from "./Lease.js"
 import { Actor, correlated, correlation, following, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
 import { describeChange, type ConfigFingerprinter, type FingerprintQuery } from "./ConfigFingerprinter.js"
@@ -402,9 +402,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   const buildOnce = (r: Registration, running: Activation): Effect.Effect<void> => Effect.gen(function* () {
     const mine = yield* origin, owner: Owner = { registration: r, running }
-    const children = { install: mount(owner, mine), unmount: unmount(owner) }
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
-    const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running), leasesIn(r.realm), Stream.concat(changes, Stream.never), children), options)))
+    const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running), leasesIn(r.realm), Stream.concat(changes, Stream.never), mount(owner, mine)), options)))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, running, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
@@ -736,7 +735,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // Before it is there: it has to go also when the news of its mount is lost.
     let child: Registration | undefined
     yield* Scope.addFinalizer(yield* Effect.scope, Effect.suspend(() => child ? unmounted(child) : Effect.void))
-    const handle = yield* following(mounted)(revisions.commit((w): Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed> => {
+    const { handle, r } = yield* following(mounted)(revisions.commit((w): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, InstallError | Conflict | HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       if (isOver(owner)) {
         const why = parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
@@ -748,10 +747,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, discardedFailures: 0, ...(config !== undefined && { override: { raw } }), status: firstStatus(realm, named, disabled) }
         note(w, "system-start", r, cause, {}, mounted.recordId)
         child = r
-        return Effect.succeed(register(w, r))
+        return Effect.succeed({ handle: register(w, r), r })
       })
     }))
-    return { ...handle, awaitActive: (options) => places.leave(() => buildOf(owner))(handle.awaitActive(options)) }
+    return { ...handle, awaitActive: (options) => places.leave(() => buildOf(owner))(handle.awaitActive(options)), unmount: unmount(r) }
   }))
   /** The scope that a child was mounted in has closed. */
   const unmounted = (r: Registration) => Effect.gen(function* () {
@@ -760,11 +759,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(nameOf(r)))
     yield* Effect.forkDetach(onItsOwn(dismiss(r, "sub-scope")), { startImmediately: true })
   })
-  const unmount = (owner: Owner): Plugin.RuntimeShape["unmount"] => (ref, { context }) => Effect.gen(function* () {
-    const name = parse(ref), r = find(registry, name)
+  const unmount = (r: Registration): ChildHandle["unmount"] => ({ context }) => Effect.gen(function* () {
+    const name = nameOf(r)
     // While the host closes it waits like the end of a scope does.
     if (registry.life.state === "closed") return yield* new HostClosed()
-    if (r?.parent?.running !== owner.running) return yield* new UnknownPlugin(name)
+    if (!isInstalled(registry, r)) return yield* new UnknownPlugin(name)
     if (waitsFor(registry, yield* heldHere)(r)) return yield* new WouldDeadlock(name)
     yield* correlated(context.correlationId, options.nextId)(dismiss(r, "unmount", context))
     const leak = leakOf(r)

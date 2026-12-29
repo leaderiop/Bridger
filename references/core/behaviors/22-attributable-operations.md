@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.29                                                         |
+> | Revision       | 0.30                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)<br>0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)<br>0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)<br>0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)<br>0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)<br>0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)<br>0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -106,7 +106,7 @@ BEH-BR-248), `lazy-idle` when an idle loaded plugin returns to it (BEH-BR-252), 
 call asked for
 ([28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md),
 BEH-BR-267), and `unmount-requested` when plugin code removes one of its
-children on someone's request with `Plugin.Runtime.unmount`
+children on someone's request with `ChildHandle.unmount`
 ([14 — Children and Groups](./14-children-and-groups.md), BEH-BR-126).
 
 ```
@@ -1030,7 +1030,7 @@ REQUIREMENT: In a cascade (08 — Operation Legality, BEH-BR-079), the cause
              BEH-BR-199) MUST take its cause in the same way: the record of
              the cascade root, or the `requested` record of `shutdown`. A
              parked stop of a child resumed because its sub-scope closed or
-             because `Plugin.Runtime.unmount` was called for it
+             because `ChildHandle.unmount` was called for it
              (14 — Children and Groups, BEH-BR-126) is not a cascade: its
              records, and the `intent-ended` record of the parked intent it
              ends, MUST take as `causationId` the child's mount record for
@@ -1059,7 +1059,7 @@ REQUIREMENT: Mounting a child through `Plugin.Runtime.install` MUST be
 ```
 
 ```
-REQUIREMENT: A child removed with `Plugin.Runtime.unmount` (14 — Children
+REQUIREMENT: A child removed with `ChildHandle.unmount` (14 — Children
              and Groups, BEH-BR-126) MUST first be recorded, when the
              unmount begins the child's removal or takes over a stop of it
              (BEH-BR-121), by one `unmount-requested` system record:

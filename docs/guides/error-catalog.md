@@ -101,9 +101,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### HostClosed
 
-*error* · origin: core · raised by: every operation once shutdown begins (`Realm.ephemeral` creation included); a `reconcile` without `atomic` cut by shutdown; `Plugin.Runtime.unmount` once the host has closed
+*error* · origin: core · raised by: every operation once shutdown begins (`Realm.ephemeral` creation included); a `reconcile` without `atomic` cut by shutdown; `ChildHandle.unmount` once the host has closed
 
-- **Cause.** The host is shutting down or closed. A `reconcile` without `atomic` that shutdown cuts issues no further action and fails with it; the entry actions already completed stay applied and recorded (BEH-BR-157). `Plugin.Runtime.unmount` fails with it only once the host has closed; called during shutdown, it waits for the child's removal under shutdown's limits (BEH-BR-126).
+- **Cause.** The host is shutting down or closed. A `reconcile` without `atomic` that shutdown cuts issues no further action and fails with it; the entry actions already completed stay applied and recorded (BEH-BR-157). `ChildHandle.unmount` fails with it only once the host has closed; called during shutdown, it waits for the child's removal under shutdown's limits (BEH-BR-126).
 - **Example.** A background fiber calls `host.install(...)` after the scope closed. (`host.use` fails with `ServiceUnavailable` then.)
 - **Fix.** Do not call the host after `shutdown`; in tests, check scope boundaries. After a cut `reconcile`, run it again on the next host.
 
@@ -117,7 +117,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### CleanupError
 
-*error* · origin: core · raised by: `remove`, `replace`, `restart`, `disable`, `reconfigure`; `Plugin.Runtime.unmount`
+*error* · origin: core · raised by: `remove`, `replace`, `restart`, `disable`, `reconfigure`; `ChildHandle.unmount`
 
 - **Cause.** A finalizer failed while the plugin (`id`, `realm`) stopped; it ended `failed` (cleanup). Outside shutdown, a child whose cleanup fails in its removal by the system (its parent's stop, its sub-scope close, `unmount`, a take-over), and a plugin whose cleanup fails in a prune `remove` with `pruneAcknowledgeLeaks` (the prune of a family's or ephemeral realm's eviction, `reset` or teardown), is recorded `failed` (cleanup) and then unregistered by the system acknowledgement of core BEH-BR-047 (no cleanup re-run, a warning log, a `leak-acknowledged` record by `Actor.system`); `unmount` then fails with this error (its records kept), a prune lists the entry in `rejected` with it, a sub-scope close logs `{ id, realm }` at error level, and a later mount or member creation succeeds (BEH-BR-121, BEH-BR-155, BEH-BR-333); under shutdown the plugin stays registered (BEH-BR-105).
 - **Example.** A plugin whose finalizer closes a socket that throws.
@@ -133,9 +133,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### WouldDeadlock
 
-*error* · origin: core · raised by: stopping operations, `retry`, `enable`, `awaitIdle`; `shutdown` from a build, `load` or finalizer fiber (BEH-BR-105); `Plugin.Runtime.unmount` (BEH-BR-126)
+*error* · origin: core · raised by: stopping operations, `retry`, `enable`, `awaitIdle`; `shutdown` from a build, `load` or finalizer fiber (BEH-BR-105); `ChildHandle.unmount` (BEH-BR-126)
 
-- **Cause.** The call would wait for something its own lease or transition blocks (ADR-BR-016); the error names the plugin by `id` and `realm`. A `shutdown` called from a fiber running a plugin's `build` or `load`, or a finalizer of its activation scope (or a fiber such a fiber awaits), fails at once naming that plugin, begins nothing and writes no record (BEH-BR-105). `Plugin.Runtime.unmount` fails at the call, before any wait and writing no record, whenever the calling fiber holds a lease — its own or inherited from the fiber that forked it — on the child or on a plugin the child's removal stops first (its dependents, transitively), or runs a build, `load` or finalizer step of such a plugin (`CurrentTransition`), whatever removal is under way; the child's removal is left to whatever began it (BEH-BR-126). A sub-scope finalizer never raises it: with such a lease it does not wait and logs a warning (BEH-BR-121).
+- **Cause.** The call would wait for something its own lease or transition blocks (ADR-BR-016); the error names the plugin by `id` and `realm`. A `shutdown` called from a fiber running a plugin's `build` or `load`, or a finalizer of its activation scope (or a fiber such a fiber awaits), fails at once naming that plugin, begins nothing and writes no record (BEH-BR-105). `ChildHandle.unmount` fails at the call, before any wait and writing no record, whenever the calling fiber holds a lease — its own or inherited from the fiber that forked it — on the child or on a plugin the child's removal stops first (its dependents, transitively), or runs a build, `load` or finalizer step of such a plugin (`CurrentTransition`), whatever removal is under way; the child's removal is left to whatever began it (BEH-BR-126). A sub-scope finalizer never raises it: with such a lease it does not wait and logs a warning (BEH-BR-121).
 - **Example.** Inside `host.use(Logger, …)`, the callback calls `host.remove("example/logger")`.
 - **Fix.** Do not stop your own provider from inside a call to it; a fiber forked from the call carries its lease too (BEH-BR-088). Run the operation from a fiber that holds no lease on that plugin — the application's, or `Plugin.Runtime.background` of another plugin. Call `shutdown` from the application, never from a plugin's build, `load` or finalizer.
 
@@ -2255,7 +2255,7 @@ Change log: 2026-11-10, audit round 4 — `KeyringConfigError` added; entries al
 
 Change log: 2026-11-11, audit round 5 (SPEC-AUDIT-05) — `DeliveryImportRefused` added (federation build refusal of a delivery import); `OutboxFrozen`: a `fence` admission is bound to its write transaction and ended by the adapter at commit or rollback, not by a `Scope` (H2, B1), and subscriptions stay paused while `origin-unrecorded` holds (B2); `StoreUnavailable` raised by `EventStoreAdapter.transaction`, not `transact`, and `KeyringConfigError`'s cause is the missing transaction for the local shred notice (PL14); `NotEntitled` names the plugin by `pluginId` and `realm` (PL15); `RebootstrapBlocked` and `RebootstrapFailed` restated by attempt and step, with "delivery-import-dependents" and the `deliveryImports` warning (H4, H6, F2, PL9) (CCR-DB-008, CCR-ES-007, CCR-KR-007, CCR-EN-008, CCR-FD-008; kit entries under CCR-KT-008); `LoopStopped` added: the task outcome when the loop that registered a task stops (H3, A1); `PlanAffectsCaller` names each plugin by the record `{ id, realm }` (PL2) (CCR-AG-008, CCR-MC-007; kit entries under CCR-KT-008). Core: `DrainTimeout` carries `realm` beside `id` (absent for a `Generation`) and `target` as `{ id, realm }`, `CleanupError` carries `realm`, `DuplicateProvider` carries `providerRealm`, and `DependencyCycle.path` lists `{ id, realm }` records (C2); `InvalidRealm` is also raised by `Realm.ephemeral` itself, before any host call, for a segment or owner actor `Actor.narrow` refuses (C7); `HookRegistrationRefused` lists every cause of 31 — Hook Points: empty `codes`, a disallowed `onError`, an undecodable or unexpected `target` (CL17); `NoImplementation` already named the chosen id leaving the view (CL18, ADR-BR-008 aligned) (CCR-BR-037).
 
-Change log: 2026-11-11, audit round 6 (SPEC-AUDIT-06) — `WouldDeadlock` raised by `Plugin.Runtime.unmount`, never by a sub-scope finalizer (core H1, H2, C1, C3, CCR-BR-038); `LoopStopped`: a subagent's draft pending on its parent ends "handed-to-parent" and calls nothing (agent PL22, CCR-AG-009).
+Change log: 2026-11-11, audit round 6 (SPEC-AUDIT-06) — `WouldDeadlock` raised by `ChildHandle.unmount`, never by a sub-scope finalizer (core H1, H2, C1, C3, CCR-BR-038); `LoopStopped`: a subagent's draft pending on its parent ends "handed-to-parent" and calls nothing (agent PL22, CCR-AG-009).
 
 Change log: 2026-11-11, audit round 6 (SPEC-AUDIT-06) — `IncompatibleContract`: raised also by `ContributionRegistry.add` of a contract registry, and both sides named by id and realm (core CL8, CCR-BR-038).
 
@@ -2271,7 +2271,7 @@ Change log: 2026-11-11, audit round 7 (SPEC-AUDIT-07) — `SignaturePolicyMissin
 
 Change log: 2026-11-11, audit round 7 (SPEC-AUDIT-07 residual) — `SnapshotFailed`, `RebootstrapBlocked` and `OutboxFrozen`: a failed store-swap `apply` holds `apply-pending` (writes refused, readers paused) until the bus's retry commits, and `settle` fails "store-swap-pending" meanwhile and while the raised incarnation is unrecorded (SPEC-AUDIT-07 residual) (CCR-DB-010); `OutboxFrozen`: also raised by `Keyring.key`, `encrypt`, `rotate` and `rewrap` under a caller's transaction on an outbox-sharing `KeyStore` (CCR-KR-009).
 
-Change log: 2026-11-11, audit round 8 (SPEC-AUDIT-08) — core: `WouldDeadlock` from `Plugin.Runtime.unmount` also when the caller carries a plugin of the child's removal set in `CurrentTransition` (CL5); `CleanupError` raised by `Plugin.Runtime.unmount` when the child's cleanup fails (C3); `HostClosed` from `unmount` only once the host has closed (CL11) (CCR-BR-040).
+Change log: 2026-11-11, audit round 8 (SPEC-AUDIT-08) — core: `WouldDeadlock` from `ChildHandle.unmount` also when the caller carries a plugin of the child's removal set in `CurrentTransition` (CL5); `CleanupError` raised by `ChildHandle.unmount` when the child's cleanup fails (C3); `HostClosed` from `unmount` only once the host has closed (CL11) (CCR-BR-040).
 
 Change log: 2026-11-11, audit round 8 (SPEC-AUDIT-08) — `UnknownKillSwitchRun` added: `KillSwitch.release` of a run id this start never issued, run ids being unique across restarts (L4) (CCR-LD-011).
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-021                                              |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.6 (2026-11-11): Amendments: a child whose cleanup fails outside shutdown is unregistered at once, the leak acknowledged by the system, so no child outlives the activation; a failed activation removes its children as the parent's stop (C5, C6); second pass (cleanest design): the child's unregistration is the system acknowledgement of BEH-BR-047, with its `leak-acknowledged` record (SPEC-AUDIT-09) (CCR-BR-041)<br>0.5 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.4 (2026-11-10): Status names ADR-BR-043, which amends this ADR (C22) (CCR-BR-034)<br>0.3 (2026-11-08): A child inherits every mandatory interception and may be refused by `allowChildren` or the `AccessPolicy` (CCR-BR-018)<br>0.2 (2026-10-03): Children removed as dependents before the parent's scope closes; unmount causation from the cascade root (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.7 (2026-12-29): The handle of a child unmounts it (CCR-BR-078)<br>0.6 (2026-11-11): Amendments: a child whose cleanup fails outside shutdown is unregistered at once, the leak acknowledged by the system, so no child outlives the activation; a failed activation removes its children as the parent's stop (C5, C6); second pass (cleanest design): the child's unregistration is the system acknowledgement of BEH-BR-047, with its `leak-acknowledged` record (SPEC-AUDIT-09) (CCR-BR-041)<br>0.5 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.4 (2026-11-10): Status names ADR-BR-043, which amends this ADR (C22) (CCR-BR-034)<br>0.3 (2026-11-08): A child inherits every mandatory interception and may be refused by `allowChildren` or the `AccessPolicy` (CCR-BR-018)<br>0.2 (2026-10-03): Children removed as dependents before the parent's scope closes; unmount causation from the cascade root (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -34,7 +34,7 @@ Cordis disposes child plugins with their parent. Applications also want to treat
 
 **Audit.** Mounting a child and removing it with its parent are consequences of the parent's activation, not operator decisions. With an `AuditSink` wired they are recorded as `system-start` and `system-stop` records whose target is the child and whose `causationId` is, for a mount, the record that began the parent's activation and, for an unmount, the cascade root's record (BEH-BR-126, BEH-BR-190); they are not gated, because approval of a child is approval of the parent's definition ([23 — Audit sink and record](../behaviors/23-audit-sink-and-record.md)).
 
-`install` returns a `PluginHandle` (`state`, `changes`, `awaitActive`, `remove`, `restart`) for children and top-level plugins alike. `PluginHandle.restart` has the same error union as `Host.restart`, including `DrainTimeout | WouldDeadlock` and the GxP errors; this corrects SPEC.md, which listed a narrower union for the handle.
+`install` returns a `PluginHandle` (`state`, `changes`, `awaitActive`, `remove`, `restart`) for children and top-level plugins alike. That of a child, a `ChildHandle`, also has `unmount({ context })`: the parent removes what it has mounted without guessing the name under which the host lists it, and never a later child of that name (CCR-BR-078). `PluginHandle.restart` has the same error union as `Host.restart`, including `DrainTimeout | WouldDeadlock` and the GxP errors; this corrects SPEC.md, which listed a narrower union for the handle.
 
 ## Alternatives considered
 

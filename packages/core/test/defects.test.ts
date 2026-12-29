@@ -1,7 +1,7 @@
 // What becomes of a host whose own steps die (BEH-BR-116): the clock and the log fail at every place where the host uses them, once or for good.
 import { expect } from "@effect/vitest"
 import { Clock, Deferred, Effect, Exit, type Fiber, Layer, Logger, Scope } from "effect"
-import { Bridger, Plugin } from "../src/index.js"
+import { Bridger, type ChildHandle, Plugin } from "../src/index.js"
 import { A, ann, audit, B, broken, C, closable, fork, holding, pass, service, settle, states, changed } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -103,21 +103,19 @@ for (const stops of ["unmount", "restart of the parent"] as const)
       throw new Error("out of order")
     })
     return Effect.gen(function* () {
-      const { host } = yield* closable(), until = yield* Deferred.make<void>(), mounting = yield* Deferred.make<Plugin.RuntimeShape>()
+      const { host } = yield* closable(), until = yield* Deferred.make<void>(), mounting = yield* Deferred.make<ChildHandle>()
       let closing: Effect.Effect<void> = Effect.die("busy")
       const child = service("kid", C, [], [], Effect.suspend(() => closing))
       yield* host.install(Plugin.define({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
-        const runtime = yield* Plugin.Runtime
-        yield* runtime.install(child)
-        yield* Deferred.succeed(mounting, runtime)
+        yield* Deferred.succeed(mounting, yield* (yield* Plugin.Runtime).install(child))
       })) }))
       yield* host.awaitIdle()
-      const { unmount } = yield* Deferred.await(mounting)
+      const kid = yield* Deferred.await(mounting)
       yield* fork(host.disable("app/kid"))
       closing = Effect.andThen(Deferred.await(until), Effect.die("busy"))
       armed = true
       const cleaning = yield* fork(host.retryCleanup("app/kid"))
-      const waiting = yield* fork(stops === "unmount" ? unmount("app/kid", { context: { actor: ann } }) : host.restart("app"))
+      const waiting = yield* fork(stops === "unmount" ? kid.unmount({ context: { actor: ann } }) : host.restart("app"))
       yield* Deferred.succeed(until, undefined)
       yield* pass("1 minute")
       expect([armed, cleaning.pollUnsafe() !== undefined, waiting.pollUnsafe() !== undefined]).toEqual([false, true, true])

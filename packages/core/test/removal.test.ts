@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, AuditWriteFailed, Bridger, Event, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
+import { Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, OperationRejected, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
 import { it } from "./watched.js"
 
@@ -674,7 +674,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
   // Four plugins; each mounts "k" for as long as it runs and "s" now and then, which provide the next four keys and the four after those.
   const keys: Plugin.Keys = [A, B, C, D, ...Array.from({ length: 8 }, (_, i) => Context.Service<string, string>(`test/K${i}`))], needs: ReadonlyArray<ReadonlyArray<number>> = [[], [0], [0], [1, 2]], likes = [3, 2, 3, 0]
   for (let seed = FROM; seed < FROM + RUNS; seed++) {
-    const pick = random(seed), wrong: Array<string> = [], open = keys.map(() => 0), users = keys.map(() => 0), runtimes: Array<Plugin.RuntimeShape> = []
+    const pick = random(seed), wrong: Array<string> = [], open = keys.map(() => 0), users = keys.map(() => 0), kids = new Map<string, ChildHandle>()
     const pause = Effect.suspend(() => pick(3) === 0 ? Effect.sleep(pick(400)) : Effect.yieldNow)
     // What a plugin does when it hears an event: it may last, fail, or dispatch another.
     const hear = (n: number): Effect.Effect<void> => Effect.acquireUseRelease(
@@ -729,10 +729,10 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
           () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); count(users, liked, -1) })))
         yield* runtime.whenAvailable({ liked: the(keys[liked]) }, () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: the((["fail-plugin", "restart", "ignore"] as const)[pick(3)]) })
         yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(runtime.useOptional(the(keys[liked]), () => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
-        runtimes[n] = runtime
         const kid = yield* Effect.exit(runtime.install(child(n, 4 + n), { disabled: pick(8) === 0 }))
+        if (Exit.isSuccess(kid)) kids.set(`p${n}/k`, kid.value)
         if (Exit.isSuccess(kid) && pick(3) === 0) yield* Effect.exit(kid.value.awaitActive({ timeout: pick(200) }))
-        yield* runtime.background("comes and goes", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(pick(600))), Effect.exit(Effect.scoped(Effect.andThen(runtime.install(child(n, 8 + n)), Effect.suspend(() => pick(4) === 0 ? host.use(the(keys[8 + n]), () => pause) : Effect.sleep(pick(400)))))))))
+        yield* runtime.background("comes and goes", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(pick(600))), Effect.exit(Effect.scoped(Effect.andThen(Effect.map(runtime.install(child(n, 8 + n)), (kid) => { kids.set(`p${n}/s`, kid) }), Effect.suspend(() => pick(4) === 0 ? host.use(the(keys[8 + n]), () => pause) : Effect.sleep(pick(400)))))))))
         if (pick(20) === 0) yield* runtime.reportFailure(Cause.fail("stillborn"))
         yield* pause
         if (pick(8) === 0) return yield* Effect.fail("unlucky")
@@ -760,7 +760,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     // Every seventh labels its calls, now and then with little time left.
     const labelled = (n: number) => <X, E>(call: Effect.Effect<X, E>) => seed % 7 !== 0 ? call : Effect.flatMap(Clock.currentTimeMillis, (now) => Annotation.add(Step, n)(pick(4) === 0 ? Annotation.add(Annotation.Deadline, { at: now + pick(400) })(call) : call))
     // One whose parent's stop is parked waits until somebody decides about that, which here may be never.
-    const unmount = (n: number, kid: string) => Effect.suspend(() => Effect.timeoutOption(runtimes[n]?.unmount(`p${n}/${kid}`, { context: { actor: { id: "ada", kind: "user" } } }) ?? Effect.void, 2000))
+    const unmount = (n: number, kid: string) => Effect.suspend(() => Effect.timeoutOption(kids.get(`p${n}/${kid}`)?.unmount({ context: { actor: { id: "ada", kind: "user" } } }) ?? Effect.void, 2000))
     const steps = Array.from({ length: 40 }, (_, step) => labelled(step)(Effect.suspend((): Effect.Effect<unknown, unknown> => {
       const n = pick(4), one = n + 4 * pick(3), name = `p${n}${["", "", "/k", "/s"][pick(4)]}`
       return the([() => host.install(plugin(n)), () => use(n), () => use(one), () => use(one), () => host.install(plugin(n)), () => host.remove(name), () => host.remove(name, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(name), pick(100)),
