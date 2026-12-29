@@ -443,6 +443,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)
+- 0.15 (2026-11-21): BEH-BR-034 a build awaiting a child does not occupy its slot (improvement report 01, R9)
 - 0.14 (2026-11-21): BEH-BR-040 `awaitSettled` (improvement report 01, R6)
 - 0.13 (2026-11-21): BEH-BR-039 a stale build's outcome is always discarded and reported as `build-finished` with `stale: true` and `discardedFailures`; provider-loss no longer records `failed` (improvement report 01, L1/L8)
 - 0.12 (2026-11-11): BEH-BR-037 children a failed build mounted are removed before the activation scope closes, as the parent's stop, with no caller (C6) (SPEC-AUDIT-09) (CCR-BR-041)
@@ -961,6 +963,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.46 (2026-12-28): `ConfigFingerprinter.ts` implements step 4a of 22 (CCR-BR-059)
+- 0.45 (2026-12-28): `OperationGate.ts` implements 25 (CCR-BR-058)
 - 0.44 (2026-12-28): `Audit.ts` and `AuditWriter.ts` implement 23 and part of 24 (CCR-BR-057)
 - 0.43 (2026-12-28): `Attribution.ts` implements part of 22 (CCR-BR-056)
 - 0.42 (2026-12-28): `Telemetry.ts` implements part of 13 (CCR-BR-055)
@@ -1010,6 +1014,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/15-optional-and-reactive.md`
 
+- 0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.6 (2026-11-10): BEH-BR-131 `useOptional` takes `options.timeout`, without which `LeaseTimeout` cannot occur (CL6); BEH-BR-134 a `whenAvailable` re-run under "restart" consults the `RefusalList` as a background restart does (C11); BEH-BR-136 `HeldPlugins` and `CurrentTransition` carry canonical keys `JSON.stringify([realm, id])` (C1) (CCR-BR-036)
 - 0.5 (2026-11-10): BEH-BR-136 a `whenAvailable` run carries no plugin in `CurrentTransition` (H1) (CCR-BR-035)
 - 0.4 (2026-11-09): BEH-BR-130 a key is declared for the optional members only when listed in `optional`; BEH-BR-132 `whenAvailable` with an undeclared key never runs and warns once (U-13); BEH-BR-134 a failing `wrap` fails the run under `onFailure` (U-06) (CCR-BR-032)

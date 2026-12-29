@@ -154,7 +154,9 @@ export const notifier = definePlugin({
 
 `whenAvailable` runs its function each time the service comes, and releases
 what it acquired when the service begins to leave. For a single call,
-`mailer.use(...)` gives `Option.none()` when the service is not there. For work
+`mailer.use(...)` gives `Option.none()` when the service is not there. Do not use
+`Effect.serviceOption(Mailer)`: the service comes and goes, so it is never in the
+context of a plugin, and the build fails. For work
 beside the plugin, such as a loop, use `background` of `Plugin.Runtime`: it
 decides what a failure means, which a bare fork does not.
 

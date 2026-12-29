@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { NextConfig, Actor, Bridger, CurrentActor, CurrentTransition, Event, HeldPlugins, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
-import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including, based } from "./support.js"
+import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including, based, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 /** What a build has: the runtime, and the ways to its optional services. */
@@ -59,6 +59,60 @@ it.effect("BEH-BR-130: isThere says whether the service is there now, and nothin
 it.effect("BEH-BR-130: a build that gets past the compiler to a service it does not list fails, and is told why", () => Effect.gen(function* () {
   const { host } = yield* installed([service("b", B, []), { ...feature(() => Effect.void), optional: [A, C] }])
   expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { code: "UndeclaredAccess", message: "plugin ui uses test/B, which its definition does not list in `optional`" } })
+}))
+
+it.effect("BEH-BR-036, 130: a build that looks for an optional service in its context fails, there or not, wherever it looks", () => Effect.gen(function* () {
+  class Other extends Context.Service<Other, string>()("test/Other") {}
+  const { host } = yield* installed([]), look = Effect.serviceOption(A), other = Layer.succeed(Other, "x")
+  const places: Record<string, Plugin.Any["build"]> = {
+    "layer": Layer.effectDiscard(look),
+    "dependency": Layer.effectDiscard(Other).pipe(Layer.provide(Layer.effect(Other, Effect.as(look, "x")))),
+    "Layer.provide": Layer.effectDiscard(Effect.andThen(Other, look)).pipe(Layer.provide(other)),
+    "Effect.provide": Layer.effectDiscard(Effect.andThen(Other, look).pipe(Effect.provide(other))),
+    "span": Layer.effectDiscard(Effect.andThen(Other, look).pipe(Effect.provide(other), Effect.withSpan("s"), Effect.annotateLogs("k", "v"))),
+    "scope": Layer.effectDiscard(Effect.scoped(look)),
+    "fork": Layer.effectDiscard(Effect.flatMap(Effect.forkChild(look), Fiber.join)),
+    // Effect copies the map of a context that is read often.
+    "many reads": Layer.effectDiscard(Effect.andThen(Effect.replicateEffect(Plugin.Runtime, 200), look)),
+    "lookup": Layer.effectDiscard(A)
+  }
+  const failure = { code: "UndeclaredAccess", phase: "build" }
+  for (const [place, build] of Object.entries(places)) for (const there of [false, true]) {
+    if (there) yield* host.install(service("a", A, []))
+    yield* host.awaitIdle()
+    yield* host.install(loaded({ id: "ui", optional: [A], build }))
+    yield* host.awaitIdle()
+    expect(yield* entry(host, "ui"), place).toMatchObject({ state: "failed", failure: { ...failure, message: "plugin ui looks for test/A in its context, where an optional service never is: use `yield* Plugin.Optional(key)`" } })
+    yield* host.remove("ui")
+    if (there) yield* host.remove("a")
+  }
+  // Its own copy is there for it.
+  yield* host.install(Plugin.define({ id: "ui", requires: [], optional: [A], provides: [], build: Layer.effectDiscard(Effect.provideService(look, A, "mine")) }))
+  yield* host.awaitIdle()
+  expect(yield* entry(host, "ui")).toMatchObject({ state: "active" })
+}))
+
+it.effect("BEH-BR-036: what a plugin requires goes before what its caller has under the same id", () => Effect.gen(function* () {
+  class Kept extends Context.Service<Kept, string>()("effect/References/Kept") {}
+  const { host } = yield* installed([service("kept", Kept, [])]), seen: Array<string> = []
+  yield* Effect.provideService(host.install(Plugin.define({ id: "ui", requires: [Kept], provides: [], build: Layer.effectDiscard(Effect.map(Kept, (kept) => { seen.push(kept) })) })), Kept, "from the caller")
+  yield* host.awaitIdle()
+  expect(seen).toHaveLength(1)
+  expect(seen).not.toContain("from the caller")
+}))
+
+it.effect("BEH-BR-036: a build that looks for a service of the host which it does not list goes on without, and a warning says so", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), nobody = Context.Service<string>("test/Nobody"), found: Array<unknown> = []
+  yield* Effect.gen(function* () {
+    const { host } = yield* installed([service("a", A, [])])
+    yield* host.install(service("b", B, []), { disabled: true })
+    const look = Effect.forEach([A, A, B, C, nobody].map((key) => Effect.serviceOption<unknown, string>(key)), Effect.map((x) => { found.push(x._tag) }))
+    yield* host.install(Plugin.define({ id: "ui", requires: [], provides: [C], build: Layer.effect(C, Effect.as(look, "c")) }))
+    yield* host.awaitIdle()
+    expect(yield* entry(host, "ui")).toMatchObject({ state: "active" })
+  }).pipe(Effect.provide(layer))
+  expect(found).toEqual(["None", "None", "None", "None", "None"])
+  expect(lines).toEqual(["Warn Bridger: plugin ui looked for test/A, test/B and was told that there is none, as its definition does not list it: list it in `requires`, or in `optional` and use `Plugin.Optional`"])
 }))
 
 it.effect("BEH-BR-132: whenAvailable takes only what this activation was given", () => Effect.gen(function* () {
