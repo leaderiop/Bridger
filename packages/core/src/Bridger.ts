@@ -12,7 +12,7 @@ import { CapabilityPolicy } from "./Capability.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
-import type { MandatoryInterceptions, NamedInterception } from "./Interception.js"
+import type { Interceptions, MandatoryInterceptions, NamedInterception } from "./Interception.js"
 import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { keysProblem } from "./internal/definition.js"
 import { isCount } from "./internal/isCount.js"
@@ -61,6 +61,11 @@ export interface BridgerOptions<EBase = never> {
    * Default: anything may be provided there.
    */
   readonly shared?: Keys
+  /**
+   * For every plugin of the host, whatever its realm and whoever mounted it, in this order, before those of its realm and
+   * those that came with its installation: such as a log of every query. The application's own `Host.use`, `useAll` and `lease` give the service without them; for a policy, use `mandatory`.
+   */
+  readonly interceptors?: Interceptions
   /** Around every service that the host gives to anybody, outside all else that wraps it. */
   readonly mandatory?: MandatoryInterceptions
   /** Those that an entry of a list for `Host.reconcile` can name in `mandatoryInterceptions`. They apply only where they are named. */
@@ -110,7 +115,7 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-type Limits = Required<Omit<BridgerOptions, "base" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "base" | "interceptors" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   requireDigest: [(v) => typeof v === "boolean", "true or false"],
@@ -182,6 +187,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     hostId,
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => withService(own, Host, host),
+    interceptors: [...options.interceptors ?? []],
     mandatory: [...options.mandatory ?? []],
     catalog: new Map((options.mandatoryCatalog ?? []).map((interception) => [interception.id, interception])),
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",

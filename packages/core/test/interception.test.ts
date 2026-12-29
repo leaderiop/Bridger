@@ -60,6 +60,23 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
   expect(yield* listed("plain", "default")).toEqual([])
 }))
 
+it.effect("BEH-BR-151: those of the host reach every plugin, closest to the service, and nobody but plugins", () => Effect.gen(function* () {
+  const list = [tag("H1"), tag("H2")], { host } = yield* closable({ interceptors: list, mandatory: [Interception.mandatory({ id: "M", key: A, wrap: (inner: string) => `M(${inner})`, appliesTo: "plugins" })] }), log: Array<string> = [], given: Array<Given> = []
+  list.length = 0
+  const inR = yield* host.defineRealm("r", { isolate: [], interceptors: [tag("R")] })
+  yield* host.install(service("a", A, []))
+  yield* host.install(reader("p", log, (runtime) => runtime.install(reader("none", log), { intercept: [] })), { intercept: [tag("P")] })
+  yield* inR.install(reader("q", log))
+  yield* host.install(optional(given))
+  yield* host.awaitIdle()
+  expect(log.sort()).toEqual(["none: M(H2(H1(a)))", "p: M(P(H2(H1(a))))", "q: M(R(H2(H1(a))))"])
+  expect(yield* the(given[0]).a.use(value)).toEqual(Option.some("M(H2(H1(a)))"))
+  expect(yield* host.use(A, value)).toBe("a")
+  const seen = yield* host.inspect({ id: "q", realm: "r" })
+  expect(Schema.decodeUnknownSync(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
+  expect(seen.interceptions.map(({ id, source }) => `${source} ${id}`)).toEqual(["host H1", "host H2", "realm R", "mandatory M"])
+}))
+
 it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists as they were at the call; they outlast a replace", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = [], calls: Array<string> = []
   const counted = (by: string): Interception<string> => Interception.make({ key: A, wrap: (inner, { id, realm }) => { calls.push(`${by} for ${id}@${realm}`); return `${by}${calls.length}(${inner})` } })

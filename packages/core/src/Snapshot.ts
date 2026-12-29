@@ -210,8 +210,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Natural, running: Schema.Boolean })),
   /** What it does while services of `optional` are there; `running` is false while one of `keys` is missing. */
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
-  /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with its realm, its own installation or that of a parent; "mandatory" for those that nothing can leave away. */
-  interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["realm", "install", "inherited", "mandatory"]), id: Schema.optionalKey(Schema.String) })),
+  /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with the host, with its realm, its own installation or that of a parent; "mandatory" for those that nothing can leave away. */
+  interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["host", "realm", "install", "inherited", "mandatory"]), id: Schema.optionalKey(Schema.String) })),
   /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */

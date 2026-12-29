@@ -12,18 +12,18 @@ import type { Registry } from "./Resolver.js"
 /** The services that they wrap, each once. */
 export const serviceIdsOf = (mandatory: MandatoryInterceptions): ReadonlyArray<string> => [...new Set(mandatory.map(({ key }) => key.key))].sort()
 
-type Mandatory = Pick<Registry, "mandatory">
-type Ordinary = { readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }
+type Wrappers = Pick<Registry, "interceptors" | "mandatory">
+type Ordinary = { readonly source: "host" | "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }
 type Layer = Ordinary | { readonly source: "mandatory"; readonly interception: MandatoryInterception<unknown> }
 
-const ordinaryOf = ({ intercept, realm }: Registration): ReadonlyArray<Ordinary> => [
-  ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })), ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
+const ordinaryOf = ({ interceptors }: Pick<Wrappers, "interceptors">, { intercept, realm }: Registration): ReadonlyArray<Ordinary> => [
+  ...interceptors.map((interception) => ({ source: "host" as const, interception })), ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })), ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
 ]
 /** Those that reach a plugin which asks on `realm`: one that asks on another than its own is held to both. */
-const mandatoryOf = ({ mandatory }: Mandatory, { policy, realm: own }: Registration, realm: Realm): MandatoryInterceptions =>
+const mandatoryOf = ({ mandatory }: Pick<Wrappers, "mandatory">, { policy, realm: own }: Registration, realm: Realm): MandatoryInterceptions =>
   [...policy.mandatory, ...own.mandatory, ...(realm === own ? [] : realm.mandatory), ...mandatory]
 /** All that may wrap a service for `r`, the innermost first. */
-export const interceptionsOf = (registry: Mandatory, r: Registration): ReadonlyArray<Layer> => [...ordinaryOf(r), ...mandatoryOf(registry, r, r.realm).map((interception) => ({ source: "mandatory" as const, interception }))]
+export const interceptionsOf = (registry: Wrappers, r: Registration): ReadonlyArray<Layer> => [...ordinaryOf(registry, r), ...mandatoryOf(registry, r, r.realm).map((interception) => ({ source: "mandatory" as const, interception }))]
 
 const isFor = <S, For>(wrapper: Wrapper<unknown, For>, { key }: Context.Key<unknown, S>): wrapper is Wrapper<S, For> => wrapper.key.key === key
 const wrapped = <S, For>(all: ReadonlyArray<Wrapper<unknown, For>>, consumer: For, key: Context.Key<unknown, S>, service: S): S =>
@@ -51,12 +51,12 @@ const keysOf = (all: ReadonlyArray<Wrapper<unknown, never>>, key: Context.Key<un
 /** Who gets services, and everything that wraps those for them. `wrap` throws what one of these throws. */
 export interface Recipient { readonly consumer: Consumer; readonly keysFor: (key: Context.Key<unknown, unknown>) => Keys; readonly wrap: <S>(key: Context.Key<unknown, S>, service: S) => S }
 /** A plugin that requires a service, or lists it as optional. */
-export const toPlugin = (registry: Mandatory, owner: Owner): Recipient => {
-  const { registration: r } = owner, consumer = consumerOf(owner), ordinary = ordinaryOf(r).map(({ interception }) => interception), mandatory = mandatoryOf(registry, r, r.realm)
+export const toPlugin = (registry: Wrappers, owner: Owner): Recipient => {
+  const { registration: r } = owner, consumer = consumerOf(owner), ordinary = ordinaryOf(registry, r).map(({ interception }) => interception), mandatory = mandatoryOf(registry, r, r.realm)
   return { consumer, keysFor: (key) => keysOf([...ordinary, ...mandatory], key), wrap: (key, service) => wrapped(mandatory, consumer, key, wrapped(ordinary, nameOf(r), key, service)) }
 }
 /** Whoever asks the host itself on `realm`: only what is mandatory reaches them. `caller` is the plugin whose code asks, if one does. */
-export const toCaller = (registry: Mandatory, caller: Owner | undefined, realm: Realm): Recipient => {
+export const toCaller = (registry: Wrappers, caller: Owner | undefined, realm: Realm): Recipient => {
   const consumer: Consumer = caller ? consumerOf(caller) : { kind: "application", realm: realm.id }
   const mandatory = caller ? mandatoryOf(registry, caller.registration, realm) : [...realm.mandatory, ...registry.mandatory].filter(({ appliesTo }) => appliesTo !== "plugins")
   return { consumer, keysFor: (key) => keysOf(mandatory, key), wrap: (key, service) => wrapped(mandatory, consumer, key, service) }

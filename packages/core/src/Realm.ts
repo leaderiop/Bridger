@@ -20,7 +20,7 @@ export interface RealmOptions {
    * installed, so that a service forgotten in `isolate` does not reach every realm. "allow": it provides it to the "default" realm.
    */
   readonly provideNonIsolated?: "allow" | "refuse"
-  /** For every plugin of this realm, in this order, before those that came with its installation. */
+  /** For every plugin of this realm, in this order, after those of the host and before those that came with its installation. */
   readonly interceptors?: Interceptions
   /** For whoever gets a service on this realm, around all that came with an installation. */
   readonly mandatory?: MandatoryInterceptions

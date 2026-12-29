@@ -156,6 +156,8 @@ test("an interception is made for its key: it takes and gives that service, and 
   expect(host.install).type.toBeCallableWith(suite, { intercept: [Interception.make({ key: Log, wrap: (log) => log }), Interception.make({ id: "slow", key: Db, wrap: (db) => db })] })
   expect(host.install).type.not.toBeCallableWith(suite, { intercept: [{ key: Db, wrap: (n: number) => n * 2 }] })
   expect(host.defineRealm).type.not.toBeCallableWith("tenant", { isolate: [], interceptors: [{ key: Db, wrap: (n: number) => n * 2 }] })
+  expect(Bridger.make).type.toBeCallableWith({ interceptors: [Interception.make({ key: Db, wrap: (db) => db })] })
+  expect(Bridger.make).type.not.toBeCallableWith({ interceptors: [{ key: Db, wrap: (n: number) => n * 2 }] })
 })
 
 test("a configuration has the encoded form of the plugin's own schema; where only `Any` is known, it can be anything", () => {

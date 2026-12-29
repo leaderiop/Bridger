@@ -265,6 +265,46 @@ That `config` holds wherever the group is installed. For settings that differ
 from host to host or between tenants, leave it out: the member then asks the
 configuration source under its own id, here `messaging/example/mailer`.
 
+### Wrapping a service for every plugin
+
+An interception gives each plugin its own view of a service. Give it to the
+host once, and it reaches every plugin that uses the service:
+
+```ts product
+// labels.ts
+import { Bridger, Interception, Plugin } from "@bridger/core"
+import { Effect, References } from "effect"
+import { Logger } from "./services.js"
+import { logger } from "./shapes.js"
+
+const labelled = Interception.make({
+  key: Logger,
+  wrap: ({ log }, plugin) => ({ log: (message) => log(`[${plugin.id}] ${message}`) })
+})
+
+const hello = Plugin.define({ id: "example/hello", requires: [Logger] }, () =>
+  Effect.flatMap(Logger, ({ log }) => log("hello")))
+
+const program = Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make({ interceptors: [labelled] })
+  yield* host.install(logger)
+  yield* host.install(hello)
+  yield* host.awaitIdle()
+}))
+await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of labels.ts
+log: [example/hello] hello
+```
+
+For the plugins of one tenant, use `interceptors` of `defineRealm`, and for one
+plugin, `intercept` of `install`. The host's are closest to the service, then
+those of the realm, then those of the installation. The application's own
+`host.use` gets the service without them. For a rule that nobody may go around,
+use `Interception.mandatory` with `mandatory`: it is outside all of these and
+reaches `host.use` too.
+
 ## Inspecting a host
 
 - `host.snapshot` has every plugin with its state. A `waiting` one has
