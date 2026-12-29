@@ -20,7 +20,7 @@ it.effect("a fake dependency", () => Effect.gen(function* () {
 
 it.effect("a fake dependency that is itself a plugin, which leaves and comes back", () => Effect.gen(function* () {
   const host = yield* TestHost.make()
-  const db = Plugin.define({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, inserting) })
+  const db = Plugin.fromLayer({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, inserting) })
   yield* host.install(invoices)
   yield* host.install(db)
   yield* host.runUntilIdle

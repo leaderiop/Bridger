@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-OVW                                                  |
-> | Revision       | 0.31                                                         |
+> | Revision       | 0.32                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Overview                          |
-> | Change History | 0.31 (2026-12-29): what stops is undone at the drain limit; the exported names: `StopOptions`, `NextConfig`, `Bridger.base`, `Event.check` and `ask`, `Contract*`, `ConfigMove`, `ListScope`; `DrainTimeout.stop`, `GenerationDrainTimeout`; `@bridger/kit` exists (CCR-BR-109 to CCR-BR-116)<br>0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)<br>0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)<br>0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)<br>0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)<br>0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)<br>0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)<br>0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)<br>0.23 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.22 (2026-12-28): `NamedKeys` (CCR-BR-072)<br>0.21 (2026-12-28): `PluginId`; `HeldPlugins` and `CurrentTransition` hold `PluginId`s (CCR-BR-047)<br>0.20 (2026-12-27): `@bridger/process` in the adapter list (CCR-RM-013)<br>0.19 (2026-12-27): `Contract.proposal`, `Proposals.collect` and `ProposalsFailed` (CCR-BR-042)<br>0.18 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.17 (2026-11-11): `PackageSelf` and `packageSelf` in the contracts and manifests table, the self-description every `@bridger/*` package exports (SPEC-AUDIT-09 G1 coupling, second pass) (CCR-BR-041)<br>0.16 (2026-11-11): `HostControlsData` in the types row (G1) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.15 (2026-11-11): `DrainTimeout` carries `realm` and `target` as `{ id, realm }` (C2) (SPEC-AUDIT-05); Handoff row names `ReplaceOptions.cold` and `ReconcileOptions.cold` (H9); `CloseTail` and `HostControls.closed`, and the `AuditSink` row's losses after the close report (C6, C5) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
+> | Change History | 0.32 (2026-12-29): `Plugin.define` takes a function, `Plugin.fromLayer` a layer; the example uses the first; `fromEffect` is withdrawn; the kit has no facade (CCR-BR-124)<br>0.31 (2026-12-29): what stops is undone at the drain limit; the exported names: `StopOptions`, `NextConfig`, `Bridger.base`, `Event.check` and `ask`, `Contract*`, `ConfigMove`, `ListScope`; `DrainTimeout.stop`, `GenerationDrainTimeout`; `@bridger/kit` exists (CCR-BR-109 to CCR-BR-116)<br>0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)<br>0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)<br>0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)<br>0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)<br>0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)<br>0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)<br>0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)<br>0.23 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.22 (2026-12-28): `NamedKeys` (CCR-BR-072)<br>0.21 (2026-12-28): `PluginId`; `HeldPlugins` and `CurrentTransition` hold `PluginId`s (CCR-BR-047)<br>0.20 (2026-12-27): `@bridger/process` in the adapter list (CCR-RM-013)<br>0.19 (2026-12-27): `Contract.proposal`, `Proposals.collect` and `ProposalsFailed` (CCR-BR-042)<br>0.18 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.17 (2026-11-11): `PackageSelf` and `packageSelf` in the contracts and manifests table, the self-description every `@bridger/*` package exports (SPEC-AUDIT-09 G1 coupling, second pass) (CCR-BR-041)<br>0.16 (2026-11-11): `HostControlsData` in the types row (G1) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
 
 ---
 
@@ -86,7 +86,7 @@ assembled and tested ([ADR-BR-028](./decisions/028-gxp-scope.md)).
 | `@bridger/command` | Companion; specified as a Draft in [references/command/](../command/README.md) (CCR-CM-001–003); not implemented | Command catalog, dispatch through a gate and hook points, idempotency receipts, handler wrappers, breakers, batches, long-command tasks, toolsets, JSON Schema projection, model-facing envelope |
 | `@bridger/mcp` | Companion; specified as a Draft in [references/mcp/](../mcp/README.md) (CCR-MC-001–003); not implemented | MCP server and client over toolsets; inbound taint, calls pinned to listed digests, resources from read-only commands; host tools with plan-first reconcile |
 | `@bridger/agent` | Companion; specified as a Draft in [references/agent/](../agent/README.md) (CCR-AG-001–003); not implemented | Agent keys, model per session, tasks and bridges, taint and provenance, envelopes, batches of tool calls, subagents, agent testing |
-| `@bridger/kit` | Companion; specified as a Draft in [references/kit/](../kit/README.md) (CCR-KT-001–003); not implemented | Authoring facade, test harness, conformance kits, CLI, Promise SDK generator, devtools inspector, error catalog; `countersign`, `verify-chain` |
+| `@bridger/kit` | Companion; specified as a Draft in [references/kit/](../kit/README.md) (CCR-KT-001–003); not implemented | Test harness, conformance kits, CLI, Promise SDK generator, devtools inspector, error catalog; `countersign`, `verify-chain` |
 | `@bridger/event-store` | Companion; specified as a Draft in [references/event-store/](../event-store/README.md) (CCR-ES-001); not implemented | `Stream.append` with expected versions and `WrongExpectedVersion`, deciders (`Aggregate.handle`/`run`), facts never rejected (`Aggregate.record`), projections with checkpoints and rebuild, snapshots as a cache, `DurableEvent` versions and upcasters, outbox in the append's transaction, optional `ChainSink<R>` chaining; `EventStoreAdapter` port with SQLite and Postgres obligations; makes no persistence claim |
 | `@bridger/sequence` | Companion; specified as a Draft in [references/sequence/](../sequence/README.md) (CCR-SQ-001); not implemented | `Series.open(origin, name)`, `next()` in the caller's transaction, `close(reason)`, `verifySeries`, incarnation bump closing superseded series; formats stay in the application |
 | `@bridger/keyring` | Companion; specified as a Draft in [references/keyring/](../keyring/README.md) (CCR-KR-001); not implemented | `Keyring.key(subject)`, `Keyring.fields` as a `PayloadCodec`, `shred(subject)` with tombstone, key destruction, redaction callbacks and notices; `KeyStore`/`KeyWrapper` obligations; no erasure claim |
@@ -100,13 +100,14 @@ All signatures are illustrative until code exists.
 
 | Export | Kind | Purpose |
 | ------ | ---- | ------- |
-| `Plugin.define` | function | Declares a plugin; infers `requires`/`provides` as const tuples and checks the `build` layer against them |
-| `Plugin.fromEffect` | function | Builds the `Layer` from an Effect that returns a `Context` |
+| `Plugin.define` | function | Declares a plugin from its definition and `make`, a function that returns an Effect of the services it provides, by name; the compiler says in one line what does not fit |
+| `Plugin.fromLayer` | function | Declares a plugin from a `Layer` that is there already; infers `requires`/`provides` as const tuples and checks the layer against them |
+| `Plugin.PluginSpec`, `Plugin.MakeContext` | types | The definition that `define` takes; what `make` is given: `config`, `current`, `changes` |
 | `Plugin.group` | function | A plugin that mounts members as one unit |
 | `Plugin.Runtime` | service | `plugin`, `background`, `reportFailure`, `whenAvailable`, `install`, `principal`, `asSelf`, `entitled` |
 | `Plugin.Optional`, `Plugin.OptionalService` | key, type | The way to a service that the definition lists in `optional`: `isThere`, `use` (15) |
 | `Plugin.Config` | service | `{ value, current, changes }` for the decoded configuration; `value` lacks the `volatile` fields, which are read from `current` or `changes` |
-| `PluginDefinition`, `Plugin`, `Plugin.Any`, `Configured`, `Keys`, `IdentifiersOf`, `NamedKeys`, `ServicesOf` | types | Definition shape, the branded result of `define`, the type every definition fits (heterogeneous lists, `install`), one whose configuration is known, and type helpers |
+| `PluginDefinition`, `Plugin`, `Plugin.Any`, `Configured`, `Keys`, `IdentifiersOf`, `NamedKeys`, `ServicesOf` | types | Definition shape, the branded result of `define` and `fromLayer`, the type every definition fits (heterogeneous lists, `install`), one whose configuration is known, and type helpers |
 
 ### Host — behaviours [02](./behaviors/02-host-construction.md)–[13](./behaviors/13-observability-and-diagnostics.md)
 
@@ -286,23 +287,20 @@ class Audit extends Context.Service<Audit, {
 
 const logger = Plugin.define({
   id: "example/logger",
-  requires: [] as const,
-  provides: [Logger] as const,
-  build: Layer.effect(Logger, Effect.gen(function* () {
-    const sink = yield* Effect.acquireRelease(openLogSink, (s) => s.close)
-    return { log: (m) => sink.write(m) }
-  }))
-})
+  provides: { logger: Logger }
+}, () => Effect.gen(function* () {
+  const sink = yield* Effect.acquireRelease(openLogSink, (s) => s.close)
+  return { logger: { log: (m) => sink.write(m) } }
+}))
 
 const audit = Plugin.define({
   id: "example/audit",
-  requires: [Logger] as const,
-  provides: [Audit] as const,
-  build: Layer.effect(Audit, Effect.gen(function* () {
-    const log = yield* Logger
-    return { record: (e) => log.log(`audit: ${e}`) }
-  }))
-})
+  requires: [Logger],
+  provides: { audit: Audit }
+}, () => Effect.gen(function* () {
+  const log = yield* Logger
+  return { audit: { record: (e) => log.log(`audit: ${e}`) } }
+}))
 
 const operator: Actor = { id: "user-42", kind: "user", display: "J. Doe" }
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-ADR-002                                           |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-29): the brand is Effect's `Brand` (CCR-KT-027) (CCR-BR-115)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.3 (2026-12-29): The two functions of core set the brand (CCR-KT-028)<br>0.2 (2026-12-29): the brand is Effect's `Brand` (CCR-KT-027) (CCR-BR-115)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -35,14 +35,14 @@ the 43 with no other edit (appendix A §3).
 
 A wider type alone is unsound for object literals: a literal declaring
 `provides: [Events]` with an empty build would then type-check, though
-`Plugin.define` rejects it.
+`Plugin.fromLayer` rejects it.
 
 ## Decision
 
 - Core exports `Plugin.Any`: the definition fields with `build:
   Layer.Layer<never, unknown, unknown>` and a phantom brand,
   `Brand.Brand<"@bridger/core/Plugin">` (BEH-KT-004).
-- `Plugin.define` and `definePlugin` return types that include the brand. The
+- `Plugin.define` and `Plugin.fromLayer` return types that include the brand. The
   brand exists only in types: nothing is added at run time, so definitions
   stay inert data (BEH-BR-001).
 - `install`, `replace`, `Plugin.group` members, `Plugin.Runtime.install` and
@@ -74,7 +74,7 @@ A wider type alone is unsound for object literals: a literal declaring
 - Core gains one exported type and amended signatures in four behaviour files
   (integration note; registered by the integration CCR).
 - Hand-built definitions (tests constructing literals) must go through
-  `Plugin.define` or `definePlugin`.
+  `Plugin.define` or `Plugin.fromLayer`.
 
 **Trade-off accepted**: one new core type for the removal of a whole family
 of casts.

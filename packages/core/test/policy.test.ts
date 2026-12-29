@@ -9,13 +9,13 @@ const must = (id: string, appliesTo?: "plugins" | "all", key: Context.Key<unknow
 const may = (id: string) => Interception.make({ id, key: A, wrap: (inner: string) => `${id}(${inner})` })
 type Mount = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 /** Logs what it gets for `A`, then mounts. */
-const reader = (name: string, log: Array<string>, mount: Mount = () => Effect.void): Plugin.Any => Plugin.define({ id: name, requires: [A], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+const reader = (name: string, log: Array<string>, mount: Mount = () => Effect.void): Plugin.Any => Plugin.fromLayer({ id: name, requires: [A], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
   log.push(`${name}: ${yield* A}`)
   yield* mount(yield* Plugin.Runtime)
 })) })
 const value = <X>(x: X) => Effect.succeed(x)
 /** A plugin that hands out what its build has. */
-const open = (given: Array<Plugin.RuntimeShape>, name = "app", more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { given.push(runtime) })) }), ...more })
+const open = (given: Array<Plugin.RuntimeShape>, name = "app", more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { given.push(runtime) })) }), ...more })
 
 describe("BEH-BR-260, 261: what is mandatory", () => {
   it.effect("is outside all that is not, from the installation out to the host, and stays when a child has a list of its own", () => Effect.gen(function* () {
@@ -58,7 +58,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
   it.effect("tells who the consumer is, with each start and each use of an optional service", () => Effect.gen(function* () {
     const seen: Array<Consumer> = [], uses: Array<Plugin.OptionalService<string>> = [], runtimes: Array<Plugin.RuntimeShape> = []
     const watching = Interception.mandatory({ key: A, wrap: (inner: string, consumer) => { seen.push(consumer); return inner } })
-    const { host } = yield* installed([service("a", A, []), reader("p", []), Plugin.define({ id: "ui", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
+    const { host } = yield* installed([service("a", A, []), reader("p", []), Plugin.fromLayer({ id: "ui", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
       uses.push(yield* Plugin.Optional(A))
       runtimes.push(yield* Plugin.Runtime)
     })) })], { mandatory: [watching] })

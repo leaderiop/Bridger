@@ -1,6 +1,6 @@
 # Planned: in the specification, not in the packages
 
-The specification describes more than `packages/core` and `packages/kit` have.
+The specification describes more than `packages/core` has, the only package so far.
 This page lists what the guides once taught and you cannot use yet. "Prototype"
 means that a version runs in `prototypes/host-core`, which is thrown away once
 the real one exists. No line here is a promise of a date.

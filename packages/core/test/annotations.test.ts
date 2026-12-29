@@ -164,7 +164,7 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
   const probe = (where: string) => Effect.gen(function* () { seen.push(`${where}: ${(yield* Annotation.current).keys.join() || "none"}, ${(yield* CurrentActor).id}`) })
   const none = Actor.unattributed.id
   let work: Effect.Effect<void> = Effect.void
-  const a: Plugin.Any = Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe("check") }, build: Layer.effect(A, Effect.gen(function* () {
+  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe("check") }, build: Layer.effect(A, Effect.gen(function* () {
     const runtime = yield* Plugin.Runtime
     yield* probe("build")
     yield* Effect.addFinalizer(() => probe("close"))
@@ -237,7 +237,7 @@ it.effect("BEH-BR-291: a deadline ends neither a drain, nor the wait for the tra
   wait = Effect.sleep("2 seconds")
   const now = yield* Clock.currentTimeMillis, held = yield* Deferred.make<void>()
   yield* holding(host, A, held)
-  const broken = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.sleep("1 second"), Effect.fail("no luck"))) })
+  const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.sleep("1 second"), Effect.fail("no luck"))) })
   const call = yield* Effect.forkChild(Effect.exit(host.replace(broken, NextConfig.source, { rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
   yield* pass("5 seconds")
   expect(call.pollUnsafe()).toBeUndefined()

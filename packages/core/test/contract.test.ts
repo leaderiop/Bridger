@@ -14,9 +14,9 @@ const text = Contract.method({ payload: Schema.String, success: Schema.Number })
 const audit = (version: string, more: ReadonlyArray<string> = [], spec: Contract.MethodSpec = text, key: Context.Key<Audit, AuditShape> = Audit) =>
   Contract.makeUnchecked(key, { version, methods: { append: text, ...Object.fromEntries(more.map((name) => [name, spec])) } })
 type Offer = Contract.Contract<Audit, AuditShape> | Contract.ContractProvision<Audit, AuditShape> | typeof Audit
-const provider = (offered: Offer, name = "provider") => Plugin.define({ id: name, requires: [], provides: [offered], build: Layer.succeed(offered, impl) })
+const provider = (offered: Offer, name = "provider") => Plugin.fromLayer({ id: name, requires: [], provides: [offered], build: Layer.succeed(offered, impl) })
 type Asked = Contract.Contract<Audit, AuditShape> | Contract.ContractRequirement<Audit, AuditShape> | typeof Audit
-const consumer = (asked: Asked, name = "consumer") => Plugin.define({ id: name, requires: [asked], provides: [], build: Layer.effectDiscard(Effect.flatMap(asked, ({ append }) => append("hello"))) })
+const consumer = (asked: Asked, name = "consumer") => Plugin.fromLayer({ id: name, requires: [asked], provides: [], build: Layer.effectDiscard(Effect.flatMap(asked, ({ append }) => append("hello"))) })
 const refused = (call: Effect.Effect<unknown, unknown>) => errorOf(call)
 
 it.effect("BEH-BR-225: a contract is the key it was made for, with what it says as plain data", () => Effect.gen(function* () {
@@ -152,7 +152,7 @@ it.effect("BEH-BR-228: the first bad pair is named: as the one that requires, in
 }))
 
 it.effect("BEH-BR-228: a definition that a replace may still go back to counts too", () => Effect.gen(function* () {
-  const { host } = yield* closable(), never = Plugin.define({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
+  const { host } = yield* closable(), never = Plugin.fromLayer({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
   yield* Effect.forkChild(Effect.exit(host.replace(never, NextConfig.source, { rollback: provider(audit("2.1.0")) })))
@@ -179,7 +179,7 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   let service!: Plugin.OptionalService<AuditShape>
   const wants = audit("2.3.0")
   yield* host.install(provider(audit("2.1.0")))
-  yield* host.install(Plugin.define({ id: "consumer", requires: [], optional: [wants], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "consumer", requires: [], optional: [wants], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     service = yield* Plugin.Optional(wants)
     yield* (yield* Plugin.Runtime).whenAvailable({ service }, () => Effect.sync(() => { seen.push("there") }))
   })) }))

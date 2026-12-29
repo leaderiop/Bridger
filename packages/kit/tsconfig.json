@@ -1,6 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "include": ["src"],
-  "references": [{ "path": "../core" }],
-  "compilerOptions": { "composite": true, "rootDir": "src", "outDir": "lib" }
-}

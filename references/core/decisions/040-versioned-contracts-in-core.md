@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-040                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-027 and ADR-BR-011                  |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-09): Decision gains the local contract, `Contract.local(Key, { version, members })`, declared by member names without codecs and never carried across a host; a rejected alternative recorded (requested by event-store CCR-ES-003 and sequence CCR-SQ-003) (CCR-BR-033)<br>0.2 (2026-11-08): `IncompatibleContract` is a cause a companion reports (a proxy provides nothing rather than failing its activation); a provision serves only peers at its major and at least its version, one provision per major (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
+> | Change History | 0.4 (2026-12-29): The kit has no facade (CCR-BR-124)<br>0.3 (2026-11-09): Decision gains the local contract, `Contract.local(Key, { version, members })`, declared by member names without codecs and never carried across a host; a rejected alternative recorded (requested by event-store CCR-ES-003 and sequence CCR-SQ-003) (CCR-BR-033)<br>0.2 (2026-11-08): `IncompatibleContract` is a cause a companion reports (a proxy provides nothing rather than failing its activation); a provision serves only peers at its major and at least its version, one provision per major (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
 ---
 
 ## Context
@@ -63,7 +63,7 @@ ADR-BR-027's "No loader" bullet says the core does not "fetch, verify, version o
 
 - A version is a declaration. A provider that declares 2.3 and behaves like something else passes every core check ([RSK-BR-025](../gxp/03-risk-assessment.md#rsk-br-025)); schema diffs and conformance tests are the companion's and the consumer's.
 - Registration checks add install-order sensitivity: a provider must be upgraded before a dependent that needs the upgrade is installed.
-- `requires` and `provides` accept two kinds of reference, which the facade of the [kit companion](../../kit/README.md) must keep readable.
+- `requires` and `provides` accept two kinds of reference, which the errors of `Plugin.define` must keep readable.
 
 **Trade-off accepted**: a small, declarative version check inside core, at the cost of amending ADR-BR-011 and ADR-BR-027, because only the host sees every registration and every `replace`, and versions compared anywhere else could not refuse them.
 

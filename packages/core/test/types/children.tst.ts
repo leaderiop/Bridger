@@ -8,8 +8,8 @@ declare const runtime: Plugin.RuntimeShape
 declare const host: Host
 declare const child: ChildHandle
 class A extends Context.Service<A, string>()("test/A") {}
-const kid = Plugin.define({ id: "kid", requires: [], provides: [A], build: Layer.succeed(A, "a") })
-const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.NumberFromString }), build: Layer.empty })
+const kid = Plugin.fromLayer({ id: "kid", requires: [], provides: [A], build: Layer.succeed(A, "a") })
+const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.NumberFromString }), build: Layer.empty })
 
 describe("children", () => {
   it("are mounted in a scope, and refused like any plugin", () => {

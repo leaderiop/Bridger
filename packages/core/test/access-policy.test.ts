@@ -13,7 +13,7 @@ const policed = <A, E, R>(decide: (request: AccessRequest) => AccessDecision, ma
   const registry = yield* Effect.provideContext(ContributionRegistry.make<string>({ name: "menu" }), wired)
   return { made: yield* Effect.provideContext(make, wired), registry, requests, wired }
 })
-const open = (given: Array<Plugin.RuntimeShape>, name = "app", more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { given.push(runtime) })) }), ...more })
+const open = (given: Array<Plugin.RuntimeShape>, name = "app", more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { given.push(runtime) })) }), ...more })
 const manifest = (id: string, more: Partial<Manifest.PluginManifest> = {}): Partial<Plugin.Any> => ({ meta: { version: "1.0.0", digest: "sha-1" }, manifest: { manifestVersion: 1, id, version: "1.0.0", provides: [], requires: [], ...more } })
 const allow = (): AccessDecision => "allow"
 const busOf = (host: Bridger.Host) => host.use(Bridger.Events, Effect.succeed)
@@ -73,7 +73,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
 
   it.effect("in a build it fails the build, and an emit that is denied wakes nobody", () => Effect.gen(function* () {
     const { made: { host } } = yield* policed(({ kind, principal }) => principal || kind === "emit" ? { deny: "no" } : "allow", installed([]))
-    yield* host.install(Plugin.define({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(PING, () => Effect.void))) }))
+    yield* host.install(Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(PING, () => Effect.void))) }))
     const { manifest: said, meta } = manifest("late", { activation: [{ _tag: "OnEvent", eventId: "t/ping" }] })
     yield* host.install(Plugin.lazy({ manifest: the(said), ...(meta?.digest !== undefined && { digest: meta.digest }), load: Effect.never }))
     yield* host.awaitIdle()

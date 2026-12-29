@@ -8,7 +8,7 @@ import { it } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 /** Provides D; closes last of all it has, and says so. */
-const parent = (build: Build, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({
+const parent = (build: Build, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.fromLayer({
   id: "app", requires: [], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("app closed") }))
     yield* build(yield* Plugin.Runtime)
@@ -27,7 +27,7 @@ const mounted = (runtime: Plugin.RuntimeShape, child: Plugin.Any, options?: Plug
   const scope = yield* Scope.make()
   return { handle: yield* Scope.provide(runtime.install(child, options), scope), end: Scope.close(scope, Exit.void) }
 })
-const slow = <E = never>(name: string, until: Deferred.Deferred<void, E>, requires: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(until)) }), requires })
+const slow = <E = never>(name: string, until: Deferred.Deferred<void, E>, requires: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(until)) }), requires })
 const context = { actor: { id: "ada", kind: "user" as const, display: "Ada" }, reason: "not needed", correlationId: "req-9" }
 
 it.effect("BEH-BR-121, 122, 125: a child is a plugin of its own, named after its parent, and goes before anything of the parent closes", () => Effect.gen(function* () {
@@ -53,7 +53,7 @@ it.effect("BEH-BR-121, 122, 125: a child is a plugin of its own, named after its
 it.effect("BEH-BR-122: a child is configured under its full name, or by its parent, and can be mounted disabled", () => Effect.gen(function* () {
   const seen: Array<string> = []
   const asked: Array<string> = []
-  const kid = (name: string) => Plugin.define({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ value }) => { seen.push(value) })) })
+  const kid = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ value }) => { seen.push(value) })) })
   const { host } = yield* installed([parent((runtime) => Effect.andThen(runtime.install(kid("one")), Effect.andThen(runtime.install(kid("two"), { config: "given" }), runtime.install(kid("three"), { disabled: true }))))], { config: ({ id }) => Effect.sync(() => { asked.push(id); return `from ${id}` }) })
   expect(seen.toSorted()).toEqual(["from app/one", "given"])
   expect(asked).toEqual(["app/one"])
@@ -65,7 +65,7 @@ it.effect("BEH-BR-122: a child is configured under its full name, or by its pare
 
 it.effect("BEH-BR-123: the failure of a child is its own", () => Effect.gen(function* () {
   let fail!: Effect.Effect<void>
-  const breaks = Plugin.define({ id: "breaks", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { fail = x.reportFailure(Cause.empty) })) })
+  const breaks = Plugin.fromLayer({ id: "breaks", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { fail = x.reportFailure(Cause.empty) })) })
   const { host } = yield* installed([parent(mounting(broken("bad"), breaks))])
   const before = yield* entry(host, "app")
   yield* fail
@@ -1038,7 +1038,7 @@ it.effect("BEH-BR-127, 128: a group is one name for its members, and is up when 
 
 it.effect("BEH-BR-127: each member is mounted with what the group says of it, and otherwise configured by the source under its own name", () => Effect.gen(function* () {
   const log: Array<string> = []
-  const tuned = (name: string) => Plugin.define({
+  const tuned = (name: string) => Plugin.fromLayer({
     id: name, requires: [], provides: [], config: Schema.Struct({ port: Schema.Number }),
     build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port: number }>(), ({ value }) => { log.push(`${name} ${value.port}`) }))
   })
@@ -1055,7 +1055,7 @@ it.effect("BEH-BR-127: each member is mounted with what the group says of it, an
 }))
 
 it.effect("BEH-BR-127: a member whose configuration does not fit fails, and names itself", () => Effect.gen(function* () {
-  const tuned: Plugin.Any = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number }), build: Layer.empty }), { host } = yield* closable()
+  const tuned: Plugin.Any = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number }), build: Layer.empty }), { host } = yield* closable()
   const handle = yield* host.install(Plugin.group("suite", [{ plugin: tuned, config: { port: "x" } }]))
   expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite/tuned"), failure: { phase: "activation" } })
 }))

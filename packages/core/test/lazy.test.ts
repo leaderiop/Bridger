@@ -16,7 +16,7 @@ const lazily = (def: Plugin.Any, { load = (code) => Effect.succeed(code), manife
   const count = { loads: 0 }, meta = { version: "1.0.0", ...(options.digest !== undefined && { digest: options.digest }) }
   return Object.assign(count, { plugin: Plugin.lazy({ ...options, manifest: manifestOf(def, manifest), load: Effect.suspend(() => { count.loads++; return load({ ...def, meta }) }) }) })
 }
-const listening = (heard: Array<unknown>, name = "ear", listen: (n: number) => Effect.Effect<void> = () => Effect.void) => Plugin.define({
+const listening = (heard: Array<unknown>, name = "ear", listen: (n: number) => Effect.Effect<void> = () => Effect.void) => Plugin.fromLayer({
   id: name, requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* (yield* Bridger.Events).on(Ping, (n) => Effect.andThen(Effect.sync(() => { heard.push(n) }), listen(n)))
   }))
@@ -45,11 +45,11 @@ describe("BEH-BR-244: dormant", () => {
     expect(yield* errorOf(host.install(lazily(service("b", B, [A])).plugin))).toMatchObject({ _tag: "DependencyCycle" })
     const Port = Contract.make(class extends Context.Service<{ readonly _: unique symbol }, { readonly go: (x: string) => Effect.Effect<string> }>()("test/Port@1") {}, { version: "1.3.0", methods: { go: Contract.method({ payload: Schema.String, success: Schema.String }) } })
     yield* host.install(Plugin.lazy({ manifest: { ...manifestOf(service("p", C, [])), provides: [{ serviceId: "test/Port@1", version: "1.2.0", methods: ["go"] }] }, load: Effect.never }))
-    expect(yield* errorOf(host.install(Plugin.define({ id: "u", requires: [Port.range("^1.3")], provides: [], build: Layer.empty })))).toMatchObject({ _tag: "IncompatibleContract", dependent: id("u") })
+    expect(yield* errorOf(host.install(Plugin.fromLayer({ id: "u", requires: [Port.range("^1.3")], provides: [], build: Layer.empty })))).toMatchObject({ _tag: "IncompatibleContract", dependent: id("u") })
   }))
   it.effect("another plugin cannot mount one, nor install one", () => Effect.gen(function* () {
     const kid = lazily(service("kid", B, [])).plugin, seen: Array<unknown> = []
-    const app = Plugin.define({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const app = Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
       const { install } = yield* Plugin.Runtime
       seen.push(yield* errorOf(Effect.scoped(install(Object.assign({}, service("kid", B, []), kid)))))
     })) })
@@ -58,7 +58,7 @@ describe("BEH-BR-244: dormant", () => {
   }))
   it.effect("a child may have a manifest, which knows it by its own name", () => Effect.gen(function* () {
     const kid = { ...service("kid", B, []), meta: { version: "1.0.0" } }, seen: Array<unknown> = []
-    const app = Plugin.define({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const app = Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
       const { install } = yield* Plugin.Runtime
       for (const bad of [untyped<Plugin.Any>(lazily(kid, { manifest: untyped<Fields>({ provides: 1 }) }).plugin), { ...kid, manifest: manifestOf(kid, { id: "app/kid" }) }]) seen.push(yield* errorOf(Effect.scoped(install(bad))))
       yield* install({ ...kid, manifest: manifestOf(kid) })
@@ -91,7 +91,7 @@ describe("BEH-BR-245: what wakes one", () => {
   }))
   it.effect("nothing else does", () => Effect.gen(function* () {
     const a = lazily(service("a", A, [])), { host } = yield* installed([]), handle = yield* host.install(a.plugin)
-    yield* host.install(Plugin.define({ id: "o", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Plugin.Optional(A)) }))
+    yield* host.install(Plugin.fromLayer({ id: "o", requires: [], provides: [], optional: [A], build: Layer.effectDiscard(Plugin.Optional(A)) }))
     yield* host.install(service("off", B, [A]), { disabled: true })
     const calls: ReadonlyArray<Effect.Effect<unknown, unknown>> = [host.use(A, Effect.succeed), Effect.scoped(host.lease({ a: A })), host.restart("a"), host.retry("a"), host.enable("a")]
     for (const call of calls) yield* Effect.exit(call)
@@ -188,7 +188,7 @@ describe("BEH-BR-246: the load", () => {
   }))
   it.effect("does not come again when only the build has failed", () => Effect.gen(function* () {
     let builds = 0
-    const a = lazily(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.suspend(() => ++builds === 1 ? Effect.fail("no") : Effect.succeed("a"))) })), { host } = yield* installed([])
+    const a = lazily(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.suspend(() => ++builds === 1 ? Effect.fail("no") : Effect.succeed("a"))) })), { host } = yield* installed([])
     yield* host.install(a.plugin)
     yield* host.wake(forA)
     expect(yield* failed(host)).toContain("build BuildFailed")
@@ -208,7 +208,7 @@ describe("BEH-BR-246: the load", () => {
 
 describe("BEH-BR-247: operations on one that is dormant", () => {
   const Size = Schema.Struct({ size: Schema.FiniteFromString })
-  const sized = (seen: Array<unknown>) => Plugin.define({ id: "a", requires: [], provides: [A], config: Size, build: Layer.effect(A, Effect.gen(function* () {
+  const sized = (seen: Array<unknown>) => Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Size, build: Layer.effect(A, Effect.gen(function* () {
     seen.push(yield* (yield* Plugin.Config<typeof Size.Type>()).current)
     return "a"
   })) })
@@ -332,7 +332,7 @@ describe("BEH-BR-250: what is declared", () => {
   it.effect("code that the host runs has its link; other code has none, and `none` declares nothing", () => Effect.gen(function* () {
     const seen: Array<[string, boolean | undefined]> = [], { host } = yield* installed([])
     const look = (where: string) => Effect.map(HostLink.reference, (x) => { seen.push([where, Option.isSome(x) ? x.value.hostId === host.link.hostId && x.value.hostId !== undefined : undefined]) })
-    yield* host.install(lazily(Plugin.define({ id: "a", requires: [Bridger.Events], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    yield* host.install(lazily(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
       yield* look("build")
       yield* Effect.addFinalizer(() => look("finalizer"))
       yield* (yield* Plugin.Runtime).background("look", look("background"))
@@ -343,7 +343,7 @@ describe("BEH-BR-250: what is declared", () => {
     yield* host.awaitIdle()
     yield* settle
     yield* host.use(A, () => look("use"))
-    yield* host.install(Plugin.define({ id: "e", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.emit(Ping, 1))) }))
+    yield* host.install(Plugin.fromLayer({ id: "e", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.emit(Ping, 1))) }))
     yield* host.awaitIdle()
     yield* host.remove("a")
     yield* look("outside")
@@ -356,7 +356,7 @@ describe("BEH-BR-250: what is declared", () => {
 const hearing = (given: Parameters<typeof lazily>[1] = {}, listen?: (n: number) => Effect.Effect<void>) => Effect.gen(function* () {
   const heard: Array<unknown> = [], ear = lazily(listening(heard, "ear", listen), { ...given, manifest: { activation: [PING], ...given.manifest } })
   let bus: EventBus | undefined
-  const mouth = Plugin.define({ id: "mouth", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Events, (x) => { bus = x })) })
+  const mouth = Plugin.fromLayer({ id: "mouth", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Events, (x) => { bus = x })) })
   const { host } = yield* installed([mouth])
   yield* host.install(ear.plugin)
   const events = yield* recorder(host)
@@ -383,7 +383,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     expect((yield* told(events)).filter((x) => x.startsWith("dropped"))).toEqual([])
   }))
   it.effect("reaches no listener that has heard it already, and holds nothing of whoever sent it", () => Effect.gen(function* () {
-    const heard: Array<unknown> = [], first: Array<unknown> = [], { emit, host } = yield* hearing({ load: () => Effect.succeed({ ...Plugin.define({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.on(Ping, () => Effect.map(HeldPlugins, (x) => { heard.push([...x].map((y) => y.id)) })))) }), meta: { version: "1.0.0" } }) })
+    const heard: Array<unknown> = [], first: Array<unknown> = [], { emit, host } = yield* hearing({ load: () => Effect.succeed({ ...Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.on(Ping, () => Effect.map(HeldPlugins, (x) => { heard.push([...x].map((y) => y.id)) })))) }), meta: { version: "1.0.0" } }) })
     yield* host.install(listening(first, "other"))
     yield* host.install(service("a", A, []))
     yield* host.awaitIdle()
@@ -394,7 +394,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
   }))
   it.effect("does not reach a listener under another key of its id, which is reported", () => Effect.gen(function* () {
     const heard: Array<unknown> = [], Other = Event.emit<string>("test/ping")
-    const ear = Plugin.define({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Other, (x) => Effect.sync(() => { heard.push(x) })))) })
+    const ear = Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Other, (x) => Effect.sync(() => { heard.push(x) })))) })
     const { emit, events, host } = yield* hearing({ load: ({ meta }) => Effect.succeed({ ...ear, ...(meta && { meta }) }) })
     yield* emit(1)
     yield* host.awaitIdle()
@@ -405,7 +405,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
   }))
   it.effect("of a dispatch that waits, delays nothing and changes no answer", () => Effect.gen(function* () {
     const heard: Array<number> = [], Sum = Event.parallel<number, string, never>("test/sum"), { bus, host } = yield* hearing()
-    yield* host.install(lazily(Plugin.define({ id: "sum", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Sum, (n) => Effect.sync(() => { heard.push(n); return "late" })))) }), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/sum" }] } }).plugin)
+    yield* host.install(lazily(Plugin.fromLayer({ id: "sum", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Sum, (n) => Effect.sync(() => { heard.push(n); return "late" })))) }), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/sum" }] } }).plugin)
     expect(yield* bus.parallel(Sum, 5)).toEqual([])
     expect(heard).toEqual([])
     yield* host.awaitIdle()
@@ -433,7 +433,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
   }))
   it.effect("is dropped when what waits for a provider is removed or replaced", () => Effect.gen(function* () {
     for (const end of ["remove", "disable", "replace"] as const) {
-      const heard: Array<unknown> = [], ear = Plugin.define({ ...listening(heard), requires: [Bridger.Events, A] }), { events, emit, host } = yield* hearing({ load: () => Effect.succeed(ear) })
+      const heard: Array<unknown> = [], ear = Plugin.fromLayer({ ...listening(heard), requires: [Bridger.Events, A] }), { events, emit, host } = yield* hearing({ load: () => Effect.succeed(ear) })
       yield* host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, NextConfig.source)
       yield* emit(1)
       yield* settle
@@ -447,9 +447,9 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     const heard: Array<unknown> = [], { records, wired } = audit(), told_: Array<HostEvent> = []
     const label = (id: string, flows: ReadonlyArray<"events" | "gate">) => Annotation.key(id, { schema: Schema.String, combine: (_, b) => b, monotonic: false, flows }), Tag = label("app/tag", ["events"]), Note = label("app/note", ["gate"])
     const { host } = yield* installed([]).pipe(wired)
-    yield* host.install(lazily(Plugin.define({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.on(Ping, (n) => Effect.map(Annotation.current, (x) => { heard.push([n, x.get(Tag), x.get(Note)]) })))) }), { manifest: { activation: [PING] } }).plugin)
+    yield* host.install(lazily(Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.on(Ping, (n) => Effect.map(Annotation.current, (x) => { heard.push([n, x.get(Tag), x.get(Note)]) })))) }), { manifest: { activation: [PING] } }).plugin)
     const events = yield* recorder(host)
-    yield* host.install(Plugin.define({ id: "mouth", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.emit(Ping, 987654).pipe(Annotation.add(Tag, "t-secret"), Annotation.add(Note, "n")))) }))
+    yield* host.install(Plugin.fromLayer({ id: "mouth", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.emit(Ping, 987654).pipe(Annotation.add(Tag, "t-secret"), Annotation.add(Note, "n")))) }))
     yield* host.awaitIdle()
     yield* settle
     told_.push(...events)
@@ -510,7 +510,7 @@ describe("BEH-BR-252: an idle return", () => {
     yield* pass("1 second")
     expect(yield* at).toBe("dormant")
     const kids = yield* Deferred.make<void>()
-    const app = lazily(Plugin.define({ id: "app", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    const app = lazily(Plugin.fromLayer({ id: "app", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
       const { background, install } = yield* Plugin.Runtime
       yield* background("kids", Effect.scoped(Effect.andThen(install(service("kid", B, [])), Deferred.await(kids))).pipe(Effect.ignore))
       return "a"
@@ -633,7 +633,7 @@ describe("BEH-BR-252: an idle return", () => {
 
 it.effect("BEH-BR-253: the record of what woke a plugin names the plugin that asked, and only that record", () => Effect.gen(function* () {
   const { records, wired } = audit(), selves: Array<Plugin.RuntimeShape["asSelf"]> = [], heard: Array<unknown> = []
-  const caller = Plugin.define({ id: "caller", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, ({ asSelf }) => { selves.push(asSelf) })) })
+  const caller = Plugin.fromLayer({ id: "caller", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, ({ asSelf }) => { selves.push(asSelf) })) })
   const a = lazily(service("a", A, []), { manifest: { activation: [forA] } }), b = lazily(service("b", B, [A]), { manifest: { activation: [{ _tag: "OnService", serviceId: "test/B" }] } }), ear = lazily(listening(heard), { manifest: { activation: [PING] } })
   const { host } = yield* wired(installed([caller])), asSelf = the(selves[0])
   for (const { plugin } of [a, b, ear]) yield* host.install(plugin)

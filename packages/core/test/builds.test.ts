@@ -58,7 +58,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
 })
 /** Provides `A`, once `gate` opens. */
 const slow = (name: string, gate: Deferred.Deferred<void>): Plugin.Any =>
-  Plugin.define({ id: name, requires: [], provides: [A], build: Layer.effect(A, Effect.as(Deferred.await(gate), name)) })
+  Plugin.fromLayer({ id: name, requires: [], provides: [A], build: Layer.effect(A, Effect.as(Deferred.await(gate), name)) })
 
 it.effect("BEH-BR-034: a plugin starts once its provider is active, and with one place the builds follow each other", () => Effect.gen(function* () {
   const { add, log } = yield* made(1), gate = yield* Deferred.make<void>()
@@ -118,7 +118,7 @@ it.effect("BEH-BR-199: what completes the change that stops a broken plugin foll
 it.effect("BEH-BR-039: a build that fails after its provider has left is discarded, and does not fail its plugin", () => Effect.gen(function* () {
   const { add, report } = yield* made(), gate = yield* Deferred.make<void>()
   yield* add(service("a", A, []))
-  const b = yield* add(Plugin.define({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.andThen(Deferred.await(gate), Effect.fail("no route"))) }))
+  const b = yield* add(Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.andThen(Deferred.await(gate), Effect.fail("no route"))) }))
   yield* report("a", "lost")
   yield* Deferred.succeed(gate, undefined)
   yield* settle
@@ -128,7 +128,7 @@ it.effect("BEH-BR-039: a build that fails after its provider has left is discard
 it.effect("BEH-BR-034: a build that has failed leaves its place at once, not when its cleanup is over", () => Effect.gen(function* () {
   const { add, report } = yield* made(1), gate = yield* Deferred.make<void>(), cleaned = yield* Deferred.make<void>()
   // Effect closes a layer that fails as part of the build. This one comes up, and is broken by then.
-  const b = yield* add(Plugin.define({ id: "b", requires: [], provides: [B], build: Layer.effect(B, Effect.andThen(Effect.addFinalizer(() => Deferred.await(cleaned)), Effect.as(Deferred.await(gate), "b"))) }))
+  const b = yield* add(Plugin.fromLayer({ id: "b", requires: [], provides: [B], build: Layer.effect(B, Effect.andThen(Effect.addFinalizer(() => Deferred.await(cleaned)), Effect.as(Deferred.await(gate), "b"))) }))
   const c = yield* add(service("c", C, []))
   yield* report("b", "lost")
   yield* Deferred.succeed(gate, undefined)
@@ -141,7 +141,7 @@ it.effect("BEH-BR-034: a build that has failed leaves its place at once, not whe
 
 it.effect("BEH-BR-034, 187: a build is part of the request that made its plugin ready, or of one of its own", () => Effect.gen(function* () {
   const { add } = yield* made(), seen: Array<Option.Option<string>> = []
-  const telling = (name: string) => Plugin.define({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.map(CurrentCorrelation.get, (id) => { seen.push(id) })) })
+  const telling = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.map(CurrentCorrelation.get, (id) => { seen.push(id) })) })
   yield* CurrentCorrelation.with("request")(add(telling("a")))
   const b = yield* add(telling("b"))
   expect([seen, b.status.state]).toEqual([[Option.some("request"), Option.some("id")], "active"])

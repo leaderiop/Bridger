@@ -286,7 +286,7 @@ const offer = (own: Partial<OfferedCallEntry> = {}): OfferedCallEntry => untyped
 
 it.effect("BEH-BR-280: a companion adds an entry, which is completed from the fiber", () => Effect.gen(function* () {
   const { entries, host } = yield* recording()
-  yield* host.install(Plugin.define({ id: "remote", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, (mine) => mine.offerCallEntry(offer()))) }))
+  yield* host.install(Plugin.fromLayer({ id: "remote", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, (mine) => mine.offerCallEntry(offer()))) }))
   yield* host.awaitIdle()
   yield* settle
   expect(entries.splice(0)).toMatchObject([{ kind: "crossing", consumer: { kind: "plugin", principal: { id: "remote" } } }, { kind: "call", member: "offerCallEntry" }])

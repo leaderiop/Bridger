@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GLOSSARY                                             |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Glossary                          |
-> | Change History | 0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
+> | Change History | 0.28 (2026-12-29): The facade is gone: `Plugin.define` is core's (CCR-BR-124)<br>0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
 
 ---
 
@@ -323,7 +323,7 @@ A loaded lazy plugin with `idle` set that nothing uses goes back to
 
 The type every plugin definition fits: the definition fields with
 `build: Layer<never, unknown, any>` and a phantom brand set only by
-`Plugin.define` (BEH-BR-001; ADR-KT-002 in the [kit companion](../kit/README.md)).
+`Plugin.define` and `Plugin.fromLayer` (BEH-BR-001; ADR-KT-002 in the [kit companion](../kit/README.md)).
 
 ## Principal, policy and annotations
 
@@ -717,9 +717,9 @@ session marked through `Annotation.Taint` once untrusted text may have reached
 the model ([command](../command/README.md), [mcp](../mcp/README.md),
 [agent](../agent/README.md)).
 
-### Facade, conformance suite, Promise SDK, inspector
+### Conformance suite, Promise SDK, inspector
 
-The kit's authoring function `definePlugin`; cases bound to one contract
+Cases bound to one contract
 version and run with `Conformance.verify`; generated plain-TypeScript handlers
 run behind `Guest.serve`, not an isolation mechanism; a read-only devtools
 service ([kit](../kit/README.md)).

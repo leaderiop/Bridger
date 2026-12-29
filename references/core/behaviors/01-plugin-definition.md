@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.19                                                         |
+> | Revision       | 0.20                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers<br>0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -27,10 +27,8 @@ BEH-BR-001–008 and uses all eight.
 
 Source: `packages/core/src/Plugin.ts`, with `Plugin.group` (14), and `src/internal/definition.ts` for
 the run-time rules of BEH-BR-003. Rule (i) and the fields `manifest` and
-`handoff` are not implemented. `definePlugin` of `@bridger/kit`
-(`packages/kit/src/definePlugin.ts`) writes the same definition with a
-function in place of a Layer; it is specified in
-[references/kit](../../kit/README.md).
+`handoff` are not implemented. Tests of `Plugin.define`: `packages/core/test/define.test.ts`,
+`packages/core/test/define-errors.test.ts` and `packages/core/test/types/define.tst.ts`.
 
 ## BEH-BR-001: A plugin definition is an inert, declarative record
 
@@ -79,7 +77,8 @@ declare const PluginTypeId: unique symbol
 type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optional extends Keys = readonly [], Volatile extends string = never> =
   PluginDefinition<Requires, Provides, E, C, Raw, Optional, Volatile> & { readonly [PluginTypeId]: typeof PluginTypeId }   // phantom brand
 
-Plugin.define<const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optional extends Keys = readonly [], const Volatile extends string = never>(
+// from a Layer; `Plugin.define` writes the Layer itself (BEH-BR-004)
+Plugin.fromLayer<const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optional extends Keys = readonly [], const Volatile extends string = never>(
   definition: PluginDefinition<Requires, Provides, E, C, Raw, Optional, Volatile>
 ): Plugin<Requires, Provides, E, C, Raw, Optional, Volatile>
 
@@ -117,9 +116,11 @@ REQUIREMENT: A plugin MUST be described by a `PluginDefinition` carrying
 ```
 
 ```
-REQUIREMENT: `Plugin.define` MUST infer `requires` and `provides` as `const`
-             tuples. It MUST NOT perform effects, allocate resources, run
-             `build`, or register the definition anywhere.
+REQUIREMENT: `Plugin.define` and `Plugin.fromLayer` are the two ways to make
+             a definition. Both MUST infer `requires` and `optional` as
+             `const` tuples, and `fromLayer` `provides` too. Neither may
+             perform effects, allocate resources, run `build` or `make`, or
+             register the definition anywhere.
 ```
 
 ```
@@ -130,12 +131,11 @@ REQUIREMENT: A definition MUST be inert data. Holding, passing or comparing a
 
 ```
 REQUIREMENT: Core MUST export `Plugin.Any`, to which every value returned by
-             `Plugin.define` is assignable without a cast, whatever its type
+             `Plugin.define` or `Plugin.fromLayer` is assignable without a cast, whatever its type
              arguments, including a definition that provides nothing. The
-             brand MUST be phantom: `Plugin.define` MUST NOT add any property
-             to the definition at run time. An object literal not produced by
-             `Plugin.define` (or a companion helper documented as returning
-             `Plugin`) MUST NOT be assignable to `Plugin.Any`.
+             brand MUST be phantom: neither function may add a property for it
+             at run time. An object literal not produced by one of them (or
+             by a companion helper documented as returning `Plugin`) MUST NOT be assignable to `Plugin.Any`.
 ```
 
 A definition is a value a loader can produce, a reconcile list can hold and a
@@ -180,7 +180,7 @@ still rejects a `build` that is not a `Layer`.
 > **Satisfies:** [URS-BR-003](../urs.md#urs-br-003-catch-undeclared-dependencies-at-compile-time)
 
 ```
-REQUIREMENT: The type of `Plugin.define` MUST reject, as a compile error, a
+REQUIREMENT: The type of `Plugin.fromLayer` MUST reject, as a compile error, a
              `build` whose input (`RIn`) exceeds
              `IdentifiersOf<Requires> | Plugin.Runtime |
              Plugin.Config<C, Volatile>`, and `Plugin.Optional<I>` for each
@@ -192,7 +192,7 @@ REQUIREMENT: The type of `Plugin.define` MUST reject, as a compile error, a
 ```
 
 ```
-REQUIREMENT: The type of `Plugin.define` MUST reject, as a compile error, a
+REQUIREMENT: The type of `Plugin.fromLayer` MUST reject, as a compile error, a
              `build` whose output (`ROut`) does not cover every identifier in
              `IdentifiersOf<Provides>`.
 ```
@@ -226,6 +226,9 @@ types. If the author omits it from `requires`, the plugin may start without
 its dependency and fail later inside a caller's operation. That is an author
 contract, and the specification says so rather than implying coverage it does
 not have.
+
+`Plugin.define` holds `make` to the same bounds, and says what is wrong in one
+line (BEH-BR-004).
 
 ## BEH-BR-003: Runtime key lists are required and must be well-formed
 
@@ -300,37 +303,114 @@ plugin would be `waiting` for good, and nothing would say why. The rules are
 deliberately strict; relaxing one later is compatible, tightening one after
 release would not be.
 
-## BEH-BR-004: Plugin.fromEffect is sugar, not a second mechanism
+## BEH-BR-004: Plugin.define writes the Layer of a plugin from a function
 
 > **See:** [ADR-BR-002](../decisions/002-plugin-build-is-a-layer.md)
+> **Satisfies:** [URS-BR-003](../urs.md#urs-br-003-catch-undeclared-dependencies-at-compile-time), [URS-BR-047](../urs.md)
 
 ```ts
-// illustrative — not type-checked
-// For authors who prefer an Effect that returns a Context
-// (built with Layer.effectContext or equivalent).
-Plugin.fromEffect<A, E, R>(
-  build: Effect.Effect<Context.Context<A>, E, R>
-): Layer.Layer<A, E, Exclude<R, Scope.Scope>>   // `define` checks A and R against the key lists
+// packages/core/src/Plugin.ts, shortened
+Plugin.define(definition: {
+  readonly id: string                                     // a literal, where the messages of the compiler are to name it
+  readonly requires?: readonly Key[]                      // default []
+  readonly provides?: { readonly [name: string]: Key }    // each service under a name of your choice; default none
+  // every other field of a definition but `build` (BEH-BR-001)
+}, make: (context: MakeContext) => Effect<{ readonly [name]: the service } | void, E, R>): Plugin<...>
+
+interface MakeContext<C, V> {
+  readonly config: Omit<C, V>                             // `Plugin.Config.value`: without the volatile fields V
+  readonly current: Effect.Effect<C>                      // the latest configuration, all of it
+  readonly changes: Stream.Stream<C>                      // the current value first, latest-wins
+}
 ```
 
 ```
-REQUIREMENT: `Plugin.fromEffect` MUST return an ordinary `Layer` equivalent
-             to `Layer.effectContext` over the given Effect. A plugin built
-             this way MUST be activated, published and stopped by exactly
-             the same rules as any other `build`.
+REQUIREMENT: `Plugin.define(definition, make)` MUST return what
+             `Plugin.fromLayer` returns for the same fields: `requires` `[]`
+             when it is omitted, `provides` the list of the keys of the
+             record in its order, every other field unchanged and absent when
+             the definition omits it, and a `build` that runs `make` once per
+             activation and yields each service that it returns under its
+             key. A plugin made this way MUST be activated, published and
+             stopped by the same rules as any other `build`.
 ```
 
-**Settled here (CCR-BR-045).** The signature takes the types of the Effect,
-not the key lists: a key list cannot be inferred from the union of its
-identifiers, so the earlier form needed both lists written again at every
-call. `Plugin.define` checks the result as it checks any `build`. For the same
-reason `C` is inferred from `config` only, and the volatile names from
-`volatile` only: a `build` that reads a configuration the definition does not
-declare is a compile error.
+```
+REQUIREMENT: `make` MUST be a function. It MUST receive `config`, `current`
+             and `changes` of the `Plugin.Config` read inside the build.
+             `config` MUST lack the fields that `volatile` lists, in the type
+             and at run time, as `value` does (11, BEH-BR-102).
+```
 
-One activation path means one set of guarantees to test. The sugar exists for
-readability only; it must never become a route around fresh memo maps,
-forked scopes or atomic publication ([05 — Activation](./05-activation.md)).
+```
+REQUIREMENT: `make` MUST be able to use the services of `requires`,
+             `Plugin.Optional` of a key of `optional`, `Plugin.Runtime`,
+             `Plugin.Config` with the decoded type and the volatile fields of
+             the definition, and `Scope.Scope`, and nothing else. This MUST
+             hold as well where the call stands inside another call or a
+             list, whose expected type MUST NOT fill in what the definition
+             leaves out.
+```
+
+```
+REQUIREMENT: When `make` does not fit the definition, the compiler MUST
+             report at the call of `Plugin.define` one line of the form
+             "Argument of type … is not assignable to parameter of type
+             '<message>'", where the message is a string literal type that
+             begins with the literal plugin id and says what is wrong:
+             - "<id>: make uses <service id>, which requires does not list";
+             - "<id>: make uses Plugin.Optional(<service id>), which optional
+               does not list";
+             - "<id>: make uses a Plugin.Config of another type than config
+               decodes to, or with other fields than volatile lists";
+             - "<id>: make does not return <service id> as <name>", followed
+               by ": <member> is missing" or ": <member> has another type"
+               when the service is there but does not fit;
+             - "<id>: make returns <name>, which provides does not name";
+             - "<id>: make returns a value, but the definition has no
+               provides";
+             - "<id>: make is not a function that returns an Effect".
+             Two undeclared services give the union of the two messages.
+```
+
+```
+REQUIREMENT: A service that is missing from what `make` returns at run time
+             all the same MUST be left out of the build, so that the host
+             reports the activation with the failure code "NotProvided"
+             (05, BEH-BR-035).
+```
+
+A plugin with one service names it as one with several does. A plugin that
+provides nothing omits `provides`, and its `make` returns nothing: it registers
+listeners, contributions, background work or children. When `provides` names a
+contract (26), `make` returns the service shape of that contract.
+
+**Settled here (CCR-BR-124).** `make` is the second argument and not a field:
+only then does the compiler know what `provides` is while it reads `make`, so the
+parameters of the methods that `make` returns need no type annotation. It is always
+a function, also where it reads no configuration, so that nothing is built twice from
+one Effect value.
+
+**Settled here (CCR-BR-124).** `provides` has two forms because it does two jobs.
+For `define` it says under which name `make` returns each service, and the names
+make the errors readable. A `Layer` yields its services by their keys, so a name
+in `Plugin.fromLayer` would be read by nobody and checked by nothing; there it is
+a list, as `requires` is. The definition that results has a list in both cases.
+
+**Settled here.** `config` alone fixes `C`, and `volatile` alone the volatile
+names, for both functions: a build that reads a configuration that the definition
+does not declare is a compile error. A `volatile` name that is not a top-level field
+of `config` has the compiler's own message, which lists the fields there are. A key
+that is both required and provided, and an id that core refuses, are found at
+`install` (BEH-BR-003): the types do not check them.
+
+A `requires` or `provides` that depends on a run-time value, such as
+`cond ? [Feature] : []`, is not supported by the type check: write one definition for
+each shape, and choose where you install.
+
+`Plugin.fromEffect` is withdrawn (CCR-BR-124): it was another name for
+`Layer.effectContext`, and an author who prefers an Effect to a Layer now uses
+`Plugin.define`.
 
 ## BEH-BR-005: A plugin's identity is its ID within a realm
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-ADR-001                                           |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.2 (2026-12-29): Amendment: writing a plugin is core's, and `packages/kit` is removed until a tool needs it (CCR-KT-028)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -26,11 +26,11 @@ easier surface in front of it.
 
 ## Decision
 
-`@bridger/kit` adds authoring sugar, test helpers, generators and tools, and
-no runtime semantics:
+`@bridger/kit` adds test helpers, generators and tools, and no runtime
+semantics:
 
-- `definePlugin` returns a core `PluginDefinition` derived by fixed rules
-  (BEH-KT-001); a host cannot tell it from `Plugin.define` (INV-KT-001).
+- It has no way of its own to write a plugin: that is core's `Plugin.define`
+  (see the amendment below).
 - Test helpers drive core's `TestHost` only (INV-KT-002).
 - Tools change a host only through core operations, attributed and audited
   (INV-KT-004); `dev` owns its host and refuses a wired sink or gate
@@ -61,11 +61,21 @@ no runtime semantics:
 
 **Negative**:
 
-- The facade cannot hide every Effect concept: `make` is still an `Effect`.
+- `Plugin.define` cannot hide every Effect concept: `make` is still an `Effect`.
   Partners who must not see Effect use the SDK instead.
 
 **Trade-off accepted**: a thinner simplification, in exchange for no second
 set of semantics.
+
+**Amendment (CCR-KT-028).** The kit first had `definePlugin`, sugar over core's
+`Plugin.define`, which took a `Layer`. The reasoning was right that sugar must add
+no semantics, and wrong that it must therefore be in another package: this was how
+every plugin is written, so an author needed two packages and two names to write
+one, and core's own guides had to import the kit. Core has it now as `Plugin.define`,
+and the `Layer` form as `Plugin.fromLayer`
+([ADR-BR-002](../../core/decisions/002-plugin-build-is-a-layer.md)). `packages/kit`
+had nothing else and is removed. It returns with its first tool that needs what core
+must not depend on: a test runner, a command line, a generator.
 
 ## References
 

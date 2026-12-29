@@ -37,7 +37,7 @@ const over = (host: Bridger.Host, scope: Scope.Closeable, calls: ReadonlyArray<F
 const removal = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
   const scope = yield* Scope.make(), until = yield* Deferred.make<void>()
   const host = yield* Scope.provide(Bridger.make({ drainTimeout: "1 second", shutdownTimeout: "5 seconds" }), scope)
-  const parent = Plugin.define({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.gen(function* () {
+  const parent = Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("b closed") }))
     yield* (yield* Plugin.Runtime).install(service("kid", C, [], log))
     return "b"
@@ -62,9 +62,9 @@ const repairs = (arm: () => void, log: Array<string>) => Effect.gen(function* ()
     yield* fork(host.install(service("a", A, [], log, Effect.suspend(() => ++tries < 3 ? Effect.die("busy") : Effect.void)))),
     yield* fork(host.disable("a")), yield* fork(host.retryCleanup("a")), yield* fork(host.retryCleanup("a")),
     yield* fork(host.install(broken("bad"))), yield* fork(host.retry("bad")),
-    yield* fork(host.install(Plugin.define({ id: "slow", requires: [], provides: [B], build: Layer.effect(B, Effect.as(Deferred.await(until), "slow")) })))
+    yield* fork(host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [B], build: Layer.effect(B, Effect.as(Deferred.await(until), "slow")) })))
   ]
-  calls.push(yield* fork(host.replace(Plugin.define({ id: "slow", requires: [], provides: [B], build: Layer.succeed(B, "quick") }))))
+  calls.push(yield* fork(host.replace(Plugin.fromLayer({ id: "slow", requires: [], provides: [B], build: Layer.succeed(B, "quick") }))))
   yield* Deferred.succeed(until, undefined)
   return yield* over(host, scope, calls)
 })
@@ -107,7 +107,7 @@ for (const stops of ["unmount", "restart of the parent"] as const)
       const { host } = yield* closable(), until = yield* Deferred.make<void>(), mounting = yield* Deferred.make<ChildHandle>()
       let closing: Effect.Effect<void> = Effect.die("busy")
       const child = service("kid", C, [], [], Effect.suspend(() => closing))
-      yield* host.install(Plugin.define({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+      yield* host.install(Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
         yield* Deferred.succeed(mounting, yield* (yield* Plugin.Runtime).install(child))
       })) }))
       yield* host.awaitIdle()

@@ -24,7 +24,7 @@ const decision = <Payload>(id: string, limit: Duration.Input) => {
 }
 
 const Discount = decision<{ readonly percent: number }>("shop/discount", "2 seconds")
-const rule = (id: string, code: (percent: number) => Effect.Effect<string | undefined, unknown>) => Plugin.define({
+const rule = (id: string, code: (percent: number) => Effect.Effect<string | undefined, unknown>) => Plugin.fromLayer({
   id, requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => Discount.decide(events, id, ({ percent }) => code(percent))))
 })
 

@@ -12,7 +12,7 @@ const claiming = (who: unknown) => <X, E, R>(effect: Effect.Effect<X, E, R>) => 
 
 class Work extends Context.Service<Work, { readonly run: <X, E>(work: Effect.Effect<X, E>) => Effect.Effect<X, E> }>()("test/Work") {}
 /** Hands out its own `Plugin.Runtime`, latest last. */
-const leaky = (runtimes: Array<Plugin.RuntimeShape>, name = "leaky", finalizer: Effect.Effect<unknown, unknown> = Effect.void) => Plugin.define({
+const leaky = (runtimes: Array<Plugin.RuntimeShape>, name = "leaky", finalizer: Effect.Effect<unknown, unknown> = Effect.void) => Plugin.fromLayer({
   id: name, requires: [], provides: [], meta: { version: "2.3.1", digest: "sha-l" },
   build: Layer.effectDiscard(Effect.gen(function* () {
     runtimes.push(yield* Plugin.Runtime)
@@ -42,7 +42,7 @@ it.effect("BEH-BR-257: each run has a principal of its own, frozen, with the rev
 
 it.effect("BEH-BR-257: a build that takes the place of another has a revision of its own", () => Effect.gen(function* () {
   const { host } = yield* closable(), runs: Array<number> = [], gate = yield* Deferred.make<void>()
-  const slow = Plugin.define({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     runs.push((yield* CurrentPlugin.require).revision)
     yield* Deferred.await(gate)
   })) })
@@ -57,11 +57,11 @@ it.effect("BEH-BR-257: a build that takes the place of another has a revision of
 
 it.effect("BEH-BR-258: a method runs for whoever calls it, and for its own plugin where it says so", () => Effect.gen(function* () {
   const seen: Array<string> = [], look = Effect.map(acting, (who) => { seen.push(who) })
-  const worker = Plugin.define({ id: "worker", requires: [], provides: [Work], build: Layer.effect(Work, Effect.gen(function* () {
+  const worker = Plugin.fromLayer({ id: "worker", requires: [], provides: [Work], build: Layer.effect(Work, Effect.gen(function* () {
     const { asSelf } = yield* Plugin.Runtime
     return { run: (work) => Effect.andThen(look, Effect.andThen(asSelf(look), Effect.andThen(look, work))) }
   })) })
-  const user = Plugin.define({ id: "user", requires: [Work], provides: [], build: Layer.effectDiscard(Effect.flatMap(Work, ({ run }) => run(look))) })
+  const user = Plugin.fromLayer({ id: "user", requires: [Work], provides: [], build: Layer.effectDiscard(Effect.flatMap(Work, ({ run }) => run(look))) })
   const { host } = yield* installed([worker, user])
   expect(seen).toEqual(["user", "worker", "user", "user"])
   seen.length = 0
@@ -116,7 +116,7 @@ it.effect("BEH-BR-257: a cleanup that runs again acts for the run that it cleans
 it.effect("BEH-BR-259: the gate and every record of a change name the plugin that made it, and nothing else does", () => Effect.gen(function* () {
   let refuse = false
   const { asked, guarded } = gate(() => refuse ? Effect.fail(new GateRefused({ reason: "no" })) : Effect.void), { records, wired } = audit(), { stamped, asked: fingerprinted } = fingerprints()
-  const runtimes: Array<Plugin.RuntimeShape> = [], tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ n: Schema.Number }), build: Layer.empty })
+  const runtimes: Array<Plugin.RuntimeShape> = [], tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ n: Schema.Number }), build: Layer.empty })
   const { host } = yield* stamped(wired(guarded(installed([leaky(runtimes), digested("1")])))), events: Array<HostEvent> = yield* recorder(host), { asSelf, principal } = the(runtimes[0])
   yield* Effect.all([next(asked), next(records)])
   yield* host.disable("a", by("app"))
@@ -161,7 +161,7 @@ it.effect("BEH-BR-190, 223: a plugin that would close the host must have leave t
 it.effect("BEH-BR-258: what the application has given the host runs for no plugin, whoever causes it", () => Effect.gen(function* () {
   const seen: Record<string, string> = {}, look = (where: string) => Effect.map(acting, (who) => { seen[where] = who }), runtimes: Array<Plugin.RuntimeShape> = []
   const { guarded } = gate(() => look("gate")), { wired } = audit(() => look("sink")), { stamped } = fingerprints(() => Effect.as(look("fingerprinter"), "fp:1"))
-  const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ n: Schema.Number }), build: Layer.empty })
+  const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ n: Schema.Number }), build: Layer.empty })
   const { host } = yield* stamped(wired(guarded(installed([leaky(runtimes)], { onClose: () => look("onClose") }))))
   const { asSelf } = the(runtimes[0])
   yield* asSelf(host.install(tuned, { ...by("1"), config: { n: 1 } }))
@@ -177,7 +177,7 @@ class Review extends Context.Service<Review, { readonly review: (n: number) => E
 it.effect("BEH-BR-236, 258: an implementation that is asked for a proposal runs for the plugin that contributed it", () => Effect.gen(function* () {
   const contract = Contract.proposal(Review, { version: "1.0.0", methods: { review: Contract.method({ payload: Schema.Number, success: Schema.String }) } })
   const registry = yield* ContributionRegistry.make({ name: "reviews", contract }), value = { review: () => acting }, scope = yield* Effect.scope
-  const adding = Plugin.define({ id: "adding", requires: [], provides: [], build: Layer.effectDiscard(registry.add("theirs", value, { implements: contract })) })
+  const adding = Plugin.fromLayer({ id: "adding", requires: [], provides: [], build: Layer.effectDiscard(registry.add("theirs", value, { implements: contract })) })
   yield* installed([adding, service("b", B, [])])
   yield* Scope.provide(registry.add("ours", value, { implements: contract }), scope)
   const { proposals } = yield* Proposals.collect(registry, "review", 1, { timeout: "1 second" })
