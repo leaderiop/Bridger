@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -749,9 +749,9 @@ REQUIREMENT: With `atomic: true`, after its last forward action
              with `ActivationFailed` when it is `failed` and with
              `NotActive` otherwise, and the call ends `ApplyRolledBack` or
              `PartialApply`. One that is `active`, `dormant` or `disabled`
-             by a call MUST NOT count, nor one that was in its state before
-             the call and that no action of the call has touched
-             (CCR-BR-122, CCR-BR-128).
+             by a call MUST NOT count. One that was in its state before the
+             call MUST count too, also when no action of the call has touched
+             it (CCR-BR-122, CCR-BR-128, CCR-BR-139).
 ```
 
 ```
@@ -837,7 +837,11 @@ answer is one of them: the list is synchronous and pure, so the diff can
 ask it before any action, and a bundle that still lists a revoked digest is
 refused whole instead of applied and rolled back (CCR-BR-029, agent review
 R1-07). A digest listed after that check is refused at step 4b of its
-action, which stops the apply like any refused forward action (R1-12).
+action, which stops the apply like any refused forward action (R1-12). (4) A
+listed plugin that had failed before the call counts, though the list has not
+caused that (CCR-BR-139). It used to be passed over, and then success did not
+mean that the list runs. Who wants the rest applied leaves the plugin out,
+disables it, or does without `atomic`.
 
 ## BEH-BR-323: Undo runs in reverse and restores the previous registration
 

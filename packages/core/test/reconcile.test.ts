@@ -6,9 +6,9 @@ import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints
 import { it } from "./watched.js"
 
 const one = (id: string) => ({ id, realm: "default" })
-const lists = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [] }
-/** Each list by the ids in it; of what was rejected also the error. */
-const shown = (report: ReconcileReport) => Object.fromEntries(Object.entries(report).flatMap(([name, found]: [string, ReadonlyArray<{ readonly id: string; readonly reason?: { readonly _tag: string } }>]) =>
+const lists = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [], expectedActive: [] }
+/** Each list of changes by the ids in it; of what was rejected also the error. */
+const shown = ({ expectedActive: _, ...report }: ReconcileReport) => Object.fromEntries(Object.entries(report).flatMap(([name, found]: [string, ReadonlyArray<{ readonly id: string; readonly reason?: { readonly _tag: string } }>]) =>
   found.length === 0 ? [] : [[name, found.map((x) => x.reason ? `${x.id} ${x.reason._tag}` : x.id)]]))
 const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
 /** Logs each build with its version and what it was configured with. */
@@ -23,11 +23,11 @@ const operations = (records: ReturnType<typeof audit>["records"]) => records.fil
 it.effect("BEH-BR-153, 154, 159: installs what is missing and lets go what is not listed; the same list again changes nothing", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const list = [listing(c), listing(b), listing(a, { disabled: true })]
-  expect(yield* host.reconcile(list)).toEqual({ ...lists, installed: [one("a"), one("b"), one("c")] })
+  expect(yield* host.reconcile(list)).toEqual({ ...lists, installed: [one("a"), one("b"), one("c")], expectedActive: [one("c"), one("b")] })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "disabled", b: "waiting", c: "waiting" })
   const { plugins, revision } = yield* host.snapshot
   expect(plugins.map((p) => p.scope)).toEqual(["default", "default", "default"])
-  expect(yield* host.reconcile(list)).toEqual({ ...lists, unchanged: [one("c"), one("b"), one("a")] })
+  expect(yield* host.reconcile(list)).toEqual({ ...lists, unchanged: [one("c"), one("b"), one("a")], expectedActive: [one("c"), one("b")] })
   expect((yield* host.snapshot).revision).toBe(revision)
   expect(shown(yield* host.reconcile([listing(a), listing(b)]))).toEqual({ removed: ["c"], enabled: ["a"], unchanged: ["b"] })
   const settled = yield* host.awaitIdle()
@@ -75,7 +75,7 @@ it.effect("BEH-BR-155: a scope changes only what it installed itself, for as lon
   yield* host.install(a)
   yield* host.reconcile([listing(b)], { scope: "site" })
   const report = yield* host.reconcile([listing(a, { disabled: true }), listing(b, { disabled: true }), listing(c)])
-  expect(report).toEqual({ ...lists, installed: [one("c")], rejected: [{ ...one("a"), reason: including({ _tag: "DuplicatePlugin", ...one("a") }) }, { ...one("b"), reason: including({ _tag: "DuplicatePlugin" }) }] })
+  expect(report).toEqual({ ...lists, installed: [one("c")], rejected: [{ ...one("a"), reason: including({ _tag: "DuplicatePlugin", ...one("a") }) }, { ...one("b"), reason: including({ _tag: "DuplicatePlugin" }) }], expectedActive: [one("c")] })
   expect(shown(yield* host.reconcile([]))).toEqual({ removed: ["c"] })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
   // Once it has gone and somebody installs it by hand, it is theirs.
