@@ -1,12 +1,12 @@
 // A plugin's own view of a service (references/core behaviour 17, BEH-BR-151 and 152).
 import { expect } from "@effect/vitest"
 import { type Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
-import { type Interception, Plugin, PluginInspection } from "../src/index.js"
+import { Interception, Plugin, PluginInspection } from "../src/index.js"
 import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the } from "./support.js"
 import { it } from "./watched.js"
 
-const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => ({ id, key, wrap: (inner) => `${id}(${inner})` })
-const crash = (key: Context.Key<unknown, string> = A): Interception<string> => ({ key, wrap: () => { throw new Error("no wrapper") } })
+const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ id, key, wrap: (inner) => `${id}(${inner})` })
+const crash = (key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ key, wrap: () => { throw new Error("no wrapper") } })
 /** Logs what it gets for `A`, then mounts. */
 const reader = (id: string, log: Array<string>, mount: (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope> = () => Effect.void): Plugin.Any => Plugin.define({
   id, requires: [A], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
@@ -18,6 +18,11 @@ const reader = (id: string, log: Array<string>, mount: (runtime: Plugin.RuntimeS
 const optional = (given: { runtime?: Plugin.RuntimeShape }): Plugin.Any =>
   Plugin.define({ id: "ui", requires: [], provides: [], optional: [A, B], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { given.runtime = runtime })) })
 const value = <X>(x: X) => Effect.succeed(x)
+
+it("BEH-BR-151: an interception may be an object of a class", () => {
+  class Tagging { readonly key = A; readonly #tag = "x"; wrap(inner: string) { return `${this.#tag}(${inner})` } }
+  expect(Interception.make(new Tagging()).wrap("a", { pluginId: "p", realm: "default" })).toBe("x(a)")
+})
 
 it.effect("BEH-BR-151: those of the realm come first, then its own or, without any, those of the parent", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = []
@@ -54,7 +59,7 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
 
 it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists as they were at the call; they outlast a replace", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = [], calls: Array<string> = []
-  const counted = (by: string): Interception<string> => ({ key: A, wrap: (inner, { pluginId, realm }) => { calls.push(`${by} for ${pluginId}@${realm}`); return `${by}${calls.length}(${inner})` } })
+  const counted = (by: string): Interception<string> => Interception.make({ key: A, wrap: (inner, { pluginId, realm }) => { calls.push(`${by} for ${pluginId}@${realm}`); return `${by}${calls.length}(${inner})` } })
   const own = [counted("own")], shared = [counted("realm")]
   const defining = host.defineRealm("r", { isolate: [], interceptors: shared })
   shared.push(tag("late"))
@@ -80,7 +85,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
 
 it.effect("BEH-BR-151: an optional service is wrapped at each use, and `optional`, which hands out none, wraps nothing", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("b", B, [])]), given: { runtime?: Plugin.RuntimeShape } = {}, calls: Array<string> = []
-  yield* host.install(optional(given), { intercept: [{ key: A, wrap: (inner: string) => { calls.push(inner); return `mine(${inner})` } }] })
+  yield* host.install(optional(given), { intercept: [Interception.make({ key: A, wrap: (inner) => { calls.push(inner); return `mine(${inner})` } })] })
   yield* host.awaitIdle()
   const runtime = the(given.runtime)
   expect(yield* runtime.optional(A)).toEqual(Option.some(undefined))
@@ -124,7 +129,7 @@ for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], [
     const { host } = yield* installed([service("a", A, [])]), given: { runtime?: Plugin.RuntimeShape } = {}
     let ran = 0, calls = 0
     // The second time it works.
-    yield* host.install(optional(given), { intercept: [{ key: A, wrap: (inner: string) => { if (++calls === 1) throw new Error("no wrapper"); return inner } }] })
+    yield* host.install(optional(given), { intercept: [Interception.make({ key: A, wrap: (inner) => { if (++calls === 1) throw new Error("no wrapper"); return inner } })] })
     yield* host.awaitIdle()
     const scope = yield* Deferred.make<void>()
     yield* Effect.forkChild(Effect.scoped(Effect.andThen(the(given.runtime).whenAvailable({ A }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))

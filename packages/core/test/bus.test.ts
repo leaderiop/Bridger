@@ -542,8 +542,8 @@ it.effect("BEH-BR-143: next runs once, whatever the listener does with a second"
 
 // ---- the context of a listener
 class Mine extends Context.Service<Mine, string>()("test/Mine") {}
-const Label = Annotation.key<string>("test/label", { schema: Schema.String, monotonic: false, flows: ["events"], combine: (_, next) => next })
-const Hidden = Annotation.key<string>("test/hidden", { schema: Schema.String, monotonic: false, flows: ["audit"], combine: (_, next) => next })
+const Label = Annotation.key("test/label", { schema: Schema.String, monotonic: false, flows: ["events"], combine: (_, next) => next })
+const Hidden = Annotation.key("test/hidden", { schema: Schema.String, monotonic: false, flows: ["audit"], combine: (_, next) => next })
 
 it.effect("BEH-BR-144: a listener runs for the dispatcher, not as the dispatcher", () => Effect.gen(function* () {
   const seen: Record<string, unknown> = {}, look = (mode: string) => Effect.gen(function* () {

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-13                                            |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.3 (2026-11-11): BEH-GX-097 `select` filters by the `form` core now passes in its query (core CCR-BR-037); BEH-GX-102 the caller passes form "raw" for a `reconfigure` of a registration not yet loaded, as core does (BEH-BR-247) (G3) (CCR-GX-008)<br>0.2 (2026-11-10): BEH-GX-100 a finite non-integer number, or an integer beyond ±(2^53 − 1), is in the fingerprint domain, written as RFC 8785 writes it, as everywhere in the canonical form (INV-GX-012); only `NaN` and ±infinity are outside (M6) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): BEH-GX-102: a proposal for a `replace` with `config` (CCR-GX-047)<br>0.3 (2026-11-11): BEH-GX-097 `select` filters by the `form` core now passes in its query (core CCR-BR-037); BEH-GX-102 the caller passes form "raw" for a `reconfigure` of a registration not yet loaded, as core does (BEH-BR-247) (G3) (CCR-GX-008)<br>0.2 (2026-11-10): BEH-GX-100 a finite non-integer number, or an integer beyond ±(2^53 − 1), is in the fingerprint domain, written as RFC 8785 writes it, as everywhere in the canonical form (INV-GX-012); only `NaN` and ±infinity are outside (M6) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -371,7 +371,9 @@ REQUIREMENT: The caller MUST pass the form core will hand the fingerprinter
              `reconfigure` with a value of a registration not yet loaded,
              which core treats as `install` with `config` and whose candidate
              paths are the top-level keys of the raw value (BEH-BR-247);
-             "decoded" for a `reconfigure` of a loaded registration.
+             "decoded" for a `reconfigure` of a loaded registration and for a
+             `replace` with `config`, of which `definition` is the new one
+             (for a lazy definition not loaded, "raw").
              Documentation MUST state the rule and that a proposal made with
              the other form gives fingerprints the call will not carry, so
              the gate refuses it. The binding's `config.form` is derived
@@ -382,7 +384,7 @@ REQUIREMENT: The caller MUST pass the form core will hand the fingerprinter
 ```
 REQUIREMENT: For form "decoded", `proposeFingerprints` MUST decode `value`
              with the definition's own configuration schema, as core decodes
-             a `reconfigure` value at step 4 (BEH-BR-188); for form "raw" it
+             a `reconfigure` or `replace` value at step 4 (BEH-BR-188); for form "raw" it
              MUST use `value` as given and read top-level keys only. It MUST
              then select from `paths` with the same `select` and fingerprint
              the value at each selected path with the same code as

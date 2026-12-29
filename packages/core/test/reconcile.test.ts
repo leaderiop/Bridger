@@ -58,12 +58,14 @@ it.effect("BEH-BR-154: several changes to one plugin come in an order that build
     return [operations(records), log.splice(0)]
   })
   expect(yield* to(listing(v1, { config: { port: 1 } }))).toEqual([["install p"], ["p 1 1"]])
-  expect(yield* to(listing(v2, { config: { port: 2 }, disabled: true }))).toEqual([["disable p", "replace p", "reconfigure p"], []])
-  expect(yield* to(listing(v1, { config: { port: 3 } }))).toEqual([["replace p", "reconfigure p", "enable p"], ["p 1 3"]])
+  expect(yield* to(listing(v2, { config: { port: 2 }, disabled: true }))).toEqual([["disable p", "replace p"], []])
+  expect(yield* to(listing(v1, { config: { port: 3 } }))).toEqual([["replace p", "enable p"], ["p 1 3"]])
   // Compared by what it holds, not as an object.
   expect(yield* to(listing(v1, { config: { port: 3 } }))).toEqual([[], []])
   expect(yield* to(listing(v1))).toEqual([["reconfigure p"], ["p 1 -"]])
   // A replacement has no configuration of its own already.
+  // One that runs is built once, with what the list gives it.
+  expect(yield* to(listing(v2, { config: { port: 5 } }))).toEqual([["replace p"], ["p 2 5"]])
   yield* to(listing(v1, { config: { port: 4 } }))
   expect(yield* to(listing(v2))).toEqual([["replace p"], ["p 2 -"]])
 }))
@@ -239,7 +241,7 @@ it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plu
   expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
   yield* host.abort("a")
   expect(yield* run).toEqual({ unchanged: ["a"] })
-  yield* parked(host.reconfigure("a", { port: 1 }))
+  yield* parked(host.reconfigure("a", { config: { port: 1 } }))
   expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
   yield* host.abort("a")
   yield* parked(host.disable("a"))
@@ -253,10 +255,38 @@ it.effect("BEH-BR-154: a replace in flight by the listed definition counts too, 
   yield* host.awaitIdle()
   yield* holding(host, A, until)
   yield* settle
-  const replacing = yield* fork(host.replace(a))
-  expect(shown(yield* host.reconcile(list))).toEqual({ rejected: ["a Conflict"] })
+  const replacing = yield* fork(host.replace(a)), listed = yield* fork(host.reconcile(list))
   yield* Deferred.succeed(until, undefined)
-  yield* Fiber.join(replacing)
+  expect(failureOf(yield* Effect.flatten(Fiber.join(replacing)).pipe(Effect.exit))).toMatchObject({ _tag: "Superseded" })
+  expect(shown(yield* Effect.flatten(Fiber.join(listed)))).toEqual({ replaced: ["a"] })
+  yield* host.awaitIdle()
+  expect(shown(yield* host.reconcile(list))).toEqual({ unchanged: ["a"] })
+  expect(log).toEqual(["a 1 1", "a 1 1"])
+}))
+
+for (const port of [1, 2]) it.effect(`BEH-BR-154: the same list again completes a replace by the same definition that waits for good, to port ${port}`, () => Effect.gen(function* () {
+  const { host } = yield* closable(), until = yield* Deferred.make<void>(), log: Array<string> = []
+  const plugin = versioned("a", "1", log), a = { ...plugin, provides: [A], build: Layer.merge(plugin.build, Layer.succeed(A, "a")) }, list = [listing(a, { config: { port } })]
+  yield* host.reconcile([listing(a, { config: { port: 1 } })])
+  yield* host.awaitIdle()
+  yield* holding(host, A, until)
+  yield* settle
+  const replacing = yield* fork(host.replace(a, { config: { port }, drain: "1 second" }))
+  yield* pass("1 second")
+  expect(failureOf(yield* Effect.flatten(Fiber.join(replacing)).pipe(Effect.exit))).toMatchObject({ _tag: "DrainTimeout" })
+  yield* Deferred.succeed(until, undefined)
+  yield* settle
+  expect(shown(yield* host.reconcile(list))).toEqual({ replaced: ["a"] })
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active" })
+  expect(shown(yield* host.reconcile(list))).toEqual({ unchanged: ["a"] })
+  expect(log).toEqual(["a 1 1", `a 1 ${port}`])
+}))
+
+it.effect("BEH-BR-101, 154: a configuration that is undefined is one; the source is not", () => Effect.gen(function* () {
+  const log: Array<string> = [], { host } = yield* closable({ config: () => Effect.succeed({ port: 1 }) }), list = [listing(versioned("a", "1", log))]
+  yield* host.reconcile(list)
+  yield* host.awaitIdle()
+  yield* host.reconfigure("a", { config: undefined })
   yield* host.awaitIdle()
   expect(shown(yield* host.reconcile(list))).toEqual({ reconfigured: ["a"] })
   yield* host.awaitIdle()
@@ -267,10 +297,12 @@ it.effect("BEH-BR-157: a change that fails ends the changes to that plugin alone
   const { host } = yield* closable(), log: Array<string> = []
   yield* host.reconcile([listing(versioned("p", "1", log))])
   const report = yield* host.reconcile([listing(versioned("p", "2", log), { config: { port: "no" } }), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } })])
-  expect(shown(report)).toEqual({ replaced: ["p"], installed: ["q", "s"], rejected: ["p ConfigInvalid"] })
+  expect(shown(report)).toEqual({ installed: ["q", "s"], rejected: ["p ConfigInvalid"] })
+  // Nothing of it has changed: the configuration is checked before the plugin stops.
+  expect(yield* entry(host, "p")).toMatchObject({ meta: { version: "1" } })
   expect(states(yield* host.awaitIdle())).toEqual({ p: "active", q: "failed", s: "active" })
   // It stays as it failed: that is no difference to the list.
-  expect(shown(yield* host.reconcile([listing(versioned("p", "2")), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } })]))).toEqual({ replaced: ["q"], unchanged: ["p", "s"] })
+  expect(shown(yield* host.reconcile([listing(versioned("p", "2")), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } })]))).toEqual({ replaced: ["p", "q"], unchanged: ["s"] })
 }))
 
 it.effect("BEH-BR-157: a plugin whose cleanup fails is reported, and the next run lets it go", () => Effect.gen(function* () {

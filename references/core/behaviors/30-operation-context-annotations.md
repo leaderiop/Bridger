@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-30                                               |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-12-28): Source: the deadline of `useOptional` and `whenAvailable` runs exist (CCR-BR-062)<br>0.9 (2026-12-28): Source: the flow "events" exists (CCR-BR-061)<br>0.8 (2026-12-28): Source: exists without the flows "events", "policy" and "callLog", and without `Via` being set; what `Annotations.add` refuses also holds for `replace`; entries are JSON; one label that does not fit keeps no other out; the gate runs with the labels it is shown; a deadline and `gateTimeout: "forever"`, a deadline that is past, and one during a rollback (CCR-BR-060)<br>0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019) |
+> | Change History | 0.11 (2026-12-29): BEH-BR-289: the type of a key says whether it is monotonic (CCR-BR-076)<br>0.10 (2026-12-28): Source: the deadline of `useOptional` and `whenAvailable` runs exist (CCR-BR-062)<br>0.9 (2026-12-28): Source: the flow "events" exists (CCR-BR-061)<br>0.8 (2026-12-28): Source: exists without the flows "events", "policy" and "callLog", and without `Via` being set; what `Annotations.add` refuses also holds for `replace`; entries are JSON; one label that does not fit keeps no other out; the gate runs with the labels it is shown; a deadline and `gateTimeout: "forever"`, a deadline that is past, and one during a rollback (CCR-BR-060)<br>0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019) |
 
 ---
 
@@ -67,19 +67,19 @@ sets it yet.
 // illustrative — not type-checked
 type Flow = "events" | "gate" | "policy" | "callLog" | "audit" | "wire"   // "wire": BEH-BR-296
 
-interface AnnotationKey<A> {
+interface AnnotationKey<A, Monotonic extends boolean = boolean> {
   readonly id: string                               // "domain/name"; the "bridger:" prefix is reserved for core
   readonly schema: Schema.Codec<A, unknown>         // encodes the value for the trail, the call log and a transport
   readonly combine: (current: A, incoming: A) => A  // used when a value is added where one is present
-  readonly monotonic: boolean                       // true: the API offers no way to replace or remove it
+  readonly monotonic: Monotonic                     // true: the API offers no way to replace or remove it
   readonly flows: readonly Flow[]
 }
 declare const Annotation: {
-  readonly key: <A>(id: string, options: Omit<AnnotationKey<A>, "id">) => AnnotationKey<A>
+  readonly key: <A, const Monotonic extends boolean>(id: string, options: Omit<AnnotationKey<A, Monotonic>, "id">) => AnnotationKey<A, Monotonic>
   // runs `effect` with `value` combined into the calling fiber's annotations
   readonly add: <A>(key: AnnotationKey<A>, value: A) => <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.Effect<X, E, R>
   // non-monotonic keys only: replaces or removes the value for `effect`
-  readonly replace: <A>(key: AnnotationKey<A>, value: Option.Option<A>) => <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.Effect<X, E, R>
+  readonly replace: <A>(key: AnnotationKey<A, false>, value: Option.Option<A>) => <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.Effect<X, E, R>
   readonly current: Effect.Effect<Annotations>
   readonly get: <A>(key: AnnotationKey<A>) => Effect.Effect<Option.Option<A>>
 }
@@ -118,7 +118,8 @@ REQUIREMENT: An annotation key MUST be identified by its `id`. Two key
 REQUIREMENT: Adding a value for a key already present MUST store
              `combine(current, incoming)`. `Annotation.replace` MUST die
              with `MonotonicAnnotation { id }` for a key declared
-             `monotonic: true`.
+             `monotonic: true`, and MUST NOT accept one, or a key of which
+             this is not known, in its type (CCR-BR-076).
 ```
 
 ```

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-09                                            |
-> | Revision       | 0.10                                                          |
+> | Revision       | 0.11                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-11-22): S71: ticket events are chained and an authentication event is used once (improvement report 06)<br>0.9 (2026-11-22): `Binding.reversibility`, bound exactly when the request carries it (core BEH-BR-327) (improvement report 06, R4)<br>0.8 (2026-11-11): The `Binding.cold` comment names the actions of a cold `reconcile`, as `ProposedRequest.cold` does (PL15) (SPEC-AUDIT-09) (CCR-GX-012)<br>0.7 (2026-11-11): BEH-GX-072 each reconcile binding built as BEH-GX-069 builds it, `undo` and `cold` included (PL6) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.6 (2026-11-11): BEH-GX-069 `ProposedRequest.cold` comment names `restart` and the actions of a cold `reconcile` (PL18) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.5 (2026-11-11): Binding `config.form` is a label of the operation; a reconfigure of a registration not yet loaded carries fingerprints of form "raw" under "decoded" (PL6); binding and `ProposedRequest` carry `cold`, absent unless the call passes `cold: true` (core CCR-BR-038 coupling); BEH-GX-065 `cold` exactly when the request will carry it (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-10): BEH-GX-065 a field the request carries is bound as carried, an empty array or object included (`mandatoryInterceptions: []`, `definition: {}`), "absent" only for fields it does not carry, `requestOnly` present exactly when one of its fields is; binding version 2 is unreleased, so `v` stays 2 (H7); BEH-GX-066 fifth vector, a version 2 binding with `definition: {}` and `mandatoryInterceptions: []` (H7); BEH-GX-072 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-09) |
+> | Change History | 0.11 (2026-12-29): `config` on the binding of a `replace` (CCR-GX-047)<br>0.10 (2026-11-22): S71: ticket events are chained and an authentication event is used once (improvement report 06)<br>0.9 (2026-11-22): `Binding.reversibility`, bound exactly when the request carries it (core BEH-BR-327) (improvement report 06, R4)<br>0.8 (2026-11-11): The `Binding.cold` comment names the actions of a cold `reconcile`, as `ProposedRequest.cold` does (PL15) (SPEC-AUDIT-09) (CCR-GX-012)<br>0.7 (2026-11-11): BEH-GX-072 each reconcile binding built as BEH-GX-069 builds it, `undo` and `cold` included (PL6) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.6 (2026-11-11): BEH-GX-069 `ProposedRequest.cold` comment names `restart` and the actions of a cold `reconcile` (PL18) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.5 (2026-11-11): Binding `config.form` is a label of the operation; a reconfigure of a registration not yet loaded carries fingerprints of form "raw" under "decoded" (PL6); binding and `ProposedRequest` carry `cold`, absent unless the call passes `cold: true` (core CCR-BR-038 coupling); BEH-GX-065 `cold` exactly when the request will carry it (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-10): BEH-GX-065 a field the request carries is bound as carried, an empty array or object included (`mandatoryInterceptions: []`, `definition: {}`), "absent" only for fields it does not carry, `requestOnly` present exactly when one of its fields is; binding version 2 is unreleased, so `v` stays 2 (H7); BEH-GX-066 fifth vector, a version 2 binding with `definition: {}` and `mandatoryInterceptions: []` (H7); BEH-GX-072 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-09) |
 
 ---
 
@@ -53,7 +53,7 @@ interface Binding {
   readonly target?: { readonly id: string; readonly realm: string }
   readonly definition?: { readonly version?: string; readonly digest?: string }
   readonly config?: {
-    readonly form: "raw" | "decoded"                      // install → "raw", reconfigure → "decoded": a label of the operation, not the form the fingerprints were
+    readonly form: "raw" | "decoded"                      // install → "raw", replace and reconfigure → "decoded": a label of the operation, not the form the fingerprints were
                                                           // computed over, which is "raw" for a reconfigure of a registration not yet loaded (13, BEH-GX-102)
     readonly paths: readonly string[]
     readonly fingerprints?: readonly { readonly path: string; readonly fingerprint: string }[]
@@ -411,7 +411,7 @@ REQUIREMENT: `IssueRefused.message` MUST name the rule `id` and the missing or
 
 The proposal is what the operator intends to submit, so the binding the
 issuer builds is the binding the gate will rebuild — provided both see the
-same request. For `install` and `reconfigure` with fingerprints, the issuer
+same request. For `install`, `replace` and `reconfigure` with fingerprints, the issuer
 obtains them with `proposeFingerprints`, which decodes the value the same way
 the call will ([13 — Config Fingerprints](./13-config-fingerprints.md)).
 

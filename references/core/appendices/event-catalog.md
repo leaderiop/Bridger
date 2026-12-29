@@ -48,7 +48,7 @@ The `HostEventBody` tags of the prototype. "Specified in" lists the behaviour fi
 | `build-flapping` | `discardedFailures` | 02, 05, 12, 13 |
 | `build-started` | — | 13 |
 | `closed` | — | 12, 13, 21, 24 |
-| `config-rejected` | `message` | 11, 13 |
+| `config-rejected` | `message` | 07, 11, 13 |
 | `config-updated` | `paths` | 11, 13 |
 | `drain-timeout` | `leases, target?` | 08, 09, 13 |
 | `handoff-imported` | — | 13, 34 |

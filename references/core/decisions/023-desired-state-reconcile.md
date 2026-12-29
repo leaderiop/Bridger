@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-023                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-051                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-11-10): The `rejected` union defers to BEH-BR-157 instead of restating it (C24) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-29): A new version and its configuration are one action (CCR-BR-076)<br>0.4 (2026-11-10): The `rejected` union defers to BEH-BR-157 instead of restating it (C24) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -25,6 +25,7 @@ Applications usually keep the plugin set as data: a configuration file, a module
 `Host.reconcile(desired, options)` makes the host match a list of `DesiredPlugin` entries, with no file format of its own.
 
 - **Keyed diff.** Entries are matched by `id` and realm. A missing entry is installed; a different definition is replaced; a different configuration is reconfigured (volatile-only differences do not restart, [ADR-BR-018](../decisions/018-configuration-decoded-before-build.md)); a flipped `disabled` flag disables or enables; anything else is unchanged. "Same definition" means the same object, or equal `meta.version` **and** `meta.digest` when both are present.
+- **One action for a new version.** A new definition and its configuration are one `replace` with `config`, checked before the old one stops (CCR-BR-076).
 - **Ownership.** A reconcile owns the plugins it installed, tracked under `options.scope` (default `"default"`). With `prune` (default `true`), owned plugins absent from the list are removed. Plugins installed by hand or by another scope are never touched, so a profile and a manual override coexist.
 - **Idempotent and convergent.** Running `reconcile(D)` twice is the same as running it once. Once it completes and the host is idle, the plugin set, configuration and enabled flags depend only on `D`, not on the edit history (`docs/SPEC.md` — "Confluence"); the deliberate exception is a sticky `failed` plugin ([ADR-BR-005](../decisions/005-failure-is-sticky.md)).
 - **Errors are per entry.** An invalid entry is reported in `ReconcileReport.rejected` and does not stop the others, except when a change can no longer be recorded (below). Activation failures are state, as for `install`.

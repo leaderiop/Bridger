@@ -16,12 +16,11 @@ export type IdentifiersOf<K extends Keys> = K[number] extends infer X ? (X exten
 export interface BackgroundOptions {
   /**
    * After a failure, a defect, or an interruption because the host took back a lease the work held. "fail-plugin", the
-   * default: the plugin stops and is `failed`. "restart": the work runs again, and once `restart` gives up the plugin fails.
+   * default: the plugin stops and is `failed`. "restart": the work runs again, up to five times, after 1, 2, 4, 8 and 16 seconds.
+   * `restart`: as this schedule says. Either way one schedule counts for the whole activation, and once it gives up the plugin fails.
    * "ignore": it is logged.
    */
-  readonly onFailure?: "fail-plugin" | "restart" | "ignore"
-  /** One schedule for all restarts of this activation. Default: five, after 1, 2, 4, 8 and 16 seconds. */
-  readonly restart?: Schedule.Schedule<unknown, unknown>
+  readonly onFailure?: "fail-plugin" | "restart" | { readonly restart: Schedule.Schedule<unknown, unknown> } | "ignore"
 }
 export interface WhenAvailableOptions {
   /** What `inspect` calls it. Default: "whenAvailable#1", and so on. */
@@ -30,7 +29,7 @@ export interface WhenAvailableOptions {
   readonly onFailure?: "fail-plugin" | "restart" | "ignore"
 }
 /** A mount is part of the parent's own start, so it names nobody. */
-export type MountOptions = Omit<InstallOptions, "context">
+export type MountOptions<Raw = unknown> = Omit<InstallOptions<Raw>, "context">
 /** The host's services for one activation; the members of behaviour 28 arrive with it. */
 export interface RuntimeShape {
   /**
@@ -60,7 +59,7 @@ export interface RuntimeShape {
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: (child: Any, options?: MountOptions) => Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed, Scope.Scope>
+  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed, Scope.Scope>
   /** Removes a child of this activation as the end of its scope would, and waits for that. `context` says on whose behalf, for the audit trail. A bare string means the "default" realm, as everywhere: use `plugin` of the handle for a child in another. */
   readonly unmount: (child: PluginRef, options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
@@ -99,12 +98,13 @@ export interface HealthCheck<R> {
   readonly failureThreshold: number
 }
 
-export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void> {
+/** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
+export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never> {
   readonly id: string
   readonly requires: Requires
   readonly provides: Provides
   /** Decoded before each build (behaviour 11). */
-  readonly config?: Schema.Codec<C, unknown>
+  readonly config?: Schema.Codec<C, Raw>
   /** Top-level `config` fields that may change without a restart. */
   readonly volatile?: ReadonlyArray<keyof NoInfer<C> & string>
   /** Used when present; never holds back activation (behaviour 15). */
@@ -125,7 +125,7 @@ interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
 const defined = Brand.nominal<Defined>()({})
 
 /** A definition that went through `define`. The brand exists in the types only. */
-export type Plugin<Requires extends Keys, Provides extends Keys, E, C> = PluginDefinition<Requires, Provides, E, C> & Defined
+export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never> = PluginDefinition<Requires, Provides, E, C, Raw> & Defined
 
 /** Any defined plugin, whatever its type arguments: what lists and loaders hold. */
 export interface Any extends Defined {
@@ -143,14 +143,17 @@ export interface Any extends Defined {
   readonly build: Layer.Layer<never, unknown, unknown>
 }
 
+/** Any plugin that is configured with a `Raw`: `never` for one without a schema, `unknown` where only `Any` is known. */
+export interface Configured<Raw> extends Any { readonly config?: Schema.Codec<unknown, Raw> }
+
 /**
  * Checks at compile time that `build` needs only what `requires` declares and yields all that `provides` declares, and
  * returns the definition unchanged: nothing is built, registered or allocated. A module that exports a plugin must do
  * nothing else when it is imported; its runtime work belongs in `build`, the only part a host can undo.
  */
-export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void>(
-  definition: PluginDefinition<Requires, Provides, E, C>
-): Plugin<Requires, Provides, E, NoInfer<C>> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
+export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never>(
+  definition: PluginDefinition<Requires, Provides, E, C, Raw>
+): Plugin<Requires, Provides, E, NoInfer<C>, Raw> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext

@@ -51,7 +51,8 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
   return {
     ...children,
     reportFailure: (cause) => fail(messageOf(cause), cause),
-    background: (name, effect, { onFailure: policy = "fail-plugin", restart = RESTARTS } = {}) => {
+    background: (name, effect, { onFailure = "fail-plugin" } = {}) => {
+      const policy = typeof onFailure === "string" ? onFailure : "restart", restart = typeof onFailure === "string" ? RESTARTS : onFailure.restart
       const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
       // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
       const supervise = Effect.gen(function* () {

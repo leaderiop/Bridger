@@ -435,7 +435,7 @@ const erpTransaction: CommandHandlerWrapper = {
 
 // core 30 (BEH-BR-289): the key's owner declares its flows once.
 const ErpAnnotations = {
-  Scope: Annotation.key<{ readonly tenantId: string; readonly companyId: string }>("bridger-erp/scope", {
+  Scope: Annotation.key("bridger-erp/scope", {
     schema: Schema.Struct({ tenantId: Schema.String, companyId: Schema.String }),
     combine: (current, _incoming) => current,         // a dispatch never changes the scope it runs in
     monotonic: true,                                  // no API can replace or remove it

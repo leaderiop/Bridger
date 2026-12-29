@@ -7,7 +7,7 @@ import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, f
 import { it } from "./watched.js"
 
 // ---- removal (behaviour 06)
-const Step = Annotation.key<number>("test/step", { schema: Schema.Number, combine: (_, b) => b, monotonic: false, flows: ["audit"] })
+const Step = Annotation.key("test/step", { schema: Schema.Number, combine: (_, b) => b, monotonic: false, flows: ["audit"] })
 it.effect("BEH-BR-041, 043, 044: dependents close first and may use their providers meanwhile; they stay installed and start again with a new provider", () => Effect.gen(function* () {
   const log: Array<string> = []
   const { host } = yield* installed(diamond(log))
@@ -723,7 +723,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         const runtime = yield* Plugin.Runtime
         yield* runtime.background("loop", Effect.ensuring(
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
-          Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), { onFailure: the((["fail-plugin", "restart", "ignore"] as const)[pick(3)]), restart: Schedule.upTo(Schedule.spaced(50), { times: 2 }) })
+          Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), { onFailure: the((["fail-plugin", { restart: Schedule.upTo(Schedule.spaced(50), { times: 2 }) }, "ignore"] as const)[pick(3)]) })
         // It uses what it likes while that is there: now and then, and for as long as it lasts.
         const liked = the(likes[n]), liking = (work: Effect.Effect<void, string>) => Effect.acquireUseRelease(Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} uses p${liked} while one is closed`); count(users, liked, 1) }),
           () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); count(users, liked, -1) })))
@@ -765,7 +765,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
       const n = pick(4), one = n + 4 * pick(3), name = `p${n}${["", "", "/k", "/s"][pick(4)]}`
       return the([() => host.install(plugin(n)), () => use(n), () => use(one), () => use(one), () => host.install(plugin(n)), () => host.remove(name), () => host.remove(name, { drain: pick(100), force: true }), () => Effect.timeoutOption(host.remove(name), pick(100)),
         () => host.replace(plugin(n), limits()), () => host.restart(name, limits()), () => host.disable(name, limits()), () => host.enable(name), () => host.retry(name),
-        () => host.reconfigure(`p${n}`, pick(3) === 0 ? undefined : { a: pick(2), b: pick(2) }), () => host.replace(plugin(n), { ...limits(), onFailure: { rollback: plugin(n) } }),
+        () => host.reconfigure(`p${n}`, pick(3) === 0 ? "source" : { config: { a: pick(2), b: pick(2) } }), () => host.replace(plugin(n), { ...limits(), onFailure: { rollback: plugin(n) } }),
         // Each with what it recovers from: by chance alone they would hardly ever meet it.
         () => Effect.andThen(Effect.exit(host.restart(name, { drain: pick(20) })), Effect.andThen(pause, host.abort(name))),
         () => Effect.andThen(Effect.exit(host.disable(name)), Effect.andThen(host.retryCleanup(name), host.enable(name))),

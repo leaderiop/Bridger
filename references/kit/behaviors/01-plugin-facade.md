@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-01                                            |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-12-01): BEH-KT-003: `current` and `changes` on the same object, typed as `config`, so a volatile field is read without a cast (API usage report)<br>0.6 (2026-11-22): BEH-KT-003: `use` and `useOptional` on the object `make` and `run` receive, bound to `requires` and `optional`, close the call-time gap (improvement report 05 R8, DX-05)<br>0.5 (2026-11-22): prototype `prototypes/host-core/src/kit.ts` implements the four forms of BEH-KT-001 over `define`; BEH-KT-002, BEH-KT-003 (undeclared use, key both required and provided, volatile name, non-literal id, `provides` not returned) are evidenced by compile-time assertions in `test/dx-kit.test.ts`; the guide's "never write `as const`" rule is deleted, the inference making it redundant (improvement report 05 R1, DX-01, DX-12)<br>0.4 (2026-11-11): BEH-KT-004: `Plugin.Any` is core's type (core 01, BEH-BR-001; CCR-BR-020), no longer a requested amendment (PL18) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.3 (2026-11-10): BEH-KT-001: every form takes `manifest` and `handoff` and passes them through unchanged; BEH-KT-004: the `PluginAny` copy carries both, as core 01 does (L3) (SPEC-AUDIT-04) (CCR-KT-007)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-KT-001)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.8 (2026-12-29): A definition carries the encoded form of its configuration (CCR-KT-016)<br>0.7 (2026-12-01): BEH-KT-003: `current` and `changes` on the same object, typed as `config`, so a volatile field is read without a cast (API usage report)<br>0.6 (2026-11-22): BEH-KT-003: `use` and `useOptional` on the object `make` and `run` receive, bound to `requires` and `optional`, close the call-time gap (improvement report 05 R8, DX-05)<br>0.5 (2026-11-22): prototype `prototypes/host-core/src/kit.ts` implements the four forms of BEH-KT-001 over `define`; BEH-KT-002, BEH-KT-003 (undeclared use, key both required and provided, volatile name, non-literal id, `provides` not returned) are evidenced by compile-time assertions in `test/dx-kit.test.ts`; the guide's "never write `as const`" rule is deleted, the inference making it redundant (improvement report 05 R1, DX-01, DX-12)<br>0.4 (2026-11-11): BEH-KT-004: `Plugin.Any` is core's type (core 01, BEH-BR-001; CCR-BR-020), no longer a requested amendment (PL18) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.3 (2026-11-10): BEH-KT-001: every form takes `manifest` and `handoff` and passes them through unchanged; BEH-KT-004: the `PluginAny` copy carries both, as core 01 does (L3) (SPEC-AUDIT-04) (CCR-KT-007)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-KT-001)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -39,32 +39,32 @@ Planned source: `packages/kit/src/definePlugin.ts`, `packages/kit/src/TypeErrors
 type KeyRef = Context.Key<any, any> | Contract.Any | ContractRequirement<any, any>   // 26, BEH-BR-227
 
 // Form 1 — one service
-definePlugin<const Id extends string, const R extends readonly KeyRef[], K extends KeyRef, E, C = void>(spec: {
+definePlugin<const Id extends string, const R extends readonly KeyRef[], K extends KeyRef, E, C = void, Raw = never>(spec: {
   readonly id: Id
   readonly requires?: R                                   // default []
   readonly optional?: readonly KeyRef[]
   readonly provides: K
-  readonly config?: Schema.Codec<C, unknown>
+  readonly config?: Schema.Codec<C, Raw>                  // Raw: what `install`, `mount` and `replace` take as `config`
   readonly volatile?: readonly (keyof C & string)[]
   readonly meta?: PluginDefinition<any, any, any, any>["meta"]
   readonly health?: HealthSpec<R>
   readonly manifest?: PluginManifest                      // core 27, BEH-BR-242; passed through unchanged
   readonly handoff?: Handoff<any, any, any>               // core 34, BEH-BR-345; passed through unchanged
   readonly make: MakeFn<ShapeOf<K>, E, IdentifiersOf<R> | Plugin.Runtime | Scope.Scope, C>
-}): Plugin<R, readonly [K], E, C>
+}): Plugin<R, readonly [K], E, C, Raw>
 
 // Form 2 — several services: a record of keys, `make` returns a record of implementations
 definePlugin<..., const P extends Readonly<Record<string, KeyRef>>>(spec: {
   ...; readonly provides: P
   readonly make: MakeFn<{ readonly [N in keyof P]: ShapeOf<P[N]> }, E, IdentifiersOf<R> | Plugin.Runtime | Scope.Scope, C>
-}): Plugin<R, ValuesTuple<P>, E, C>
+}): Plugin<R, ValuesTuple<P>, E, C, Raw>
 
 // Form 3 — no service: `run` performs registrations (listeners, contributions, background work)
 definePlugin<...>(spec: { ...; readonly provides?: never; readonly run: MakeFn<void, E, IdentifiersOf<R> | Plugin.Runtime | Scope.Scope, C> })
-  : Plugin<R, readonly [], E, C>
+  : Plugin<R, readonly [], E, C, Raw>
 
 // Form 4 — escape hatch: a core build Layer, checked exactly as Plugin.define checks it
-definePlugin<...>(spec: { ...; readonly provides: readonly KeyRef[]; readonly build: Layer.Layer<...> }): Plugin<R, P, E, C>
+definePlugin<...>(spec: { ...; readonly provides: readonly KeyRef[]; readonly build: Layer.Layer<...> }): Plugin<R, P, E, C, Raw>
 
 type MakeFn<A, E, R, C> = Effect.Effect<A, E, R> | ((ctx: { readonly config: C }) => Effect.Effect<A, E, R>)
 ```
@@ -238,7 +238,7 @@ interface PluginAny {                                    // exported by core as 
   readonly health?: unknown
   readonly build: Layer.Layer<never, unknown, any>      // `in ROut`: never is the top
 }
-type Plugin<R extends Keys, P extends Keys, E, C> = PluginDefinition<R, P, E, C> & { readonly [PluginTypeId]: typeof PluginTypeId }
+type Plugin<R extends Keys, P extends Keys, E, C, Raw = never> = PluginDefinition<R, P, E, C, Raw> & { readonly [PluginTypeId]: typeof PluginTypeId }
 ```
 
 ```

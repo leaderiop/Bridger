@@ -477,7 +477,7 @@ it.effect("BEH-BR-125: a child parked by its parent's stop can only go on: its r
   yield* fork(host.remove("app"))
   yield* pass("1 second")
   expect(yield* entry(host, "app/kid")).toMatchObject({ parked: true, next: "gone", reason: "dependency-loss" })
-  for (const operation of ["restart", "disable", "enable", "retry", "abort", "retryCleanup", "reconfigure"] as const) expect(failureOf(yield* Effect.exit<void, unknown, never>(host[operation]("app/kid")))).toMatchObject({ _tag: "Conflict", ...id("app/kid"), pending: "remove" })
+  for (const operation of ["restart", "disable", "enable", "retry", "abort", "retryCleanup", "reconfigure"] as const) expect(failureOf(yield* Effect.exit<void, unknown, never>(operation === "reconfigure" ? host.reconfigure("app/kid", "source") : host[operation]("app/kid")))).toMatchObject({ _tag: "Conflict", ...id("app/kid"), pending: "remove" })
   const removing = yield* fork(host.remove("app/kid"))
   expect(yield* entry(host, "app/kid")).toMatchObject({ parked: false, reason: "remove", next: "gone" })
   yield* Deferred.succeed(until, undefined)
@@ -496,7 +496,7 @@ it.effect("BEH-BR-125: that a child can only go on is told before what is wrong 
   yield* settle
   yield* fork(host.remove("app"))
   yield* pass("1 second")
-  for (const call of [host.replace({ ...service("app/kid", A, []), requires: [A] }), host.reconfigure("app/kid", 1)]) expect(failureOf(yield* Effect.exit<void, unknown, never>(call))).toMatchObject({ _tag: "Conflict", ...id("app/kid"), pending: "remove" })
+  for (const call of [host.replace({ ...service("app/kid", A, []), requires: [A] }), host.reconfigure("app/kid", { config: 1 })]) expect(failureOf(yield* Effect.exit<void, unknown, never>(call))).toMatchObject({ _tag: "Conflict", ...id("app/kid"), pending: "remove" })
   yield* Deferred.succeed(until, undefined)
   yield* host.remove("app")
 }))

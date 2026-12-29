@@ -11,7 +11,7 @@ import type { PluginId } from "./Snapshot.js"
 
 export type Fingerprint = NonNullable<ConfigChange["fingerprints"]>[number]
 export interface FingerprintQuery {
-  readonly operation: "install" | "reconfigure"
+  readonly operation: "install" | "replace" | "reconfigure"
   readonly target: PluginId
   /** `install` does not decode: "raw" values are as the caller gave them, "decoded" ones as the plugin will see them. */
   readonly form: "raw" | "decoded"
@@ -22,7 +22,7 @@ export class ConfigFingerprintFailed extends Schema.TaggedError<ConfigFingerprin
 /**
  * Lets an approval and a record tell which value they are about without holding it, as a keyed hash does. Optional, and
  * there is no default: which fields may leave the host, the key, and whether a value can be guessed from its fingerprint are
- * the application's to decide. Asked for each new value that `install` or `reconfigure` brings, before the gate; while it
+ * the application's to decide. Asked for each new value that `install`, `replace` or `reconfigure` brings, before the gate; while it
  * fails or needs longer than `fingerprintTimeout`, those calls fail with `ConfigFingerprintUnavailable`.
  */
 export class ConfigFingerprinter extends Context.Service<ConfigFingerprinter, {

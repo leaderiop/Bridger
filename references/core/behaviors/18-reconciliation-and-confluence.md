@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.19                                                         |
+> | Revision       | 0.20                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.13 (2026-11-11): BEH-BR-153 every `ReconcileReport` list names a plugin as `{ id, realm }`, and `rejected` entries carry `realm` (C2) (SPEC-AUDIT-05); BEH-BR-153 `ReconcileOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -241,17 +241,21 @@ REQUIREMENT: For each valid entry, `reconcile` MUST compare the entry with
              the plugin of the same (id, realm) and derive the actions:
              - not installed            → `install` with the entry's
                                           `config`, `disabled` and `realm`;
-             - different definition     → `replace`;
-             - different override       → `reconfigure` (with the entry's
+             - different definition     → `replace` with the entry's
+                                          `config`, or with none;
+             - only the override differs → `reconfigure` (with the entry's
                                           `config`, or with none to clear);
              - `disabled` differs       → `disable` or `enable`;
              - none of the above        → no action (`unchanged`).
              What an operation in flight on the plugin will still change
              counts too: a pending `replace`, `reconfigure` or `disable`
              that would leave something other than the entry asks for MUST
-             be answered with the action that puts it right, also a
-             `replace` by the same definition, as it drops the override
-             (BEH-BR-054; CCR-BR-075), and an entry
+             be answered with the action that puts it right. A pending
+             `replace` MUST always be answered with another, also when it
+             would leave just what the entry asks for: no `reconfigure` is
+             legal beside it, and one that is parked completes only so
+             (08 — Operation Legality, BEH-BR-074; CCR-BR-075,
+             CCR-BR-076). An entry
              whose plugin has a pending `remove` MUST be rejected with
              `Conflict` (CCR-BR-069).
              The `disabled` compared MUST be the operator's flag: a
@@ -277,10 +281,9 @@ REQUIREMENT: Two definitions MUST be "the same definition" only when they are
 ```
 REQUIREMENT: When an installed entry needs more than one action, they MUST be
              issued in this order, so that the plugin builds at most once:
-             - target disabled: `disable`, then `replace`, then
+             - target disabled: `disable`, then `replace` or
                `reconfigure`;
-             - target enabled:  `replace`, then `reconfigure`, then
-               `enable`.
+             - target enabled:  `replace` or `reconfigure`, then `enable`.
              Each action MUST complete before the next is issued.
 ```
 
@@ -321,8 +324,9 @@ both `version` and `digest`.
 **Settled here.** (1) SPEC.md says "equal `meta.version` and `meta.digest`
 when both are present"; this reads "both fields present on both
 definitions". (2) SPEC.md lists the actions but not how they combine. `replace`
-drops the override (SPEC.md "Configuration and metadata"), so `reconfigure`
-must follow it; `replace` keeps a disabled plugin disabled, so disabling first
+brings the entry's `config` itself, so nothing has to follow it and a `config`
+the new definition refuses rejects the entry while the old one runs on
+(CCR-BR-076); `replace` keeps a disabled plugin disabled, so disabling first
 and enabling last avoids a build of a definition that is about to be stopped
 or replaced. (3) A difference in mandatory interceptions or
 `allowChildren` is a refusal, not an action, because no operation may change
@@ -649,7 +653,7 @@ ConfigFingerprintUnavailable | OperationRejected` union is extended by those
 tags, because dropping such an entry from the report would hide a change
 that was requested, recorded as `failed`, and not made. (4)
 `ConfigFingerprintUnavailable` (CCR-BR-014) is the failure of step 4a of
-BEH-BR-188 for an entry action that installs with `config` or reconfigures
+BEH-BR-188 for an entry action that installs or replaces with `config` or reconfigures
 with a value while a `ConfigFingerprinter` is wired
 ([ADR-BR-039](../decisions/039-config-fingerprint-port.md)). Like
 `ConfigInvalid`, it comes before the gate: the entry is placed in
@@ -710,7 +714,7 @@ REQUIREMENT: When an `AuditSink` is wired, `reconcile` MUST write a parent
 REQUIREMENT: Every entry action — each `install`, `replace`, `reconfigure`,
              `disable`, `enable` and prune `remove` — MUST run steps 4–8 of
              BEH-BR-188 on its own: validation, configuration fingerprints
-             (step 4a, for an `install` with `config` or a `reconfigure`
+             (step 4a, for an `install` or `replace` with `config` or a `reconfigure`
              with a value when a `ConfigFingerprinter` is wired), the gate
              (consulted once for that action when an `OperationGate` is
              wired), its own

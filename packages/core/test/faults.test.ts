@@ -138,7 +138,7 @@ it.effect("BEH-BR-218: an approval given while nothing was installed holds for n
   const { host } = yield* guarded(closable({ config: () => source }))
   yield* host.install(tunable("1"), { disabled: true })
   source = Deferred.await(read)
-  const calling = yield* fork(host.reconfigure("a"))
+  const calling = yield* fork(host.reconfigure("a", "source"))
   yield* host.remove("a")
   decide = Deferred.await(open)
   yield* Deferred.succeed(read, "two")
@@ -254,11 +254,11 @@ it.effect("BEH-BR-197, 219: a new value without fields is a change, and the fing
   const { host } = yield* port.stamped(sink.wired(installed([Plugin.define({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.empty })], { config: () => Effect.succeed("one") })))
   yield* settle
   sink.records.length = 0
-  yield* host.reconfigure("a", "two")
+  yield* host.reconfigure("a", { config: "two" })
   yield* settle
   expect(sink.records.filter((r) => r.operation === "reconfigure").map((r) => r.configChange)).toEqual([1, 2].map(() => ({ paths: [""], fingerprints: [{ path: "", fingerprint: "fp:_two_" }] })))
   sink.records.length = 0
-  yield* host.reconfigure("a", "two")
+  yield* host.reconfigure("a", { config: "two" })
   yield* settle
   expect(sink.records.map(told)).toEqual(["reconfigure a requested {}", "reconfigure a completed noop {}"])
 }))

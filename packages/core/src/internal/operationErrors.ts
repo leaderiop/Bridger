@@ -9,7 +9,7 @@ const REMOVES = [...REFUSED, "CleanupError", "DrainTimeout"] as const
 const STOPS = [...REMOVES, "Conflict", "Superseded"] as const
 const ERRORS = {
   remove: REMOVES, restart: STOPS, disable: STOPS,
-  replace: [...STOPS, "ReplaceError", "ReplaceRolledBack"],
+  replace: [...STOPS, "ReplaceError", "ReplaceRolledBack", "ConfigInvalid", "ConfigFingerprintUnavailable"],
   reconfigure: [...STOPS, "ConfigInvalid", "ConfigFingerprintUnavailable"],
   enable: [...STARTS, "InvalidDefinition", "DuplicatePlugin", "DuplicateProvider", "DependencyCycle"],
   retry: STARTS, retryCleanup: [...STARTS, "CleanupError"]

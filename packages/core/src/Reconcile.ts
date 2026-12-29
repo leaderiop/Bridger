@@ -1,5 +1,5 @@
 // What a host has to do to match a list of plugins, and in which order (references/core behaviour 18). Reads the registrations; changes nothing.
-import { Equal, type Duration } from "effect"
+import type { Duration } from "effect"
 import { targetOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, DuplicatePlugin, InvalidDefinition, UnknownRealm, type AuditUnavailable, type HostClosed, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -7,7 +7,7 @@ import { present } from "./internal/present.js"
 import { isLeaving } from "./Legality.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, type Realm } from "./Realm.js"
-import { nameOf, type Registration } from "./Registration.js"
+import { isSameConfig, nameOf, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, type Registry } from "./Resolver.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -38,7 +38,7 @@ export interface ReconcileReport {
 
 export type Action =
   | { readonly do: "install"; readonly def: Plugin.Any; readonly config: unknown; readonly disabled: boolean }
-  | { readonly do: "replace"; readonly def: Plugin.Any }
+  | { readonly do: "replace"; readonly def: Plugin.Any; readonly config: unknown }
   /** Without a value the plugin gives up the one it has. */
   | { readonly do: "reconfigure"; readonly config: unknown }
   | { readonly do: "disable" | "enable" | "remove" }
@@ -60,16 +60,19 @@ export interface Diff {
 const isSame = (a: Plugin.Any, b: Plugin.Any) => a === b
   || (a.meta?.version !== undefined && a.meta.digest !== undefined && a.meta.version === b.meta?.version && a.meta.digest === b.meta.digest)
 
-/** What the plugin needs to become what the entry says. What an operation in flight will still make of it counts as well as what it is now. */
-const actionsFor = ({ def, override, pending, status }: Registration, { config, disabled = false, plugin }: DesiredPlugin): ReadonlyArray<Action> => {
-  const replaced = !isSame(def, plugin) || (pending?.def !== undefined && !isSame(pending.def, plugin))
-  // A `replace` drops the configuration that the plugin had.
-  const isOther = (own: typeof override) => !Equal.equals(own?.raw, config), setsConfig = pending?.operation === "replace" || pending?.config !== undefined
-  const reconfigured = replaced ? config !== undefined : isOther(override) || (setsConfig && isOther(pending.config?.override))
-  const isOff = status.state === "disabled", changes: ReadonlyArray<Action> = [...(replaced ? [{ do: "replace", def: plugin } as const] : []), ...(reconfigured ? [{ do: "reconfigure", config } as const] : [])]
+/** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
+const changeFor = ({ def, override, pending }: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
+  // One in flight refuses a `reconfigure`, and may wait for good: only another `replace` completes it or puts it right.
+  if (!isSame(def, plugin) || pending?.def) return { do: "replace", def: plugin, config }
+  const listed = config === undefined ? undefined : { raw: config }
+  const isKept = isSameConfig(override, listed) && (!pending?.config || isSameConfig(pending.config.override, listed))
+  return isKept ? undefined : { do: "reconfigure", config }
+}
+const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action> => {
+  const change = changeFor(r, entry), changes = change ? [change] : [], isOff = r.status.state === "disabled"
   // Off first and on last, so that nothing is built that would stop again at once.
-  if (disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
-  return isOff || pending?.operation === "disable" ? [...changes, { do: "enable" }] : changes
+  if (entry.disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
+  return isOff || r.pending?.operation === "disable" ? [...changes, { do: "enable" }] : changes
 }
 
 type Defined = Pick<Registration, "def" | "realm">

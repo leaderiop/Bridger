@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-11                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)<br>0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)<br>0.7 (2026-11-09): BEH-BR-101 the `reconfigure` union adds `ConfigFingerprintUnavailable`, as BEH-BR-013 (C-01) (CCR-BR-032)<br>0.6 (2026-11-08): BEH-BR-101 `reconfigure` takes `HandoffCallOptions`; handoff on a restarting reconfigure when declared (34, BEH-BR-353) (CCR-BR-025)<br>0.5 (2026-11-08): `reconfigure` on any registration not yet loaded recorded as `install` with `config` (CCR-BR-022)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)<br>0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)<br>0.7 (2026-11-09): BEH-BR-101 the `reconfigure` union adds `ConfigFingerprintUnavailable`, as BEH-BR-013 (C-01) (CCR-BR-032)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -44,7 +44,7 @@ and audit records follow [22](./22-attributable-operations.md) to
 ```ts
 // illustrative — not type-checked
 // PluginDefinition fields (behaviour 01)
-readonly config?: Schema.Codec<C, unknown>
+readonly config?: Schema.Codec<C, Raw>
 readonly volatile?: readonly (keyof C & string)[]
 
 // Context.Service with identifier "@bridger/core/Plugin.Config"
@@ -164,9 +164,10 @@ REQUIREMENT: When the host holds an override for the plugin, the override
 
 ```
 REQUIREMENT: An override MUST be set by `InstallOptions.config` (initial
-             override) or by `reconfigure(ref, raw)`; MUST be cleared by
-             `reconfigure(ref)` without a value; MUST be dropped by `remove`
-             and by `replace`; MUST be kept by `retry`, `restart`,
+             override), by `ReplaceOptions.config` or by
+             `reconfigure(ref, { config })`; MUST be cleared by
+             `reconfigure(ref, "source")`; MUST be dropped by `remove`
+             and by a `replace` without `config`; MUST be kept by `retry`, `restart`,
              `disable` and `enable`; and, when a parked operator intent under
              which it was changed is ended, MUST revert to the override in
              effect before the first change made under that intent
@@ -225,7 +226,7 @@ a correct name into nothing at all.
 > **Satisfies:** [URS-BR-007](../urs.md#urs-br-007-configure-plugins-safely-including-secrets-and-live-changes)
 
 ```ts
-reconfigure(ref: PluginRef, config?: unknown, options?: OperationOptions & HandoffCallOptions):   // HandoffCallOptions: 34, BEH-BR-353
+reconfigure(ref: PluginRef, to: { readonly config: unknown } | "source", options?: OperationOptions & HandoffCallOptions):   // HandoffCallOptions: 34, BEH-BR-353
   Effect.Effect<void,
     | UnknownPlugin | ConfigInvalid | ConfigFingerprintUnavailable | Conflict | Superseded | DrainTimeout
     | WouldDeadlock | CleanupError | HostClosed
@@ -233,7 +234,7 @@ reconfigure(ref: PluginRef, config?: unknown, options?: OperationOptions & Hando
 ```
 
 ```
-REQUIREMENT: With `config`, `reconfigure` MUST decode the value before
+REQUIREMENT: With `{ config }`, `reconfigure` MUST decode the value before
              anything is stopped. On `ConfigInvalid` it MUST leave the plugin
              and the existing override untouched and MUST emit a
              `config-rejected` event. On a registration not yet loaded,
@@ -244,7 +245,7 @@ REQUIREMENT: With `config`, `reconfigure` MUST decode the value before
 ```
 
 ```
-REQUIREMENT: Without `config`, `reconfigure` MUST clear any override and
+REQUIREMENT: With "source", `reconfigure` MUST clear any override and
              re-read and decode the source before anything is stopped, with
              the same `ConfigInvalid` rule — except on a registration not
              yet loaded, whose schema is in code not loaded: there it MUST
@@ -311,6 +312,13 @@ A restarting `reconfigure` hands off state when the definition's
 `handoff.alsoOn` lists it, unless the call passes `cold: true`
 ([34 — State Handoff](./34-state-handoff.md), BEH-BR-353); a volatile-only
 change keeps the activation and hands off nothing.
+
+**Settled here (CCR-BR-076).** Where the configuration comes from is named by
+the call. As an optional value, `reconfigure(ref, { context })` compiled: it
+took the options for the configuration, and an unset variable cleared the
+override. The specification says "with a value" for the first form and
+"without a value" for the second. `{ config: undefined }` is a value, which
+a schema may accept, and never the same as the source.
 
 **Settled here.** SPEC.md's `reconfigure` signature omitted `DrainTimeout`
 and `WouldDeadlock`, although a non-volatile `reconfigure` drains leases like

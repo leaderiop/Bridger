@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)<br>0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)<br>0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)<br>0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)<br>0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)<br>0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)<br>0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)<br>0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)<br>0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)<br>0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)<br>0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)<br>0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)<br>0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)<br>0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)<br>0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)<br>0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)<br>0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)<br>0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)<br>0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -317,21 +317,21 @@ promises nothing about it beyond using it.
 //   Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 interface Host {
   // — mutating operations —
-  install<R extends Keys, P extends Keys, E, C>(plugin: Plugin<R, P, E, C>, options?: InstallOptions):
+  install<Raw>(plugin: Plugin.Configured<Raw>, options?: InstallOptions<NoInfer<Raw>>):
     Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed | G>     // 03
   install(plugin: Plugin.Any | LazyPluginDefinition, options?: InstallOptions):
     Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed | G>     // 01, 27
   remove(ref: PluginRef, options?: RemoveOptions):
     Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>   // 06
-  replace<R extends Keys, P extends Keys, E, C>(plugin: Plugin<R, P, E, C>, options?: ReplaceOptions):
-    Effect.Effect<void, ReplaceError | UnknownPlugin | Conflict | Superseded | CleanupError
+  replace<Raw>(plugin: Plugin.Configured<Raw>, options?: ReplaceOptions<NoInfer<Raw>>):
+    Effect.Effect<void, ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict | Superseded | CleanupError
       | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 07
   replace(plugin: Plugin.Any | LazyPluginDefinition, options?: ReplaceOptions):
-    Effect.Effect<void, ReplaceError | UnknownPlugin | Conflict | Superseded | CleanupError
+    Effect.Effect<void, ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict | Superseded | CleanupError
       | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 01, 27
   retry(ref: PluginRef, options?: OperationOptions):
     Effect.Effect<void, UnknownPlugin | Conflict | WouldDeadlock | HostClosed | G>               // 07
-  reconfigure(ref: PluginRef, config?: unknown, options?: OperationOptions & HandoffCallOptions):
+  reconfigure(ref: PluginRef, to: { readonly config: unknown } | "source", options?: OperationOptions & HandoffCallOptions):
     Effect.Effect<void, UnknownPlugin | ConfigInvalid | ConfigFingerprintUnavailable | Conflict
       | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 11, 34
   restart(ref: PluginRef, options?: RemoveOptions & HandoffCallOptions):
@@ -402,8 +402,9 @@ interface RemoveOptions extends OperationOptions {
   readonly force?: boolean                      // revoke leases still held after `drain` (09)
 }
 
-interface ReplaceOptions extends RemoveOptions {
+interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
   readonly realm?: string                       // realm of the plugin being replaced (default "default")
+  readonly config?: Raw                         // the override from now on; absent: none (07, BEH-BR-054)
   readonly cold?: boolean                       // skip a handoff (34, BEH-BR-353); default false
 }
 

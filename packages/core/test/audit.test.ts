@@ -75,7 +75,7 @@ it.effect("BEH-BR-188: what is refused before the request writes nothing; what i
   const seen = yield* recorder(host), before = yield* host.snapshot
   const refused: ReadonlyArray<readonly [Effect.Effect<unknown, { readonly _tag: string }>, string]> = [
     [host.remove("nobody"), "UnknownPlugin"], [host.disable("a"), "ReasonRequired"], [host.install(service("a", A, [])), "DuplicatePlugin"], [host.abort("nobody"), "UnknownPlugin"],
-    [host.replace(service("a", B, [])), "ReplaceError"], [host.reconfigure("c", { n: "one" }), "ConfigInvalid"]
+    [host.replace(service("a", B, [])), "ReplaceError"], [host.reconfigure("c", { config: { n: "one" } }), "ConfigInvalid"]
   ]
   for (const [call, tag] of refused) expect((yield* Effect.flip(call))._tag).toBe(tag)
   expect(yield* next(records)).toEqual([])
@@ -121,7 +121,7 @@ it.effect("BEH-BR-074, 200: whoever carries a parked operation on names it, and 
   const { host, records } = yield* audited([plugin], { config: () => Effect.succeed(config(1, "x")), drainTimeout: "1 second" })
   const gate = yield* Deferred.make<void>()
   yield* holding(host, A, gate)
-  const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", config(2, "x", "y"), by("one"))))
+  const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: config(2, "x", "y") }, by("one"))))
   yield* settle
   yield* pass("1 second")
   yield* Fiber.join(parking)
@@ -136,10 +136,10 @@ it.effect("BEH-BR-074, 200: whoever carries a parked operation on names it, and 
   expect(second.filter((r) => r.resumes !== undefined).map((r) => [told(r), r.resumes])).toEqual([["restart a completed {db.pool,hosts.1}", the(first[0]).recordId]])
   for (const r of second.filter((r) => r.phase === "system")) expect(r).toMatchObject({ correlationId: "two", causationId: the(second[0]).recordId })
   // What was stored is what is cleared; the source's values are nobody's change.
-  yield* host.reconfigure("a", undefined)
+  yield* host.reconfigure("a", "source")
   yield* host.awaitIdle()
   expect((yield* next(records)).map(told)[0]).toBe("reconfigure a requested {db.pool,hosts.1}")
-  yield* host.reconfigure("a", undefined)
+  yield* host.reconfigure("a", "source")
   expect((yield* next(records)).map(told)).toEqual(["reconfigure a requested", "reconfigure a completed noop"])
 }))
 
@@ -147,7 +147,7 @@ it.effect("BEH-BR-199: a parked operation that will not happen ends on record, b
   for (const how of ["abort", "cascade", "shutdown"] as const) {
     const { host, records } = yield* audited([service("a", A, []), Plugin.define({ id: "b", requires: [A], provides: [B], config: Schema.Struct({ n: Schema.Number }), build: Layer.succeed(B, "b") })], { config: () => Effect.succeed({ n: 1 }), drainTimeout: "1 second", shutdownTimeout: "1 second" })
     yield* holding(host, B, yield* Deferred.make<void>())
-    const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("b", { n: 2 }, by("one"))))
+    const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("b", { config: { n: 2 } }, by("one"))))
     yield* settle
     yield* pass("1 second")
     yield* Fiber.join(parking)
@@ -199,7 +199,7 @@ it.effect("BEH-BR-197, 103: a record names fields, never values, and the applica
   const { host, records } = yield* audited([], { auditMessage: (message) => message.replaceAll(secret, "***") }, store)
   yield* host.install(plugin, { config: { password: secret, n: 1 } })
   yield* host.awaitIdle()
-  yield* host.reconfigure("a", { password: `${secret}!`, n: 1 }).pipe(Effect.exit)
+  yield* host.reconfigure("a", { config: { password: `${secret}!`, n: 1 } }).pipe(Effect.exit)
   yield* host.remove("a")
   yield* host.install(plugin, { config: { password: "bad", n: 1 } })
   yield* host.awaitIdle()
@@ -364,7 +364,7 @@ it.effect("BEH-BR-202: with 1024 records waiting the next is lost, counted and t
 it.effect("BEH-BR-202: a record the sink can never store gives way to a stub with its number", () => Effect.gen(function* () {
   let refusals = 1
   const { host, records } = yield* audited([service("a", A, [])], {}, audit((r) => r.reason === "unstorable" || (r.error?._tag === "UnrepresentableRecord" && refusals-- > 0) ? Effect.fail(new AuditWriteFailed({ message: "no", permanent: true })) : Effect.void))
-  const call = yield* Effect.forkChild(host.reconfigure("a", undefined, by("1", "unstorable")))
+  const call = yield* Effect.forkChild(host.reconfigure("a", "source", by("1", "unstorable")))
   // The stub is refused as well, once, and then tried like any record.
   yield* settle
   expect(call.pollUnsafe()).toBeUndefined()
@@ -615,13 +615,13 @@ it.effect("BEH-BR-188, 197: a configuration is read once for a call; what it cha
   const plugin = (version: string) => Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), volatile: ["n"], meta: { version }, build: Layer.succeed(A, "a") })
   const { host, records } = yield* audited([plugin("1")], { config: () => Effect.sync(() => { reads++; return source }) })
   // The same values as the source gives, but now of its own; then again; then without.
-  for (const value of [{ n: 1 }, { n: 1 }, { n: 2 }]) yield* host.reconfigure("a", value)
+  for (const value of [{ n: 1 }, { n: 1 }, { n: 2 }]) yield* host.reconfigure("a", { config: value })
   expect((yield* next(records)).filter((r) => r.phase === "completed").map(told)).toEqual(["reconfigure a completed {}", "reconfigure a completed noop {}", "reconfigure a completed {n}"])
   yield* host.replace(plugin("2"))
   expect((yield* next(records)).filter((r) => r.phase === "requested").map(told)).toEqual(["replace a requested"])
   source = { n: 3 }
   reads = 0
-  yield* host.reconfigure("a", undefined)
+  yield* host.reconfigure("a", "source")
   expect(reads).toBe(1)
   expect((yield* next(records)).map(told)).toEqual(["reconfigure a requested", "reconfigure a completed"])
 }))
@@ -635,7 +635,7 @@ it.effect("INV-BR-010, BEH-BR-188: a call can be interrupted in every wait befor
   const gate = yield* Deferred.make<void>(), cleaned = yield* Deferred.make<void>()
   // While it is checked: no record.
   read = Deferred.await(gate)
-  const checking = yield* Effect.forkChild(host.reconfigure("a", undefined))
+  const checking = yield* Effect.forkChild(host.reconfigure("a", "source"))
   yield* settle
   yield* Fiber.interrupt(checking)
   read = Effect.void
@@ -643,7 +643,7 @@ it.effect("INV-BR-010, BEH-BR-188: a call can be interrupted in every wait befor
   expect(yield* next(records)).toEqual([])
   // While it is read again, for a definition that came between; and while another call waits for that.
   const swapping = yield* Effect.forkChild(host.replace(again))
-  const reading = yield* Effect.forkChild(host.reconfigure("a", undefined))
+  const reading = yield* Effect.forkChild(host.reconfigure("a", "source"))
   yield* settle
   const late = yield* Deferred.make<void>()
   yield* Fiber.join(swapping)
@@ -680,7 +680,7 @@ it.effect("BEH-BR-108: a call that is still being checked when the host closes i
   const plugin = Plugin.define({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), build: Layer.succeed(A, "a") })
   const { close, host, records } = yield* audited([plugin], { config: () => Effect.suspend(() => Effect.as(read, { n: 1 })) })
   read = Deferred.await(gate)
-  const late = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", undefined)))
+  const late = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", "source")))
   yield* settle
   yield* host.shutdown()
   yield* Deferred.succeed(gate, undefined)

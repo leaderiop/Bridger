@@ -30,15 +30,18 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
-import { ActivePlugin, become, buildOf, cleanupError, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Change, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Owner, type Registration, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, become, buildOf, cleanupError, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Change, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Owner, type Registration, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Fate, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Draft, type Revisions, type UnderLock, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CloseReport, Failure, Health, HostSnapshot, Operation, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
 
-export interface ReplaceOptions extends RemoveOptions {
+/** `Raw` is the encoded form of the new definition's configuration. */
+export interface ReplaceOptions<Raw = unknown> extends RemoveOptions {
   /** The realm of the plugin to replace. Default: "default". */
   readonly realm?: string
+  /** The plugin's own configuration from now on, decoded before anything stops. Without it the host's source counts: what the old definition had is dropped. */
+  readonly config?: Raw
   /**
    * What happens when the new definition fails to start. "stay-failed", the default: the plugin stays `failed`. `rollback`:
    * the call waits for the new build, and if that fails puts this definition in its place, once. That is a second
@@ -58,7 +61,7 @@ export interface Host {
    * Registers the plugin and returns; it does not wait for the build. Providers may be installed in any order: a plugin
    * starts by itself once all it requires is active. A plugin that cannot start is a state, not an error of this call.
    */
-  readonly install: (plugin: Plugin.Any, options?: InstallOptions) => Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>
+  readonly install: <Raw>(plugin: Plugin.Configured<Raw>, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>
   /**
    * Defines a realm, which `install` can then name: the services that `isolate` lists mean the providers of that realm to its
    * plugins, and any other service those of the "default" realm. So one definition can run once for each tenant or database.
@@ -76,18 +79,18 @@ export interface Host {
    * Stops the plugin with this id as `remove` does, puts the new definition in its place and lets it start; it does not wait
    * for the new build. The definition is checked before anything stops. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `onFailure` names it: then the call waits for the build, and fails with
-   * `ReplaceRolledBack` after a failed one. Drops the plugin's `config`, which only a rollback to the very definition that
-   * had it brings back. A disabled plugin stays disabled.
+   * `ReplaceRolledBack` after a failed one. The plugin has the `config` given here, or none of its own; a rollback to the very
+   * definition that it had brings back what it was configured with. A disabled plugin stays disabled.
    */
-  readonly replace: (plugin: Plugin.Any, options?: ReplaceOptions) => Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack>
+  readonly replace: <Raw>(plugin: Plugin.Configured<Raw>, options?: ReplaceOptions<NoInfer<Raw>>) => Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>
   /**
-   * Gives the plugin a `config` of its own, in the encoded form, or without one returns it to the host's source. It is
+   * Gives the plugin a `config` of its own, in the encoded form, or returns it to the host's "source". It is
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
    * any other restarts it, under the host's `drainTimeout`. After a `DrainTimeout` the change waits with the plugin: a
    * `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is disabled
    * or waits gets the value when it next starts.
    */
-  readonly reconfigure: (ref: PluginRef, config?: unknown, options?: OperationOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
+  readonly reconfigure: (ref: PluginRef, to: { readonly config: unknown } | "source", options?: OperationOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
   /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
   readonly restart: (ref: PluginRef, options?: RemoveOptions) => Effect.Effect<void, StopError>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
@@ -810,6 +813,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const cause = check(def) ?? (fallback && fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback?.def))
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
+  /** What a call brings; without a value the source counts again. A copy, so that it stays what is checked, approved and recorded. */
+  const ownConfig = (raw: unknown): NonNullable<Change["config"]> => ({ override: raw === undefined ? undefined : { raw: copied(raw) } })
   const configure = (r: Registration, config: Change["config"]) => {
     if (config?.override) r.override = config.override
     else delete r.override
@@ -918,31 +923,33 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // It waits for a build, which may need the place that the build around this call takes.
     return change.fallback && Option.isSome(step) ? new WouldDeadlock(step.value) : undefined
   }
-  /** Reads the configuration, once for each definition, and applies it if nothing has to stop for that. Nothing when the plugin has to start afresh. */
-  const reconfigured = ({ report }: UnderLock, asking: Asking, r: Registration, config: NonNullable<Change["config"]>, verdict: Verdict, again: Attempt): Decided | undefined => {
-    const { call, read } = asking, { status } = r
-    if (read?.def !== r.def) {
+  /** Reads the configuration that the call brings, once for each definition, and refuses one that does not fit. Nothing when it does. */
+  const tried = ({ report }: UnderLock, asking: Asking, r: Registration, config: NonNullable<Change["config"]>, again: Attempt): Decided | undefined => {
+    const { call, change: { def = r.def }, read } = asking
+    if (read?.def !== def) {
       if (config.change?.fingerprints) return Effect.fail(new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }))
-      const { def } = r, done = Deferred.makeUnsafe<void>()
+      const done = Deferred.makeUnsafe<void>()
       asking.turn = { r, done }
       r.configuring = done
       return Effect.succeed(Effect.flatMap(call.waits(tryConfig(nameOf(r), def, config.override, options)), (result) => { asking.read = { def, result }; return again }))
     }
-    const { result } = read
-    if (Exit.isFailure(result)) {
-      const message = Option.getOrThrow(Exit.findErrorOption(result))
-      return Effect.andThen(report((w) => { w.event({ type: "config-rejected", ...about(r), message }) }), Effect.fail(new ConfigInvalid({ ...nameOf(r), message })))
-    }
+    if (Exit.isSuccess(read.result)) return undefined
+    const message = Option.getOrThrow(Exit.findErrorOption(read.result))
+    return Effect.andThen(report((w) => { w.event({ type: "config-rejected", ...about(r), message }) }), Effect.fail(new ConfigInvalid({ ...nameOf(r), message })))
+  }
+  /** Applies a configuration that fits if nothing has to stop for that. Nothing when the plugin has to start afresh. */
+  const reconfigured = ({ report }: UnderLock, { read }: Asking, r: Registration, config: NonNullable<Change["config"]>, verdict: Verdict): Decided | undefined => {
+    const { status } = r, value = Exit.getSuccess(present(read, "the configuration that was tried").result)
     // Nothing that a snapshot shows changes.
     if (verdict.kind === "stores") return Effect.sync(() => { configure(r, config); return Effect.succeed(DONE) })
     if (status.state !== "active") return undefined
-    const current = present(status.running.config, "the configuration of a run"), paths = changedFields(SubscriptionRef.getUnsafe(current), result.value)
+    const current = present(status.running.config, "the configuration of a run"), paths = changedFields(SubscriptionRef.getUnsafe(current), Option.getOrUndefined(value))
     if (!paths?.every((name) => r.def.volatile?.includes(name))) return undefined
     return Effect.gen(function* () {
-      const isSame = paths.length === 0 && Equal.equals(r.override?.raw, config.override?.raw)
+      const isSame = paths.length === 0 && isSameConfig(r.override, config.override)
       configure(r, config)
       if (paths.length > 0) {
-        yield* SubscriptionRef.set(current, result.value)
+        yield* SubscriptionRef.set(current, Option.getOrUndefined(value))
         yield* report((w) => { w.event({ type: "config-updated", ...about(r), paths }) })
       }
       return Effect.succeed(isSame ? NOOP : DONE)
@@ -1017,7 +1024,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))
       const refused = refusalOf(asking, r)
       if (refused) return Effect.fail(refused)
-      const inPlace = operation === "reconfigure" && config ? reconfigured(under, asking, r, config, verdict, attempt) : undefined
+      // What a rollback brings back the plugin has had before.
+      const unread = config && by === "operator" ? tried(under, asking, r, config, attempt) : undefined
+      if (unread) return unread
+      const inPlace = operation === "reconfigure" && config ? reconfigured(under, asking, r, config, verdict) : undefined
       if (inPlace) return inPlace
       // One that stops nothing waits only for a step that already runs.
       if ((isStop(operation) || verdict.kind === "waits") && asking.waitsForCaller(r)) return Effect.fail(new WouldDeadlock(nameOf(r)))
@@ -1036,7 +1046,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const { config } = change, refused = unfit(r, change)
     if (refused) return yield* refused
     if (!config) return {}
-    const { override } = r, read = { def: r.def, result: yield* tryConfig(nameOf(r), r.def, config.override, options) }
+    const { override } = r, def = change.def ?? r.def, read = { def, result: yield* tryConfig(nameOf(r), def, config.override, options) }
     if (Exit.isFailure(read.result)) {
       const message = Option.getOrThrow(Exit.findErrorOption(read.result))
       yield* revisions.report((w) => { w.event({ type: "config-rejected", ...about(r), message }) })
@@ -1046,7 +1056,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     let described: ConfigChange | undefined = override?.change && { paths: override.change.paths }
     if (config.override) {
       const current = runOf(r)?.config, now = current ? yield* SubscriptionRef.get(current) : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(nameOf(r), r.def, override, options)))
-      described = yield* fingerprinted({ operation: "reconfigure", target: asked, form: "decoded" }, changesBetween(now ?? {}, read.result.value))
+      described = yield* fingerprinted({ operation: change.def ? "replace" : "reconfigure", target: asked, form: "decoded" }, changesBetween(now ?? {}, read.result.value))
     }
     return { configChange: described, read, config: { change: described, override: config.override && { ...config.override, ...only("change", described) } } }
   })
@@ -1227,8 +1237,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const own = () => { const r = find(registry, target); return r?.scope === scope ? r : undefined }
     switch (action.do) {
       case "install": return installs(ask, action.def, { config: action.config, disabled: action.disabled, realm: realm.id }, scope)
-      case "replace": return asked(ask, "replace", own, target, {}, { def: action.def })
-      case "reconfigure": return asked(ask, "reconfigure", own, target, {}, { config: { override: action.config === undefined ? undefined : { raw: action.config } } })
+      case "replace": return asked(ask, "replace", own, target, {}, { def: action.def, ...(action.config !== undefined && { config: ownConfig(action.config) }) })
+      case "reconfigure": return asked(ask, "reconfigure", own, target, {}, { config: ownConfig(action.config) })
       case "disable": case "enable": return asked(ask, action.do, own, target)
       case "remove": return asked(ask, "remove", own, target, pruning)
     }
@@ -1279,9 +1289,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm) }))), done))
     },
     remove: (ref, options) => onRef("remove", ref, options),
-    replace: (def, { onFailure = "stay-failed", realm = DEFAULT, ...options } = {}) =>
-      on("replace", () => find(registry, { id: def.id, realm }), { id: def.id, realm }, options, { def, ...(onFailure !== "stay-failed" && { fallback: { def: onFailure.rollback } }) }),
-    reconfigure: (ref, config, options) => onRef("reconfigure", ref, options, { config: { override: config === undefined ? undefined : { raw: copied(config) } } }),
+    replace: (def, { config, onFailure = "stay-failed", realm = DEFAULT, ...options } = {}) =>
+      on("replace", () => find(registry, { id: def.id, realm }), { id: def.id, realm }, options, { def, ...(config !== undefined && { config: ownConfig(config) }), ...(onFailure !== "stay-failed" && { fallback: { def: onFailure.rollback } }) }),
+    reconfigure: (ref, to, options) => onRef("reconfigure", ref, options, { config: { override: to === "source" ? undefined : { raw: copied(to.config) } } }),
     restart: (ref, options) => onRef("restart", ref, options),
     disable: (ref, options) => onRef("disable", ref, options),
     enable: (ref, options) => onRef("enable", ref, options),

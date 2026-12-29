@@ -22,7 +22,7 @@ type Name = typeof OPERATIONS[number]
 const NEXT: { readonly [N in Name]?: string } = { remove: "gone", replace: "starting", restart: "starting", reconfigure: "starting", disable: "disabled" }
 /** Calls an operation on `a`; `replace` brings version 2, `reconfigure` a new value. */
 const call = (host: Bridger.Host, name: Name, options?: RemoveOptions): Effect.Effect<void, unknown> =>
-  name === "replace" ? host.replace(versioned("2", "a", A, []), options) : name === "reconfigure" ? host.reconfigure("a", "own") : name === "remove" || name === "restart" || name === "disable" ? host[name]("a", options) : host[name]("a")
+  name === "replace" ? host.replace(versioned("2", "a", A, []), options) : name === "reconfigure" ? host.reconfigure("a", { config: "own" }) : name === "remove" || name === "restart" || name === "disable" ? host[name]("a", options) : host[name]("a")
 
 // ---- the two tables of behaviour 08, read from their single source
 const ledger = readFileSync(new URL("../../../references/core/transitions.yaml", import.meta.url), "utf8")
@@ -478,19 +478,19 @@ it.effect("BEH-BR-100, 101, 102: a change in volatile fields reaches the running
   const { host } = yield* installed([tunable(built, told), service("b", B, [A])], { config: () => Effect.succeed({ port: 1, level: "info" }) })
   const seen = yield* recorder(host), before = yield* host.snapshot
   // A lease is no obstacle, not even the caller's own: nothing stops.
-  yield* host.use(A, () => host.reconfigure("a", { port: 1, level: "debug", key: "s3cret" }))
+  yield* host.use(A, () => host.reconfigure("a", { config: { port: 1, level: "debug", key: "s3cret" } }))
   yield* settle
   expect([yield* host.snapshot, seen.splice(0).map(brief), told]).toEqual([before, ["config-updated a level,key"], ["1 info", "1 debug"]])
-  yield* host.reconfigure("a", { port: 1, level: "debug", key: "s3cret" })
+  yield* host.reconfigure("a", { config: { port: 1, level: "debug", key: "s3cret" } })
   yield* settle
   expect([yield* host.snapshot, seen]).toEqual([before, []])
   yield* host.restart("a")
   yield* host.awaitIdle()
-  yield* host.reconfigure("a", { port: 2, level: "debug" })
+  yield* host.reconfigure("a", { config: { port: 2, level: "debug" } })
   yield* settle
   expect(seen.map(brief).filter((e) => e.startsWith("active>"))).toEqual(["active>stopping a operator", "active>stopping b dependency-loss", "active>stopping a operator", "active>stopping b dependency-loss"])
   yield* host.awaitIdle()
-  yield* host.reconfigure("a")
+  yield* host.reconfigure("a", "source")
   yield* host.awaitIdle()
   expect(built).toEqual(["1 info", "1 debug", "2 debug", "1 info"])
   expect(JSON.stringify(seen)).not.toContain("s3cret")
@@ -510,7 +510,7 @@ it.effect("BEH-BR-102: a difference that no top-level field accounts for restart
     yield* host.install(plugin(config), { config: first })
     yield* host.awaitIdle()
     builds = 0
-    yield* host.reconfigure("a", second)
+    yield* host.reconfigure("a", { config: second })
     yield* host.awaitIdle()
     expect([first, second, builds]).toEqual([first, second, restarts])
   }
@@ -522,11 +522,11 @@ it.effect("BEH-BR-101, 103: a value that does not fit, or a source that fails, c
   const { host } = yield* closable({ config: () => source, buildTimeout: "5 seconds" })
   yield* host.install(tunable(built), { config: { port: 7, level: "own" } })
   const before = yield* host.awaitIdle(), seen = yield* recorder(host)
-  expect(yield* Effect.flip(host.reconfigure("a", { port: "s3cret", level: "info" }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), message: matching(/^port: /) })
+  expect(yield* Effect.flip(host.reconfigure("a", { config: { port: "s3cret", level: "info" } }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), message: matching(/^port: /) })
   source = Effect.fail("s3cret")
-  expect(yield* Effect.flip(host.reconfigure("a"))).toMatchObject({ _tag: "ConfigInvalid", message: "the source failed" })
+  expect(yield* Effect.flip(host.reconfigure("a", "source"))).toMatchObject({ _tag: "ConfigInvalid", message: "the source failed" })
   source = Effect.never
-  const waiting = yield* Effect.forkChild(Effect.flip(host.reconfigure("a")))
+  const waiting = yield* Effect.forkChild(Effect.flip(host.reconfigure("a", "source")))
   yield* settle
   yield* TestClock.adjust("5 seconds")
   expect(yield* Fiber.join(waiting)).toMatchObject({ _tag: "ConfigInvalid", message: "the source did not answer in 5000 ms" })
@@ -538,25 +538,80 @@ it.effect("BEH-BR-101, 103: a value that does not fit, or a source that fails, c
   expect(built).toEqual(["7 own", "7 own"])
 }))
 
+it.effect("BEH-BR-054, 101: a replace gives the new definition its configuration, which is checked before anything stops; without one the source counts", () => Effect.gen(function* () {
+  const built: Array<string> = [], { host } = yield* closable({ config: () => Effect.succeed(port(1)) })
+  yield* host.install(tunable(built), { config: port(7) })
+  const before = yield* host.awaitIdle(), seen = yield* recorder(host)
+  expect(yield* Effect.flip(host.replace(tunable(built), { config: { port: "s3cret", level: "info" } }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), message: matching(/^port: /) })
+  yield* settle
+  expect([yield* host.snapshot, seen.map(brief)]).toEqual([before, ["config-rejected a"]])
+  expect(JSON.stringify(seen)).not.toContain("s3cret")
+  const given = port(8)
+  const replacing = yield* fork(host.replace(tunable(built), { config: given }))
+  given.port = 666
+  yield* Fiber.join(replacing)
+  yield* host.awaitIdle()
+  yield* host.restart("a")
+  yield* host.awaitIdle()
+  yield* host.replace(tunable(built))
+  yield* host.awaitIdle()
+  yield* host.disable("a")
+  yield* host.replace(tunable(built), { config: port(9) })
+  yield* host.enable("a")
+  yield* host.awaitIdle()
+  expect(built).toEqual(["7 info", "8 info", "8 info", "1 info", "9 info"])
+}))
+
+it.effect("BEH-BR-049, 054: a good new version of a plugin that needs a configuration stays, and a bad one gives way to the old with what it had", () => Effect.gen(function* () {
+  const built: Array<string> = [], old = tunable(built), next = tunable(built), { host } = yield* closable()
+  yield* host.install(old, { config: port(1) })
+  yield* host.awaitIdle()
+  yield* host.replace(next, { config: port(2), onFailure: { rollback: old } })
+  const bad = Plugin.define({ id: "a", requires: [], provides: [A], config: Settings, build: Layer.effect(A, Effect.fail("no luck")) })
+  expect(yield* Effect.flip(host.replace(bad, { config: port(3), onFailure: { rollback: next } }))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: "restored" })
+  yield* host.awaitIdle()
+  expect(built).toEqual(["1 info", "2 info", "2 info"])
+}))
+
+it.effect("BEH-BR-050, 054: the new definition decodes the configuration that comes with it; what a rollback brings back is not checked again", () => Effect.gen(function* () {
+  let decodes = 0
+  const Counted = Schema.String.check(Schema.makeFilter(() => { decodes++; return true }))
+  const old = Plugin.define({ id: "a", requires: [], provides: [A], config: Counted, build: Layer.succeed(A, "old") }), { host } = yield* closable()
+  yield* host.install(old, { config: "word" })
+  yield* host.awaitIdle()
+  const next = tunable()
+  yield* host.replace(next, { config: port(2) })
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active" })
+  // The new one refuses what the old one took.
+  expect(yield* Effect.flip(host.replace(next, { config: "word" }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a") })
+  yield* host.replace(old, { config: "word" })
+  yield* host.awaitIdle()
+  decodes = 0
+  const bad = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.fail("no luck")) })
+  expect(yield* Effect.flip(host.replace(bad, { onFailure: { rollback: old } }))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: "restored" })
+  yield* host.awaitIdle()
+  expect(decodes).toBe(1) // by its build
+}))
+
 it.effect("BEH-BR-061, 099, 101: a plugin that waits or is disabled gets the value when it next starts; one that failed starts with it", () => Effect.gen(function* () {
   const built: Array<string> = []
   const { host } = yield* installed([tunable(built, [], [B])], { config: () => Effect.succeed({ port: 0, level: "bad" }) })
   const before = yield* host.snapshot
-  yield* host.reconfigure("a", { port: 1, level: "waited" })
+  yield* host.reconfigure("a", { config: { port: 1, level: "waited" } })
   expect(yield* host.snapshot).toEqual(before)
   yield* host.install(service("b", B, []))
   yield* host.awaitIdle()
   yield* host.disable("a")
-  yield* host.reconfigure("a", { port: 2, level: "disabled" })
+  yield* host.reconfigure("a", { config: { port: 2, level: "disabled" } })
   expect(yield* entry(host, "a")).toMatchObject({ state: "disabled" })
   yield* host.enable("a")
   yield* host.awaitIdle()
-  yield* host.reconfigure("a")
+  yield* host.reconfigure("a", "source")
   yield* host.awaitIdle()
   expect(built).toEqual(["1 waited", "2 disabled", "0 bad"])
   yield* host.install(Plugin.define({ id: "f", requires: [], provides: [], config: Settings, build: Layer.effectDiscard(Effect.flatMap(Plugin.Config<Settings>(), ({ value }) => value.level === "bad" ? Effect.fail("bad") : Effect.void)) }))
   expect(states(yield* host.awaitIdle())).toMatchObject({ f: "failed" })
-  yield* host.reconfigure("f", { port: 1, level: "good" })
+  yield* host.reconfigure("f", { config: { port: 1, level: "good" } })
   expect(states(yield* host.awaitIdle())).toMatchObject({ f: "active" })
 }))
 
@@ -574,7 +629,7 @@ const port = (port: number) => ({ port, level: "info" })
 it.effect("BEH-BR-072: of two reconfigures the later value wins, an equal one joins; one that joins a restart gives it its value", () => Effect.gen(function* () {
   for (const [first, second, outcome, value] of [[2, 3, "Superseded", "3 info"], [2, 2, undefined, "2 info"], ["restart", 3, undefined, "3 info"], [2, "restart", undefined, "2 info"], [2, undefined, "Superseded", "1 info"]] as const) {
     const { built, host, release } = yield* heldTunable
-    const step = (x: number | "restart" | undefined) => x === "restart" ? host.restart("a") : host.reconfigure("a", x && port(x))
+    const step = (x: number | "restart" | undefined) => x === "restart" ? host.restart("a") : host.reconfigure("a", x === undefined ? "source" : { config: port(x) })
     const earlier = yield* Effect.forkChild(Effect.exit(step(first)))
     yield* settle
     const later = yield* Effect.forkChild(step(second))
@@ -590,7 +645,7 @@ it.effect("BEH-BR-072: of two reconfigures the later value wins, an equal one jo
 it.effect("BEH-BR-074, 080, 101: a parked reconfigure keeps its value for the restart that completes it; ended, aborted or overtaken it leaves none", () => Effect.gen(function* () {
   for (const end of ["restart", "abort", "cascade", "disable"] as const) {
     const { built, host, release } = yield* heldTunable
-    yield* parks(host.reconfigure("a", port(2)))
+    yield* parks(host.reconfigure("a", { config: port(2) }))
     if (end === "abort") yield* host.abort("a")
     const ending = yield* Effect.forkChild(end === "restart" ? host.restart("a", { drain: "1 minute" }) : end === "cascade" ? host.remove("c", { drain: "1 minute" }) : end === "disable" ? host.disable("a", { drain: "1 minute" }) : Effect.void)
     yield* settle
@@ -608,7 +663,7 @@ it.effect("BEH-BR-074, 080, 101: a parked reconfigure keeps its value for the re
 it.effect("BEH-BR-073, 074: a reconfigure that finished the host's stop is decided by where the plugin landed", () => Effect.gen(function* () {
   const { built, host, release } = yield* heldTunable
   yield* parks(host.remove("c", { drain: "1 second" }))
-  const calling = yield* Effect.forkChild(host.reconfigure("a", port(2)))
+  const calling = yield* Effect.forkChild(host.reconfigure("a", { config: port(2) }))
   yield* settle
   expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", reason: "reconfigure", next: "waiting", parked: false })
   yield* release
@@ -626,9 +681,9 @@ it.effect("BEH-BR-065: a call that comes while a reconfigure still reads its sou
   yield* host.install(tunable(built))
   yield* host.awaitIdle()
   source = Deferred.await(gate)
-  const reading = yield* Effect.forkChild(host.reconfigure("a"))
+  const reading = yield* Effect.forkChild(host.reconfigure("a", "source"))
   yield* settle
-  const later = yield* Effect.forkChild(host.reconfigure("a", port(3))), disabling = yield* Effect.forkChild(host.disable("a"))
+  const later = yield* Effect.forkChild(host.reconfigure("a", { config: port(3) })), disabling = yield* Effect.forkChild(host.disable("a"))
   yield* settle
   expect([later.pollUnsafe(), disabling.pollUnsafe(), states(yield* host.snapshot)]).toEqual([undefined, undefined, { a: "active" }])
   yield* Fiber.interrupt(reading)
@@ -637,7 +692,7 @@ it.effect("BEH-BR-065: a call that comes while a reconfigure still reads its sou
   expect(yield* entry(host, "a")).toMatchObject({ state: "disabled" })
   yield* host.enable("a")
   yield* settle
-  const again = yield* Effect.forkChild(Effect.flip(host.reconfigure("a")))
+  const again = yield* Effect.forkChild(Effect.flip(host.reconfigure("a", "source")))
   yield* settle
   const closing = yield* Effect.forkChild(close)
   yield* settle
@@ -655,9 +710,9 @@ it.effect("BEH-BR-065, 072: a reconfigure is refused by a replace in flight; one
   yield* settle
   const replacing = yield* Effect.forkChild(host.replace(versioned("2", "a", A, [])))
   yield* settle
-  expect(yield* Effect.flip(host.reconfigure("a", port(2)))).toMatchObject({ _tag: "Conflict", pending: "replace" })
+  expect(yield* Effect.flip(host.reconfigure("a", { config: port(2) }))).toMatchObject({ _tag: "Conflict", pending: "replace" })
   source = Deferred.await(answer)
-  const reading = yield* Effect.forkChild(host.reconfigure("a"))
+  const reading = yield* Effect.forkChild(host.reconfigure("a", "source"))
   yield* settle
   yield* Deferred.succeed(gate, undefined)
   yield* Fiber.join(replacing)
@@ -670,11 +725,11 @@ it.effect("BEH-BR-065, 072: a reconfigure is refused by a replace in flight; one
 it.effect("BEH-BR-088: a source that calls an operation on the plugin it is read for is refused, not left waiting", () => Effect.gen(function* () {
   const refused: Array<unknown> = []
   let host: Bridger.Host | undefined
-  const made = yield* closable({ config: () => host ? Effect.forEach(["enable", "restart", "reconfigure"] as const, (name) => Effect.map(errorOf(the(host)[name]("a")), (e) => { refused.push(e) })).pipe(Effect.as(port(1)), Effect.orDie) : Effect.succeed(port(1)) })
+  const made = yield* closable({ config: () => host ? Effect.forEach(["enable", "restart", "reconfigure"] as const, (name) => Effect.map(errorOf(name === "reconfigure" ? the(host).reconfigure("a", "source") : the(host)[name]("a")), (e) => { refused.push(e) })).pipe(Effect.as(port(1)), Effect.orDie) : Effect.succeed(port(1)) })
   yield* made.host.install(tunable())
   yield* made.host.awaitIdle()
   host = made.host
-  yield* host.reconfigure("a")
+  yield* host.reconfigure("a", "source")
   expect(refused).toMatchObject([1, 2, 3].map(() => ({ _tag: "WouldDeadlock", ...id("a") })))
 }))
 
@@ -779,7 +834,7 @@ it.effect("BEH-BR-049, 065: a rollback that finds the plugin started by another 
   const replacing = yield* Effect.forkChild(Effect.flip(host.replace(next, { onFailure: { rollback: versioned("1", "a", A, []) } })))
   yield* settle
   source = Deferred.await(answer)
-  const reading = yield* Effect.forkChild(host.reconfigure("a"))
+  const reading = yield* Effect.forkChild(host.reconfigure("a", "source"))
   yield* settle
   yield* Deferred.succeed(gate, undefined)
   yield* settle
@@ -1032,7 +1087,7 @@ it.effect("BEH-BR-050, 072, 088, 101: of several reasons to refuse a call the fi
   const refusals = Effect.gen(function* () {
     const why = (calling: Effect.Effect<void, unknown>) => Effect.map(Effect.flip(calling), (error) => error instanceof Conflict ? error.pending : field(error, "_tag"))
     return {
-      unfit: yield* why(host.replace(service("a", B, []))), misfit: yield* why(host.reconfigure("a", 1)), restart: yield* why(host.restart("a")),
+      unfit: yield* why(host.replace(service("a", B, []))), misfit: yield* why(host.reconfigure("a", { config: 1 })), restart: yield* why(host.restart("a")),
       ...(yield* Effect.all({ enable: why(host.enable("a")), retry: why(host.retry("a")), retryCleanup: why(host.retryCleanup("a")), abort: why(host.abort("a")) }))
     }
   })
@@ -1050,7 +1105,7 @@ it.effect("BEH-BR-050, 072, 088, 101: of several reasons to refuse a call the fi
 it.effect("BEH-BR-050, 071, 101: a definition or a value that does not fit is refused as that, also by a plugin whose cleanup has failed", () => Effect.gen(function* () {
   const { host } = yield* inState("failed-cleanup")
   expect(yield* Effect.flip(host.replace({ ...service("a", A, []), requires: [A] }))).toMatchObject({ _tag: "ReplaceError" })
-  expect(yield* Effect.flip(host.reconfigure("a", 1))).toMatchObject({ _tag: "ConfigInvalid" })
+  expect(yield* Effect.flip(host.reconfigure("a", { config: 1 }))).toMatchObject({ _tag: "ConfigInvalid" })
   expect(yield* Effect.flip(host.restart("a"))).toMatchObject({ _tag: "Conflict", pending: "cleanup-failure" })
 }))
 it.effect("BEH-BR-075: a closing host ends an operation in flight, starts nothing, and refuses every new one", () => Effect.gen(function* () {
