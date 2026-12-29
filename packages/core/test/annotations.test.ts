@@ -238,7 +238,7 @@ it.effect("BEH-BR-291: a deadline ends neither a drain, nor the wait for the tra
   const now = yield* Clock.currentTimeMillis, held = yield* Deferred.make<void>()
   yield* holding(host, A, held)
   const broken = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.sleep("1 second"), Effect.fail("no luck"))) })
-  const call = yield* Effect.forkChild(Effect.exit(host.replace(broken, "source", { onFailure: { rollback: service("a", A, []) }, ...labelled(labels) }).pipe(until(now + 1000))))
+  const call = yield* Effect.forkChild(Effect.exit(host.replace(broken, "source", { rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
   yield* pass("5 seconds")
   expect(call.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(held, undefined)

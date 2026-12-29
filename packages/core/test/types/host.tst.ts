@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -96,7 +96,7 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.install).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
   expect(host.reconcile).type.not.toBeCallableWith([placed])
   expect(effectOf(host.awaitSettled(["a", { id: "b", realm: "tenant" }])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed>()
-  expect(effectOf(realm.awaitSettled({ scope: "site" })).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
+  expect(effectOf(realm.awaitSettled(["a"])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
   expect(realm.awaitSettled).type.not.toBeCallableWith([{ id: "b", realm: "default" }])
   expect(host.awaitSettled).type.not.toBeCallableWith("a")
   expect(host.reconcile).type.toBeCallableWith([], { prune: false })
@@ -113,7 +113,7 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
   expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>()
   expect(effectOf(host.reconfigure("a", { config: { port: 1 } })).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
-  expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | WouldDeadlock | HostClosed>()
+  expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract | WouldDeadlock | HostClosed>()
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
   expect(effectOf(host.abort("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | HostClosed>()
   expect(effectOf(host.retryCleanup("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>()
@@ -158,7 +158,7 @@ test("a configuration has the encoded form of the plugin's own schema; where onl
   expect(host.install).type.not.toBeCallableWith(tuned, { config: { port: "1", hots: "db" } })
   expect(host.install).type.not.toBeCallableWith(plain, { config: {} })
   expect(host.install).type.toBeCallableWith(loaded, { config: 1 })
-  expect(host.replace).type.toBeCallableWith(tuned, { config: { port: "1" } }, { onFailure: { rollback: plain } })
+  expect(host.replace).type.toBeCallableWith(tuned, { config: { port: "1" } }, { rollback: plain })
   expect(host.replace).type.not.toBeCallableWith(tuned, { config: { prot: "1" } })
   expect(host.replace).type.not.toBeCallableWith(plain, { config: {} })
   expect(host.replace).type.toBeCallableWith(loaded, { config: 1 })

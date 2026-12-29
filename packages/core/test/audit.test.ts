@@ -50,7 +50,7 @@ it.effect("BEH-BR-195, 196, 198, 199: a removal is its request, a record for eac
 
 it.effect("URS-BR-028: the trail alone tells which version ran: what was presented, what failed and what came back", () => Effect.gen(function* () {
   const { host, records } = yield* audited([digested("1.0")])
-  yield* host.replace(digested("2.0", Effect.fail("no luck")), "source", { ...by("up"), onFailure: { rollback: digested("1.0") } }).pipe(Effect.flip)
+  yield* host.replace(digested("2.0", Effect.fail("no luck")), "source", { ...by("up"), rollback: digested("1.0") }).pipe(Effect.flip)
   const seen = yield* next(records)
   expect(seen.map(told)).toEqual(["replace a requested", "system-stop a >starting", "system-start a >failed ActivationFailed", "replace a requested", "replace a completed", "system-start a >active", "replace a failed ReplaceRolledBack"])
   expect(seen[0]).toMatchObject({ definition: { version: "2.0", digest: "sha-2.0" }, before: { version: "1.0" } })
@@ -214,11 +214,11 @@ it.effect("BEH-BR-197, 103: a record names fields, never values, and the applica
     ["install a requested {password,n}", undefined], ["install a completed {password,n}", undefined], ["system-start a >failed CleanupError", "*** is wrong; then its cleanup failed: cannot forget ***"],
     ["disable a requested", undefined], ["disable a failed Conflict", "not possible for plugin a now (pending: cleanup-failure)"]
   ])
-  yield* host.replace(digested("1"), "source", { onFailure: { rollback: digested("1") } }).pipe(Effect.exit)
+  yield* host.replace(digested("1"), "source", { rollback: digested("1") }).pipe(Effect.exit)
   yield* host.remove("a").pipe(Effect.exit)
   yield* next(records)
   yield* host.install(digested("1"))
-  yield* Effect.exit(host.replace(digested("2", Effect.fail(secret)), "source", { onFailure: { rollback: digested("1") } }))
+  yield* Effect.exit(host.replace(digested("2", Effect.fail(secret)), "source", { rollback: digested("1") }))
   expect((yield* next(records)).filter((r) => r.error).map((r) => r.error)).toEqual([{ _tag: "ActivationFailed", message: "***" }, { _tag: "ReplaceRolledBack", message: "plugin a failed and was rolled back: ***" }])
   const careless = yield* audited([], { auditMessage: () => { throw new Error(secret) } })
   yield* careless.host.install(digested("1", Effect.fail(secret)))

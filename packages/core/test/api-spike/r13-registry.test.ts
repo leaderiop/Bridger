@@ -1,0 +1,189 @@
+// R13 (#91): what the registry gives to the authors of a menu, of its entries, and of an application with tenants.
+import { expect, it } from "@effect/vitest"
+import { Bridger, ContributionRegistry, Event, Plugin } from "@bridger/core"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, type Duration } from "effect"
+import { TestClock } from "effect/testing"
+import { contributor, menu, Menu, shell, unseen, type MenuItem } from "./shell.js"
+
+const installed = (host: Bridger.Host, plugins: ReadonlyArray<Plugin.Any>) => Effect.andThen(Effect.forEach(plugins, (x) => host.install(x), { discard: true }), host.awaitIdle())
+const states = (host: Bridger.Host) => Effect.map(host.snapshot, ({ plugins }) => Object.fromEntries(plugins.map((x) => [x.realm === "default" ? x.id : `${x.realm}:${x.id}`, x.state])))
+/** Runs an entry, as a click does. */
+const click = (host: Bridger.Host, id: string) => host.use(Menu, (items) => items.use(id, (item) => item.run))
+/** Lets forked fibers go as far as they can. */
+const settle = TestClock.adjust(0)
+const pass = (time: Duration.Input) => Effect.andThen(TestClock.adjust(time), settle)
+const failureOf = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
+const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern)
+
+it.effect("two authors, one list: order, the feed, and removal with the contributor", () => Effect.gen(function* () {
+  const screens: Array<ReadonlyArray<string>> = [], host = yield* Bridger.make()
+  yield* installed(host, [menu(), shell(screens), contributor("orders", { priority: 2 }), contributor("customers", { priority: 1 })])
+  yield* settle
+  expect(screens.at(-1)).toEqual(["customers", "orders"])
+  yield* host.remove("customers")
+  yield* settle
+  expect(screens.at(-1)).toEqual(["orders"])
+  expect((yield* host.inspect("orders")).contributions).toEqual([{ registry: "menu", id: "orders/open" }])
+}))
+
+it.effect(" a duplicate fails the second author, and the snapshot says of which entry", () => Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  const rival = Plugin.define({ ...contributor("orders"), id: "rival" })
+  yield* installed(host, [menu(), contributor("orders"), rival])
+  const failed = (yield* host.snapshot).plugins.find((x) => x.id === "rival")
+  expect(failed).toMatchObject({ state: "failed", failure: { code: "BuildFailed", message: matching(/orders\/open/) } })
+}))
+
+it.effect("problem 1: an entry that runs keeps the database of its contributor open", () => Effect.gen(function* () {
+  const seen = unseen(), open = yield* Deferred.make<void>(), host = yield* Bridger.make()
+  yield* installed(host, [menu(), contributor("orders", { seen, work: Deferred.await(open) })])
+  const clicked = yield* Effect.forkChild(click(host, "orders/open"))
+  yield* settle
+  const removing = yield* Effect.forkChild(host.remove("orders"))
+  yield* settle
+  expect([seen.isOpen, removing.pollUnsafe()]).toEqual([true, undefined])
+  yield* Deferred.succeed(open, undefined)
+  yield* Fiber.join(removing)
+  expect([yield* Fiber.join(clicked), seen.isOpen]).toEqual(["orders saved", false])
+}))
+
+it.effect("problem 1, still there for who runs what `view` gave", () => Effect.gen(function* () {
+  const open = yield* Deferred.make<void>(), host = yield* Bridger.make()
+  yield* installed(host, [menu(), contributor("orders", { work: Deferred.await(open) })])
+  const { entries } = yield* host.use(Menu, (items) => items.view)
+  const clicked = yield* Effect.forkChild(Effect.exit(Effect.forEach(entries, (x) => x.value.run)))
+  yield* settle
+  yield* host.remove("orders")
+  yield* Deferred.succeed(open, undefined)
+  expect(String(yield* Fiber.join(clicked))).toContain("the database is closed")
+}))
+
+it.effect("problem 2: the renderer restarts, and no contributor does", () => Effect.gen(function* () {
+  const seen = unseen(), screens: Array<ReadonlyArray<string>> = [], host = yield* Bridger.make()
+  yield* installed(host, [menu(), shell(screens), contributor("orders", { seen })])
+  yield* host.restart("shell")
+  yield* host.awaitIdle()
+  yield* settle
+  expect([seen.builds, screens.at(-1)]).toEqual([1, ["orders"]])
+}))
+
+it.effect("problem 2, still there when the renderer provides the registry itself", () => Effect.gen(function* () {
+  const seen = unseen(), host = yield* Bridger.make()
+  yield* installed(host, [menu(), contributor("orders", { seen })])
+  yield* host.restart("menu")
+  yield* host.awaitIdle()
+  expect(seen.builds).toBe(2)
+}))
+
+it.effect("problem 2, solved also there by a contributor that takes the menu as optional", () => Effect.gen(function* () {
+  let builds = 0
+  const host = yield* Bridger.make(), orders = Plugin.define({
+    id: "orders", requires: [], provides: [], optional: [Menu],
+    build: Layer.effectDiscard(Effect.gen(function* () {
+      builds++
+      const items = yield* Plugin.Optional(Menu), { whenAvailable } = yield* Plugin.Runtime
+      yield* whenAvailable({ items }, ({ items }) => items.add("orders/open", { label: "orders", run: Effect.succeed("saved") }))
+    }))
+  })
+  yield* installed(host, [orders])
+  expect(yield* states(host)).toEqual({ orders: "active" })
+  yield* installed(host, [menu()])
+  yield* settle
+  yield* host.restart("menu")
+  yield* host.awaitIdle()
+  yield* settle
+  expect([builds, yield* click(host, "orders/open")]).toEqual([1, "saved"])
+  expect((yield* host.use(Menu, (items) => items.view)).entries[0]?.owner).toMatchObject({ id: "orders" })
+}))
+
+// ---- who uses an entry does not hold its plugin, as a listener of the event bus does. Each of these is what an author expects.
+/** Removes "orders" while its entry runs for `work`. */
+const removedWhile = (work: "20 seconds" | "40 seconds", options?: { readonly drain: "5 seconds" | "2 minutes" }) => Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* installed(host, [menu(), contributor("orders", { work: Effect.sleep(work) })])
+  const clicked = yield* Effect.forkChild(Effect.exit(click(host, "orders/open")))
+  yield* settle
+  const removing = yield* Effect.forkChild(Effect.exit(host.remove("orders", options)))
+  yield* settle
+  return { host, clicked, removing }
+})
+it.effect("today: with every default, the removal of a plugin whose entry runs for 40 seconds counts as a leak", () => Effect.gen(function* () {
+  const { host, removing } = yield* removedWhile("40 seconds")
+  yield* pass("30 seconds")
+  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "CleanupError", message: "a finalizer is still running after 30000 ms" })
+  expect(yield* states(host)).toEqual({ menu: "active", orders: "failed" })
+}))
+it.effect.fails("gap 1: `drain` of the call counts for who runs an entry", () => Effect.gen(function* () {
+  const { clicked, host, removing } = yield* removedWhile("40 seconds", { drain: "2 minutes" })
+  yield* pass("41 seconds")
+  expect([yield* Fiber.join(removing), yield* Fiber.join(clicked)]).toEqual([Exit.void, Exit.succeed("orders saved")])
+  expect(yield* states(host)).toEqual({ menu: "active" })
+}))
+it.effect.fails("gap 1: past the drain, the call fails with DrainTimeout, and `abort` takes it back", () => Effect.gen(function* () {
+  const { clicked, host, removing } = yield* removedWhile("20 seconds", { drain: "5 seconds" })
+  yield* pass("5 seconds")
+  const aborted = yield* Effect.exit(host.abort("orders"))
+  yield* pass("20 seconds")
+  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout", id: "orders", leases: 1 })
+  expect([aborted, yield* Fiber.join(clicked), yield* states(host)]).toEqual([Exit.void, Exit.succeed("orders saved"), { menu: "active", orders: "active" }])
+}))
+
+const Uninstall = Event.parallel<void, string>("shell/uninstall")
+/** How `host.remove` ends when an entry, or a listener, of the plugin calls it. */
+const uninstalledBy = (use: (host: Bridger.Host) => Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
+  const host = yield* Bridger.make(), answers: Array<Exit.Exit<unknown, unknown>> = []
+  const work = Effect.exit(host.remove("orders")).pipe(Effect.map((exit) => { answers.push(exit); return "asked" }))
+  yield* installed(host, [menu(), Plugin.define({
+    id: "orders", requires: [Menu, Bridger.Events], provides: [],
+    build: Layer.effectDiscard(Effect.gen(function* () {
+      yield* (yield* Menu).add("orders/uninstall", { label: "Uninstall", run: work })
+      yield* (yield* Bridger.Events).on(Uninstall, () => work)
+    }))
+  })])
+  yield* Effect.forkChild(Effect.exit(use(host)))
+  yield* pass("1 second")
+  const answer = answers[0]
+  yield* pass("2 minutes")
+  return { answer: answer && failureOf(answer), states: yield* states(host) }
+})
+it.effect("a listener that removes its own plugin is refused at once", () => Effect.gen(function* () {
+  expect(yield* uninstalledBy((host) => host.use(Bridger.Events, (bus) => bus.parallel(Uninstall)))).toMatchObject({ answer: { _tag: "WouldDeadlock" }, states: { orders: "active" } })
+}))
+it.effect("today: an entry that removes its own plugin waits for itself, and leaves the plugin failed", () => Effect.gen(function* () {
+  expect(yield* uninstalledBy((host) => click(host, "orders/uninstall"))).toEqual({ answer: undefined, states: { menu: "active", orders: "failed" } })
+}))
+it.effect.fails("gap 2: an entry that removes its own plugin is refused at once, as a listener is", () => Effect.gen(function* () {
+  expect(yield* uninstalledBy((host) => click(host, "orders/uninstall"))).toMatchObject({ answer: { _tag: "WouldDeadlock" }, states: { orders: "active" } })
+}))
+
+// ---- tenants
+it.effect("gap 3: a registry of the application is one for all tenants: the second one fails, and each sees the other", () => Effect.gen(function* () {
+  const host = yield* Bridger.make({ base: Context.make(Menu, yield* ContributionRegistry.make<MenuItem>({ name: "menu" })) })
+  for (const name of ["acme", "globex"]) yield* (yield* host.defineRealm(name, { isolate: [] })).install(contributor("orders"))
+  yield* host.awaitIdle()
+  expect(yield* states(host)).toEqual({ "acme:orders": "active", "globex:orders": "failed" })
+  const seen = yield* (yield* host.realm("globex")).use(Menu, (items) => items.view)
+  expect(seen.entries.map((x) => x.owner?.realm)).toEqual(["acme"])
+}))
+it.effect("tenants, with the registry provided by a plugin in each realm: nothing is shared", () => Effect.gen(function* () {
+  const host = yield* Bridger.make({ shared: [] })
+  for (const name of ["acme", "globex"]) {
+    const realm = yield* host.defineRealm(name, { isolate: [Menu] })
+    yield* realm.install(menu())
+    yield* realm.install(contributor("orders"))
+  }
+  yield* host.awaitIdle()
+  yield* (yield* host.realm("acme")).remove("orders")
+  const items = (name: string) => Effect.flatMap(host.realm(name), (realm) => realm.use(Menu, (m) => Effect.map(m.view, ({ entries }) => entries.map((x) => x.owner?.realm))))
+  expect([yield* items("acme"), yield* items("globex")]).toEqual([[], ["globex"]])
+}))
+
+// ---- where the registry comes from
+it.effect("a plugin that comes at run time brings its extension point with it, as a plugin of its own", () => Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* installed(host, [contributor("orders")])
+  expect(yield* states(host)).toEqual({ orders: "waiting" })
+  yield* installed(host, [Plugin.group("shell-app", [menu(), shell([])])])
+  expect(yield* states(host)).toMatchObject({ orders: "active" })
+  expect(yield* click(host, "orders/open")).toBe("orders saved")
+}))

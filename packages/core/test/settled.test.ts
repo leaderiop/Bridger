@@ -17,11 +17,11 @@ it.effect("BEH-BR-040: after a list it says what became of each plugin, and why;
   const { host } = yield* closable(), never = yield* Deferred.make<void>()
   yield* host.install(slow("other", B, never))
   yield* host.reconcile([{ plugin: service("a", A, []) }, { plugin: broken("bad", "disk on fire") }, { plugin: service("waits", C, [D]) }, { plugin: service("off", D, []), disabled: true }])
-  const settled = yield* host.awaitSettled({ scope: "default" })
+  const settled = yield* host.awaitSettled(["a", "bad", "off", "waits"])
   expect(shown(settled)).toEqual(["a active", "bad failed", "off disabled", "waits waiting"])
   expect(settled).toMatchObject([{}, { failure: { message: "disk on fire" } }, {}, { missingServiceIds: [D.key] }])
   expect(shown(yield* host.awaitSettled(["off", "nobody", "a"]))).toEqual(["off disabled", "nobody uninstalled", "a active"])
-  expect(shown(yield* host.awaitSettled({ scope: "none" }))).toEqual([])
+  expect(shown(yield* host.awaitSettled([]))).toEqual([])
 }))
 
 it.effect("BEH-BR-040: a plugin that waits for one that is on its way has not settled, however far; it has once one of its services will not come", () => Effect.gen(function* () {
@@ -65,7 +65,7 @@ it.effect("BEH-BR-040: a service that a replacement in flight will bring counts 
 it.effect("BEH-BR-040: the members of a group are told with it, as it counts as up only with them", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.reconcile([{ plugin: Plugin.group("suite", [service("one", A, []), Plugin.group("inner", [broken("two")])]) }])
-  expect(shown(yield* host.awaitSettled({ scope: "default" }))).toEqual(["suite active", "suite/one active", "suite/inner active", "suite/inner/two failed"])
+  expect(shown(yield* host.awaitSettled(["suite"]))).toEqual(["suite active", "suite/one active", "suite/inner active", "suite/inner/two failed"])
 }))
 
 it.effect("BEH-BR-040, 074: a stop that runs is waited for, a parked one is not; one that goes meanwhile is told to be gone", () => Effect.gen(function* () {
@@ -102,14 +102,14 @@ it.effect("BEH-BR-040, 088: refused when it could end only after its caller, at 
   const { host } = yield* installed([service("a", A, []), service("user", B, [A])]), seen: Array<unknown> = []
   const app = Plugin.define({ id: "app", requires: [Bridger.Host], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
     const inside = yield* Bridger.Host
-    for (const target of [["app"], ["needs"], ["a", "needs"], { scope: "mine" }]) seen.push(yield* errorOf(inside.awaitSettled(target)))
+    for (const target of [["app"], ["needs"], ["a", "needs"]]) seen.push(yield* errorOf(inside.awaitSettled(target)))
     seen.push(shown(yield* Effect.orDie(inside.awaitSettled(["a", "nobody"]))))
     return "app"
   })) })
   yield* host.install(service("needs", C, [D]))
   yield* host.reconcile([{ plugin: app }], { scope: "mine" })
   expect(shown(yield* host.awaitSettled(["app", "needs"]))).toEqual(["app active", "needs active"])
-  expect(seen).toMatchObject([deadlock("app"), deadlock("needs"), deadlock("needs"), deadlock("app"), ["a active", "nobody uninstalled"]])
+  expect(seen).toMatchObject([deadlock("app"), deadlock("needs"), deadlock("needs"), ["a active", "nobody uninstalled"]])
   // What a lease holds up, the holder cannot wait for.
   const holder = yield* fork(host.use(A, () => Effect.andThen(Effect.sleep("1 second"), host.awaitSettled(["user"]))))
   yield* fork(host.restart("a", { drain: "forever" }))
@@ -127,12 +127,12 @@ it.effect("BEH-BR-040, 124: a build that waits gives its place back", () => Effe
   expect(shown(yield* host.awaitSettled(["loader"]))).toEqual(["loader active"])
 }))
 
-it.effect("BEH-BR-040: a realm tells of its own plugins, and a scope is that of the realm", () => Effect.gen(function* () {
+it.effect("BEH-BR-040: a realm tells of its own plugins", () => Effect.gen(function* () {
   const { host } = yield* closable(), acme = yield* host.defineRealm("acme", { isolate: [A] })
   yield* host.reconcile([{ plugin: service("a", A, []) }])
   yield* acme.reconcile([{ plugin: broken("p") }])
-  expect(yield* acme.awaitSettled({ scope: "default" })).toMatchObject([{ id: "p", realm: "acme", state: "failed" }])
+  expect(yield* acme.awaitSettled(["p"])).toMatchObject([{ id: "p", realm: "acme", state: "failed" }])
   expect(shown(yield* acme.awaitSettled(["a"]))).toEqual(["a uninstalled"])
-  expect(shown(yield* host.awaitSettled({ scope: "default" }))).toEqual(["a active"])
+  expect(shown(yield* host.awaitSettled(["a"]))).toEqual(["a active"])
   expect(shown(yield* host.awaitSettled([{ id: "p", realm: "acme" }]))).toEqual(["p failed"])
 }))

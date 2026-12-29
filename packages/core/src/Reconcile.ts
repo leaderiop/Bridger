@@ -3,7 +3,7 @@ import { Cause, Effect, Exit, Option, Semaphore } from "effect"
 import { ownOf } from "./Configuration.js"
 import { idOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, DuplicatePlugin, InvalidDefinition, type UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
-import type { InstallOptions, RemoveOptions } from "./Handle.js"
+import type { InstallOptions, StopOptions } from "./Handle.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
@@ -18,7 +18,7 @@ import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
 /** `drain` and `onDrainTimeout` are for each plugin that the list stops, whatever for. */
-export interface ReconcileOptions extends RemoveOptions {
+export interface ReconcileOptions extends StopOptions {
   /** Whose plugins these are, for two lists in one realm. A list changes and removes only those that its own scope has installed there. Default: "default". */
   readonly scope?: string
   /** Removes the plugins of the scope that the list does not name. Default: true. */
@@ -179,7 +179,7 @@ export interface Hosting {
   /** Installs it as one of the plugins of that domain. */
   readonly install: (ask: Ask, domain: Domain, def: Plugin.Any, options: InstallOptions) => Effect.Effect<unknown, OperationError>
   /** `find` is asked again until the operation is decided. */
-  readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions) => Effect.Effect<unknown, OperationError>
+  readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<unknown, OperationError>
 }
 const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfigured", enable: "enabled", disable: "disabled", remove: "removed" } as const satisfies Record<Action["do"], keyof ReconcileReport>
 
@@ -193,7 +193,7 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     return turn
   }
   /** The operation that a caller would use for it. */
-  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, limits: RemoveOptions): Effect.Effect<unknown, OperationError> => {
+  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, limits: StopOptions): Effect.Effect<unknown, OperationError> => {
     // By now somebody else may have installed another one under that name, which is not the list's to change.
     const own = () => { const r = find(registry, target); return r && isPartOf(domain)(r) ? r : undefined }
     switch (action.do) {
@@ -204,7 +204,7 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
       case "enable": return operate(ask, { operation: "enable" }, own, target)
     }
   }
-  const carryOut = ({ ask, mayGoOn }: ListCall, { rejected, steps, unchanged }: Diff, domain: Domain, limits: RemoveOptions) => Effect.gen(function* () {
+  const carryOut = ({ ask, mayGoOn }: ListCall, { rejected, steps, unchanged }: Diff, domain: Domain, limits: StopOptions) => Effect.gen(function* () {
     const report: { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [...unchanged], rejected: [...rejected] }
     for (const { actions, target } of steps) for (const action of actions) {
       yield* mayGoOn
@@ -226,7 +226,7 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
     return report
   })
   return (given: ReadonlyArray<DesiredPlugin>, { drain, onDrainTimeout, prune = true, scope = "default", ...options }: ReconcileOptions = {}) => {
-    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: RemoveOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
+    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
     const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
     return (realm: Realm): Effect.Effect<ReconcileReport, ReconcileError> => {
       const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune)

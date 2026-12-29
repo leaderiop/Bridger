@@ -237,7 +237,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### ContributionUnavailable
 
-*error* · origin: core · raised by: `ContributionRegistry.use`
+*error* · origin: core · raised by: `ContributionRegistry.use`, `acquire`; a call of a `Broker`
 
 - **Cause.** The contribution is gone or not yet added.
 - **Example.** Using a contribution whose plugin was just removed.
@@ -321,7 +321,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/26 · raised by: `install`, `replace`, `enable`, `ContributionRegistry.add` (contract registries)
 
-- **Cause.** A dependent's range is not satisfied by its provider's provision, or methods are missing (BEH-BR-228); an `add` to a contract registry whose contribution lacks `implements`, is below the registry's range or misses a method (BEH-BR-233). The error names both sides by id and realm: `dependentId` and `dependentRealm` (a registry is `registry:<name>`, with no realm), `providerId` and `providerRealm` (no realm for "base" and "application").
+- **Cause.** A dependent's range is not satisfied by its provider's provision, or methods are missing (BEH-BR-228); an `add` to a contract registry whose contribution lacks `implements`, is below the registry's range or misses a method (BEH-BR-233). The error names both sides: `dependent` is a `PluginId` or `{ registry }`, `provider` a `PluginId`, "base" or "application".
 - **Example.** A dependent requires `Audit.range("^2.3")`; the installed provider provides 2.1.0.
 - **Fix.** Install a provider of a satisfying version, or widen the dependent's range only if it truly works with the older version.
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-20                                               |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-11-22): S69: a generation has one owner (improvement report 06)<br>0.6 (2026-11-10): BEH-BR-174 note: `ActivePlugin.report` lists a registration for `inspect` and publishes nothing (C12) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-169 `GenerationRevoked.owner` is an `EntryOwner`, and `revocations` ends only after the scope-close revocation is published (audit round 3, Low) (CCR-BR-035)<br>0.4 (2026-11-10): BEH-BR-169 `Generation.revocations` feed of `GenerationRevoked` notices and `GenerationOptions.name` default "generation"; BEH-BR-174 a forced revocation is published on that feed and logged, never on `Host.events` (C7; audit round 2, Low) (CCR-BR-034)<br>0.3 (2026-11-08): `changes` feed of published revisions and the read-only `GenerationView` for non-owners (CCR-BR-022)<br>0.2 (2026-10-02): A forced drain revokes an `acquire` lease by interrupting the acquiring fiber, as host leases are revoked (prototype finding G26) (CCR-BR-011)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.8 (2026-12-29): `Generation` exists; `revokeTimeout` and `stuck` bound a forced drain; `owner` is a `PluginId`; who counts as the owner (CCR-BR-104)<br>0.7 (2026-11-22): S69: a generation has one owner (improvement report 06)<br>0.6 (2026-11-10): BEH-BR-174 note: `ActivePlugin.report` lists a registration for `inspect` and publishes nothing (C12) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-169 `GenerationRevoked.owner` is an `EntryOwner`, and `revocations` ends only after the scope-close revocation is published (audit round 3, Low) (CCR-BR-035)<br>0.4 (2026-11-10): BEH-BR-169 `Generation.revocations` feed of `GenerationRevoked` notices and `GenerationOptions.name` default "generation"; BEH-BR-174 a forced revocation is published on that feed and logged, never on `Host.events` (C7; audit round 2, Low) (CCR-BR-034)<br>0.3 (2026-11-08): `changes` feed of published revisions and the read-only `GenerationView` for non-owners (CCR-BR-022)<br>0.2 (2026-10-02): A forced drain revokes an `acquire` lease by interrupting the acquiring fiber, as host leases are revoked (prototype finding G26) (CCR-BR-011)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -26,7 +26,8 @@ values it replaces. This file converts SPEC.md "Generations: atomic
 publication and admission control". This file owns BEH-BR-169–176 and uses
 all eight.
 
-Planned source: `packages/core/src/Generation.ts` *(Planned)*.
+Source: `packages/core/src/Generation.ts`, on the leases of
+`packages/core/src/Lease.ts`.
 
 ## BEH-BR-169: A generation is a helper with one owner
 
@@ -54,9 +55,10 @@ interface Generation<A> {
 
 interface GenerationRevoked {
   readonly generation: string        // GenerationOptions.name
-  readonly owner?: EntryOwner        // { pluginId, realm } of `ActivePlugin` at `make`, when set (19, BEH-BR-162)
+  readonly owner?: PluginId          // of `ActivePlugin` at `make`, when set
   readonly revision: number          // the value whose leases were revoked
   readonly leases: number            // leases revoked
+  readonly stuck: number             // of those, holders whose finalizers still ran at `revokeTimeout`
   readonly at: string                // Clock, ISO-8601 UTC with ms
   readonly seq: number               // per generation, from 1, gap-free
 }
@@ -86,6 +88,7 @@ interface DrainOptions {
 interface GenerationOptions {
   readonly name?: string                               // identifies the generation in DrainTimeout and reports; default "generation"
   readonly drainTimeout?: Duration.Input | "forever"   // default 30 seconds
+  readonly revokeTimeout?: Duration.Input | "forever"  // wait for revoked holders' finalizers; default 30 seconds (BEH-BR-174)
 }
 
 Generation.make<A>(initial: A, options?: GenerationOptions):
@@ -107,6 +110,12 @@ REQUIREMENT: A generation MUST assume one owner — a coordinator plugin or
 ```
 
 ```
+REQUIREMENT: `publish`, `closeAdmission` and `reopenAdmission` MUST die when called
+             inside the activation of a plugin other than the one that made the
+             generation; a call outside any activation is the coordinator's own.
+```
+
+```
 REQUIREMENT: `view` MUST expose exactly `acquire`, `use`, `current` and
              `changes` of the same generation, and nothing through which a
              holder could publish, change admission or drain. An owner that
@@ -123,6 +132,12 @@ REQUIREMENT: When the scope given to `make` closes, the generation MUST close
              ends, so that a subscriber still subscribed sees it before the
              end (CCR-BR-035).
 ```
+
+**Settled here (CCR-BR-104).** Who calls is decided by whose code the fiber
+runs. A coordinator plugin that offers "activate the next model" as a service
+is called on the fiber of another plugin, so it publishes from a fiber of its
+own, such as one of `Plugin.Runtime.background` that takes requests from a
+queue.
 
 **Settled here.** SPEC.md does not say what closing a generation's own scope
 does to outstanding leases. A scope finalizer cannot fail and must end, so it
@@ -255,7 +270,8 @@ REQUIREMENT: `Retired.drained` MUST complete only when every lease admitted
 ```
 REQUIREMENT: `Retired.drain(options)` and `awaitDrained(options)` MUST wait at
              most `options.timeout` (default `GenerationOptions.drainTimeout`,
-             itself defaulting to 30 seconds) and then fail with
+             itself defaulting to 30 seconds; an infinite `timeout` MUST be
+             a defect) and then fail with
              `DrainTimeout { id: name, leases }`, where `leases` is the
              number still held.
 ```
@@ -298,6 +314,17 @@ REQUIREMENT: With `force: true`, after `timeout` the generation MUST revoke
              callbacks started through `use` MUST be interrupted and fail
              with `LeaseRevoked`; and the call MUST wait for their finalizers
              before completing.
+```
+
+```
+REQUIREMENT: That wait MUST be bounded by `GenerationOptions.revokeTimeout`
+             (default 30 seconds, "forever" only when stated). A call whose
+             holders have not all ended by then MUST fail with
+             `DrainTimeout`, `leases` being their number, and
+             `GenerationRevoked.stuck` MUST count those of the revoked
+             leases; a scope that closes goes on. Once leases are being
+             revoked, an interruption of the caller MUST NOT keep the
+             notice from being published (CCR-BR-104).
 ```
 
 ```
@@ -362,7 +389,8 @@ REQUIREMENT: Several retired values MAY be draining at once. Draining,
 ```
 REQUIREMENT: `Retired.holders` MUST report the number of leases still held on
              that value. Once it reaches zero the generation MUST keep no
-             reference to the value.
+             reference to the value, except that the feed MAY keep one
+             replaced value while a subscriber has not taken a later one.
 ```
 
 Keeping no reference matters for memory: an owner that publishes on every
@@ -398,9 +426,3 @@ the owner's own suite.
 ---
 
 _Previous: [19 — Contribution Registry](./19-contribution-registry.md)_ · _Next: [21 — Testing Host](./21-testing-host.md)_
-
-```
-REQUIREMENT: `publish`, `closeAdmission` and `reopenAdmission` MUST die when called
-             inside the activation of a plugin other than the one that made the
-             generation; a call outside any activation is the coordinator's own.
-```

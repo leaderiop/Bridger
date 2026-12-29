@@ -4,7 +4,7 @@ import type { Builds } from "./Builds.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import { asFound, keep, type Configurations, type Found } from "./Configuration.js"
 import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, type ConfigFingerprintUnavailable, type Conflict, type InstallError, type OperationError, type Refusal } from "./Errors.js"
-import type { RemoveOptions } from "./Handle.js"
+import type { StopOptions } from "./Handle.js"
 import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
@@ -21,7 +21,7 @@ import { about, type Transitions } from "./Transitions.js"
 
 export interface Operations {
   /** Has an operation approved, recorded and carried out, whatever has to stop or be waited for first. `find` is asked again after every wait: by then the plugin may be gone, or be another installation. */
-  readonly operate: <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions) => Effect.Effect<void, ErrorOf<R["operation"]>>
+  readonly operate: <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<void, ErrorOf<R["operation"]>>
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   readonly abort: (ask: Ask, target: PluginId) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
@@ -86,7 +86,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
   interface Asking {
     readonly call: Call
     readonly request: Asked
-    readonly limits: Required<Pick<RemoveOptions, "drain" | "onDrainTimeout">>
+    readonly limits: Required<Pick<StopOptions, "drain" | "onDrainTimeout">>
     readonly by: "operator" | "system"
     /** The plugin whose build or finalizer makes the call. */
     readonly step: Option.Option<PluginId>
@@ -187,7 +187,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       }
     }
   }
-  const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: RemoveOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
+  const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
     const request = asFound(given, call), { operation } = request
     const asking: Asking = {
       call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),
@@ -199,7 +199,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       const r = find()
       if (r === undefined) return notThere(asking, asked)
       /** For what an earlier call does with the plugin, or a stop or a cleanup that has to end first. */
-      const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), wait))
+      const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), operation, wait))
       const reason = outdated(call, r)
       if (reason) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason } }))
       // Only code that its own source runs holds up the read: a lease does not, nor does the step of another plugin.
@@ -228,7 +228,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     return yield* Effect.catch(configurations.prepare(r, request), (error) => refuse(revisions.report, r, error))
   })
   /** `ErrorOf` is what the tables of behaviour 08 leave possible for the operation, which the compiler cannot read from them. */
-  const operate = <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: RemoveOptions) => {
+  const operate = <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => {
     const operation: R["operation"] = request.operation, def = definitionOf(request)
     return lending(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request) }, (call) => decide(call, request, find, target, options))).pipe(failingAs(operation))
   }
@@ -238,8 +238,8 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     Stream.filter(() => !isInstalled(registry, r) || !isStill() || !(r.status.state === "starting" || r.status.state === "stopping")), Stream.runHead,
     Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
-  const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
-    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* scheduler.waits(nameOf(r), nameOf(r), restOf(r, isMine))
+  const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: StopOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
+    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* scheduler.waits(nameOf(r), nameOf(r), "replace", restOf(r, isMine))
     const free = () => { if (isMine()) delete r.fallback }
     if (isClosing(registry)) return yield* new HostClosed()
     if (!failure) return free()

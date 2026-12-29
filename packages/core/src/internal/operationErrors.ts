@@ -11,7 +11,7 @@ const ERRORS = {
   remove: REMOVES, restart: STOPS, disable: STOPS,
   replace: [...STOPS, "ReplaceError", "ReplaceRolledBack", "ConfigInvalid", "ConfigFingerprintUnavailable"],
   reconfigure: [...STOPS, "ConfigInvalid", "ConfigFingerprintUnavailable"],
-  enable: [...STARTS, "InvalidDefinition", "DuplicatePlugin", "DuplicateProvider", "DependencyCycle"],
+  enable: [...STARTS, "InvalidDefinition", "DuplicatePlugin", "DuplicateProvider", "DependencyCycle", "IncompatibleContract"],
   retry: STARTS, retryCleanup: [...STARTS, "CleanupError"]
 } as const satisfies Record<Asked["operation"], ReadonlyArray<OperationError["_tag"]>>
 

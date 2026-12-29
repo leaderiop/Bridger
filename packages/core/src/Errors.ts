@@ -7,6 +7,8 @@ const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
 /** A plugin in a message. */
 const named = ({ id, realm }: PluginId) => realm === DEFAULT ? `plugin ${id}` : `plugin ${id} of realm ${realm}`
+const dependentName = (dependent: PluginId | { readonly registry: string }) => "registry" in dependent ? `registry ${dependent.registry}` : named(dependent)
+const providerName = (provider: PluginId | "base" | "application") => typeof provider === "string" ? `the ${provider}` : named(provider)
 /** What kept a plugin from stopping in time. */
 const heldUpBy = (leases: number) => {
   if (leases === 0) return "was still starting or stopping"
@@ -71,6 +73,23 @@ export class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("
 export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(PluginId) }) {
   override get message() { return `these need each other: ${[...this.path, ...this.path.slice(0, 1)].map(named).join(" -> ")}` }
 }
+/**
+ * The version that `provider` declares is not in the range that `dependent` requires, or lacks a method that its copy of the
+ * contract has, or has one with another schema. Without `provided` it declares no version. Nothing was changed or added.
+ */
+export class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("IncompatibleContract", {
+  serviceId: Schema.String,
+  dependent: Schema.Union([PluginId, Schema.Struct({ registry: Schema.String })]),
+  provider: Schema.Union([PluginId, Schema.Literals(["base", "application"])]),
+  required: Schema.String, provided: Schema.optionalKey(Schema.String),
+  missingMethods: Schema.Array(Schema.String), mismatchedMethods: Schema.Array(Schema.String)
+}) {
+  override get message() {
+    const wrong = [...this.missingMethods.map((name) => `without ${name}`), ...this.mismatchedMethods.map((name) => `with another ${name}`)]
+    const provided = [this.provided ?? "it without a version", ...wrong].join(", ")
+    return `${dependentName(this.dependent)} requires ${this.serviceId} ${this.required}, but ${providerName(this.provider)} provides ${provided}`
+  }
+}
 /** No plugin of that name is installed. */
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {
   override get message() { return `${named(this)} is not installed` }
@@ -87,10 +106,10 @@ export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("Duplic
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `realm ${this.id} is refused: ${this.reason}` }
 }
-export type InstallError = UnknownRealm | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle
+export type InstallError = UnknownRealm | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
 /** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
 export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
-  ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle])
+  ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract])
 }) {
   override get message() { return `${named(this)} is not replaced: ${this.cause.message}` }
 }
@@ -147,13 +166,35 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
 export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch", Service) {
   override get message() { return `${this.serviceId}: the provider declares it under another key object of the same id; is a package bundled twice?` }
 }
-/** The host interrupted the callback because the provider had to stop. What the callback did outside the program is not undone. */
-export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Service) {
-  override get message() { return `the provider of ${this.serviceId} had to stop, so the callback was interrupted` }
+/** What a lease was on: a service by `serviceId`, or a contribution to a registry or a `Generation` by `id`. Never both. */
+const Leased = { serviceId: Schema.optionalKey(Schema.String), id: Schema.optionalKey(Schema.String) }
+/** The callback was interrupted because what it used had to go: the provider of the service, the contribution, or that value of the generation. What the callback did outside the program is not undone. */
+export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Leased) {
+  override get message() { return `${this.serviceId ?? this.id} had to go, so the callback was interrupted` }
 }
-/** The callback was interrupted after `timeout` milliseconds. `serviceId` is absent when the call had asked for no service. */
-export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { serviceId: Schema.optionalKey(Schema.String), timeout: Schema.Finite }) {
-  override get message() { return `the callback${this.serviceId === undefined ? "" : ` with ${this.serviceId}`} was interrupted after ${this.timeout} ms` }
+/** The callback was interrupted after `timeout` milliseconds. It names nothing when the call had asked for no service, or for all contributions. */
+export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { ...Leased, timeout: Schema.Finite }) {
+  override get message() {
+    const used = this.serviceId ?? this.id
+    return `the callback${used === undefined ? "" : ` with ${used}`} was interrupted after ${this.timeout} ms`
+  }
+}
+/** A value of the generation `name` still had `leases` when the limit of a drain passed. They keep it; the drain can be called again. */
+export class GenerationDrainTimeout extends Schema.TaggedError<GenerationDrainTimeout>()("GenerationDrainTimeout", { name: Schema.String, leases: Schema.Natural }) {
+  override get message() { return `generation ${this.name} ${heldUpBy(this.leases)} when the time was up` }
+}
+
+/** The registry has a contribution with this id, or had one that is still being removed. Nothing was added. */
+export class DuplicateContribution extends Schema.TaggedError<DuplicateContribution>()("DuplicateContribution", { id: Schema.String }) {
+  override get message() { return `contribution ${this.id} is there already, or is still being removed` }
+}
+/** The generation named `name` takes no callers now: its owner has closed the admission, or it has ended. */
+export class AdmissionClosed extends Schema.TaggedError<AdmissionClosed>()("AdmissionClosed", { name: Schema.String }) {
+  override get message() { return `generation ${this.name} takes no callers now` }
+}
+/** The registry has no contribution with this id now. */
+export class ContributionUnavailable extends Schema.TaggedError<ContributionUnavailable>()("ContributionUnavailable", { id: Schema.String }) {
+  override get message() { return `there is no contribution ${this.id} now` }
 }
 
 /** Why there is no lease. */
@@ -190,6 +231,24 @@ export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout 
 export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
+
+/** A defect: the plugin may not do this. `subject` is "<registry>/<id>" for what it wanted to add. */
+export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literal("contribute"), subject: Schema.String, reason: Schema.String }) {
+  override get message() { return `${this.subject}: ${this.reason}` }
+}
+
+/**
+ * Why there is no proposal of `id`: it is not in the registry; it lacks the method; it failed; it threw or was no Effect; it took too
+ * long; it was withdrawn while it was asked; its answer does not fit the schema. `tag` is the `_tag` of what it failed with.
+ */
+export const ProposalFailure = Schema.Struct({
+  id: Schema.String, reason: Schema.Literals(["absent", "unsupported", "failed", "defect", "timeout", "withdrawn", "invalid"]), tag: Schema.optionalKey(Schema.String)
+})
+export type ProposalFailure = typeof ProposalFailure.Type
+/** Not everybody has answered, so there is no proposal at all. */
+export class ProposalsFailed extends Schema.TaggedError<ProposalsFailed>()("ProposalsFailed", { registry: Schema.String, method: Schema.String, failures: Schema.Array(ProposalFailure) }) {
+  override get message() { return `registry ${this.registry}, ${this.method}: no proposal of ${this.failures.map(({ id, reason, tag }) => `${id} (${[reason, tag].filter((x) => x !== undefined).join(" ")})`).join(", ")}` }
+}
 
 /** A defect: two annotation keys with one id met, or the id begins with "bridger:" and the key is not the host's. */
 export class DuplicateAnnotationKey extends Schema.TaggedError<DuplicateAnnotationKey>()("DuplicateAnnotationKey", { id: Schema.String }) {

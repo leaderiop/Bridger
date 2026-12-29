@@ -1,7 +1,7 @@
 // What surrounds every change that somebody asks for: who asks, whether it may be, and the records of it (references/core behaviours 22, 23 and 25).
 import { Cause, Deferred, Effect, Exit, Fiber, identity, Predicate, type Duration } from "effect"
 import { Annotations, recorded } from "./Annotations.js"
-import { Actor, checkAttribution, correlated, correlation, CurrentOrigin, lacksReason, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
+import { Actor, checkAttribution, correlated, correlation, following, lacksReason, origin, type AttributionPolicy, type OperationContext, type OperationOptions, type Origin } from "./Attribution.js"
 import type { AuditRecord } from "./Audit.js"
 import { versionOf, type AuditWriter, type RecordDraft } from "./AuditWriter.js"
 import { isConfiguredAs, type Configured, type Found } from "./Configuration.js"
@@ -190,8 +190,8 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
       yield* approval(o, presented, waits)
       const requested = audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "requested" })))
       if (requested) counted(o)
-      const call: Call = { origin: { correlationId: o.mine, recordId: requested?.recordId }, who, approved, waits, ...found }
-      const end = yield* Effect.exit(Effect.andThen(onRecord(o, requested, waits), Effect.suspend(() => Effect.provideService(change(call), CurrentOrigin, requested?.recordId))))
+      const call: Call = { origin: { correlationId: o.mine, recordId: requested?.recordId, request: { operation, ...only("target", o.target) } }, who, approved, waits, ...found }
+      const end = yield* Effect.exit(Effect.andThen(onRecord(o, requested, waits), Effect.suspend(() => following(call.origin)(change(call)))))
       const outcome: Outcome<A, E | AuditUnavailable> = Exit.isSuccess(end) ? end.value : { exit: Exit.failCause(end.cause) }
       // The trail of a host ends with the outcome of its shutdown.
       if (o.closes && outcome.how?.as !== "joined") yield* settledUp(over)
@@ -212,7 +212,10 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   })
   /** When nobody records or approves anything. */
   const plain = <A, E>(origin: Origin, change: Changing<A, E>) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
-  const plainly = <A, E>(change: Changing<A, E>) => Effect.flatMap(origin, (origin) => plain(origin, change))
+  const plainly = <A, E>(operation: Mutation, target: PluginId | undefined, change: Changing<A, E>) => Effect.flatMap(origin, (from) => {
+    const mine: Origin = { ...from, request: { operation, ...only("target", target) } }
+    return following(mine)(plain(mine, change))
+  })
   /** What comes before every call that somebody makes: who that is, and under which id it runs. */
   const attributed = <A, E>(operation: Mutation, { context }: OperationOptions = {}, alsoFor: (() => ReadonlyArray<Mutation>) | undefined, run: (who: Who) => Overseen<A, E>): Overseen<A, E> => Effect.suspend(() => {
     if (isClosing(registry) && operation !== "shutdown") return Effect.fail(new HostClosed())
@@ -221,18 +224,18 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   })
 
   return {
-    byCaller: (options) => (operation, subject, change) => attributed(operation, options, undefined, (who) => isWired ? overseen(operation, who, subject, change, { as: "alone" }) : plainly(change)),
+    byCaller: (options) => (operation, subject, change) => attributed(operation, options, undefined, (who) => isWired ? overseen(operation, who, subject, change, { as: "alone" }) : plainly(operation, subject.target, change)),
     byList: (options, alsoFor, change) => attributed("reconcile", options, alsoFor, (who) => {
       const tally: Tally = { children: 0 }
       return overseen("reconcile", who, {}, (call) => change({
         ...call,
-        ask: (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "entry", of: call.origin, tally }) : plainly(change),
+        ask: (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "entry", of: call.origin, tally }) : plainly(operation, subject.target, change),
         mayGoOn: Effect.suspend((): Effect.Effect<void, HostClosed | AuditUnavailable> => isClosing(registry) ? Effect.fail(new HostClosed()) : intact("reconcile")),
         reasonFor: (operations) => Effect.suspend(() => lacksReason(attribution, who.reason, () => operations) ?? Effect.void)
       }), { as: "list", tally })
     }),
     undoing: ({ origin, who }) => (operation, subject, change) => who ? overseen(operation, who, subject, change, { as: "undo", of: origin }) : plain(origin, change),
-    closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly(change)),
+    closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly("shutdown", undefined, change)),
     endLists: (limit) => Effect.gen(function* () {
       if (!audit) return
       const lists = () => [...owing].filter(([, { role }]) => role.as === "list")

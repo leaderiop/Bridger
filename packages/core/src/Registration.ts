@@ -7,20 +7,21 @@ import type { OnDrainTimeout } from "./Handle.js"
 import type { Interception, Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { Placed } from "./Places.js"
+import { isSameKey } from "./Contract.js"
 import type * as Plugin from "./Plugin.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
 import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot.js"
 
-/** What leases can be held on: an activation, or a listener of the event bus. */
+/** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
   readonly leases: Set<Lease>
   /** Done when the last lease ends, if somebody waits for that. */
   drained?: Deferred.Deferred<void>
 }
-/** Granted for one call or one scope, on every plugin that provides one of its services. */
+/** Granted for one call or one scope, on all that it needs: such as every plugin that provides one of its services. */
 export interface Lease {
-  /** With the first service, by id, that the plugin provides to it. */
+  /** With the first service, by id, that the plugin provides to it; for a contribution its id. */
   readonly on: Map<Held, { readonly plugin?: PluginId; readonly serviceId: string }>
   /** Ends the holder's work, finalizers included. */
   readonly interrupt: Effect.Effect<void>
@@ -127,6 +128,8 @@ export interface Activation extends Held {
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
+  /** What it has added to registries, until that is removed. */
+  readonly contributions: Set<{ readonly registry: string; readonly id: string }>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */
@@ -443,10 +446,10 @@ export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, ser
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */
   readonly owner: "base" | Owner & { readonly leaving: Deferred.Deferred<void> }
-  /** Absent for a base service: a `Context` keeps the identifiers of its services, not their key objects. */
+  /** As its definition lists it. Absent for a base service without a contract: a `Context` keeps the identifiers of its services, not their key objects. */
   readonly key?: Context.Key<unknown, unknown>
   /** What it provides, this service among it. */
   readonly services: Context.Context<never>
 }
 /** Whether the service was declared under another key object than this one of the same id, so that its type may be another (ADR-BR-011). Of a base service nobody can tell. */
-export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => declared !== undefined && declared !== key
+export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => declared !== undefined && !isSameKey(key, declared)

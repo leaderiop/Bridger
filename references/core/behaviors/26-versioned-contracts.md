@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.17                                                         |
+> | Revision       | 0.18                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)<br>0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.9 (2026-11-11): `IncompatibleContract` gains `dependentRealm` and `providerRealm`, absent for a registry, "base" and "application", so both sides are named by id and realm (BEH-BR-147; round-5 residual of C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)<br>0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -49,8 +49,10 @@ reserved.
 > its author, compared by core and trusted by nobody else on core's word
 > ([RSK-BR-025](../gxp/03-risk-assessment.md#rsk-br-025)).
 
-Planned source: `packages/core/src/Contract.ts` *(Planned)*; the checks run
-in `packages/core/src/Resolver.ts`. The required acceptance checks
+Source: `packages/core/src/Contract.ts`; the checks run in
+`packages/core/src/Resolver.ts`, those of a registry in
+`packages/core/src/ContributionRegistry.ts`. `packages/core/src/Proposals.ts`
+has `Proposals`. The required acceptance checks
 are 59–61, 102 and 118 of BEH-BR-184 ([21 — Testing Host](./21-testing-host.md)).
 
 ## BEH-BR-225: A contract is a service key with a version and a method description
@@ -109,6 +111,7 @@ interface Contract<Self, Shape, M extends Record<string, MethodSpec> | Record<st
   readonly methods: M                                  // MethodSpec per method; LocalMember per member when local
   readonly local: boolean                              // true exactly for Contract.local
   readonly descriptor: ContractDescriptor
+  readonly invalid?: string                            // the rule it breaks
   range(range: string): ContractRequirement<Self, Shape>        // BEH-BR-227
 }
 
@@ -122,6 +125,7 @@ interface ContractDescriptor {                         // plain data; JSON-seria
   readonly schemas: readonly { readonly method: string; readonly digest: string }[]
                                                        // per method, a stable hash of its encoded-side JSON Schema (BEH-BR-228 clause 3b); a method without one is absent; [] when local
   readonly local: boolean                              // the contract's `local`
+  readonly proposal?: true                             // `Contract.proposal` alone (BEH-BR-235)
 }
 
 declare const Contract: {
@@ -181,7 +185,9 @@ REQUIREMENT: `Contract.makeUnchecked(Key, { version, methods })` MUST return
 ```
 REQUIREMENT: `Contract.make`, `Contract.local` and `Contract.method` MUST
              be pure: they MUST NOT perform effects, register the contract
-             anywhere or throw.
+             anywhere or throw. `Contract.local` MAY remember of the key
+             object, as long as that exists, that it has a local contract
+             (BEH-BR-235).
              A contract whose `ServiceId` lacks the `@<major>` suffix, whose
              suffix differs from the major of `version`, whose `version`
              breaks the grammar of BEH-BR-226, or whose `methods` is empty,
@@ -439,10 +445,8 @@ of the contract it was compiled against: a proxy whose remote side speaks 2.1
 // illustrative — not type-checked
 class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("IncompatibleContract", {
   serviceId: Schema.String,
-  dependentId: Schema.String,                     // plugin ID of the requiring side, or "registry:" + name
-  dependentRealm: Schema.optional(Schema.String), // its realm; absent for a registry (BEH-BR-147)
-  providerId: Schema.String,                      // plugin ID, or "base", or "application"
-  providerRealm: Schema.optional(Schema.String),  // its realm; absent for "base" and "application" (BEH-BR-147)
+  dependent: Schema.Union([PluginId, Schema.Struct({ registry: Schema.String })]),
+  provider: Schema.Union([PluginId, Schema.Literals(["base", "application"])]),
   required: Schema.String,                        // the dependent's range
   provided: Schema.optional(Schema.String),       // the provision's version; absent when the provider declares no contract
   missingMethods: Schema.Array(Schema.String),    // sorted; empty unless only method names failed
@@ -482,15 +486,20 @@ REQUIREMENT: `install`, `replace` and `enable` MUST fail with
              `IncompatibleContract`; nor does a `replace` that leaves the
              plugin disabled (07 — Replacement and Reactivation,
              BEH-BR-050). Their pairs are checked at `enable`
-             (BEH-BR-062).
+             (BEH-BR-062). While a `replace` is in flight, every definition
+             that the plugin may still put in place counts, as it does for
+             the provider slots (BEH-BR-050) (CCR-BR-105).
 ```
 
 ```
 REQUIREMENT: `Contract.make` MUST give every method a *schema digest*: a
              stable hash of the encoded-side JSON Schema of its `payload`,
              `success` and `error` and of its `stream` flag, computed over
-             sorted keys and ignoring `title`, `description` and `examples`,
-             so two separately built copies of one contract agree. A method
+             sorted keys and ignoring the annotations `title`,
+             `description` and `examples`, but no field of that name, so two
+             separately built copies of one contract agree. The hash is
+             FNV-1a, 64 bits: it tells versions apart and protects against
+             nobody. A method
              whose codecs have no canonical JSON Schema MUST take
              `MethodSpec.digest` when given and otherwise carry no digest,
              and a method without a digest on either side MUST NOT be
@@ -586,6 +595,9 @@ REQUIREMENT: For a key in `optional`, an incompatible provider MUST be
              `whenAvailable` MUST NOT run for it, as if the key had no
              active provider (15 — Optional and Reactive Dependencies).
              An incompatible optional pair MUST NOT fail any operation.
+             `Host.use`, `useAll` and `lease` with a contract reference
+             MUST treat an incompatible provider as absent in the same way,
+             and fail with `ServiceUnavailable` (CCR-BR-105).
 ```
 
 Two separately bundled copies of a contract package are exactly the case
@@ -727,7 +739,8 @@ REQUIREMENT: `PluginInspection.contracts` MUST list each contract
              requirement with its range and, while the dependent is bound,
              the version of the provision it was bound to (`bound`), and
              each provision with its version and methods. Plain keys MUST
-             NOT appear in it.
+             NOT appear in it. Keys of `optional` are not listed: what is
+             there changes while the plugin runs.
 ```
 
 ```
@@ -836,11 +849,10 @@ REQUIREMENT: On a registry made with a `contract`, every `add` MUST declare
 
 ```
 REQUIREMENT: An incompatible `add` MUST fail with `IncompatibleContract`,
-             with `serviceId` the contract's `ServiceId`, `dependentId`
-             `"registry:" + name` and no `dependentRealm`, `providerId` and
-             `providerRealm` the contributing plugin's ID and realm (from
-             `@bridger/core/ActivePlugin`), or `providerId` `"application"`
-             and no `providerRealm` when no plugin is active, `required` the registry's `range`, `provided`
+             with `serviceId` the contract's `ServiceId`, `dependent`
+             `{ registry: name }`, `provider` the contributing plugin (from
+             `@bridger/core/ActivePlugin`), or `"application"` when no
+             plugin is active, `required` the registry's `range`, `provided`
              the declared version (absent without `implements`) and
              `missingMethods` as BEH-BR-228 defines it, and MUST register
              nothing. The check MUST run after a wired `AccessPolicy` allows
@@ -888,8 +900,8 @@ on the `add` that would create the mismatch, naming both sides.
 
 **Settled here.** (1) The check reuses `IncompatibleContract` and the three
 conditions of BEH-BR-228 rather than a registry-specific error, so that a
-tool that explains one explains both. `dependentId` carries a
-`"registry:"` prefix because a registry is not a plugin. (2) Range filters
+tool that explains one explains both. `dependent` is `{ registry }` there
+because a registry is not a plugin. (2) Range filters
 are per call: one registry can serve a consumer that needs 2.3 and another
 that is content with 2.1, without two registries. (3) A hook point is not
 a contract registry: it makes its own registry, named after its id, and its
@@ -985,7 +997,7 @@ REQUIREMENT: `Contract.proposal(key, { version, methods })` MUST return a
 ```
 REQUIREMENT: On a registry made with a proposal contract, an `add` made in a
              plugin's activation MUST die with `AccessDenied`, kind
-             "contribute", and MUST register nothing, when the plugin's
+             "contribute" and subject `<registry>/<id>`, and MUST register nothing, when the plugin's
              definition or that of any of its ancestors (14 — Children and
              Groups) lists in `requires` or `optional` a local contract, in
              any range or by its bare key, or a key listed in the registry's `withheld` option.
@@ -1077,7 +1089,10 @@ REQUIREMENT: A participant's code MUST run in a closed context (05 —
              Activation, BEH-BR-036), under the principal its contribution
              was added with and with the caller's actor and active plugin
              reset, so that no service of the caller, an open transaction
-             included, reaches it. It MUST run in a fiber started without
+             included, reaches it. It MUST keep what the caller holds
+             (12 — Reentrancy, BEH-BR-088) and those of the caller's
+             annotations that flow to listeners (30, BEH-BR-292), thus its
+             deadline (CCR-BR-105). It MUST run in a fiber started without
              those services, and its answer MUST be encoded, copied and
              decoded in that fiber, since reading an answer may run the
              participant's code.

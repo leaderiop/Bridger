@@ -26,7 +26,7 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions {
  */
 export type OnDrainTimeout = "abort" | "park" | "revoke"
 
-export interface RemoveOptions extends OperationOptions {
+export interface StopOptions extends OperationOptions {
   /** How long each plugin that has to stop may wait for its leases. Default: the host's `drainTimeout`. */
   readonly drain?: Duration.Input | "forever"
   /** Default: "abort". */
@@ -41,9 +41,9 @@ export interface PluginHandle {
   /** Fails at once when the plugin fails, or as soon as it can only come up after the caller is done. Without `timeout` it waits as long as the plugin waits for a provider. */
   readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout | WouldDeadlock>
   /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly remove: (options?: RemoveOptions) => Effect.Effect<void, RemoveError>
+  readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly restart: (options?: RemoveOptions) => Effect.Effect<void, StopError>
+  readonly restart: (options?: StopOptions) => Effect.Effect<void, StopError>
 }
 
 /** What a plugin gets for a child that it has mounted. */

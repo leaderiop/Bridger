@@ -1,13 +1,13 @@
 // What becomes of a plugin when a call that stops it runs out of time (BEH-BR-074, 079; ADR-BR-015, 038).
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
-import { Bridger, DrainTimeout, IdGenerator, Plugin, type RemoveOptions } from "../src/index.js"
+import { Bridger, DrainTimeout, IdGenerator, Plugin, type StopOptions } from "../src/index.js"
 import { A, audit, B, brief, by, C, chain, D, entry, failureOf, field, fork, gate as gated, holding, id, installed, next, pass, recorder, service, settle, states, the, told } from "./support.js"
 import { it } from "./watched.js"
 
 const undone = { state: "undone" }
 /** A stop that runs out of time is undone unless the call says otherwise. */
-const abort = { drain: "1 second" } as const satisfies RemoveOptions
+const abort = { drain: "1 second" } as const satisfies StopOptions
 const gave = (fiber: Fiber.Fiber<Exit.Exit<unknown, unknown>>) => Effect.map(Fiber.join(fiber), failureOf)
 /** Runs a call until its limit of one second has passed, and yields what it failed with. */
 const timedOut = (call: Effect.Effect<unknown, unknown>) => Effect.gen(function* () {

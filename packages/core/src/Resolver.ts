@@ -1,7 +1,8 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
 import { Deferred, Effect, HashSet, type Context } from "effect"
 import type { Origin } from "./Attribution.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, InvalidDefinition, type InstallError, type ServiceUnavailable, type UnknownRealm } from "./Errors.js"
+import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type InstallError, type ServiceUnavailable, type UnknownRealm } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
@@ -18,6 +19,8 @@ export type Life =
 export interface Registry {
   /** The application's services, which belong to the "default" realm. */
   readonly base: Context.Context<never>
+  /** The versions that some of them declare (`BridgerOptions.baseContracts`), by service. */
+  readonly baseContracts: ReadonlyMap<string, Context.Key<unknown, unknown>>
   readonly realms: ReadonlyMap<string, Realm>
   /** What plugins may provide in the "default" realm (`BridgerOptions.shared`). */
   readonly shared: ReadonlySet<string> | "anything"
@@ -37,7 +40,10 @@ const isBase = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(
 const keyFor = (r: Registration, realm: Realm, serviceId: string) => sharesSlot(r.realm, realm, serviceId) ? r.def.provides.find(({ key }) => key === serviceId) : undefined
 /** The active provider of a service for a plugin of `realm`. One that is still building does not count: its services are not published. */
 export const resolve = (registry: Registry, realm: Realm, serviceId: string): Provider | undefined => {
-  if (isBase(registry, realm, serviceId)) return { owner: "base", services: registry.base }
+  if (isBase(registry, realm, serviceId)) {
+    const key = registry.baseContracts.get(serviceId)
+    return { owner: "base", ...(key && { key }), services: registry.base }
+  }
   for (const registration of registry.plugins.values()) {
     const { status } = registration
     if (status.state !== "active") continue
@@ -54,6 +60,16 @@ export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: s
     return state !== "active" && keyFor(r, realm, serviceId) ? [{ ...nameOf(r), state }] : []
   })
   return absent.find(({ state }) => state !== "disabled") ?? absent[0]
+}
+/** Whether a provider that declares its service with `offered`, if with anything, will do for whoever asks with `key`. */
+const accepts = (key: Context.Key<unknown, unknown>, offered: Context.Key<unknown, unknown> | undefined) => {
+  const required = requiredBy(key)
+  return required === undefined || mismatchOf(required, offered && providedBy(offered)) === undefined
+}
+/** As `resolve`, for whoever asks with a key: a provider of a version that the key does not accept is none to them (BEH-BR-229). */
+export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<unknown, unknown>): Provider | undefined => {
+  const provider = resolve(registry, realm, key.key)
+  return provider && accepts(key, provider.key) ? provider : undefined
 }
 
 export const missing = (registry: Registry, realm: Realm, def: Plugin.Any): ReadonlyArray<string> =>
@@ -100,6 +116,33 @@ const cycleThrough = (registry: Registry, site: Site, def: Plugin.Any): Readonly
   return visit([def], site, [own])
 }
 
+/**
+ * The first pair of `def` with another plugin, or with the base, whose versions do not fit: as the one that requires, in its order,
+ * then as the one that provides, by who requires it. All that a plugin may still put in place counts, so no `replace` in flight can end in a bad pair.
+ */
+const badPair = (registry: Registry, { realm }: Site, def: Plugin.Any): IncompatibleContract | undefined => {
+  const own = nameOf({ def, realm }), pair = (dependent: PluginId, required: Required, provider: PluginId | "base", offered: Context.Key<unknown, unknown> | undefined) => {
+    const mismatch = mismatchOf(required, offered && providedBy(offered))
+    return mismatch && new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
+  }
+  for (const key of def.requires) {
+    const required = requiredBy(key)
+    if (!required) continue
+    const holder = isBase(registry, realm, key.key) ? undefined : holderOf(registry, realm, key.key, keyOf(own))
+    const bad = holder ? held(holder).flatMap(({ provides }) => provides.filter((k) => k.key === key.key)).map((k) => pair(own, required, nameOf(holder), k)).find((x) => x !== undefined)
+      : isBase(registry, realm, key.key) ? pair(own, required, "base", registry.baseContracts.get(key.key)) : undefined
+    if (bad) return bad
+  }
+  const others = Array.from(registry.plugins.values()).filter((r) => keyOf(nameOf(r)) !== keyOf(own)).sort((a, b) => inCodeUnits(a.def.id, b.def.id) || inCodeUnits(a.realm.id, b.realm.id))
+  for (const r of others) for (const { requires } of held(r)) for (const key of requires) {
+    const required = requiredBy(key), offered = def.provides.find((k) => k.key === key.key && sharesSlot(realm, r.realm, k.key))
+    const bad = required && offered && pair(nameOf(r), required, own, offered)
+    if (bad) return bad
+  }
+  return undefined
+}
+const inCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+
 /** Whether the service, as a plugin of `realm` means it, may ever have a provider. */
 const mayExist = ({ base, shared }: Registry, realm: Realm, serviceId: string) =>
   scopeOf(realm, serviceId) !== DEFAULT || shared === "anything" || shared.has(serviceId) || base.mapUnsafe.has(serviceId)
@@ -113,7 +156,7 @@ const checkIn = (registry: Registry, realm: Realm, def: Plugin.Any): InvalidDefi
   const stray = [...def.provides, ...def.requires].find(({ key }) => !mayExist(registry, realm, key))
   return stray && new InvalidDefinition({ id: def.id, reason: `not-shared: ${stray.key}` })
 }
-/** The first failing check, in the order of BEH-BR-018, once its realm is known. A disabled plugin holds no service, so the last two wait for `enable`. */
+/** The first failing check, in the order of BEH-BR-018, once its realm is known. A disabled plugin holds no service, so the last three wait for `enable`. */
 export const checkInstall = (registry: Registry, site: Site, def: Plugin.Any, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
   const invalid = checkIn(registry, site.realm, def)
   if (invalid) return invalid
@@ -131,7 +174,7 @@ export const checkAgain = (registry: Registry, site: Site, def: Plugin.Any, disa
     if (holder) return new DuplicateProvider({ serviceId, provider: nameOf(holder) })
   }
   const path = cycleThrough(registry, site, def)
-  return path && new DependencyCycle({ path })
+  return path ? new DependencyCycle({ path }) : badPair(registry, site, def)
 }
 
 // ---- who goes with whom

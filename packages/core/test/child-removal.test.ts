@@ -17,7 +17,7 @@ import { drive, flight, origin, world } from "./world.js"
 const made = Effect.gen(function* () {
   /** The record that each change followed from. */
   const causes: Array<string | undefined> = []
-  const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired({ complete: () => Effect.map(CurrentOrigin, (cause) => { causes.push(cause) }) })
+  const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired({ complete: () => Effect.map(CurrentOrigin, ({ recordId }) => { causes.push(recordId) }) })
   const { mount } = makeChildren({
     registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
     // It is up at once, and no build has a place to lend.

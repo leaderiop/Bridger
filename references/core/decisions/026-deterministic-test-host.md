@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-026                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-10): Test identifiers are `prefix + n`, unique within one `TestHost`, with distinct prefixes for hosts that share a sink, as BEH-BR-179 states (Low) (CCR-BR-035)<br>0.2 (2026-10-03): `step` advances one pending item; checks concerning `Bridger.make` are exempt (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.4 (2026-12-29): The entry point exists (CCR-BR-102)<br>0.3 (2026-11-10): Test identifiers are `prefix + n`, unique within one `TestHost`, with distinct prefixes for hosts that share a sink, as BEH-BR-179 states (Low) (CCR-BR-035)<br>0.2 (2026-10-03): `step` advances one pending item; checks concerning `Bridger.make` are exempt (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -24,7 +24,7 @@ Plugin authors face the same problem one level up: they need to show that their 
 
 ## Decision
 
-`@bridger/core/testing` *(Planned)* is part of the core's public contract, versioned and released with `@bridger/core`. It provides `TestHost`:
+`@bridger/core/testing` is part of the core's public contract, versioned and released with `@bridger/core`. It provides `TestHost`:
 
 - **The same machine.** `TestHost` runs the production reconciler, operation table and lease machinery; it differs only in how the reconciler is driven and in the services it is given. A test host with its own lifecycle logic would prove properties of a different machine.
 - **Steppable reconciler.** `step` advances one pending item (a transition step or a wait) to its next settlement point; `stepPlugin` and `pending` choose among them; `runUntilIdle` runs to idle (BEH-BR-178). A test can stop between "removal began" and "dependent stopped" and assert on the snapshot there.

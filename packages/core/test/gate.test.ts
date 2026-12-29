@@ -264,7 +264,7 @@ it.effect("BEH-BR-197: without a gate a change names the fields that differed wh
 it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace is a change that the gate is asked about too (sink: %o)", (sink) => Effect.gen(function* () {
   let allow = true
   const { asked, host, records } = yield* guardedHost([digested("1")], ({ undo }) => undo && !allow ? no("not that one") : Effect.void, { sink: sink && audit() })
-  const swap = () => host.replace(digested("2", Effect.fail("no luck")), "source", { ...by("up", "upgrade"), onFailure: { rollback: digested("1") } })
+  const swap = () => host.replace(digested("2", Effect.fail("no luck")), "source", { ...by("up", "upgrade"), rollback: digested("1") })
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
   expect(yield* next(asked)).toEqual([
     { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", definition: { version: "2", digest: "sha-2" } },
@@ -294,7 +294,7 @@ it.effect("BEH-BR-218: a replace is approved for what it brings, whatever it fin
 it.effect("BEH-BR-049, 325: a way back that is no longer wanted when it is approved leaves the plugin alone", () => Effect.gen(function* () {
   const open = yield* Deferred.make<void>()
   const { host, records } = yield* guardedHost([digested("1")], ({ undo }) => undo ? Deferred.await(open) : Effect.void)
-  const call = yield* Effect.forkChild(Effect.exit(host.replace(digested("2", Effect.fail("no luck")), "source", { ...by("up"), onFailure: { rollback: digested("1") } })))
+  const call = yield* Effect.forkChild(Effect.exit(host.replace(digested("2", Effect.fail("no luck")), "source", { ...by("up"), rollback: digested("1") })))
   yield* settle
   yield* host.remove("a")
   yield* Deferred.succeed(open, undefined)
@@ -309,7 +309,7 @@ it.effect("BEH-BR-325: a way back is asked for and recorded even if the trail go
   let down = false
   const failing = yield* Deferred.make<void>()
   const { host } = yield* guardedHost([digested("1")], () => Effect.void, { sink: audit(() => down ? Effect.fail(new AuditWriteFailed({ message: "store is down" })) : Effect.void) })
-  const call = yield* Effect.forkChild(Effect.exit(host.replace(digested("2", Effect.andThen(Deferred.await(failing), Effect.fail("no luck"))), "source", { onFailure: { rollback: digested("1") } })))
+  const call = yield* Effect.forkChild(Effect.exit(host.replace(digested("2", Effect.andThen(Deferred.await(failing), Effect.fail("no luck"))), "source", { rollback: digested("1") })))
   yield* settle
   down = true
   // Its record finds the store down, and sets the latch.

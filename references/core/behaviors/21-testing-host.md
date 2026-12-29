@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.37                                                         |
+> | Revision       | 0.39                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -27,9 +27,13 @@ converts SPEC.md "Testing the core" and the testing consequences of the GxP
 hooks. This file owns BEH-BR-177–184 and uses all eight.
 
 Source: `packages/core/src/Scheduler.ts` for the scheduling interface of
-BEH-BR-177 and the implementation of the production host. Planned source:
-`packages/core/src/testing/TestHost.ts` and `packages/core/test/`. Nothing in this file claims that any test
-has been written or run; the acceptance checks below are what the suite is
+BEH-BR-177 and the implementation of the production host, and
+`packages/core/src/testing/TestHost.ts` for `TestHost`, `Fault`,
+`counterIdGenerator`, `memoryAuditSink` and `scriptedGate`. Not implemented,
+as what they concern does not exist: `Fault.loadFails` (27),
+`Fault.handoffFails` and `heldHandoff` (34), and the fixtures for the ports
+of 28, 29 and 32. `packages/core/test/test-host.test.ts` tests this file;
+nothing here claims that an acceptance check below has been run as one; the acceptance checks below are what the suite is
 required to contain. How executed test results become qualification evidence
 is governed by [ADR-BR-035](../decisions/035-evidence-from-executed-tests.md).
 
@@ -43,24 +47,24 @@ is governed by [ADR-BR-035](../decisions/035-evidence-from-executed-tests.md).
 // import { TestHost, Fault } from "@bridger/core/testing"
 interface TestHost extends Host {
   readonly step: Effect.Effect<boolean>                  // false when nothing can progress without the clock
-  readonly stepPlugin: (ref: PluginRef) => Effect.Effect<boolean>   // advance the first pending item whose pluginId and realm are that plugin's
+  readonly stepPlugin: (ref: PluginRef) => Effect.Effect<boolean>   // advance the first pending item whose plugin is that one
   readonly pending: Effect.Effect<ReadonlyArray<PendingStep>>       // pending items, in step order
   readonly runUntilIdle: Effect.Effect<HostSnapshot>
+  readonly runUntilIdleWith: (options: { readonly maxSteps?: number }) => Effect.Effect<HostSnapshot>
   readonly inject: (fault: Fault) => Effect.Effect<void, never, Scope.Scope>
 }
 
 interface PendingStep {
   readonly kind: "build" | "stop" | "wait"   // a transition step, or a wait of a call or cascade
-  readonly pluginId: string                  // the plugin stepped; for "wait", the plugin waited on
-  readonly realm: string
-  readonly waiter?: { readonly id: string; readonly realm: string }   // for "wait" only: the plugin whose call or cascade waits
+  readonly plugin: PluginId                  // the plugin stepped; for "wait", the plugin waited on
+  readonly waiter?: PluginId                 // for "wait" only: the plugin whose call or cascade waits
   readonly owner: string                     // the operation or system transition it belongs to, e.g. "remove", "dependency-loss"
   readonly correlationId?: string            // the owner's, when the owner is an operator call
   readonly parked: boolean                   // a parked stop: not advanced by `step` (BEH-BR-178)
 }
 
-TestHost.make(options?: BridgerOptions): Effect.Effect<TestHost, never, Scope.Scope>
-TestHost.layer(options?: BridgerOptions): Layer.Layer<Bridger.Host>   // provides TestHost as Bridger.Host
+TestHost.make<EBase>(options?: BridgerOptions<EBase>): Effect.Effect<TestHost, EBase, Scope.Scope>
+TestHost.layer<EBase>(options?: BridgerOptions<EBase>): Layer.Layer<Bridger.Host, EBase>   // provides TestHost as Bridger.Host
 ```
 
 ```
@@ -118,12 +122,23 @@ REQUIREMENT: In a `TestHost`, transitions MUST NOT advance on their own.
 REQUIREMENT: The `TestHost` MUST keep a total, deterministic order over its
              pending items — pending transition steps (one build, or one
              stop, of one plugin) and pending waits (of a call or a cascade,
-             on a transition step, a drain or the call order of
-             22 — Attributable Operations): items are ordered by the arrival
-             of the call or transition that created them, and ties are
-             broken by (realm, id) of the plugin. Builds made ready together
-             MUST follow the ready-set order of 05 — Activation. `pending`
-             MUST return the items in that order.
+             on what another call or step does with a plugin): the order in
+             which the host hands them to its scheduling interface. Of one
+             change, builds MUST follow the ready-set order of
+             05 — Activation, and stops MUST begin with the plugin that the
+             change is about, its dependents after it in the order of their
+             installation. `pending` MUST return the items in that order,
+             then the parked stops (CCR-BR-102).
+```
+
+```
+REQUIREMENT: A cleanup that runs again (`retryCleanup`) MUST be held as an
+             item of kind "stop"; `awaitIdle` does not wait for it, as the
+             plugin is `failed` until it ends. A build for which
+             `concurrency` leaves no place MUST NOT be an item before it has
+             one: no step could advance it. A stop that has begun and waits
+             for its own leases, and a shutdown that waits for all plugins,
+             are no items (CCR-BR-102).
 ```
 
 ```
@@ -142,8 +157,8 @@ REQUIREMENT: `step` MUST advance exactly one pending item — the first in
 
 ```
 REQUIREMENT: `stepPlugin(ref)` MUST do what `step` does, restricted to the
-             first item in that order whose `pluginId` and `realm` are the
-             named plugin's id and realm (a bare string naming the default
+             first item in that order whose `plugin` is the named plugin (its
+             id and realm; a bare string naming the default
              realm, 17 — Realms and Interception, BEH-BR-147; CCR-BR-037),
              and MUST return `false` when no such item can make progress
              without advancing the clock.
@@ -151,22 +166,25 @@ REQUIREMENT: `stepPlugin(ref)` MUST do what `step` does, restricted to the
 
 ```
 REQUIREMENT: Each `PendingStep` MUST describe its item: for a transition step,
-             `pluginId` is the plugin stepped; for a wait (`kind` "wait"),
-             `pluginId` and `realm` are the plugin waited on and `waiter`
+             `plugin` is the plugin stepped; for a wait (`kind` "wait"),
+             `plugin` is the plugin waited on and `waiter`
              names the plugin whose call or cascade waits, as the record
              `{ id, realm }` (CCR-BR-037). `owner` MUST name the operation or
              system transition the item belongs to, and `correlationId` MUST
              be the owner's, present exactly when the owner is an operator
-             call.
+             call. An item belongs to a call only when that asked for it of
+             the very plugin (for a wait, the `waiter`), or of the whole
+             host; else `owner` is the `reason` of the stop as a snapshot
+             shows it, or "system-start" for a build (CCR-BR-102).
 ```
 
 ```
 REQUIREMENT: `runUntilIdle` MUST call `step` until it returns `false`, and
              return the snapshot at that point. It MUST be bounded: more
              than `maxSteps` steps (default 1000, given through
-             `runUntilIdleWith({ maxSteps })`) while a step other than a
-             parked stop is still pending MUST be a defect whose message
-             names the bound and the pending steps (`kind:pluginId`), never
+             `runUntilIdleWith({ maxSteps })`) while an item that can make
+             progress is still pending MUST be a defect whose message
+             names the bound and the pending steps (`kind:id`), never
              a hang.
 ```
 
@@ -232,7 +250,7 @@ step is. A step ends at the next point where something observable happens
 held lease), so one test script always produces one sequence of revisions.
 Since operations on different plugins no longer share one host-wide order
 (08 — Operation Legality, BEH-BR-078), several transition steps and waits
-can be pending at once; the arrival order with a (realm, id) tie-break makes
+can be pending at once; the arrival order, which one script always repeats, makes
 `step` pick among them the same way on every run, and `pending` and
 `stepPlugin` let a test that needs a particular interleaving — a cascade that
 meets a dependent's build, say — choose it explicitly (CCR-BR-008).
@@ -353,12 +371,14 @@ REQUIREMENT: An injected fault MUST travel the same path as the real failure
 
 ```
 REQUIREMENT: A fault MUST apply to plugins installed through the
-             `TestHost`'s own `install`, `replace` and `reconcile`. Whatever
+             `TestHost`'s own `install`, `replace` and `reconcile`, and
+             through the handles of its realms. Whatever
              it adds to a definition MUST keep one definition object per
              (definition, realm), so that `reconcile` still finds the same
              definition the same (18 — Reconciliation and Confluence,
              BEH-BR-154). Documentation MUST state that a child mounted by
-             `Plugin.Runtime.install` is outside a fault's reach.
+             `Plugin.Runtime.install`, and a plugin that another one
+             installs through `Bridger.Host`, are outside a fault's reach.
 ```
 
 **Settled here.** SPEC.md names the four faults without their duration.
@@ -1467,7 +1487,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  BEH-BR-154).
             102. A contract registry refuses an `add` without `implements`,
                  below its range or missing a method with
-                 `IncompatibleContract` (`dependentId` "registry:<name>")
+                 `IncompatibleContract` (`dependent` `{ registry }`)
                  and registers nothing; `within(range)` and a selector range
                  hide out-of-range entries; `implements` on a plain registry
                  is a defect; `MethodSpec.timeout` appears in

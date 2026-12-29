@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.15                                                          |
+> | Revision       | 0.17                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>0.9 (2026-11-22): BEH-BR-168 `Broker.make`, a stable facade that leases each call on a contribution of a contract registry, so a provider swap restarts no dependent (report 02 R3, D-03, D-12)<br>0.8 (2026-11-11): BEH-BR-162 `Options.report` (default true); BEH-BR-163 a registry made with `report: false` reports nothing (CL4); BEH-BR-168 excepts such registries (C4); BEH-BR-163 `ActivePlugin` also gives an `IncompatibleContract` its `providerRealm` (CL7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.7 (2026-11-11): BEH-BR-163 a registry the event bus keeps a listener list in reports nothing (CL9); `ActivePlugin` may also give an `IncompatibleContract` its `providerId` (CL10) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-163 and BEH-BR-168 a registry reports a contribution by calling `ActivePlugin.report` in the scope of `add` and reaches the host only through that value (C12) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-167 `HoldRevoked.seq`, gap-free per registry, so lost notices show (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>0.9 (2026-11-22): BEH-BR-168 `Broker.make`, a stable facade that leases each call on a contribution of a contract registry, so a provider swap restarts no dependent (report 02 R3, D-03, D-12)<br>0.8 (2026-11-11): BEH-BR-162 `Options.report` (default true); BEH-BR-163 a registry made with `report: false` reports nothing (CL4); BEH-BR-168 excepts such registries (C4); BEH-BR-163 `ActivePlugin` also gives an `IncompatibleContract` its `providerRealm` (CL7) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.7 (2026-11-11): BEH-BR-163 a registry the event bus keeps a listener list in reports nothing (CL9); `ActivePlugin` may also give an `IncompatibleContract` its `providerId` (CL10) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -25,7 +25,10 @@ each value cleanly when its scope closes. This file converts SPEC.md
 "Revertibility and shared state", including the `ContributionRegistry`
 namespace and its rules. This file owns BEH-BR-161–168 and uses all eight.
 
-Planned source: `packages/core/src/ContributionRegistry.ts` *(Planned)*. The
+Source: `packages/core/src/ContributionRegistry.ts`, on the leases of
+`packages/core/src/Lease.ts`, and `packages/core/src/Broker.ts`. Not
+implemented, as what they need does not exist: the `AccessPolicy` (28) and what
+a broker tells the call log (29). The
 event bus keeps its listeners itself
 ([16 — Event Bus](./16-event-bus.md), BEH-BR-140; CCR-BR-061); `Generation`, the second helper, is in
 [20 — Generation](./20-generation.md).
@@ -76,6 +79,8 @@ keyed, independent additions — and the rest of this file specifies it.
 // illustrative — not type-checked
 namespace ContributionRegistry {
   interface Registry<A> {
+    readonly name: string
+    readonly contract?: Contract<any, A>                          // of a contract registry
     readonly add: (id: string, value: A, options?: AddOptions) =>
       Effect.Effect<void, DuplicateContribution | IncompatibleContract, Scope.Scope>
                                                                   // IncompatibleContract: contract registries only
@@ -88,27 +93,29 @@ namespace ContributionRegistry {
     readonly useAll: <B, E, R>(run: (view: RegistryView<A>) => Effect.Effect<B, E, R>,
       options?: { readonly timeout?: Duration.Input }) =>
       Effect.Effect<B, E | LeaseRevoked | LeaseTimeout, R>
-    readonly within: (range: ContractRange) => RegistryReader<A>  // contract registries only (26, BEH-BR-233)
+    readonly within: (range: ContractRange) =>
+      Effect.Effect<RegistryReader<A>>                            // contract registries only (26, BEH-BR-233)
+    readonly acquire: (id: string) =>                             // held until the scope closes (BEH-BR-166)
+      Effect.Effect<A, ContributionUnavailable, Scope.Scope>
     readonly revocations: Stream.Stream<HoldRevoked>              // BEH-BR-167; a notification feed, not a log
   }
   interface HoldRevoked {
     readonly registry: string                       // Options.name
     readonly id: string                             // the contribution whose removal revoked its holders
-    readonly owner?: EntryOwner                     // as on the view entry
+    readonly owner?: PluginId                       // as on the view entry
     readonly holders: number                        // use / useAll callbacks interrupted with LeaseRevoked
     readonly stuck: number                          // of those, holders whose finalizers still ran at `revokeTimeout` (0 when all returned)
     readonly at: string                             // Clock, ISO-8601 UTC with ms
     readonly seq: number                            // per registry, from 1, gap-free (BEH-BR-167)
   }
-  interface EntryOwner { readonly pluginId: string; readonly realm: string }   // from ActivePlugin at add (13, BEH-BR-119)
-  type RegistryReader<A> = Pick<Registry<A>, "get" | "view" | "changes" | "use" | "useAll">
+  type RegistryReader<A> = Pick<Registry<A>, "get" | "view" | "changes" | "use" | "useAll" | "acquire">
   interface RegistryView<A> {
     readonly revision: number
     readonly entries: readonly {
       readonly id: string; readonly priority: number; readonly value: A
       readonly version?: ContractVersion            // contract registries only (26, BEH-BR-233)
       readonly methods?: readonly string[]          // contract registries only
-      readonly owner?: EntryOwner                   // the contributing plugin, when add ran in its activation
+      readonly owner?: PluginId                     // from ActivePlugin at add (13, BEH-BR-119): the contributing plugin
     }[]
   }
   interface AddOptions {
@@ -138,7 +145,10 @@ const host = yield* Bridger.make({ base: Context.make(Routes, routes) })
 ```
 REQUIREMENT: A registry MUST be independent of any plugin. It MUST NOT read
              or change plugin state, and its lifetime MUST be the scope given
-             to `make`, not any plugin's activation.
+             to `make`, not any plugin's activation. When that scope closes,
+             `changes` and `revocations` MUST end, after what was told
+             before; each contribution stays until the scope it was added in
+             closes (CCR-BR-103).
 ```
 
 ```
@@ -188,18 +198,18 @@ REQUIREMENT: A `priority` that is not a finite number MUST be rejected at
 ```
 REQUIREMENT: When `add` is called inside a plugin's activation (the
              `@bridger/core/ActivePlugin` reference is set), the registry
-             MUST report the contribution to the host for `inspect` by
-             calling the value's `report` with its registry name and id in
-             the scope `add` runs in, so that the listing ends when the
+             MUST report the contribution to the host for `inspect`, with
+             its registry name and id, through that value and for the
+             scope `add` runs in, so that the listing ends when the
              contribution is withdrawn (13 — Observability and
              Diagnostics, BEH-BR-119), and MUST carry the value's
              `pluginId` and `realm` as the entry's `owner` (BEH-BR-165).
              The registry reaches the host only through the
              value the calling fiber carries, never through a reference to
              a host, which it is built before. It MUST NOT use the
-             reference for anything other than these and the `providerId`
-             and `providerRealm` of an `IncompatibleContract` it raises (26 — Versioned Contracts,
-             BEH-BR-233) (CCR-BR-036, CCR-BR-037).
+             reference for anything other than these, the `provider` of an
+             `IncompatibleContract` it raises (26 — Versioned Contracts,
+             BEH-BR-233) and the check of BEH-BR-235 (CCR-BR-036, CCR-BR-037).
 ```
 
 ```
@@ -347,6 +357,14 @@ REQUIREMENT: `use` and `useAll` MUST run `run` in a supervised child fiber,
 ```
 
 ```
+REQUIREMENT: `acquire(id)` MUST hold the contribution until the caller's
+             `Scope` closes, and MUST fail as `use` does when the id is not
+             in the view. When it is revoked, the fiber that called it MUST
+             be interrupted, as by a scoped lease (09 — Leases)
+             (CCR-BR-105).
+```
+
+```
 REQUIREMENT: A value returned by `get` or `view` MUST be a plain reference
              with no hold. Core MUST NOT describe it as protected.
 ```
@@ -359,6 +377,14 @@ the plugin's stop drains before its activation scope closes, and a `use`
 hold on the entry, for contributions withdrawn while their owner stays
 active (docs/EFFECT-UI-PLUGINS.md §5.1); it learns the owner from the entry's
 `owner` (BEH-BR-165).
+
+**Settled here (CCR-BR-103).** `LeaseRevoked` and `LeaseTimeout` name a
+contribution by `id`, and a service by `serviceId`; a timeout of `useAll` names
+nothing. The caller's `Annotation.Deadline` bounds a `timeout`, as for
+`Host.use`. A callback that itself waits for the contribution to go, such as
+one that stops the owning plugin, is not refused as a lease on a plugin's
+service is (BEH-BR-088), since a registry knows nothing of its host: it is
+revoked at `drainTimeout`, and with "forever" it waits for itself.
 
 **Settled here.** A plain reference from `get` or `view` is not a hold (improvement
 report 03, T9): the value it names may be removed and its resource released
@@ -391,7 +417,9 @@ REQUIREMENT: The wait MUST be bounded by `Options.drainTimeout` (default
              then complete the removal. When `revokeTimeout` expires with a
              holder's finalizer still running, the registry MUST stop
              waiting, MUST NOT interrupt it, MUST complete the removal, and
-             MUST count that holder in `HoldRevoked.stuck`.
+             MUST count that holder in `HoldRevoked.stuck`. A callback that
+             holds several contributions MUST be counted by the first of
+             them that revokes it; the others wait for it all the same.
 ```
 
 ```
@@ -499,13 +527,18 @@ REQUIREMENT: A call through a facade MUST name the chosen contribution to
 
 ```
 REQUIREMENT: A member of a contribution that is not a function MUST be a
-             defect naming the broker and the member. A method declared
-             `stream` MUST return a `Stream`; the lease covers producing it.
+             defect naming the broker and the member, as is one that returns
+             no `Effect`, or no `Stream` where the method is declared
+             `stream`. The lease of a stream MUST last until it has ended.
 ```
 
-**Open.** A stream method's lease should cover the stream's consumption, not
-only its production; it needs a scoped hold on a registry contribution, which
-`ContributionRegistry` does not offer yet.
+**Settled here (CCR-BR-105).** (1) A stream is held until it has ended, with
+`acquire`: without that, the implementation could close under a stream that is
+still read. When it has to go, the fiber that reads is interrupted. (2) What a
+call can fail with because of the broker, `ContributionUnavailable` and
+`LeaseRevoked`, is not in the type of `service`, which is that of the contract.
+(3) An implementation that itself fails with `ContributionUnavailable` has
+answered, and no other is asked.
 
 **Porting from Cordis.** Cordis's accessor and mixin patterns (a service that
 other plugins extend or swap behind one name) become a broker: declare the
@@ -516,7 +549,7 @@ priority. Selection moves from "the last mixin wins" to the declared
 
 ```
 REQUIREMENT: A registry MUST report each contribution's owning plugin and
-             registry name to the host, through `ActivePlugin.report`
+             registry name to the host, through `ActivePlugin`
              (BEH-BR-163), so that `inspect` lists `{ registry, id }` for
              that plugin. It MUST
              report names and ids only, never values.

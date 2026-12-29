@@ -1,9 +1,9 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22).
-import { Context, Effect, Option } from "effect"
+import { Context, Effect, Equal, Option } from "effect"
 import { Annotation, annotationsOf, combining, type Annotations } from "./Annotations.js"
 import { ReasonRequired, Unattributed } from "./Errors.js"
 import { wellFormed } from "./internal/wellFormed.js"
-import type { Mutation } from "./Snapshot.js"
+import type { Mutation, PluginId } from "./Snapshot.js"
 
 /**
  * Whoever answers for a change. The host takes it as given: it does not authenticate, and never guesses. Binding it to a
@@ -74,14 +74,22 @@ export const CallerContext: {
 }
 
 /** What a change follows from: the request or the root it belongs to, and the record of that, when a sink is wired. */
-export interface Origin { readonly correlationId: string; readonly recordId?: string | undefined }
-/** The `recordId` of the origin. Code of a plugin never sees it. */
-export const CurrentOrigin = Context.Reference<string | undefined>("@bridger/core/CurrentOrigin", { defaultValue: () => undefined })
+export interface Origin {
+  readonly correlationId: string
+  readonly recordId?: string | undefined
+  /** Absent when it follows from no call, as from a plugin that broke. Without a target it is about the whole host. */
+  readonly request?: { readonly operation: Mutation; readonly target?: PluginId } | undefined
+}
+/** What the correlation does not say of the origin. Code of a plugin never sees it. */
+export const CurrentOrigin = Context.Reference<Omit<Origin, "correlationId">>("@bridger/core/CurrentOrigin", { defaultValue: () => ({}) })
 /** Of a change: the host runs each under an id. */
 export const correlation = Effect.map(CurrentCorrelation.get, Option.getOrThrow)
-export const origin: Effect.Effect<Origin> = Effect.zipWith(correlation, CurrentOrigin, (correlationId, recordId) => ({ correlationId, recordId }))
-export const following = ({ correlationId, recordId }: Origin) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  CurrentCorrelation.with(correlationId)(Effect.provideService(effect, CurrentOrigin, recordId))
+export const origin: Effect.Effect<Origin> = Effect.zipWith(correlation, CurrentOrigin, (correlationId, rest) => ({ ...rest, correlationId }))
+export const following = ({ correlationId, ...rest }: Origin) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  CurrentCorrelation.with(correlationId)(Effect.provideService(effect, CurrentOrigin, rest))
+/** The call that the fiber works for, if it asked for this of `plugin` itself, or of the whole host: what it brings about for another plugin is a consequence. */
+export const callFor = (plugin: PluginId): Effect.Effect<{ readonly operation: Mutation; readonly correlationId: string } | undefined> => Effect.flatMap(CurrentOrigin, ({ request }) =>
+  request && (request.target === undefined || Equal.equals(request.target, plugin)) ? Effect.map(correlation, (correlationId) => ({ operation: request.operation, correlationId })) : Effect.undefined)
 
 export interface AttributionPolicy {
   /** Refuses a change that nobody is named for. Default false. */

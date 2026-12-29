@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
+import { GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type StopOptions, verifyAuditSequence } from "../src/index.js"
 import { A, audit, B, brief, broken, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, fork, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
 import { it } from "./watched.js"
 
@@ -416,7 +416,7 @@ it.effect("BEH-BR-074: a repeated removal may run out of time again, or be force
   const { host } = yield* installed(chain())
   const using = yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
-  const attempt = (options: RemoveOptions) => Effect.gen(function* () {
+  const attempt = (options: StopOptions) => Effect.gen(function* () {
     const call = yield* Effect.forkChild(Effect.exit(host.remove("a", options)))
     yield* settle
     yield* TestClock.adjust("1 second")
@@ -810,7 +810,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
     ), pick(3) === 0 ? { timeout: 1 + pick(300) } : {})
     // A listener that had to go is missed, and one that gave up was told to: neither is the host's fault.
     const bus = yield* host.use(Bridger.Events, Effect.succeed), dispatch = (run: Effect.Effect<unknown>) => Effect.catchCause(run, (cause) => cause.reasons.every((r) => Cause.isInterruptReason(r) || Cause.isDieReason(r) && String(r.defect).includes("was removed during the dispatch")) ? Effect.void : Effect.failCause(cause))
-    const limits = (): RemoveOptions => ({ drain: pick(300), onDrainTimeout: the((["abort", "park", "revoke"] as const)[pick(3)]) })
+    const limits = (): StopOptions => ({ drain: pick(300), onDrainTimeout: the((["abort", "park", "revoke"] as const)[pick(3)]) })
     for (const n of [0, 1, 2, 3]) yield* host.install(plugin(n))
     busy = true
     // Every seventh labels its calls, now and then with little time left.
@@ -821,7 +821,7 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
       const n = pick(4), one = n + 4 * pick(3), name = `p${n}${["", "", "/k", "/s"][pick(4)]}`
       return the([() => host.install(plugin(n)), () => use(n), () => use(one), () => use(one), () => host.install(plugin(n)), () => host.remove(name), () => host.remove(name, { drain: pick(100), onDrainTimeout: "revoke" }), () => Effect.timeoutOption(host.remove(name), pick(100)),
         () => host.replace(plugin(n), "source", limits()), () => host.restart(name, limits()), () => host.disable(name, limits()), () => host.enable(name), () => host.retry(name),
-        () => host.reconfigure(`p${n}`, pick(3) === 0 ? "source" : { config: { a: pick(2), b: pick(2) } }), () => host.replace(plugin(n), "source", { ...limits(), onFailure: { rollback: plugin(n) } }),
+        () => host.reconfigure(`p${n}`, pick(3) === 0 ? "source" : { config: { a: pick(2), b: pick(2) } }), () => host.replace(plugin(n), "source", { ...limits(), rollback: plugin(n) }),
         // Each with what it recovers from: by chance alone they would hardly ever meet it.
         () => Effect.andThen(Effect.exit(host.restart(name, { drain: pick(20), onDrainTimeout: "park" })), Effect.andThen(pause, host.abort(name))),
         () => Effect.andThen(Effect.exit(host.disable(name)), Effect.andThen(host.retryCleanup(name), host.enable(name))),

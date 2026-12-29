@@ -12,6 +12,7 @@ import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Configuration.js"
+import { referenceProblem, type Contract, type ContractProvision } from "./Contract.js"
 import type { Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
@@ -37,6 +38,8 @@ export interface BridgerOptions<EBase = never> {
    * Default: anything may be provided there.
    */
   readonly shared?: Keys
+  /** The versions of services in `base`, such as `Contract.make(…)` or `Contract.at(…)`: a plugin that requires one with a contract is only installed if its version fits. */
+  readonly baseContracts?: ReadonlyArray<Contract<unknown, unknown> | ContractProvision<unknown, unknown>>
   /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
@@ -76,7 +79,7 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-type Limits = Required<Omit<BridgerOptions, "base" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "base" | "baseContracts" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
@@ -97,6 +100,10 @@ const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits
 const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => {
   const isWrong = <K extends keyof Limits>(name: K, { [name]: value }: Partial<Limits>) => value !== undefined && !DOMAINS[name][0](value)
   for (const name of Struct.keys(DOMAINS)) if (isWrong(name, options)) return Effect.die(new Error(`BridgerOptions.${name} must be ${DOMAINS[name][1]}`))
+  for (const contract of options.baseContracts ?? []) {
+    const problem = referenceProblem(contract, "provides")
+    if (problem !== undefined) return Effect.die(new Error(`BridgerOptions.baseContracts: ${problem}`))
+  }
   // A misspelt name would switch the control off without a word.
   const unknown = options.attribution?.requireReason?.find((name) => !Mutation.literals.includes(name))
   if (unknown !== undefined) return Effect.die(new Error(`BridgerOptions.attribution.requireReason names ${JSON.stringify(unknown)}, which is not an operation`))
@@ -117,12 +124,15 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, showing(audit, "lastNumbered", "lastWritten")))
   if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: sink.value, hostId, nextId, timeout: Duration.toMillis(auditTimeout) })
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
+  const baseContracts = new Map((options.baseContracts ?? []).map((contract) => [contract.key, contract]))
+  for (const serviceId of baseContracts.keys()) if (!base.mapUnsafe.has(serviceId)) return yield* Effect.die(new Error(`BridgerOptions.baseContracts names ${serviceId}, which base does not provide`))
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
+    baseContracts,
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
