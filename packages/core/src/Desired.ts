@@ -37,17 +37,19 @@ export const Desired: {
   /**
    * Applies the patches in order, each to the entry with its id: a field that it has takes the place of the entry's,
    * and `config` is merged object by object, where a list counts as one value. Where there is no such entry, a `DesiredPlugin`
-   * becomes one, and a `DesiredChange` is dropped. It checks nothing else: `reconcile` does.
+   * becomes one, and a `DesiredChange` is `unmatched`: its name may be misspelt, or the plugin one that this list goes without.
+   * It checks nothing else: `reconcile` does.
    */
-  readonly overlay: (base: ReadonlyArray<DesiredPlugin>, patches: ReadonlyArray<DesiredPatch>) => ReadonlyArray<DesiredPlugin>
+  readonly overlay: (base: ReadonlyArray<DesiredPlugin>, patches: ReadonlyArray<DesiredPatch>) => { readonly entries: ReadonlyArray<DesiredPlugin>; readonly unmatched: ReadonlyArray<DesiredChange> }
 } = {
   overlay: (base, patches) => {
-    const result = [...base]
+    const entries = [...base], unmatched: Array<DesiredChange> = []
     for (const patch of patches) {
       const { id: _, plugin, ...fields } = patch, name = idOf(patch), isMeant = (entry: DesiredPlugin) => idOf(entry) === name
-      if (result.some(isMeant)) result.forEach((entry, i) => { if (isMeant(entry)) result[i] = { ...entry, ...fields, plugin: plugin ?? entry.plugin, ...("config" in fields && { config: merged(entry.config, fields.config) }) } })
-      else if (plugin) result.push({ ...fields, plugin })
+      if (entries.some(isMeant)) entries.forEach((entry, i) => { if (isMeant(entry)) entries[i] = { ...entry, ...fields, plugin: plugin ?? entry.plugin, ...("config" in fields && { config: merged(entry.config, fields.config) }) } })
+      else if (patch.plugin) entries.push({ ...fields, plugin: patch.plugin })
+      else unmatched.push(patch)
     }
-    return result
+    return { entries, unmatched }
   }
 }

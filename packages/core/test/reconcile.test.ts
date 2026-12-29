@@ -540,17 +540,19 @@ it("BEH-BR-153: overlay puts lists together, later over earlier, `config` object
   const base: ReadonlyArray<DesiredPlugin> = [listing(a, { config: { db: { host: "x", port: 1 }, tags: ["a", "b"] } }), listing(b, { disabled: true })]
   const before = JSON.stringify(base)
   const other = { ...a }
-  const result = Desired.overlay(base, [
+  const { entries, unmatched } = Desired.overlay(base, [
     { id: "a", config: { db: { port: 2 }, tags: ["c"] } }, { id: "b", disabled: false }, { id: "nobody", disabled: true },
     listing(c), { plugin: other, config: { db: { port: 3, user: "u" } } }, { id: "c", disabled: true }
   ])
-  expect(result).toStrictEqual([
+  expect(entries).toStrictEqual([
     { plugin: other, config: { db: { host: "x", port: 3, user: "u" }, tags: ["c"] } }, { plugin: b, disabled: false }, { plugin: c, disabled: true }
   ])
+  // Whoever has written these may have meant another one, or a plugin that this list goes without.
+  expect(unmatched).toStrictEqual([{ id: "nobody", disabled: true }])
   expect(JSON.stringify(base)).toBe(before)
   // A value that is no plain object is one value; a name is only a name.
-  const evil = the(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: JSON.parse(`{"__proto__":{"y":2}}`) }])[0]).config
+  const evil = the(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: JSON.parse(`{"__proto__":{"y":2}}`) }]).entries[0]).config
   if (!Predicate.isObject(evil)) throw new Error("the values are gone")
   expect([Object.getPrototypeOf(evil), Object.keys(evil)]).toEqual([Object.prototype, ["x", "__proto__"]])
-  expect(the(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: undefined }])[0]).config).toBeUndefined()
+  expect(the(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: undefined }]).entries[0]).config).toBeUndefined()
 })
