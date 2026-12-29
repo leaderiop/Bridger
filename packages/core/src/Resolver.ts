@@ -188,19 +188,33 @@ export const find = ({ plugins }: Registry, name: PluginId) => plugins.get(keyOf
 /** Neither gone, nor followed by another installation of its name. */
 export const isInstalled = (registry: Registry, r: Registration) => find(registry, nameOf(r)) === r
 export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).filter(({ parent }) => parent?.registration === r)
+interface Dependent { readonly d: Registration; readonly running: Activation }
+/** Answers `dependentsOf` for any plugin after one pass over all of them. Only until the next change. */
+const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Dependent> => {
+  const dependents = new Map<Registration, Array<Dependent>>()
+  for (const d of plugins.values()) {
+    const running = runOf(d)
+    if (!running) continue
+    const uses = new Set(Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration]))
+    if (d.parent) uses.add(d.parent.registration)
+    for (const used of uses) {
+      const known = dependents.get(used)
+      if (known) known.push({ d, running })
+      else dependents.set(used, [{ d, running }])
+    }
+  }
+  return (r) => dependents.get(r) ?? []
+}
 /** Every activation that captured a service of `r`, or that `r` has mounted: built, building or stopping. */
-export const dependentsOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).flatMap((d) => {
-  const running = runOf(d)
-  return running && (d.parent?.registration === r || Array.from(running.providers.values()).some(({ owner }) => owner !== "base" && owner.registration === r)) ? [{ d, running }] : []
-})
+export const dependentsOf = (registry: Registry, r: Registration) => dependentsIn(registry)(r)
 /** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
 export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
   // Many ways can lead to one plugin; it is asked once.
-  const asked = new Set<Registration>()
+  const asked = new Set<Registration>(), dependents = dependentsIn(registry)
   const waits = (x: Registration): boolean => {
     if (asked.has(x)) return false
     asked.add(x)
-    return HashSet.has(held, nameOf(x)) || dependentsOf(registry, x).some(({ d }) => waits(d))
+    return HashSet.has(held, nameOf(x)) || dependents(x).some(({ d }) => waits(d))
   }
   return waits(r)
 }
@@ -211,11 +225,11 @@ export const stopEndsAfter = (registry: Registry, held: HashSet.HashSet<PluginId
 }
 /** `r` and all that has to close before it does, in the order in which they can. */
 export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {
-  const all = new Map<Registration, Activation>(), seen = new Set<Registration>()
+  const all = new Map<Registration, Activation>(), seen = new Set<Registration>(), dependents = dependentsIn(registry)
   const visit = (d: Registration, running: Activation) => {
     if (seen.has(d)) return
     seen.add(d)
-    for (const x of dependentsOf(registry, d)) visit(x.d, x.running)
+    for (const x of dependents(d)) visit(x.d, x.running)
     all.set(d, running)
   }
   const running = runOf(r)
