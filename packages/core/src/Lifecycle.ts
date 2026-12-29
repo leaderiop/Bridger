@@ -13,6 +13,7 @@ import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
+import { watchedContext } from "./internal/watchedContext.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, isUnderOtherKey, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
 import { accepts } from "./Resolver.js"
@@ -102,7 +103,7 @@ const loadedOf = (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.D
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Whether the host has a service of this id for the plugin. */ readonly isOffered: (serviceId: string) => boolean; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -132,8 +133,13 @@ export const build = (
   const captured = required.pipe(Context.merge(runtime),
     Context.add(Plugin.Config<unknown>(), { value: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
+  const missed = new Set<string>(), optional = new Set(def.optional?.map(({ key }) => key))
+  const miss = (id: string) => {
+    if (optional.has(id)) throw new Plugin.OptionalLookup(def.id, id)
+    missed.add(id)
+  }
   const fiber = yield* Layer.buildWithMemoMap(options.injection.layerOf(nameOf(registration), def), finalizers.memoMap, scope).pipe(
-    Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, captured)),
+    Effect.updateContext((inherited: Context.Context<never>) => watchedContext(captured, inherited, miss)),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)
   if (Option.isNone(inTime)) {
@@ -156,12 +162,16 @@ export const build = (
     const failed = (code: PluginFailure["code"], message: string) => fail({ phase: "build", code, message }, (clear) => Effect.as(clear, leaks), cause)
     if (first === undefined) return yield* failed("BuildFailed", "the build was interrupted")
     if (Cause.isFailReason(first)) return yield* failed("BuildFailed", messageOf(first.error))
+    if (first.defect instanceof Plugin.OptionalLookup) return yield* failed("UndeclaredAccess", first.defect.message)
     const message = messageOf(first.defect), missing = /^Service not found: (.+)$/.exec(message)?.[1]
     return yield* missing ? failed("UndeclaredAccess", `plugin ${def.id} ${Plugin.undeclared(missing)}`) : failed("BuildFailed", message)
   }
   const services = inTime.value.value, recovered = running.failed.splice(0)
   // The plugin itself went on without the layer that failed, so this is no failure of the plugin.
   if (recovered.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} recovered from a part of its build that did not clean up: ${recovered.map(({ message }) => message).join("; ")}`)
+  // Only a warning: a library may ask for what it can do without, and another plugin's installation must not break this one.
+  const unseen = [...missed].filter((id) => !def.provides.some(({ key }) => key === id) && options.isOffered(id))
+  if (unseen.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} looked for ${unseen.join(", ")} and was told that there is none, as its definition does not list it: list it in \`requires\`, or in \`optional\` and use \`Plugin.Optional\``)
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
   if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.mapUnsafe.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))

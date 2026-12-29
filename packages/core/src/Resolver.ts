@@ -74,6 +74,9 @@ export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: s
   })
   return absent.find(({ state }) => state !== "disabled") ?? absent[0]
 }
+/** Whether the host has the service for this realm, be it of a plugin that is not active now. */
+export const isOffered = (registry: Registry, realm: Realm, serviceId: string): boolean =>
+  resolve(registry, realm, serviceId) !== undefined || absentProvider(registry, realm, serviceId) !== undefined
 /** Whether the version of the provider, if it declares one, will do for whoever asks with `key`. */
 export const accepts = (key: Context.Key<unknown, unknown>, provider: Provider): boolean => {
   const required = requiredBy(key)
