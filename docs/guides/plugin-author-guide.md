@@ -296,4 +296,9 @@ Test a plugin in a host of its own, beside small plugins that provide what it
 requires. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
 has an example that runs.
 
+## Big or rarely used plugins
+
+A host can install a plugin without its code and load it when something needs
+it: [lazy plugins](./lazy-plugins.md).
+
 Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file.
