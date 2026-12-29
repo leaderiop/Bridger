@@ -1,14 +1,14 @@
 // Carries out how plugins stop and how their runs end: under the limits of whoever asked for it, and as `Ending` decides (references/core behaviours 06 to 08; ADR-BR-038).
 import { Deferred, Duration, Effect, Exit, Option } from "effect"
 import { following, type Origin } from "./Attribution.js"
-import { hasLeaked, answerAfterCleanup, lostTo, verdictOnCleanup, verdictOnEnd, type AfterRun } from "./Ending.js"
+import { hasLeaked, answerAfterCleanup, lostTo, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
 import { DrainTimeout, HostClosed, Superseded, UnknownPlugin, type CleanupError, type OperationError } from "./Errors.js"
 import { takenBack } from "./Configuration.js"
 import { only } from "./internal/only.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import { noLeases, revoke } from "./Lease.js"
 import type { AtRest } from "./Legality.js"
-import { close, closeAgain, HOST_DIED, leakedWith, remainsOf, type Remains } from "./Lifecycle.js"
+import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type Remains } from "./Lifecycle.js"
 import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
@@ -22,6 +22,14 @@ export const stepOf = (r: Registration, running: Activation): Effect.Effect<void
   return status.state === "stopping" && status.phase !== "closing" ? Effect.raceFirst(end, Deferred.await(status.drive.over)) : end
 }
 
+/** How a run came to its end before it was ever active. The change that says so is made already: it is cleared or closes. */
+export type Unborn =
+  /** It built what it should, and nobody wants that. */
+  | { readonly kind: "built"; readonly drive: Drive }
+  /** One that is unwanted besides has not failed its plugin; what it leaked has. */
+  | { readonly kind: "failed"; readonly drive: Drive; readonly broken: BuildFailure; readonly unwanted: Unwanted | undefined }
+  /** The step that built or ended it has died where it cannot be begun again. */
+  | { readonly kind: "died" }
 /** Who takes a parked stop up again. */
 export type Resumer = { readonly asked: "operator"; readonly flight: Flight } | { readonly asked: "cascade" | "shutdown"; readonly drive: Drive }
 export interface Stops {
@@ -37,19 +45,13 @@ export interface Stops {
   readonly undo: (w: Writer, back: ReadonlyMap<Registration, Stopping>, origin: Origin) => void
   /** Has a plugin go with the host, under the drive of the close. */
   readonly closeDown: (w: Writer, r: Registration, drive: Drive) => void
-  /** Removes the children of a run that goes without having been active, before it closes (BEH-BR-125). */
-  readonly clear: (r: Registration, drive: Drive) => Effect.Effect<void>
-  /** Ends a run that was built and that nobody wants: it stops before it was ever active. */
-  readonly discard: (r: Registration, running: Activation, drive: Drive) => Effect.Effect<void>
   /** Has a child go whose bond is `leaving` under `drive`: at once, or when what still runs of it is over. Past the limit of `drive` it takes the leases back. */
   readonly seeOff: (w: Writer, child: Registration, drive: Drive) => void
-  /** The activation holds nothing any more, or has leaked. `why` it leaves its state, for whatever is not a leak. */
-  readonly ended: (r: Registration, running: Activation, remains: Remains, why?: Why) => Effect.Effect<void>
   /**
-   * For a run whose step has died where it cannot be begun again: it fails with what it may still hold, and nobody waits for it
-   * any longer. Only by the step that was to end the run.
+   * Ends a run that was never active: its children go first (BEH-BR-125), then its scope closes, and the plugin becomes what that
+   * leaves. One whose step died fails with what it may still hold. Only by the step that built the run, as nobody else ends it.
    */
-  readonly giveUpOn: (r: Registration, running: Activation) => Effect.Effect<void>
+  readonly endUnborn: (r: Registration, running: Activation, how: Unborn) => Effect.Effect<void>
   /** Runs what failed in a cleanup again, in a fiber of the host. */
   readonly cleanAgain: (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.Effect<void>
   /** What the report of the close needs and the last snapshot does not show. `overran`: with the leases that were still in use. */
@@ -102,6 +104,7 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
         return settle(w, next.flight, fulfil(w, r, next.verdict, next.flight.request))
     }
   }
+  /** The activation holds nothing any more, or has leaked. */
   const ended = (r: Registration, running: Activation, remains: Remains, why: Why = { trigger: "system" }) => Effect.gen(function* () {
     if (hasLeaked(remains)) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${remains.leaks.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r)))
     const recordId = yield* nextRecordId
@@ -119,6 +122,10 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
     })
     yield* Deferred.succeed(running.ended, undefined)
   })
+  /**
+   * For a run whose step has died where it cannot be begun again: it fails with what it may still hold, and nobody waits for it
+   * any longer. Only by the step that was to end the run.
+   */
   const giveUpOn = (r: Registration, running: Activation): Effect.Effect<void> => {
     const remains = () => leakedWith(undefined, [{ message: HOST_DIED }, ...running.failed.splice(0)])
     // Else the change itself was made, and only the news of it lost.
@@ -259,6 +266,7 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
     ...dependentsOf(registry, r).map((x) => awaitDependent(x.d, x.running, drive)),
     ...childrenOf(registry, r).filter(({ status }) => isCleaning(status)).map(untilAtRest)
   ], { concurrency: "unbounded", discard: true })
+  /** Removes the children of a run that goes without having been active, before it closes. */
   const clear = (r: Registration, drive: Drive) => Effect.gen(function* () {
     if (childrenOf(registry, r).length === 0) return
     yield* revisions.locked(({ commit }) => isClosing(registry) ? Effect.void : commit((w) => Effect.sync(() => { cascade(w, r, drive) })))
@@ -313,8 +321,18 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
     const failure = r.status.state === "stopping" ? r.status.failure : undefined
     return ended(r, running, remainsOf(failure, leaks))
   }
-  const discard = (r: Registration, running: Activation, drive: Drive) => following(drive.origin)(
-    Effect.flatMap(traced("stop", nameOf(r), running.number)(Effect.andThen(clear(r, drive), closeStopped(r, running))), stopEnded(r, running)))
+  const endUnborn: Stops["endUnborn"] = (r, running, how) => {
+    switch (how.kind) {
+      case "built": return following(how.drive.origin)(
+        Effect.flatMap(traced("stop", nameOf(r), running.number)(Effect.andThen(clear(r, how.drive), closeStopped(r, running))), stopEnded(r, running)))
+      case "failed": {
+        const { broken, drive, unwanted } = how
+        return following(drive.origin)(Effect.flatMap(closeFailed(r, running, broken, clear(r, drive), closeTimeout), (leaks) =>
+          ended(r, running, remainsOf(unwanted && leaks.length === 0 ? undefined : broken.failure, leaks), unwanted?.why)))
+      }
+      case "died": return giveUpOn(r, running)
+    }
+  }
   const seeOff: Stops["seeOff"] = (w, child, drive) => {
     const verdict = verdictOnRemoval(child.status)
     switch (verdict.kind) {
@@ -361,5 +379,5 @@ export const makeStops = ({ closeBegun, closeTimeout, drainTimeout, fulfil, next
     }
     if (pending) settle(w, pending, Exit.fail(new HostClosed()))
   }
-  return { alone, beginStop, resume, takeOver, undo, closeDown, clear, discard, seeOff, ended, giveUpOn, cleanAgain, told: { stopped, overran, forced } }
+  return { alone, beginStop, resume, takeOver, undo, closeDown, endUnborn, seeOff, cleanAgain, told: { stopped, overran, forced } }
 }
