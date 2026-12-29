@@ -3,6 +3,7 @@ import { Duration, Effect, Exit } from "effect"
 import type { HostSnapshot } from "../src/index.js"
 import type { Status, Registration } from "../src/Registration.js"
 import { makeRevisions, type Writer } from "../src/Revisions.js"
+import { atOnce } from "../src/Scheduler.js"
 import { makeStops } from "../src/Stops.js"
 import { makeTransitions, type Transitions } from "../src/Transitions.js"
 import { brief } from "./support.js"
@@ -21,6 +22,6 @@ export const wired = ({ complete = () => Effect.void, follows = () => {}, fulfil
     snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } })
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows })
-  const stops = makeStops({ registry, revisions, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => fulfil(transitions, log, ...end) })
+  const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => fulfil(transitions, log, ...end) })
   return { add, log, plugins, registry, revisions, stops, transitions }
 })

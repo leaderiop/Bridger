@@ -33,6 +33,7 @@ import { makeReconcile, type ReconcileError, type ReconcileOptions, type Reconci
 import { ActivePlugin, nameOf, type Outcome, type Registration } from "./Registration.js"
 import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
+import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
@@ -205,7 +206,7 @@ export interface HostConfig {
 const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
-  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>())
+  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>()), scheduler = yield* CurrentScheduler
   const { audit } = options
   const configurations = makeConfigurations({ source: options.config, buildTimeout: options.buildTimeout, fingerprinter: options.fingerprinter, fingerprintTimeout: options.controls.fingerprintTimeout })
   /** For a record that others follow from before it is written. Without a sink there is none, and no identifier is used up. */
@@ -381,7 +382,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { builds.follows(w, r, status) } }), { installedAs }: Transitions = transitions
   const stops: Stops = makeStops({
-    registry, revisions, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId,
+    registry, revisions, scheduler, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId,
     // Each needs the other: an operation begins a stop, and the end of that carries the operation out. No stop ends before both are there.
     fulfil: (...end) => operations.fulfil(...end)
   })
@@ -389,12 +390,12 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
   const builds: Builds = makeBuilds({
-    ...options, registry, revisions, transitions, stops, activationScopes, nextRecordId,
+    ...options, registry, revisions, scheduler, transitions, stops, activationScopes, nextRecordId,
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
     runtimeOf: (owner, cause, fail) => makeRuntime(owner.registration, owner.running, fail, leasesIn(owner.registration.realm), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })
-  const children: Children = makeChildren({ registry, revisions, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
-  const operations: Operations = makeOperations({ registry, revisions, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, lending: lendingHere })
+  const children: Children = makeChildren({ registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
+  const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
     install: (ask, { realm }, def, options, scope) => installs(ask, { id: realm, realm: realmNamed(realm) }, def, options, scope)

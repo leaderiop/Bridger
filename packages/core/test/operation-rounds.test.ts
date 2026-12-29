@@ -7,6 +7,7 @@ import { makeOperations, type Operations } from "../src/Operations.js"
 import type { Ask } from "../src/Oversight.js"
 import type { Registration, Status } from "../src/Registration.js"
 import { find } from "../src/Resolver.js"
+import { atOnce } from "../src/Scheduler.js"
 import { A, id, service, settle } from "./support.js"
 import { it } from "./watched.js"
 import { limits, wired } from "./wired.js"
@@ -16,7 +17,7 @@ const made = (config: Effect.Effect<unknown>) => Effect.gen(function* () {
   const { add, log, registry, revisions, stops, transitions } = yield* wired({ fulfil: (_transitions, _log, ...end) => operations.fulfil(...end) })
   const ask: Ask = (_operation, _subject, change) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
   const operations: Operations = makeOperations({
-    registry, revisions, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", activation: 2 }, { trigger }) },
+    registry, revisions, scheduler: atOnce, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", activation: 2 }, { trigger }) },
     undoing: () => (operation, subject, change) => { log.push(`undoing by ${operation}`); return ask(operation, subject, change) },
     configurations: makeConfigurations({ source: () => config, buildTimeout: limits.buildTimeout, fingerprinter: undefined, fingerprintTimeout: Duration.seconds(5) })
   })

@@ -15,6 +15,7 @@ import type * as Plugin from "./Plugin.js"
 import { conflict, isBusy, isOver, leakOf, nameOf, type Owner, type Registration } from "./Registration.js"
 import { checkInstall, fateOf, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
+import type { Scheduler } from "./Scheduler.js"
 import type { Stops } from "./Stops.js"
 import { identified } from "./Telemetry.js"
 import type { Transitions } from "./Transitions.js"
@@ -23,11 +24,12 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
-export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry, revisions, stops: { alone, seeOff }, transitions: { note, register } }: {
+export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
   readonly stops: Stops
+  readonly scheduler: Scheduler
   readonly builds: Pick<Builds, "firstStatus" | "lend" | "leave">
   readonly nextId: Effect.Effect<string>
   /** Nothing when nobody records. */
@@ -100,7 +102,7 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
       seeOff(w, r, drive)
     })) : Effect.void))
     // A removal waits for no place, so neither does what follows it.
-    yield* builds.lend(parent)(Stream.runDrain(Stream.takeUntil(revisions.changes, isDecided)))
+    yield* builds.lend(parent)(scheduler.waits(nameOf(r), nameOf(parent.registration), Stream.runDrain(Stream.takeUntil(revisions.changes, isDecided))))
     if (stays()) yield* dismiss(r, by, asked)
   })
   return { mount }

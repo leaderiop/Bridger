@@ -7,6 +7,7 @@ import { leasing } from "../src/Lease.js"
 import { become, runOf, type Registration } from "../src/Registration.js"
 import { isClosing } from "../src/Resolver.js"
 import { makeRevisions } from "../src/Revisions.js"
+import { atOnce } from "../src/Scheduler.js"
 import { makeStops } from "../src/Stops.js"
 import { makeTransitions } from "../src/Transitions.js"
 import { A, B, C, brief, fork, id, pass, settle, the } from "./support.js"
@@ -21,7 +22,7 @@ const made = ({ endLists = () => Effect.void, onClose = () => Effect.void }: { r
     observe: (event: HostEvent) => Effect.sync(() => { log.push(`${event.revision} ${brief(event)}`) })
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
-  const stops = makeStops({ registry, revisions, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: () => Exit.void })
+  const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: () => Exit.void })
   const close: Close = makeClose({ registry, revisions, stops, audit: undefined, drainTimeout: limits.drainTimeout, endLists, onClose })
   return { add, close, log, plugins, registry }
 })

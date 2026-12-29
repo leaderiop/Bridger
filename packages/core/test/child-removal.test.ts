@@ -8,6 +8,7 @@ import { leasing } from "../src/Lease.js"
 import { keyOf } from "../src/Realm.js"
 import { nameOf, runOf, type Registration } from "../src/Registration.js"
 import { isInstalled } from "../src/Resolver.js"
+import { atOnce } from "../src/Scheduler.js"
 import { A, B, ann, fork, pass, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
@@ -18,7 +19,7 @@ const made = Effect.gen(function* () {
   const causes: Array<string | undefined> = []
   const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired({ complete: () => Effect.map(CurrentOrigin, (cause) => { causes.push(cause) }) })
   const { mount } = makeChildren({
-    registry, revisions, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
+    registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
     handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), awaitActive: () => Effect.void, remove: () => Effect.void, restart: () => Effect.void })

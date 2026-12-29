@@ -14,6 +14,7 @@ import type * as Plugin from "./Plugin.js"
 import { awaitBuild, become, configOf, conflict, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request } from "./Registration.js"
 import { checkAgain, find, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
+import type { Scheduler } from "./Scheduler.js"
 import type { Failure, PluginId } from "./Snapshot.js"
 import { stepOf, type Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
@@ -26,11 +27,12 @@ export interface Operations {
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, land, lending, registry, revisions, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, move }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, land, lending, registry, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, move }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
   readonly stops: Stops
+  readonly scheduler: Scheduler
   readonly configurations: Configurations
   readonly undoing: Oversight["undoing"]
   readonly drainTimeout: Duration.Duration
@@ -196,10 +198,12 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       const r = find()
       if (r === undefined) return notThere(asking, asked)
+      /** For what an earlier call does with the plugin, or a stop or a cleanup that has to end first. */
+      const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), wait))
       const reason = outdated(call, r)
       if (reason) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason } }))
       // Only code that its own source runs holds up the read: a lease does not, nor does the step of another plugin.
-      if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(call.waits(Deferred.await(r.configuring)), attempt))
+      if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(waits(Deferred.await(r.configuring)), attempt))
       const verdict = verdictOn(registry, r, request)
       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))
       const refused = refusalOf(asking, r)
@@ -211,7 +215,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       if (verdict.kind !== "waits") return byVerdict(under, asking, r, verdict)
       asking.awaited = r
       const { status } = verdict, over = status.state === "stopping" ? stepOf(r, status.running) : Deferred.await(status.over)
-      return Effect.succeed(Effect.andThen(call.waits(over), attempt))
+      return Effect.succeed(Effect.andThen(waits(over), attempt))
     }))
     return yield* Effect.ensuring(attempt, Effect.sync(() => endTurn(asking)))
   })
@@ -235,7 +239,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
   const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
-    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* restOf(r, isMine)
+    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* scheduler.waits(nameOf(r), nameOf(r), restOf(r, isMine))
     const free = () => { if (isMine()) delete r.fallback }
     if (isClosing(registry)) return yield* new HostClosed()
     if (!failure) return free()
