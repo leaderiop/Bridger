@@ -1,7 +1,7 @@
 // How plugins start: from the change that makes one ready until it is active, or its build is discarded or has failed, and what makes an active one break (references/core behaviours 05, 10 and 14). `Ending` decides what becomes of a build; `Stops` clears what it leaves.
 import { Cause, Context, Deferred, Duration, Effect, Exit, Option, Scope } from "effect"
 import { correlated, correlation, following, origin, type Origin } from "./Attribution.js"
-import type { ConfigSource } from "./Configuration.js"
+import type { ConfigSource } from "./ConfigSource.js"
 import { unwantedOf, verdictOnBuild, type Unwanted } from "./Ending.js"
 import { wholeMillis } from "./internal/duration.js"
 import { only } from "./internal/only.js"

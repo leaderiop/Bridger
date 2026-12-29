@@ -2,7 +2,8 @@
 import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Option, Predicate, Scope, Stream, SubscriptionRef } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
-import { readConfig, type ConfigSource } from "./Configuration.js"
+import type { ConfigSource } from "./ConfigSource.js"
+import { readConfig } from "./Configuration.js"
 import { KeyMismatch } from "./Errors.js"
 import type { Injection } from "./Injection.js"
 import { without } from "./internal/copied.js"
@@ -126,7 +127,7 @@ export const build = (
     wrapped.push(given.value)
   }
   const required = Context.mergeAll(...wrapped)
-  const config = yield* Effect.catch(readConfig({ def, override: registration.override }, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
+  const config = yield* Effect.catch(readConfig({ def, override: registration.override, realm: registration.realm }, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = building.config = yield* SubscriptionRef.make(config)
   const captured = required.pipe(Context.merge(runtime),
     Context.add(Plugin.Config<unknown>(), { value: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))

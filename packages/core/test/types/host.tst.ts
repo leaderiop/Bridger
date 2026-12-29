@@ -219,6 +219,13 @@ test("a reconfigure says what to: a value, or the source; what comes third is no
   expect(host.reconfigure).type.not.toBeCallableWith("a")
 })
 
+test("a configuration source is told the realm, and one that takes the id for all it gets does not compile", () => {
+  const ofBoth = ({ id, realm }: { readonly id: string; readonly realm: string }) => Effect.succeed(`${realm}/${id}`), ofId = (id: string) => Effect.succeed(id)
+  expect(Bridger.make).type.toBeCallableWith({ config: ofBoth })
+  expect(Bridger.make).type.not.toBeCallableWith({ config: ofId })
+  expect(host.defineRealm).type.toBeCallableWith("tenant", { isolate: [], config: ofBoth })
+  expect(host.defineRealm).type.not.toBeCallableWith("tenant", { isolate: [], config: ofId })
+})
 test("the base yields all that it declares, and says which keys those are", () => {
   class Cache extends Context.Service<Cache, number>()("types/Cache") {}
   const log = Layer.effect(Log, Effect.fail("no log" as const)), needy = Layer.effect(Log, Effect.andThen(Cache, Effect.never))

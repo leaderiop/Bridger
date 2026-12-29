@@ -17,7 +17,7 @@ import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { keysProblem } from "./internal/definition.js"
 import { isCount } from "./internal/isCount.js"
 import { OperationGate } from "./OperationGate.js"
-import type { ConfigSource } from "./Configuration.js"
+import type { ConfigSource } from "./ConfigSource.js"
 import type { IdentifiersOf, Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
 import { RefusalList } from "./RefusalList.js"
@@ -67,7 +67,7 @@ export interface BridgerOptions<EBase = never> {
   readonly mandatoryCatalog?: ReadonlyArray<NamedInterception<unknown>>
   /** Refuses every definition without `meta.digest`, also as a child, as a `RefusalList` cannot name one. Default false. */
   readonly requireDigest?: boolean
-  /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
+  /** Where plugins' configuration comes from, for every realm that has no source of its own: a provider read under each plugin's id, or a function of the id and the realm. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
   readonly concurrency?: number | "unbounded"

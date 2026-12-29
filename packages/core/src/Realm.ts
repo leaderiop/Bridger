@@ -1,6 +1,8 @@
 // Which provider a service means, by where it is asked for (references/core behaviour 17).
+import type { ConfigSource } from "./ConfigSource.js"
 import type { Interceptions, MandatoryInterceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
+import { only } from "./internal/only.js"
 import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 export const HOST_SERVICE = "@bridger/core/Host"
@@ -22,6 +24,11 @@ export interface RealmOptions {
   readonly interceptors?: Interceptions
   /** For whoever gets a service on this realm, around all that came with an installation. */
   readonly mandatory?: MandatoryInterceptions
+  /**
+   * Where the plugins of this realm get their configuration, in place of the host's source, which is not asked then. With a provider
+   * for all tenants: `ConfigProvider.nested(provider, "acme")`. Default: the host's source.
+   */
+  readonly config?: ConfigSource
 }
 /** Fixed when it is defined. */
 export interface Realm {
@@ -30,9 +37,11 @@ export interface Realm {
   readonly provideNonIsolated: "allow" | "refuse"
   readonly interceptors: Interceptions
   readonly mandatory: MandatoryInterceptions
+  /** Absent: that of the host. */
+  readonly config?: ConfigSource
 }
 /** Read at once, so that it stays what it was whatever becomes of the caller's object. */
-export const realmOf = (id: string, { interceptors = [], isolate, mandatory = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptors: [...interceptors], mandatory: [...mandatory] })
+export const realmOf = (id: string, { config, interceptors = [], isolate, mandatory = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptors: [...interceptors], mandatory: [...mandatory], ...only("config", config) })
 /** The one that every host has. All that its plugins provide is for every realm. */
 export const defaultRealm = realmOf(DEFAULT, { isolate: [], provideNonIsolated: "allow" })
 

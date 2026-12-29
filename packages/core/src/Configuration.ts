@@ -1,8 +1,9 @@
 // What the configuration of a plugin comes to when a call brings one: read, compared, told, and then kept, taken over or a reason to start afresh (references/core behaviours 11 and 22; ADR-BR-018, 033 and 039). The host waits, publishes and stops.
-import { Cause, Config, Duration, Effect, Equal, Exit, Option, Schema, SchemaIssue, SubscriptionRef, type ConfigProvider } from "effect"
+import { Cause, Config, Duration, Effect, Equal, Exit, Option, Schema, SchemaIssue, SubscriptionRef } from "effect"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { runAs } from "./CodeContext.js"
 import { describeChange, type ConfigFingerprinter, type Entry } from "./ConfigFingerprinter.js"
+import type { ConfigSource } from "./ConfigSource.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid } from "./Errors.js"
 import { copied } from "./internal/copied.js"
 import { detached } from "./internal/detached.js"
@@ -13,13 +14,7 @@ import { codeOf, isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Over
 import type { PluginId } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
-/**
- * Raw configuration by plugin id. A function returns the schema's encoded form: for a secret given as
- * plain text the plugin's schema is `Schema.RedactedFromValue`. Values never appear in an error or a snapshot.
- */
-export type ConfigSource = ConfigProvider.ConfigProvider | ((id: string) => Effect.Effect<unknown, unknown>)
-
-/** Where the next configuration of a plugin comes from: a value of its own, in the encoded form, or the host's source. */
+/** Where the next configuration of a plugin comes from: a value of its own, in the encoded form, or the source of its realm, by default the host's. */
 export type NextConfig<Raw = unknown> = { readonly from: "value"; readonly value: Raw } | { readonly from: "source" }
 export const NextConfig: { readonly value: <Raw>(value: Raw) => NextConfig<Raw>; readonly source: NextConfig<never> } = {
   value: (value) => ({ from: "value", value }),
@@ -74,8 +69,8 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
 /** Not a text, as a source may fail with any. */
 const NOT_GIVEN = Symbol("no configuration was given")
 /** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
-export const readConfig = ({ def, override }: { readonly def: Plugin.Any; readonly override?: Override | undefined }, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
-  const { config, id } = def
+export const readConfig = ({ def, override, realm }: Pick<Registration, "realm"> & { readonly def: Plugin.Any; readonly override?: Override | undefined }, ofHost: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
+  const { config, id } = def, source = realm.config ?? ofHost
   if (config === undefined) return override?.raw === undefined ? Effect.void : Effect.fail("the plugin takes no configuration")
   const read = (): Effect.Effect<unknown, unknown> => {
     // Nothing at all may be what the schema wants, so that is told only once it does not fit.
@@ -83,7 +78,7 @@ export const readConfig = ({ def, override }: { readonly def: Plugin.Any; readon
       Effect.mapError(Schema.decodeUnknownEffect(config, { errors: "all", onExcessProperty })(raw), (error) => raw === undefined ? NOT_GIVEN : error)
     // A call brings its value for this very definition, so a field that is not there is a misspelt one. A source may serve another version too.
     if (override) return decode("error")(override.raw)
-    if (typeof source === "function") return Effect.flatMap(source(id), decode("ignore"))
+    if (typeof source === "function") return Effect.flatMap(source(nameOf({ def, realm })), decode("ignore"))
     return Effect.catch(Config.schema(config, id).parse(source), ({ cause }) =>
       Schema.isSchemaError(cause) ? Effect.flatMap(source.load([id]), (node) => Effect.fail(node === undefined ? NOT_GIVEN : cause)) : Effect.fail(cause))
   }
@@ -216,7 +211,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
 }): Configurations => {
   /** The configuration that the next activation would get. */
   const read = (r: Registration, def: Plugin.Any, override: Override | undefined): Effect.Effect<Read> =>
-    readConfig({ def, override }, source, buildTimeout).pipe(runAs({ kind: "config", of: r }), identified(nameOf(r)), Effect.exit, Effect.map((result) => ({ def, result })))
+    readConfig({ def, override, realm: r.realm }, source, buildTimeout).pipe(runAs({ kind: "config", of: r }), identified(nameOf(r)), Effect.exit, Effect.map((result) => ({ def, result })))
   /** The code whose schema the value has to fit. Nothing while that is not loaded: then the build finds out, as after an `install` (BEH-BR-247). */
   const schemaOf = (r: Registration, request: Bringing) => codeOf(request.operation === "replace" ? { def: request.def } : r)
   const misfit = (r: Registration, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), message: Option.getOrThrow(Exit.findErrorOption(result)) })

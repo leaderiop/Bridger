@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-11                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.24 (2026-12-29): BEH-BR-098: a function is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -96,9 +96,10 @@ emits; the build layer's input type is uniform.
 ```ts
 type ConfigSource =
   | ConfigProvider.ConfigProvider
-  | ((id: string) => Effect.Effect<unknown, unknown>)
+  | ((plugin: PluginId) => Effect.Effect<unknown, unknown>)   // { id, realm }
 
 // BridgerOptions.config?: ConfigSource   — default: the ambient ConfigProvider
+// RealmOptions.config?: ConfigSource     — default: that of the host (17, BEH-BR-145)
 ```
 
 ```
@@ -112,8 +113,15 @@ REQUIREMENT: When `BridgerOptions.config` is absent, the host MUST read raw
 ```
 REQUIREMENT: When `BridgerOptions.config` is a `ConfigProvider`, the host MUST
              read from it in the same way. When it is a function, the host
-             MUST call it with the plugin ID and decode its result with the
-             plugin's schema.
+             MUST call it with the plugin's `PluginId`, which names the
+             realm too, and decode its result with the plugin's schema.
+```
+
+```
+REQUIREMENT: When the realm of a plugin has a source of its own
+             (`RealmOptions.config`), the host MUST read that one, in the
+             same way, wherever it would read `BridgerOptions.config`. It
+             MUST NOT ask the host's source for what that one lacks.
 ```
 
 ```
@@ -127,11 +135,20 @@ anything about them.
 **Settled here.** (1) A source that fails to produce a value (the function
 fails, or the provider cannot read the path) fails the activation exactly as
 a decode failure does: phase "activation", code "ConfigInvalid".
-(2) The path and the function argument are the plugin ID only, not the realm:
-SPEC.md says "the path of the plugin ID". A definition installed in two
-realms reads the same source value; per-realm values are supplied as an
-override (`InstallOptions.config`, `reconfigure`, or a `reconcile` entry's
-`config`). A child plugin's path is its prefixed ID (`parent/child`).
+(2) The path in a provider is the plugin ID only, not the realm: SPEC.md says
+"the path of the plugin ID". So a definition installed in two realms reads the
+same value from one provider, unless a realm has a source of its own, such as
+`ConfigProvider.nested(provider, "acme")`. The path stays free of the realm
+because a realm and a plugin may have the same name, and because the
+application, not the host, knows how its environment names a tenant. A child
+plugin's path is its prefixed ID (`parent/child`).
+
+**Settled here (CCR-BR-117).** A function used to be given the ID alone, so a
+source for all tenants could not tell them apart: two tenants got the settings
+of one, and nothing said so. A source that lacks something for its realm fails
+the activation instead of falling back to the host's, as a tenant would
+otherwise run with the settings of all; an application that wants the
+fallback says so with `ConfigProvider.orElse`.
 
 ```
 REQUIREMENT: Reading and decoding the configuration MUST be bounded by

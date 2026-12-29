@@ -18,7 +18,8 @@ import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
-import { makeConfigurations, ownAsFound, ownFrom, ownOf, NextConfig, type ConfigSource, type Found } from "./Configuration.js"
+import type { ConfigSource } from "./ConfigSource.js"
+import { makeConfigurations, ownAsFound, ownFrom, ownOf, NextConfig, type Found } from "./Configuration.js"
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
@@ -100,7 +101,7 @@ export interface RealmOperations<Ref, E> {
    */
   readonly replace: Replace
   /**
-   * Gives the plugin a configuration of its own, in the encoded form, or returns it to the host's source. It is
+   * Gives the plugin a configuration of its own, in the encoded form, or returns it to the source of its realm. It is
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
    * any other restarts it. After a `DrainTimeout` the change is dropped if the stop was undone. If that is parked the change waits
    * with it: a `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is
