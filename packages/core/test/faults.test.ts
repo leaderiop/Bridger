@@ -309,20 +309,20 @@ it.effect("BEH-BR-084, 141: so is that of a listener which its plugin's removal 
 }))
 
 // ---- operations
-it.effect("BEH-BR-074: a dependent with a stop of its own does not keep its provider from being taken back", () => Effect.gen(function* () {
+it.effect("BEH-BR-074: a provider that is taken back brings along a dependent whose own call only it kept from being undone", () => Effect.gen(function* () {
   const user = Plugin.define({ id: "d", requires: [A], provides: [B], build: Layer.effect(B, Effect.flatMap(Plugin.Runtime, (x) => Effect.as(x.install(service("kid", C, [])), "d"))) })
   const { host } = yield* installed([service("p", A, []), user])
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
-  const removing = yield* fork(host.remove("p", { drain: "1 second" }))
+  const removing = yield* fork(host.remove("p", { drain: "1 second", onDrainTimeout: "park" }))
   yield* pass("1 second")
   yield* Fiber.join(removing)
-  expect(states(yield* host.snapshot)).toEqual({ p: "stopping", d: "stopping" })
+  expect(states(yield* host.snapshot)).toEqual({ p: "stopping", d: "stopping", "d/kid": "stopping" })
   const restarting = yield* fork(host.restart("d", { drain: "1 second" }))
   yield* pass("1 second")
   yield* Fiber.join(restarting)
   yield* host.abort("p")
-  expect(states(yield* host.snapshot)).toEqual({ p: "active", d: "stopping" })
+  expect(states(yield* host.snapshot)).toEqual({ p: "active", d: "active", "d/kid": "active" })
 }))
 
 it.effect("BEH-BR-073: a removal that waited for a cleanup finds the child gone with its parent, which is what it wanted", () => Effect.gen(function* () {

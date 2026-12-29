@@ -6,7 +6,7 @@ import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
 import type { Remains } from "./Lifecycle.js"
 import { driveOf, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration } from "./Registration.js"
-import { fateOf, isClosing, leavingProvider, type Fate, type Registry } from "./Resolver.js"
+import { fateOf, isClosing, isGoing, lossOf, type Fate, type Loss, type Registry } from "./Resolver.js"
 import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
 
@@ -23,31 +23,43 @@ export interface Unwanted {
   /** A removal has a drive already. Else it goes under one of its own, for `origin`. */
   readonly under: { readonly kind: "removal"; readonly drive: Drive } | { readonly kind: "own"; readonly origin: Origin }
 }
-/** What follows such a build is part of the change that wants it gone, not of `mine`, which began it. */
-export const unwantedOf = (registry: Registry, r: Registration, running: Activation, mine: Origin): Unwanted | undefined => {
+/** Whoever wants the plugin gone, or something else of it: the host, whoever removes the child, or an operation. */
+const unwantedBy = (registry: Registry, r: Registration): Unwanted | undefined => {
   const fate = fateOf(registry, r)
   switch (fate.kind) {
     case "host-closes": return { why: { trigger: "shutdown" }, system: true, under: { kind: "own", origin: fate.origin } }
     case "removed": return { why: { trigger: "system" }, system: true, under: { kind: "removal", drive: fate.drive } }
-    // What was asked of the child itself comes before what follows from its parent, which `leavingProvider` finds.
-    case "parent-ends": case "stays": break
+    // What was asked of the child itself comes before what follows from its parent, which `lossOf` finds.
+    case "parent-stops": case "parent-ends": case "stays": break
   }
   const pending = pendingOf(r)
-  if (pending) return { why: { trigger: "operator" }, system: false, under: { kind: "own", origin: pending.origin } }
-  const lost = leavingProvider(r, running)
-  // A provider that is at rest already left nothing to name.
-  return lost && { why: lostTo(lost), system: true, under: { kind: "own", origin: driveOf(lost)?.origin ?? mine } }
+  return pending && { why: { trigger: "operator" }, system: false, under: { kind: "own", origin: pending.origin } }
+}
+/** A provider that is at rest already left nothing to name. */
+const unwantedFor = (lost: Registration, mine: Origin): Unwanted => ({ why: lostTo(lost), system: true, under: { kind: "own", origin: driveOf(lost)?.origin ?? mine } })
+/** Why the failure of a build does not count. What follows it is part of the change that wants the build gone, not of `mine`, which began it. */
+export const unwantedOf = (registry: Registry, r: Registration, running: Activation, mine: Origin): Unwanted | undefined => {
+  const loss = lossOf(r, running)
+  return unwantedBy(registry, r) ?? (loss.kind === "none" ? undefined : unwantedFor(loss.of, mine))
 }
 export type AfterBuild =
   | { readonly kind: "goes up" }
   /** It has reported itself broken meanwhile. */
   | { readonly kind: "broke" }
+  /** What it uses, or its parent, stops, and may come back: so it goes up, and stops with that. */
+  | { readonly kind: "joins the stop"; readonly loss: Extract<Loss, { readonly kind: "may return" }> }
   | { readonly kind: "discarded"; readonly unwanted: Unwanted }
 /** What becomes of a build that made what it should (BEH-BR-039). One that broke is discarded, if it has to be, once it is cleared. */
 export const verdictOnBuild = (registry: Registry, r: Registration, running: Activation, mine: Origin): AfterBuild => {
   if (running.signal) return { kind: "broke" }
-  const unwanted = unwantedOf(registry, r, running, mine)
-  return unwanted ? { kind: "discarded", unwanted } : { kind: "goes up" }
+  const unwanted = unwantedBy(registry, r)
+  if (unwanted) return { kind: "discarded", unwanted }
+  const loss = lossOf(r, running)
+  switch (loss.kind) {
+    case "none": return { kind: "goes up" }
+    case "may return": return { kind: "joins the stop", loss }
+    case "gone": return { kind: "discarded", unwanted: unwantedFor(loss.of, mine) }
+  }
 }
 
 /** Where a cleanup that ran again leaves the plugin. One that was to go meanwhile goes now, under `drive`, however the cleanup ended. */
@@ -62,7 +74,7 @@ export const verdictOnCleanup = (registry: Registry, r: Registration, remains: R
   switch (fate.kind) {
     // A leak stays visible, even as the host closes.
     case "host-closes": return left ? { kind: "leaks", left } : { kind: "goes with the host" }
-    case "stays": return left ? { kind: "leaks", left } : { kind: "rests" }
+    case "stays": case "parent-stops": return left ? { kind: "leaks", left } : { kind: "rests" }
     case "removed": case "parent-ends": return left ? { kind: "leaks, then goes", left, drive: fate.drive } : { kind: "rests, then goes", drive: fate.drive }
   }
 }
@@ -99,7 +111,7 @@ const recordOf = (r: Registration, remains: Remains, fate: Fate): EndOfRun["reco
   const failure = remains.state === "failed" ? remains.failure : undefined, leak = hasLeaked(remains) ? remains.failure : undefined
   // A close reports leaks, not what a plugin had failed with before.
   if (stopOf(r)) return { operation: "system-stop", failure: fate.kind === "host-closes" ? leak : failure }
-  return leak || (failure && !pendingOf(r) && fate.kind === "stays") ? { operation: "system-start", failure } : undefined
+  return leak || (failure && !pendingOf(r) && !isGoing(fate) && fate.kind !== "host-closes") ? { operation: "system-start", failure } : undefined
 }
 /** For one that stays installed: as what the activation has left, or as the operation wants it that waited for this. */
 const staysAs = (r: Registration, remains: Remains): AfterRun => {
@@ -124,6 +136,6 @@ export const verdictOnEnd = (registry: Registry, r: Registration, remains: Remai
   switch (fate.kind) {
     case "host-closes": return { origin: fate.origin, record, next: hasLeaked(remains) ? { kind: "leaks", left: remains } : { kind: "goes with the host", stopped: stopOf(r) !== undefined } }
     case "removed": case "parent-ends": return { origin: own(), record, next: goesAs(r, remains, fate.drive) }
-    case "stays": return { origin: own(), record, next: staysAs(r, remains) }
+    case "stays": case "parent-stops": return { origin: own(), record, next: staysAs(r, remains) }
   }
 }

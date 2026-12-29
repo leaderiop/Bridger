@@ -1,5 +1,5 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
-import { Deferred, Effect, HashSet, type Context } from "effect"
+import { Deferred, Effect, HashSet, Option, type Context } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type InstallError, type ServiceUnavailable, type UnknownRealm } from "./Errors.js"
@@ -7,7 +7,7 @@ import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { present } from "./internal/present.js"
-import { driveOf, incoming, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { canReturn, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
@@ -74,6 +74,8 @@ export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<un
 
 export const missing = (registry: Registry, realm: Realm, def: Plugin.Any): ReadonlyArray<string> =>
   def.requires.map((key) => key.key).filter((id) => resolve(registry, realm, id) === undefined)
+/** All that it requires is there. A child starts only while the run that mounted it is on. */
+export const isReady = (registry: Registry, { def, parent, realm }: Registration): boolean => missing(registry, realm, def).length === 0 && !(parent && isOver(parent))
 /** The services that a plugin of `realm` can use now, sorted. */
 export const availableIn = (registry: Registry, realm: Realm): ReadonlyArray<string> => [
   ...[...registry.base.mapUnsafe.keys()].filter((id) => isBase(registry, realm, id)),
@@ -187,21 +189,72 @@ export const dependentsOf = ({ plugins }: Registry, r: Registration) => Array.fr
   const running = runOf(d)
   return running && (d.parent?.registration === r || Array.from(running.providers.values()).some(({ owner }) => owner !== "base" && owner.registration === r)) ? [{ d, running }] : []
 })
-/** Whether `r` cannot stop before one of `held` does: it is one of them, or one of them goes before it. */
+/** What keeps a stop from ending before that of others: those that go before it, and, until all has drained that stops for the same call, those too. */
+const waitedForBy = (registry: Registry, r: Registration): ReadonlyArray<Registration> => {
+  const { status } = r, before = dependentsOf(registry, r).map(({ d }) => d)
+  return status.state === "stopping" && status.phase === "draining" && status.drive.target ? [...before, status.drive.target] : before
+}
+/** Whether `r` cannot stop before one of `held` does: it is one of them, or waits for one of them. */
 export const waitsFor = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
-  // Many ways can lead to one dependent; it is asked once.
+  // Many ways can lead to one plugin; it is asked once.
   const asked = new Set<Registration>()
   const waits = (x: Registration): boolean => {
     if (asked.has(x)) return false
     asked.add(x)
-    return HashSet.has(held, nameOf(x)) || dependentsOf(registry, x).some(({ d }) => waits(d))
+    return HashSet.has(held, nameOf(x)) || waitedForBy(registry, x).some(waits)
   }
   return waits(r)
 }
-/** The provider whose stop makes what this activation captured useless, or the parent with which it goes. No provider can be back in another run: its stop waits for all that captured it. */
-export const leavingProvider = ({ parent }: Registration, { providers }: Activation): Registration | undefined => {
-  for (const { owner } of providers.values()) if (owner !== "base" && owner.registration.status.state !== "active") return owner.registration
-  return parent && isOver(parent) ? parent.registration : undefined
+/** `r` and all that has to close before it does, in the order in which they can. */
+export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {
+  const all = new Map<Registration, Activation>(), seen = new Set<Registration>()
+  const visit = (d: Registration, running: Activation) => {
+    if (seen.has(d)) return
+    seen.add(d)
+    for (const x of dependentsOf(registry, d)) visit(x.d, x.running)
+    all.set(d, running)
+  }
+  const running = runOf(r)
+  if (running) visit(r, running)
+  return all
+}
+/** Why not all that goes with a plugin has drained: the first of them that is still in use, or that has not come to its end by itself. */
+export type HeldUp =
+  | { readonly by: "leases"; readonly r: Registration; readonly running: Activation; readonly leases: readonly [Lease, ...Array<Lease>] }
+  /** It is then discarded, or stops with the others. */
+  | { readonly by: "build"; readonly r: Registration; readonly running: Activation }
+  /** It closes already, or is about to. */
+  | { readonly by: "end"; readonly r: Registration; readonly running: Activation }
+/** What keeps `target`, whose stop can still be undone, and all that goes with it from closing. Which call stops each of them does not count: two that overlap would wait for each other. */
+export const heldUpBy = (registry: Registry, target: Registration): HeldUp | undefined => {
+  const all = goingWith(registry, target)
+  /** A run that closes before `r` does takes its own leases on that along: to wait for them would be to wait for ever. */
+  const goesWithItsHolder = ({ by }: Lease, r: Registration) => Option.exists(by, (x) => all.get(x.registration) === x.running && !goingWith(registry, x.registration).has(r))
+  for (const [r, running] of all) switch (r.status.state) {
+    case "starting": return { by: r.status.phase === "building" ? "build" : "end", r, running }
+    case "stopping": {
+      if (!canReturn(r.status)) return { by: "end", r, running }
+      const [first, ...others] = [...running.leases].filter((lease) => !goesWithItsHolder(lease, r))
+      if (first) return { by: "leases", r, running, leases: [first, ...others] }
+      break
+    }
+    // Without a run, or, as what it uses is not active, never here.
+    case "waiting": case "active": case "failed": case "disabled": break
+  }
+  return undefined
+}
+/** What has become of what a run has captured, and of the run of its parent. No provider can be back in another run: its stop waits for all that captured it. */
+export type Loss =
+  | { readonly kind: "none" }
+  /** `of` them stops, and no other has gone: it comes back if that is undone. */
+  | { readonly kind: "may return"; readonly of: Registration; readonly status: Stopping }
+  | { readonly kind: "gone"; readonly of: Registration }
+export const lossOf = ({ parent }: Registration, { providers }: Activation): Loss => {
+  const lost = Array.from(providers.values()).flatMap(({ owner }) => owner !== "base" && owner.registration.status.state !== "active" ? [owner.registration] : [])
+  if (parent && isOver(parent)) lost.push(parent.registration)
+  const gone = lost.find(({ status }) => !canReturn(status)), [of] = lost
+  if (gone) return { kind: "gone", of: gone }
+  return of && canReturn(of.status) ? { kind: "may return", of, status: of.status } : { kind: "none" }
 }
 
 /** What it comes to that a run reports itself broken (BEH-BR-091). */
@@ -229,6 +282,8 @@ export type Fate =
   | { readonly kind: "stays" }
   | { readonly kind: "host-closes"; readonly origin: Origin }
   | { readonly kind: "removed"; readonly by: "sub-scope" | "unmount"; readonly drive: Drive }
+  /** Its parent stops, and it with that; if that is undone it stays. */
+  | { readonly kind: "parent-stops" }
   | { readonly kind: "parent-ends"; readonly drive: Drive }
 /** The host removes it, while it runs on itself. */
 export const isGoing = (fate: Fate): fate is Extract<Fate, { readonly drive: Drive }> => fate.kind === "removed" || fate.kind === "parent-ends"
@@ -238,11 +293,22 @@ export const fateOf = ({ life }: Registry, { parent }: Registration): Fate => {
   if (!parent) return { kind: "stays" }
   if (parent.bond.state === "leaving") return { kind: "removed", by: parent.bond.by, drive: parent.bond.drive }
   if (!isOver(parent)) return { kind: "stays" }
+  if (canReturn(parent.registration.status)) return { kind: "parent-stops" }
   // Always there: a run waits for its children before it ends (`alongside`), so a parent at rest has none.
   return { kind: "parent-ends", drive: present(driveOf(parent.registration), "what a parent goes under") }
 }
-/** It goes whatever is asked of it, as its parent ends or removes it: its parked stop can only go on. */
-export const isParkedForGood = (registry: Registry, r: Registration) => isParked(r.status) && isGoing(fateOf(registry, r))
+/** Whether its parent stops or removes it, so that it only stays if that is undone. */
+const isDeparting = (registry: Registry, r: Registration): boolean => {
+  const fate = fateOf(registry, r)
+  switch (fate.kind) {
+    case "removed": case "parent-stops": case "parent-ends": return true
+    case "stays": case "host-closes": return false
+  }
+}
+/** Its parked stop can only go on, or come back with that of its parent. */
+export const isParkedForGood = (registry: Registry, r: Registration) => isParked(r.status) && isDeparting(registry, r)
+/** Nothing but its removal can be asked of it: it neither runs nor starts before its parent is back, and goes if that does not come back. */
+export const isBoundToGo = (registry: Registry, r: Registration) => isParkedForGood(registry, r) || (isAtRest(r.status) && isDeparting(registry, r))
 
 /** `r`, and all that stopped only because it did, or whose own call would have been undone but for that: they come back with it, each after its providers. */
 export const returnsWith = (registry: Registry, r: Registration, status: Stopping): ReadonlyMap<Registration, Stopping> => {
@@ -253,11 +319,9 @@ export const returnsWith = (registry: Registry, r: Registration, status: Stoppin
     const { parent, status } = d
     if (!isParked(status) || parent?.bond.state === "leaving") continue
     const own = pendingOf(d)
-    if (own && (own.onDrainTimeout !== "abort" || isBereft(registry, d, status))) continue
+    if (own && own.onDrainTimeout !== "abort") continue
     const needs = [...Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration]), ...(parent ? [parent.registration] : [])]
     if (needs.every(isBack)) back.set(d, status)
   }
   return back
 }
-/** Taken back, it would be left without a child that it had mounted. */
-export const isBereft = (registry: Registry, x: Registration, { childGone }: Stopping) => childGone || childrenOf(registry, x).some((child) => child.status.state === "stopping" && child.status.phase === "closing")

@@ -88,7 +88,7 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
       switch (fateOf(registry, r).kind) {
         case "host-closes": return !isBusy(r.status)
         case "stays": return true
-        case "removed": case "parent-ends": return false
+        case "removed": case "parent-stops": case "parent-ends": return false
       }
     }
     const parent = present(r.parent, "the parent of a child"), { mounted } = parent, from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted

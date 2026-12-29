@@ -205,7 +205,7 @@ test("every call that can stop a plugin says what its limit means, in one word; 
   expect(host.reconfigure).type.toBeCallableWith("a", "source", limits)
   expect(host.enable).type.not.toBeCallableWith("a", limits)
   expect(host.reconcile).type.toBeCallableWith([], { prune: false, ...limits })
-  expect<Extract<DrainTimeout["stop"], { readonly state: "parked" }>["because"]>().type.toBe<"asked" | "child-removed" | "provider-stopping" | "remove">()
+  expect<Extract<DrainTimeout["stop"], { readonly state: "parked" }>["because"]>().type.toBe<"asked" | "provider-stopping" | "remove">()
   expect<Extract<DrainTimeout["stop"], { readonly state: "undone" }>>().type.not.toHaveProperty("because")
 })
 

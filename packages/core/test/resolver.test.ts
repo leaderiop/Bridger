@@ -1,10 +1,10 @@
 // The graph questions, asked of plain data: no host, no clock and no fibers.
 import { expect, it } from "@effect/vitest"
-import { HashSet } from "effect"
+import { Effect, HashSet, Option } from "effect"
 import { snapshotOf } from "../src/Observation.js"
 import { realmOf } from "../src/Realm.js"
-import { become, pendingOf, type Registration } from "../src/Registration.js"
-import { availableIn, dependentsOf, fateOf, isBereft, isRequiredBy, leavingProvider, missing, returnsWith, waitsFor } from "../src/Resolver.js"
+import { become, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
+import { availableIn, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, waitsFor } from "../src/Resolver.js"
 import { A, B, C, D, id, the } from "./support.js"
 import { ask, drive, everywhere, flight, origin, stop, unlocked, world } from "./world.js"
 
@@ -26,7 +26,11 @@ it("dependents are those that captured a service, or were mounted, and a holder 
 it("a child stays, goes with its parent's drive, with its own removal, or with the host, in rising order of strength", () => {
   const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent }), ending = drive(), removal = drive()
   expect(fateOf(registry, child)).toEqual({ kind: "stays" })
-  stop(parent, ending)
+  for (const phase of ["draining", "parked"] as const) {
+    stop(parent, ending, { phase })
+    expect(fateOf(registry, child)).toEqual({ kind: "parent-stops" })
+  }
+  stop(parent, ending, { phase: "ending" })
   expect(fateOf(registry, child)).toEqual({ kind: "parent-ends", drive: ending })
   the(child.parent).bond = { state: "leaving", by: "unmount", drive: removal }
   expect(fateOf(registry, child)).toEqual({ kind: "removed", by: "unmount", drive: removal })
@@ -52,29 +56,56 @@ it("BEH-BR-074: with a plugin come back those that stopped only because it did, 
   for (const r of [b, c]) stop(r, own, { phase: "parked", system: true })
   const last = stop(d, own, { phase: "parked", system: true })
   expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a", "b", "c", "d"])
-  expect(leavingProvider(d, last.running)).toBe(b)
+  expect(lossOf(d, last.running)).toMatchObject({ kind: "may return", of: b })
   // One side of the diamond has begun to close: what uses that one cannot come back either.
   stop(c, own, { phase: "closing", system: true })
   expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a", "b"])
+  expect(lossOf(d, last.running)).toEqual({ kind: "gone", of: c })
 })
 
-it("BEH-BR-074: one with an operation of its own comes back only if that was to be undone too, and could be", () => {
+it("BEH-BR-074: one with an operation of its own comes back only if that was to be undone too", () => {
   const { a, b, c, registry } = diamond(), parked = stop(a, drive(), { phase: "parked" })
   stop(b, flight(b, { operation: "restart" }, { ...drive(), onDrainTimeout: "abort" }), { phase: "parked" })
   stop(c, flight(c, { operation: "restart" }, { ...drive(), onDrainTimeout: "park" }), { phase: "parked" })
   expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a", "b"])
-  // It has lost a child: it stays, and does not keep `a` from coming back.
-  stop(b, flight(b, { operation: "restart" }, { ...drive(), onDrainTimeout: "abort" }), { phase: "parked", childGone: true })
-  expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a"])
 })
 
-it("BEH-BR-074: a stop that has removed a child, or whose child closes, cannot be taken back", () => {
-  const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent }), own = drive(), parked = stop(parent, own, { phase: "parked" })
-  stop(child, own, { phase: "parked", system: true })
-  expect(isBereft(registry, parent, parked)).toBe(false)
-  expect(isBereft(registry, parent, { ...parked, childGone: true })).toBe(true)
-  stop(child, own, { phase: "closing", system: true })
-  expect(isBereft(registry, parent, parked)).toBe(true)
+it("BEH-BR-074, 079: what goes with a plugin has drained once nobody uses it but those of them that close before it", () => {
+  const { a, b, c, d, registry } = diamond(), own = drive(), runs = new Map([a, b, c, d].map((r) => [r, the(runOf(r))]))
+  const run = (r: typeof a) => the(runs.get(r))
+  const lease = (on: typeof a, by?: typeof a): Lease => {
+    const held: Lease = { on: new Map([[run(on), { of: { kind: "service", id: "s" } }]]), by: by ? Option.some({ registration: by, running: run(by) }) : Option.none(), interrupt: Effect.void }
+    run(on).leases.add(held)
+    return held
+  }
+  expect(names(goingWith(registry, a).keys())).toEqual(["d", "b", "c", "a"])
+  // Whoever stops them, for whichever call.
+  stop(a, own)
+  stop(b, drive())
+  stop(c, own, { phase: "parked" })
+  stop(d, own)
+  expect(heldUpBy(registry, a)).toBeUndefined()
+  // d closes before a, and what it holds goes with it; a and itself it would have to wait for.
+  lease(a, d)
+  expect(heldUpBy(registry, a)).toBeUndefined()
+  const itself = lease(d, d), back = lease(b, a), outside = lease(a)
+  expect(heldUpBy(registry, a)).toEqual({ by: "leases", r: d, running: run(d), leases: [itself] })
+  run(d).leases.clear()
+  expect(heldUpBy(registry, a)).toEqual({ by: "leases", r: b, running: run(b), leases: [back] })
+  run(b).leases.clear()
+  expect(heldUpBy(registry, a)).toEqual({ by: "leases", r: a, running: run(a), leases: [outside] })
+  run(a).leases.clear()
+  stop(b, drive(), { phase: "ending" })
+  expect(heldUpBy(registry, a)).toEqual({ by: "end", r: b, running: run(b) })
+})
+
+it("BEH-BR-088: until all that stops for a call has drained, each of them waits for all", () => {
+  const { a, b, registry } = diamond(), own = flight(a, { operation: "remove" }, drive())
+  stop(a, own)
+  stop(b, own)
+  expect(waitsFor(registry, HashSet.make(id("a")))(b)).toBe(true)
+  stop(b, own, { phase: "ending" })
+  expect(waitsFor(registry, HashSet.make(id("a")))(b)).toBe(false)
 })
 
 it("a realm sees a service only while the provider that it means is active", () => {

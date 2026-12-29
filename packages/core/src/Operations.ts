@@ -11,7 +11,7 @@ import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { awaitBuild, become, configOf, conflict, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request } from "./Registration.js"
+import { awaitBuild, become, canReturn, configOf, conflict, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
 import { checkAgain, find, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -232,10 +232,18 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     const operation: R["operation"] = request.operation, def = definitionOf(request)
     return lending(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request) }, (call) => decide(call, request, find, target, options))).pipe(failingAs(operation))
   }
+  /** Whether it is still open how the first activation has begun. Never of a cleanup that runs again: it had failed before. */
+  const isUndecided = (status: Status): boolean => {
+    switch (status.state) {
+      case "starting": return true
+      // It was up, or came up only to stop with what it uses, which may stay parked for ever. Any other stop may be that of a build that was discarded, and ends.
+      case "stopping": return !canReturn(status)
+      case "waiting": case "active": case "failed": case "disabled": return false
+    }
+  }
   /** What the first activation with this definition comes to: its failure, if it is one. Also ends when the plugin gets another one, or goes. Only right after the swap: begun later, it takes what followed for that. */
   const restOf = (r: Registration, isStill: () => boolean): Effect.Effect<Failure | undefined> => revisions.changes.pipe(
-    // It never meets a parked stop or a cleanup that runs again: the plugin was up or had failed before, and that has ended the wait.
-    Stream.filter(() => !isInstalled(registry, r) || !isStill() || !(r.status.state === "starting" || r.status.state === "stopping")), Stream.runHead,
+    Stream.filter(() => !isInstalled(registry, r) || !isStill() || !isUndecided(r.status)), Stream.runHead,
     Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
   const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: StopOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {

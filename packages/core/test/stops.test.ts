@@ -77,10 +77,10 @@ it.effect("ADR-BR-038: a provider closes after its dependent, and both park when
   const again = asked(a, { operation: "remove" }, "1 second", { onDrainTimeout: "revoke" })
   yield* revisions.commit((w) => Effect.sync(() => { if (a.status.state === "stopping") stops.resume(w, a, a.status, { asked: "operator", flight: again }) }))
   yield* settle
-  // The provider waits for it, and has taken it up; its limit then takes the lease back.
-  expect([phaseOf(a), phaseOf(b)]).toEqual(["draining", "draining"])
+  // It stays parked until the provider can no longer be taken back; the limit of that takes its lease back.
+  expect([phaseOf(a), phaseOf(b)]).toEqual(["draining", "parked"])
   yield* pass("1 second")
-  expect(log).toEqual(["stop-resumed a operator", "stop-resumed b cascade", "lease-revoked b 1", "stopping>waiting b system", "a forgets", "stopping>disabled a operator"])
+  expect(log).toEqual(["stop-resumed a operator", "lease-revoked b 1", "stop-resumed b cascade", "stopping>waiting b system", "a forgets", "stopping>disabled a operator"])
 }).pipe(Effect.scoped))
 
 it.effect("a parked stop that is taken back runs on, and its operation is forgotten", () => Effect.gen(function* () {
@@ -108,7 +108,7 @@ it.effect("ADR-BR-038: a removed child is seen off under a limit of its own, wha
     stops.seeOff(w, kid, own)
   }))
   yield* settle
-  expect([phaseOf(kid), log]).toEqual(["draining", ["stop-resumed kid unmount ends disable"]])
+  expect([phaseOf(kid), log]).toEqual(["ending", ["stop-resumed kid unmount ends disable"]])
   // Nobody is left to repeat a call, so it takes the lease back and does not park.
   yield* pass("30 seconds")
   expect(log.slice(1)).toEqual(["lease-revoked kid 1", "plugin-removed kid"])

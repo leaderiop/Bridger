@@ -171,10 +171,11 @@ it.effect("BEH-BR-108: a closing host waits for no gate, and what it was asked i
 
 it.effect("BEH-BR-108: whenever the close comes, what the caller is told is what the trail says", () => Effect.gen(function* () {
   const ends = new Set<string>()
-  for (const answer of [Effect.void, no("not today")]) for (let delay = 0; delay < 30; delay++) {
+  // `late`: the close begins only when the call may be through already.
+  for (const late of [0, 60]) for (const answer of [Effect.void, no("not today")]) for (let delay = 0; delay < 30; delay++) {
     let close: Effect.Effect<unknown> = Effect.void
     const { host, records } = yield* guardedHost(chain(), () => Effect.andThen(close, answer))
-    close = Effect.forkDetach(host.shutdown())
+    close = Effect.forkDetach(Effect.andThen(Effect.forEach(Array.from({ length: late }), () => Effect.yieldNow, { discard: true }), host.shutdown()))
     for (let i = 0; i < delay; i++) close = Effect.andThen(close, Effect.yieldNow)
     const exit = yield* Effect.exit(host.remove("b"))
     yield* host.shutdown()

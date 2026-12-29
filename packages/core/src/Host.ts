@@ -105,7 +105,7 @@ export interface RealmOperations<Ref, E> {
   readonly retry: (ref: Ref, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
   /**
    * Takes back an operation that failed with `DrainTimeout` and has left the plugin parked: the plugin, and the dependents it had begun to stop, run on as
-   * they were, with their leases. Dependents that had stopped already start again. It never waits.
+   * they were, with their leases. It never waits.
    */
   readonly abort: (ref: Ref, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
   /**

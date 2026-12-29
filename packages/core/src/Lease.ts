@@ -6,7 +6,7 @@ import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
 import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type UseError } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
-import { isUnderOtherKey, nameOf, type Activation, type Held, type Lease } from "./Registration.js"
+import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease } from "./Registration.js"
 import { absentProvider, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
@@ -72,17 +72,15 @@ const release = (lease: Lease) => {
   // Before anybody who waits for the leases goes on.
   lease.over?.()
   delete lease.over
-  for (const activation of lease.on.keys())
-    if (activation.leases.size === 0 && activation.drained) {
-      Deferred.doneUnsafe(activation.drained, Effect.void)
-      // The stop that waited may have been aborted: the next one must wait for the leases granted since.
-      delete activation.drained
-    }
+  if (lease.ended) Deferred.doneUnsafe(lease.ended, Effect.void)
 }
+/** Until the lease has ended: whoever holds it releases it, or the interruption that takes it back does. */
+export const untilReleased = (lease: Lease): Effect.Effect<void> => Effect.suspend(() =>
+  Array.from(lease.on.keys()).some(({ leases }) => leases.has(lease)) ? Deferred.await(lease.ended ??= Deferred.makeUnsafe()) : Effect.void)
 /** A lease that `fiber` itself holds until `release`: it has no child to end, so revoking interrupts the fiber. */
 const takeFor = (fiber: Fiber.Fiber<unknown, unknown>, what: Pick<Lease, "on" | "over">): Lease => {
   // Released here too, as the scope may outlive the fiber that a revocation ends.
-  const lease = take({ ...what, interrupt: Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease))) })
+  const lease = take({ ...what, by: Context.get(fiber.context, ActivePlugin), interrupt: Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease))) })
   return lease
 }
 const pluginsOf = ({ on }: Pick<Lease, "on">): ReadonlyArray<PluginId> => Array.from(on.values()).flatMap(({ plugin }) => plugin ? [plugin] : [])
@@ -101,12 +99,14 @@ export const leased = <A, E>(decide: () => Pick<Lease, "on" | "over"> & { readon
 }))
 
 /** Only for what is stopping: it admits no new lease, so once there is none there will be none. */
-export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspend(() =>
-  activation.leases.size === 0 ? Effect.void : Deferred.await(activation.drained ??= Deferred.makeUnsafe()))
+export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspend(() => {
+  const [lease] = activation.leases
+  return lease ? Effect.andThen(untilReleased(lease), noLeases(activation)) : Effect.void
+})
 
-/** Marks the leases that nobody has revoked yet; `interrupt` ends them, finalizers included, and `left` counts those that have not ended. */
-export const revoke = (activation: Held): { readonly count: number; readonly interrupt: Effect.Effect<void>; readonly left: () => number } => {
-  const leases = [...activation.leases].filter((lease) => lease.revoked === undefined)
+/** Marks the leases, or those `of` them, that nobody has revoked yet; `interrupt` ends them, finalizers included, and `left` counts those that have not ended. */
+export const revoke = (activation: Held, of: Iterable<Lease> = activation.leases): { readonly count: number; readonly interrupt: Effect.Effect<void>; readonly left: () => number } => {
+  const leases = [...of].filter((lease) => lease.revoked === undefined)
   for (const lease of leases) lease.revoked = present(lease.on.get(activation), "what a lease is on").of
   return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }), left: () => leases.filter((lease) => activation.leases.has(lease)).length }
 }
@@ -145,12 +145,12 @@ export interface Leasing<A, E, R> extends Pick<Lease, "on" | "over"> {
   readonly use: (run: RunLeased) => Effect.Effect<A, E, R>
 }
 /** Takes the lease that `decide` asks for, in the same step, and ends it with `use` at the latest. Without one it does what `decide` gives instead. */
-export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.uninterruptibleMask((restore) => Effect.suspend(() => {
+export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.uninterruptibleMask((restore) => Effect.withFiber((fiber) => {
   const decided = decide()
   if (Effect.isEffect(decided)) return decided
   // The lease may be taken back before the child exists: the interruption then waits for it, or until `use` has ended without one.
   const { on, over, use } = decided, child = Deferred.makeUnsafe<Fiber.Fiber<unknown, unknown> | undefined>()
-  const lease = take({ on, interrupt: Effect.flatMap(Deferred.await(child), (fiber) => fiber ? Fiber.interrupt(fiber) : Effect.void), ...(over && { over }) })
+  const lease = take({ on, by: Context.get(fiber.context, ActivePlugin), interrupt: Effect.flatMap(Deferred.await(child), (fiber) => fiber ? Fiber.interrupt(fiber) : Effect.void), ...(over && { over }) })
   const run: RunLeased = (work, watch) => Effect.flatMap(Effect.forkChild(work), (fiber) => {
     Deferred.doneUnsafe(child, Exit.succeed(fiber))
     // If the lease ended first, the finalizers of `work` would find a closed provider (BEH-BR-084).

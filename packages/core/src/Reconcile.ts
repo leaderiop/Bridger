@@ -17,7 +17,7 @@ import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, ty
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
-/** `drain` and `onDrainTimeout` are for each plugin that the list stops, whatever for. */
+/** `drain` and `onDrainTimeout` are for each plugin that the list stops, whatever for, with all that has to stop with it. What the list has done before one runs out of time stays done. */
 export interface ReconcileOptions extends StopOptions {
   /** Whose plugins these are, for two lists in one realm. A list changes and removes only those that its own scope has installed there. Default: "default". */
   readonly scope?: string
