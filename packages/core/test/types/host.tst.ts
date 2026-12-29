@@ -1,12 +1,13 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { NextConfig, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
+import { NextConfig, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
 declare const realm: RealmHandle
 declare const placed: { readonly plugin: Plugin.Any; readonly realm: string }
+declare const options: ReconcileOptions
 declare const row: { readonly id: string; readonly plugin: Plugin.Any }
 
 test("the host's key names its type, and what `make` and the key yield", () => {
@@ -123,6 +124,12 @@ test("an operation fails only with what its row of the legality tables allows", 
   // The host can always be shut down, whatever the state of its audit trail.
   // The gate answers for each change of a list, so its refusal is in the report.
   expect(effectOf(host.reconcile([])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
+  // What only a call with `atomic` fails with, its type says only then.
+  expect(effectOf(host.reconcile([], { atomic: false })).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
+  expect(effectOf(host.reconcile([], { atomic: true, drain: "1 second" })).e).type.toBe<ReconcileFailure<true>>()
+  expect(effectOf(host.reconcile([], options)).e).type.toBe<ReconcileFailure<true>>()
+  expect<ReconcileFailure<true>>().type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | ApplyRolledBack | PartialApply | WouldDeadlock>()
+  expect(host.reconcile).type.not.toBeCallableWith([], { atomic: "yes" })
   expect(host.reconcile).type.not.toBeCallableWith([{ id: "a" }])
   expect(host.reconcile).type.toBeCallableWith([{ plugin: row.plugin, config: 1 }])
   // The plugin says what it is called: a row that has a name of its own does not pass for an entry.

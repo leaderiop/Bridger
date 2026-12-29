@@ -235,6 +235,14 @@ in `rejected` and goes on with the others.
 A plugin whose build fails is installed all the same, so it is in `installed`.
 Look at the snapshot after `awaitIdle` to see that everything is `active`.
 
+With `atomic: true` the list is applied as a whole or not at all. Use it when
+one plugin takes over from another, as when `sqlite-db` leaves the list and
+`pg-db` comes. The call waits until the listed plugins have started. If one
+fails, it takes every change back, so the old provider and what needs it run
+again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
+be taken back. Plugins that had stopped start afresh, and what one has done
+outside the program, such as a migration, stays done.
+
 ## Inspecting a host
 
 - `host.snapshot` has every plugin with its state. A `waiting` one has

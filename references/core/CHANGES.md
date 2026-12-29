@@ -105,6 +105,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/glossary.md`
 
+- 0.18 (2026-11-11): Cascade: a sub-scope close or unmount takes over any outside stop, the child's own system stop included, waiting for the owning operation's stop step and build, before the parent's stop has begun, which counts from the parent becoming `stopping` or shutdown beginning (CL7, H1, C2); Parked and Ended intent: a sub-scope close or unmount resumes only before the parent's stop has begun (C1); Attributed unmount: `unmount-requested` only when the unmount begins or takes over a removal (CL7); Lease: `unmount` also refuses on `CurrentTransition`, and a scoped lease names its providers in `HeldPlugins` (CL5, C5) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.17 (2026-11-11): State handoff: a handoff skipped or abandoned by a `cold: true` call is recorded, `cold` being part of the operation (CL5, C7, C8); Package digest … kill switch: a revocation applied only by `Host.remove` of the scope's owned plugins, never through `reconcile` (CL12); Lease: held leases and a child's removal set; Parked: the lease that leaves a parent-parked child stop to the parent is one in the removal set (H1, CL7) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.16 (2026-11-11): Cascade root: a child's sub-scope close or unmount is the no-caller root of the cascades that stop its own dependents (CL3); Parked: a sub-scope finalizer whose closing fiber holds a lease on the child leaves the parent's parked stop to it, and `unmount` from such a fiber fails with `WouldDeadlock` (H1) (SPEC-AUDIT-06); Package digest, signature policy, revocation set, kill switch: a revocation removes the plugins it revokes by `remove` (H6) (SPEC-AUDIT-06) (loader CCR-LD-009) (CCR-BR-038)
 - 0.15 (2026-11-11): Cascade root: the refused background restart; parked stop and ended intent: a child's sub-scope close or unmount resumes only a stop parked outside its parent's stop (H1, CL1, CL3) (SPEC-AUDIT-05); Audit position: `lastNumbered`, `HostControls.closed` and `CloseTail` (C5); Refusal list: operator calls able to start and the `whenAvailable` re-run (C9, CL14) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -349,6 +350,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.15 (2026-11-11): `WouldDeadlock` row: `unmount` also refuses on `CurrentTransition` (CL5); `CleanupError` row: raised by `Plugin.Runtime.unmount` when the child's cleanup fails (C3); `HostClosed` row: `unmount` only once the host has closed (CL11) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): `WouldDeadlock` row: `Plugin.Runtime.unmount` raises it whenever the caller holds a lease in the child's removal set (H1, C1) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): The `WouldDeadlock` row names `Plugin.Runtime.unmount` and states that a sub-scope finalizer never raises it (C3); the `ChildNotAllowed` row names parent and child as `{ id, realm }` (C5); the `drain-timeout` event carries `realm` and `target` as a record (CL2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.12 (2026-11-11): The `DuplicateProvider`, `DependencyCycle`, `CleanupError`, `DrainTimeout` and `IncompatibleContract` rows name plugins with their realm (C2) (SPEC-AUDIT-05); `HookRegistrationRefused` row lists every cause of 31 (CL17); `NoImplementation` row names the chosen id leaving the view before the hold (CL18); `InvalidRealm` row: `Realm.ephemeral` itself, before any host call (C7) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -611,6 +613,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)
+- 0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)
 - 0.17 (2026-12-28): The events of leases and parked stops exist (CCR-BR-049)
 - 0.16 (2026-12-28): `controls` is a value (CCR-BR-048)
 - 0.15 (2026-12-28): Events name their plugin by `plugin`, replay to a late subscriber and say why a plugin failed; `plugin-installed` carries the first state; `PluginInspection.revision`; source exists in part (CCR-BR-047)
