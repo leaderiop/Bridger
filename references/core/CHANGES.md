@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.75 (2026-12-29): CCR-BR-080 registered (CCR-BR-080)
+- 0.74 (2026-12-29): CCR-BR-079 registered (CCR-BR-079)
 - 0.73 (2026-12-29): CCR-BR-078 registered (CCR-BR-078)
 - 0.72 (2026-12-29): CCR-BR-077 registered (CCR-BR-077)
 - 0.71 (2026-12-29): CCR-BR-076 registered (CCR-BR-076)
@@ -193,6 +195,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.67 (2026-12-29): CCR-BR-077 row (CCR-BR-077)
+- 0.66 (2026-12-29): CCR-BR-076 row (CCR-BR-076)
 - 0.65 (2026-12-29): CCR-BR-075 row (CCR-BR-075)
 - 0.64 (2026-12-29): CCR-BR-074 row (CCR-BR-074)
 - 0.63 (2026-12-29): CCR-BR-073 row (CCR-BR-073)
@@ -928,6 +932,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/33-realm-families.md`
 
+- 0.9 (2026-11-11): BEH-BR-336 `Realm.ephemeral` checks the segment, given or drawn as is from `IdGenerator`, and the owner actor before any host call, failing with `InvalidRealm`; REQ-BR-086 row (C7) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-329 `FamilyEvictionError` declared, carrying the stopping step, its error and the outcome; BEH-BR-333 `family.evict` and `reset` fail with it, "realm-kept" for `RealmInUse` (CL5); BEH-BR-336 `Realm.ephemeral`'s union gains `HostClosed`, a rejected reconcile entry fails creation with `FamilyMemberUnavailable` "rejected" (CL4); REQ-BR-085 and REQ-BR-086 extended (CCR-BR-036)
 - 0.7 (2026-11-10): BEH-BR-331 the failed and refused-digest rules hold for any "creating" member, an expired wait included (C9); BEH-BR-334 `use` reports the reason the member was marked with, and an operator `enable` or `replace` recovers a refused-digest plugin (Low); BEH-BR-329 family scope close and BEH-BR-336 teardown and creation undo stop on any error of any step, `retireRealm` refused and `HostClosed` included; `FamilyEvent.outcome` "refused" (C10); REQ-BR-084, 086 rows (CCR-BR-035)
 - 0.6 (2026-11-10): BEH-BR-329 family scope close removes a `failed(cleanup)` plugin as BEH-BR-047 allows, as an ephemeral realm does (C13); BEH-BR-331 a ready member whose plugin fails or is refused is marked "failed" (C16); BEH-BR-336 a teardown step refused by the gate or blocked by the latch stops, logs at error level and leaves the realm visible (C19) (CCR-BR-034)

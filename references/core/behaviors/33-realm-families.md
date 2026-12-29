@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-33                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>0.10 (2026-11-11): BEH-BR-333 a plugin the prune of an idle eviction, `family.evict` or `family.reset` leaves `failed(cleanup)` is removed as BEH-BR-047 allows by a second prune before `retireRealm`, and a parent's children are unregistered by the host at once; BEH-BR-329 and BEH-BR-336 cite it; REQ-BR-085 row (C11); second pass (cleanest design): the second prune removed — every prune a family or ephemeral realm issues to empty a realm passes `pruneAcknowledgeLeaks: true`, so a cleanup failing in it is unregistered by the system acknowledgement of 06, BEH-BR-047 (`leak-acknowledged` record), its `CleanupError` entry not stopping the eviction; a plugin already `failed(cleanup)` is acknowledged by the prune's own `remove` (SPEC-AUDIT-09) (CCR-BR-041)<br>0.9 (2026-11-11): BEH-BR-336 `Realm.ephemeral` checks the segment, given or drawn as is from `IdGenerator`, and the owner actor before any host call, failing with `InvalidRealm`; REQ-BR-086 row (C7) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
+> | Change History | 0.17 (2026-12-29): BEH-BR-335 is implemented; a `reconcile` whose realm was retired fails as a whole (CCR-BR-119)<br>0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>0.10 (2026-11-11): BEH-BR-333 a plugin the prune of an idle eviction, `family.evict` or `family.reset` leaves `failed(cleanup)` is removed as BEH-BR-047 allows by a second prune before `retireRealm`, and a parent's children are unregistered by the host at once; BEH-BR-329 and BEH-BR-336 cite it; REQ-BR-085 row (C11); second pass (cleanest design): the second prune removed — every prune a family or ephemeral realm issues to empty a realm passes `pruneAcknowledgeLeaks: true`, so a cleanup failing in it is unregistered by the system acknowledgement of 06, BEH-BR-047 (`leak-acknowledged` record), its `CleanupError` entry not stopping the eviction; a plugin already `failed(cleanup)` is acknowledged by the prune's own `remove` (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
 
 ---
 
@@ -47,9 +47,9 @@ numbers 339–344 of the block are reserved.
 > narrowed actor may do is the consumer's gate or capability policy
 > ([29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.md)).
 
-Planned source: `packages/core/src/RealmFamily.ts` *(Planned)*;
-`Host.retireRealm` in `packages/core/src/Host.ts` and `Actor.narrow`, which
-`packages/core/src/Attribution.ts` does not have yet.
+Source: `Host.retireRealm` (BEH-BR-335) in `packages/core/src/Host.ts`.
+Planned source: `packages/core/src/RealmFamily.ts` *(Planned)*, and
+`Actor.narrow`, which `packages/core/src/Attribution.ts` does not have yet.
 
 ## BEH-BR-329: A realm family is a helper outside the Host, with one owner
 
@@ -560,6 +560,14 @@ they are ordered by `auditSeq`, and the `retireRealm` and later
 (2) Retiring "default" is refused with `RealmInUse` rather than a new error
 tag, because the default realm is never empty in the sense that matters:
 it holds the base services.
+
+**Settled here (CCR-BR-119).** (3) In `packages/core` the one lock under which
+the host changes its registrations is the turn of every realm: `defineRealm`,
+`retireRealm` and each registration look the realm up again while they hold
+it. (4) A `reconcile` is for the realm that had the name when it was called.
+When that was retired before its turn came, or before one of its installations,
+the call as a whole fails with `UnknownRealm`, also when another realm has the
+name by then: it registers nothing there, and changes no plugin of it.
 
 ## BEH-BR-336: Realm.ephemeral is a realm bound to a scope
 

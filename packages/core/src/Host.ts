@@ -4,7 +4,7 @@ import type { CapabilityPolicyShape } from "./Capability.js"
 import { makeCaptures } from "./Captures.js"
 import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
 import type { AccessPolicyShape } from "./AccessPolicy.js"
-import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
+import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, RealmInUse, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -43,7 +43,7 @@ import { policyWithin, UNBOUND } from "./Policy.js"
 import { callingOwner } from "./Principal.js"
 import { ActivePlugin, nameOf, type Outcome, type Owner, type Registration } from "./Registration.js"
 import type { RefusalListShape } from "./RefusalList.js"
-import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry, withService } from "./Resolver.js"
+import { availableIn, checkInstall, find, isClosing, isInstalled, type Life, type Registry, standing, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
@@ -177,6 +177,12 @@ export interface Host extends RealmOperations<PluginRef, never> {
    * for each tenant or database. A realm does not change after that. It is no security boundary: see `RealmOptions`.
    */
   readonly defineRealm: (id: string, options: RealmOptions, operation?: OperationOptions) => Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed | Refusal>
+  /**
+   * Takes back a realm in which no plugin is installed, in whatever state, so that it is in no snapshot any more. It stops and removes
+   * nothing: remove the plugins first, for a tenant that leaves with `reconcile([])` of its handle for each `scope`. "default" stays.
+   * Afterwards a handle of it fails with `UnknownRealm`, and an event that names it is a defect. The name is free to be defined again.
+   */
+  readonly retireRealm: (id: string, operation?: OperationOptions) => Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | Refusal>
   /** What `defineRealm` gave for the realm, for code that was not there. */
   readonly realm: (id: string) => Effect.Effect<RealmHandle, UnknownRealm>
   /**
@@ -342,13 +348,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return realm ? Effect.succeed(realm) : Effect.fail(new UnknownRealm({ id }))
   })
   /** A realm as a caller means it. It is looked up at each step of a call, and `E` is how that fails. */
-  interface Target<E> { readonly id: string; readonly realm: Effect.Effect<Realm, E> }
+  interface Target<E> { readonly id: string; readonly realm: Effect.Effect<Realm, E>; /** It was retired in the middle of a call. */ readonly gone: (error: UnknownRealm) => Effect.Effect<never, E> }
 
   /** Held leases do not count: the close takes them back in the end. */
   const mayClose = Effect.flatMap(CurrentTransition, (step) => Option.isSome(step) ? Effect.fail(new WouldDeadlock(step.value)) : Effect.void)
 
   /** `scope` is that of the `reconcile` that installs it. */
-  const installs = <E>(ask: Ask, into: Target<E>, def: Plugin.Installable, { config, disabled = false, intercept = [], ...own }: InstallOptions = {}, scope?: string) => {
+  const installs = <E>(ask: Ask, into: Omit<Target<E>, "gone">, def: Plugin.Installable, { config, disabled = false, intercept = [], ...own }: InstallOptions = {}, scope?: string) => {
     // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
     const given = ownOf(config), list = [...intercept], policy = policyWithin(UNBOUND, own), target: PluginId = { id: def.id, realm: into.id }
     const check = Effect.flatMap(into.realm, (realm): Effect.Effect<Found, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable> => {
@@ -396,7 +402,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       reconcile: (desired, options) => {
         // Read now, not when the effect runs.
         const list = reconcile(desired, options)
-        return Effect.flatMap(into.realm, (realm) => lendingHere(list(realm)))
+        return Effect.flatMap(into.realm, (realm) => lendingHere(Effect.catchTag(list(realm), "UnknownRealm", into.gone)))
       },
       awaitSettled: (refs, { timeout } = {}) => Effect.andThen(into.realm, settledOf(() => refs.flatMap((ref): ReadonlyArray<Registration | PluginId> => {
         const r = find(registry, idOf(ref))
@@ -410,10 +416,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       })
     }
   }
-  const realmHandle = (id: string): RealmHandle => ({ id, ...operationsIn({ id, realm: realmNamed(id) }) })
+  const realmHandle = (id: string): RealmHandle => ({ id, ...operationsIn({ id, realm: realmNamed(id), gone: Effect.fail }) })
 
   const host: Host = {
-    ...operationsIn({ id: DEFAULT, realm: Effect.succeed(defaultRealm) }),
+    ...operationsIn({ id: DEFAULT, realm: Effect.succeed(defaultRealm), gone: Effect.die }),
     link, wake: link.wake, declaredContributions: link.declaredContributions,
     defineRealm: (id, given, asked) => {
       const realm = realmOf(id, given)
@@ -424,6 +430,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       })
       return oversight.byCaller(asked)("defineRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed> =>
         isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm); return realmHandle(id) }))), done))
+    },
+    retireRealm: (id, asked) => {
+      const check = Effect.flatMap(realmNamed(id), (): Effect.Effect<void, RealmInUse> => {
+        const inIt = id === DEFAULT ? [] : Array.from(plugins.values()).filter(({ realm }) => realm.id === id).map(({ def }) => def.id)
+        return id === DEFAULT || inIt.length > 0 ? Effect.fail(new RealmInUse({ id, plugins: inIt })) : Effect.void
+      })
+      return oversight.byCaller(asked)("retireRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed> =>
+        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.delete(id) }))), done))
     },
     realm: (id) => Effect.map(realmNamed(id), () => realmHandle(id)),
     snapshot: Effect.suspend(() => revisions.snapshot),
@@ -485,7 +499,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
-    install: (ask, { realm, scope }, def, options) => installs(ask, { id: realm.id, realm: Effect.succeed(realm) }, def, options, scope)
+    install: (ask, { realm, scope }, def, options) => installs(ask, { id: realm.id, realm: standing(registry, realm) }, def, options, scope)
   })
   yield* Effect.addFinalizer(() => Effect.suspend(() => {
     const begun = close.reported() ? Effect.void : oversight.closing(({ origin }) => close.shutdown(origin, options.shutdownTimeout, true))

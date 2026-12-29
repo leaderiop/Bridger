@@ -17,10 +17,11 @@ export const drive = (): Drive => ({ expiry: Effect.never, over: Deferred.makeUn
 export const flight = (target: Registration, request: Request, of: Drive & Partial<Pick<Flight, "onDrainTimeout">>): Flight => ({ onDrainTimeout: "park", ...of, target, request, outcome: Deferred.makeUnsafe() })
 
 export const world = () => {
-  const plugins = new Map<string, Registration>(), registry: Registry & { life: Life } = { base: { keys: new Map(), services: Context.empty() }, mandatory: [], catalog: new Map(), realms: new Map([[DEFAULT, everywhere]]), shared: "anything", requireDigest: false, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, everywhere]]), registry: Registry & { life: Life } = { base: { keys: new Map(), services: Context.empty() }, mandatory: [], catalog: new Map(), realms, shared: "anything", requireDigest: false, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   let runs = 0
-  /** Adds an active plugin that provides `key`, with what it requires captured from those that are there. */
+  /** Adds an active plugin that provides `key`, and defines its realm, with what it requires captured from those that are there. */
   const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere, scope }: { readonly parent?: Registration; readonly realm?: Realm; readonly scope?: string } = {}) => {
+    realms.set(realm.id, realm)
     const running: Activation = {
       number: ++runs, principal: principalFor({ def: service(name, key, requires), realm }, runs), providers: new Map(requires.map(({ key }) => [key, the(resolve(registry, realm, key))])), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
       leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0

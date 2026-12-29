@@ -97,7 +97,7 @@ export const StopLeft = Schema.Union([
 ])
 export type StopLeft = typeof StopLeft.Type
 /** Everything a caller can ask the host to change. */
-export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "reconcile", "shutdown"])
+export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "retireRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, that nothing has needed it for long, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "refused-digest", "shutdown"])

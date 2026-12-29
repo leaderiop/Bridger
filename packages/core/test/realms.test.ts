@@ -1,7 +1,7 @@
 // One definition once per tenant: which provider a service means where (references/core behaviour 17, BEH-BR-145 to 150).
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect"
-import { NextConfig, GateRefused, Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, Plugin, ServiceUnavailable, UnknownRealm } from "../src/index.js"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect"
+import { NextConfig, GateRefused, Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, Plugin, RealmInUse, ServiceUnavailable, UnknownRealm } from "../src/index.js"
 import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing, D, based } from "./support.js"
 import { it } from "./watched.js"
 
@@ -249,6 +249,78 @@ it.effect("BEH-BR-188, 196, 210: the definition of a realm is approved and recor
   expect(port.asked.map(({ operation, target }) => [operation, target])).toEqual([["defineRealm", tenant("tenant")], ["defineRealm", { id: "blocked", realm: "blocked" }]])
   expect(store.records.map(told)).toEqual(["defineRealm tenant requested", "defineRealm tenant completed", "defineRealm blocked rejected OperationRejected"])
   // It is no plugin, so there is no definition of one to name.
+  expect([...port.asked, ...store.records].filter((x) => "definition" in x || "before" in x || "after" in x)).toEqual([])
+  yield* Scope.close(scope, Exit.void)
+}))
+
+it.effect("BEH-BR-335, INV-BR-044: a realm is retired once no plugin is installed in it, and its name is free again", () => Effect.gen(function* () {
+  const { close, host } = yield* closable(), refused = <X, E>(effect: Effect.Effect<X, E>) => Effect.map(Effect.exit(effect), failureOf), gone = new UnknownRealm({ id: "tenant" })
+  const inTenant = yield* host.defineRealm("tenant", { isolate: [A, B] })
+  yield* host.install(named("db", "all"))
+  yield* inTenant.install(named("db", "tenant"))
+  yield* inTenant.install(reader("off", A), { disabled: true })
+  yield* host.awaitIdle()
+  const { revision } = yield* host.snapshot
+  expect(yield* refused(host.retireRealm("tenant"))).toEqual(new RealmInUse({ id: "tenant", plugins: ["db", "off"] }))
+  yield* inTenant.reconcile([])
+  expect(yield* refused(host.retireRealm("tenant"))).toMatchObject({ message: "realm tenant is in use: remove db, off first" })
+  expect(yield* refused(host.retireRealm("default"))).toEqual(new RealmInUse({ id: "default", plugins: [] }))
+  expect(yield* refused(host.retireRealm("nobody"))).toEqual(new UnknownRealm({ id: "nobody" }))
+  expect(yield* host.snapshot).toMatchObject({ revision, realms: [{ id: "default" }, { id: "tenant" }] })
+  expect(yield* inTenant.use(A, value)).toBe("tenant")
+
+  yield* inTenant.remove("off")
+  yield* inTenant.remove("db")
+  const before = (yield* host.snapshot).revision
+  yield* host.retireRealm("tenant")
+  expect(yield* host.snapshot).toMatchObject({ revision: before + 1, realms: [{ id: "default" }], plugins: [{ id: "db", realm: "default", state: "active" }] })
+  for (const call of [host.realm("tenant"), host.retireRealm("tenant"), inTenant.install(named("db", "late")), inTenant.reconcile([{ plugin: named("db", "late") }]), inTenant.use(A, value), inTenant.useAll({ A }, value), Effect.scoped(inTenant.lease({ A }))])
+    expect(yield* refused<unknown, unknown>(call)).toEqual(gone)
+
+  // Another realm of that name: what it isolates is its own, and an old handle names it.
+  yield* host.defineRealm("tenant", { isolate: [B] })
+  expect(yield* inTenant.use(A, value)).toBe("all")
+  yield* close
+  expect(yield* refused(host.retireRealm("tenant"))).toEqual(new HostClosed())
+}))
+
+it.effect("BEH-BR-335: what waited for its approval meanwhile neither enters a retired realm nor retires one in use", () => Effect.gen(function* () {
+  const held = yield* Deferred.make<void>(), waits = new Set<string>()
+  const port = gate((r) => waits.has(r.operation) ? Deferred.await(held) : Effect.void), scope = yield* Scope.make(), host = yield* port.guarded(Scope.provide(Bridger.make(), scope))
+  const one = yield* host.defineRealm("one", { isolate: [A] }), two = yield* host.defineRealm("two", { isolate: [A] }), three = yield* host.defineRealm("three", { isolate: [A] })
+  waits.add("install")
+  const install = yield* fork(one.install(named("db", "x"))), list = yield* fork(two.reconcile([{ plugin: named("db", "x") }]))
+  yield* host.retireRealm("one")
+  // The list was for the realm that had the name, and not for the one that has it now.
+  yield* host.retireRealm("two")
+  yield* host.defineRealm("two", { isolate: [A] })
+  waits.delete("install")
+  waits.add("retireRealm")
+  const retire = yield* fork(host.retireRealm("three"))
+  yield* three.install(named("db", "x"))
+  yield* Deferred.succeed(held, undefined)
+  const errorOf = (call: typeof install | typeof list | typeof retire) => Effect.map(Fiber.join<Exit.Exit<unknown, unknown>, never>(call), failureOf)
+  expect(yield* errorOf(install)).toEqual(new UnknownRealm({ id: "one" }))
+  expect(yield* errorOf(list)).toEqual(new UnknownRealm({ id: "two" }))
+  expect(yield* errorOf(retire)).toEqual(new RealmInUse({ id: "three", plugins: ["db"] }))
+  yield* host.awaitIdle()
+  expect(yield* host.snapshot).toMatchObject({ plugins: [{ id: "db", realm: "three", state: "active" }], realms: [{ id: "default" }, { id: "three" }, { id: "two" }] })
+  yield* Scope.close(scope, Exit.void)
+}))
+
+it.effect("BEH-BR-335, 196, 210: the end of a realm is approved and recorded like any change", () => Effect.gen(function* () {
+  const store = audit(), port = gate((r) => r.operation === "retireRealm" && r.target?.id === "blocked" ? Effect.fail(new GateRefused({ reason: "no" })) : Effect.void)
+  const scope = yield* Scope.make(), host = yield* port.guarded(store.wired(Scope.provide(Bridger.make(), scope)))
+  for (const id of ["tenant", "blocked"]) yield* host.defineRealm(id, { isolate: [A] }, by(id))
+  yield* settle
+  store.records.length = port.asked.length = 0
+  yield* host.retireRealm("tenant", by("one"))
+  expect(failureOf(yield* Effect.exit(host.retireRealm("blocked", by("two"))))).toMatchObject({ _tag: "OperationRejected", target: { id: "blocked", realm: "blocked" } })
+  yield* Effect.exit(host.retireRealm("default", by("three")))
+  yield* settle
+  expect((yield* host.snapshot).realms.map(({ id }) => id)).toEqual(["default", "blocked"])
+  expect(port.asked.map(({ operation, target }) => [operation, target])).toEqual([["retireRealm", tenant("tenant")], ["retireRealm", { id: "blocked", realm: "blocked" }]])
+  expect(store.records.map(told)).toEqual(["retireRealm tenant requested", "retireRealm tenant completed", "retireRealm blocked rejected OperationRejected"])
   expect([...port.asked, ...store.records].filter((x) => "definition" in x || "before" in x || "after" in x)).toEqual([])
   yield* Scope.close(scope, Exit.void)
 }))

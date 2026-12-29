@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, type ServiceUnavailable, type UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, type ServiceUnavailable, UnknownRealm } from "./Errors.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { MandatoryInterceptions, NamedInterception } from "./Interception.js"
@@ -211,6 +211,9 @@ export const checkAgain = (registry: Registry, site: Site, def: Installable, dis
 }
 
 // ---- who goes with whom
+/** The realm, as long as it is defined: once it is retired, its name may be that of another. */
+export const standing = ({ realms }: Pick<Registry, "realms">, realm: Realm): Effect.Effect<Realm, UnknownRealm> =>
+  Effect.suspend(() => realms.get(realm.id) === realm ? Effect.succeed(realm) : Effect.fail(new UnknownRealm({ id: realm.id })))
 export const find = ({ plugins }: Registry, name: PluginId) => plugins.get(keyOf(name))
 /** What `r` is, in its place among the others. */
 export type Placed = Pick<Registration, "def" | "realm">
