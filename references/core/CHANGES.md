@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.54 (2026-12-28): CCR-BR-059 registered; what `packages/core` implements (CCR-BR-059)
 - 0.53 (2026-12-28): CCR-BR-058 registered; what `packages/core` implements (CCR-BR-058)
 - 0.52 (2026-12-28): CCR-BR-057 registered; what `packages/core` implements (CCR-BR-057)
 - 0.51 (2026-12-28): CCR-BR-056 registered; what `packages/core` implements (CCR-BR-056)

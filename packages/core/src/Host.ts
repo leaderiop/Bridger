@@ -19,7 +19,7 @@ import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
-import { done, makeOversight, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
+import { done, makeOversight, outdated, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { answerAfterCleanup, hasLeaked, lostTo, unwantedOf, verdictOnBuild, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
 import { awaitWithin, build, type AfterReconfigure, type BuildFailure, changesBetween, close, closeAgain, keeping, leakedWith, partOfChange, remainsOf, tryConfig, verdictOnConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
@@ -31,7 +31,7 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
-import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, become, buildOf, cleanupError, configOf, configuredOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, waitsFor, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type UnderLock, type Why, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
@@ -1014,7 +1014,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       const r = find()
       if (r === undefined) return notThere(asking, asked)
-      if (call.approved && call.approved.def !== r.def) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason: "definition-changed" } }))
+      const reason = outdated(call, r)
+      if (reason) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason } }))
       if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(call.waits(Deferred.await(r.configuring)), attempt))
       const verdict = verdictOn(registry, r, request)
       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))
@@ -1057,7 +1058,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const config = toTry(request), refused = unfit(r, request)
     if (refused) return yield* refused
     if (!config) return {}
-    const { override } = r, def = definitionOf(request) ?? r.def, read = { def, result: yield* tryConfig(nameOf(r), def, config.override, options) }
+    const against = configuredOf(r), { override } = against, def = definitionOf(request) ?? r.def, read = { def, result: yield* tryConfig(nameOf(r), def, config.override, options) }
     if (Exit.isFailure(read.result)) {
       const message = Option.getOrThrow(Exit.findErrorOption(read.result))
       yield* revisions.report((w) => { w.event({ type: "config-rejected", ...about(r), message }) })
@@ -1066,10 +1067,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // A cleared one names what it had been stored for: what the source holds is nobody's change.
     let described: ConfigChange | undefined = override?.change && { paths: override.change.paths }
     if (config.override) {
-      const current = runConfigOf(r), now = current ? yield* SubscriptionRef.get(current) : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(nameOf(r), r.def, override, options)))
+      const now = Option.isSome(against.value) ? against.value.value : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(nameOf(r), r.def, override, options)))
       described = yield* fingerprinted({ operation: request.operation === "replace" ? "replace" : "reconfigure", target: asked, form: "decoded" }, changesBetween(now ?? {}, read.result.value))
     }
-    return { configChange: described, read, config: { change: described, override: config.override && { ...config.override, ...only("change", described) } } }
+    return { configChange: described, against, read, config: { change: described, override: config.override && { ...config.override, ...only("change", described) } } }
   })
   /** A build that waits for an operation gives its place back meanwhile: that may have to wait for another build (BEH-BR-124). */
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
@@ -1113,15 +1114,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   const abort = (target: PluginId, options?: OperationOptions) => oversight.byCaller(options)("abort", {
     target, installed: installedAs(() => find(registry, target)), check: Effect.suspend(() => find(registry, target) ? Effect.void : Effect.fail(new UnknownPlugin(target)))
-  }, ({ approved, origin }) => Effect.map(revisions.commit((w): Effect.Effect<void, UnknownPlugin | Conflict | HostClosed | OperationRejected> => {
+  }, (call) => Effect.map(revisions.commit((w): Effect.Effect<void, UnknownPlugin | Conflict | HostClosed | OperationRejected> => {
     if (isClosing(registry)) return Effect.fail(new HostClosed())
     const r = find(registry, target)
     if (r === undefined) return Effect.fail(new UnknownPlugin(target))
-    if (approved && approved.def !== r.def) return Effect.fail(new OperationRejected({ operation: "abort", target: nameOf(r), refusal: { by: "host", reason: "definition-changed" } }))
+    const reason = outdated(call, r)
+    if (reason) return Effect.fail(new OperationRejected({ operation: "abort", target: nameOf(r), refusal: { by: "host", reason } }))
     const verdict = verdictOnAbort(registry, r)
     if (verdict.kind === "refused") return Effect.fail(conflict(r, verdict.pending))
     for (const [x, stopped] of verdict.back) {
-      if (x.pending) note(w, "intent-ended", x, origin, endOf(x.pending))
+      if (x.pending) note(w, "intent-ended", x, call.origin, endOf(x.pending))
       w.event({ type: "stop-aborted", ...about(x), ...(x.pending && { endsIntent: x.pending.request.operation }) })
       delete x.pending
       move(w, x, up(stopped.running, stopped.built), { trigger: "operator" })

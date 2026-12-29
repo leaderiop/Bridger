@@ -10,7 +10,7 @@ import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
-import type { Outcome, Own } from "./Registration.js"
+import { isConfiguredAs, type Configured, type Outcome, type Own, type Registration } from "./Registration.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
@@ -21,16 +21,31 @@ export interface Found {
   readonly configChange?: ConfigChange | undefined
   /** As it was decoded then. */
   readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
+  /** What the plugin had when `configChange` was worked out; absent when the call does not touch it. */
+  readonly against?: Configured
   /** With what a record says of it; that of the operation counts when nobody records or approves it. */
   readonly config?: Own
+}
+/** What the gate was told of, so that its approval holds for nothing else (BEH-BR-218). */
+export interface Approval {
+  /** Of a call that brings its own definition, that one; else the one that was installed, if there was one. */
+  readonly def: { readonly from: "call" } | { readonly from: "plugin"; readonly installed: Plugin.Any | undefined }
+  /** Absent when the call does not touch the configuration. */
+  readonly against: Configured | undefined
+}
+/** Why the approval of a call does not cover the plugin as it is now; nothing when it does, or when no gate was asked. */
+export const outdated = ({ approved }: Call, r: Registration): "definition-changed" | "config-changed" | undefined => {
+  if (!approved) return undefined
+  if (approved.def.from === "plugin" && approved.def.installed !== r.def) return "definition-changed"
+  return approved.against && !isConfiguredAs(r, approved.against) ? "config-changed" : undefined
 }
 /** One call that changes something, as the change sees it. */
 export interface Call extends Found {
   readonly origin: Origin
   /** When its change is recorded or approved. */
   readonly who?: Who
-  /** Absent when no gate was asked, or when the call brings its own definition. `def` is the one the gate was told of, if one was installed: the approval holds for no other. */
-  readonly approved?: { readonly def: Plugin.Any | undefined } | undefined
+  /** Absent when no gate was asked. */
+  readonly approved?: Approval | undefined
   /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
   readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
@@ -185,8 +200,8 @@ export const makeOversight = ({ attribution, audit, closeBegun, controls, finger
     const o = overseeing(operation, who, subject, yield* correlation, role), { check = Effect.void } = subject
     if (!o.closes && !o.acknowledges && role.as !== "undo") yield* intact(operation)
     const answered = (found: Found, over: Deferred.Deferred<void>, waits: Call["waits"]) => Effect.gen(function* () {
-      // The gate is told of the definition installed now, so an approval holds for that one.
-      const approved = gate && !o.def ? { def: o.installed()?.def } : undefined, presented = presenting(o, found)
+      // As the gate is told of it: the definition that is installed now, the configuration as it was at the check.
+      const approved: Approval | undefined = gate && { def: o.def ? { from: "call" } : { from: "plugin", installed: o.installed()?.def }, against: found.against }, presented = presenting(o, found)
       yield* approval(o, presented, waits)
       const requested = audit && (yield* audit.add(() => ({ ...asRequested(o, presented), phase: "requested" })))
       if (requested) counted(o)

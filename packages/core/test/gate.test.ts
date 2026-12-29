@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { GateRefused, Annotations, AuditWriteFailed, OperationGate, Plugin, type Bridger } from "../src/index.js"
-import { A, B, audit, chain, closable, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, pass, digested, next, the, errorOf, field, because } from "./support.js"
+import { A, B, audit, chain, closable, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, fork, pass, digested, next, the, errorOf, field, because } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const no = (reason: string) => Effect.fail(new GateRefused({ reason }))
@@ -207,6 +207,58 @@ it.effect.each(["restart", "abort"] as const)("BEH-BR-218: an approval holds for
   expect(records.filter((r) => r.correlationId === "1").map(told)).toEqual([`${operation} a requested`, `${operation} a failed OperationRejected`])
   expect(the(records.findLast((r) => r.correlationId === "1")).error).toEqual({ _tag: "OperationRejected", message: "definition-changed", refusedBy: "host" })
   yield* Deferred.succeed(lease, undefined)
+}))
+
+const tuned = (version = "1") => Plugin.define({ id: "a", requires: [], provides: [A], volatile: ["x", "y"], meta: { version }, config: Schema.Struct({ x: Schema.Number, y: Schema.Number }), build: Layer.succeed(A, "a") })
+type Slow = (host: Bridger.Host, options: ReturnType<typeof by>) => Effect.Effect<unknown, unknown, never>
+/**
+ * `slow` waits at the gate while `meanwhile` happens, and the records are those of `slow`; the source says x=0 y=0 at first.
+ * Without a gate the sink holds `slow` up, so `meanwhile` is checked before `slow` is carried out, and the records are those of "fast".
+ */
+const raced = (slow: Slow, meanwhile: (host: Bridger.Host, source: { x: number }) => Effect.Effect<unknown, unknown, never>, { before = () => Effect.void, asks = true }: { readonly before?: (host: Bridger.Host) => Effect.Effect<unknown, unknown, never>; readonly asks?: boolean } = {}) => Effect.gen(function* () {
+  const open = yield* Deferred.make<void>(), waits = Deferred.await(open), source = { x: 0 }
+  const sink = audit((r) => !asks && r.correlationId === "slow" && r.phase === "requested" ? waits : Effect.void), approval = gate(({ correlationId }) => correlationId === "slow" ? waits : Effect.void)
+  const making = sink.wired(installed([tuned()], { config: () => Effect.sync(() => ({ x: source.x, y: 0 })) }))
+  const { host } = yield* asks ? approval.guarded(making) : making
+  yield* before(host)
+  const waiting = yield* fork(slow(host, by("slow")))
+  yield* asks ? meanwhile(host, source) : Effect.forkChild(meanwhile(host, source))
+  yield* host.awaitIdle()
+  yield* settle
+  const then = yield* host.snapshot
+  yield* Deferred.succeed(open, undefined)
+  const exit = yield* Fiber.join(waiting)
+  yield* settle
+  return { exit, unchanged: (yield* host.snapshot) === then, records: sink.records.filter((r) => r.correlationId === (asks ? "slow" : "fast")) }
+})
+const sets = (config: unknown): Slow => (host, options) => host.reconfigure("a", { config }, options)
+const clears: Slow = (host, options) => host.reconfigure("a", "source", options)
+const fast = (host: Bridger.Host) => host.reconfigure("a", { config: { x: 1, y: 0 } }, by("fast"))
+
+it.effect.each<readonly [string, Slow, Parameters<typeof raced>[1], ((host: Bridger.Host) => Effect.Effect<unknown, unknown, never>)?]>([
+  ["a value", sets({ x: 0, y: 5 }), fast],
+  ["a clear", clears, fast, (host) => host.reconfigure("a", { config: { x: 0, y: 7 } })],
+  ["a clear, with no override before", clears, fast],
+  ["a replace that brings a value", (host, options) => host.replace(tuned("2"), { ...options, config: { x: 0, y: 5 } }), fast],
+  ["a value, when a restart has read another source", sets({ x: 0, y: 5 }), (host, source) => { source.x = 3; return host.restart("a", by("fast")) }],
+  ["a value, of a plugin that does not run", sets({ x: 0, y: 5 }), fast, (host) => host.disable("a")]
+])("BEH-BR-218: an approval holds for the configuration that the change was described against (%s)", ([, slow, meanwhile, before]) => Effect.gen(function* () {
+  const { exit, records, unchanged } = yield* raced(slow, meanwhile, before && { before })
+  expect(failureOf(exit)).toMatchObject({ _tag: "OperationRejected", target: id("a"), refusal: { by: "host", reason: "config-changed" } })
+  expect(unchanged).toBe(true)
+  expect(records.map((r) => r.phase)).toEqual(["requested", "failed"])
+  expect(the(records[1]).error).toEqual({ _tag: "OperationRejected", message: "config-changed", refusedBy: "host" })
+}))
+it.effect("BEH-BR-218: it still holds after a restart that read the same configuration", () => Effect.gen(function* () {
+  const { exit, records } = yield* raced(sets({ x: 0, y: 5 }), (host) => host.restart("a", by("fast")))
+  expect(failureOf(exit)).toBeUndefined()
+  expect(records.map((r) => [r.phase, r.configChange])).toEqual([["requested", { paths: ["y"] }], ["completed", { paths: ["y"] }]])
+}))
+it.effect("BEH-BR-197: without a gate a change names the fields that differed when the call was checked", () => Effect.gen(function* () {
+  const { exit, records } = yield* raced(sets({ x: 0, y: 5 }), fast, { asks: false })
+  expect(failureOf(exit)).toBeUndefined()
+  // By the time it is carried out it takes back y=5 too, which the records of `slow` tell of.
+  expect(records.map((r) => [r.phase, r.configChange])).toEqual([["requested", { paths: ["x"] }], ["completed", { paths: ["x"] }]])
 }))
 
 it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace is a change that the gate is asked about too (sink: %o)", (sink) => Effect.gen(function* () {

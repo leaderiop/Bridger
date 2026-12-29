@@ -36,7 +36,7 @@ test("a gate answers with its own error, and who refused is told by the type", (
   const port = (answer: Effect.Effect<void, GateRefused>) => OperationGate.of({ authorize: () => answer })
   expect(port).type.toBeCallableWith(new GateRefused({ reason: "no" }))
   expect(port).type.not.toBeCallableWith(new OperationRejected({ operation: "remove", refusal: { by: "gate", reason: "no" } }))
-  expect<Extract<OperationRejected["refusal"], { readonly by: "host" }>["reason"]>().type.toBe<"gate-timeout" | "gate-defect" | "caller-interrupted" | "definition-changed">()
+  expect<Extract<OperationRejected["refusal"], { readonly by: "host" }>["reason"]>().type.toBe<"gate-timeout" | "gate-defect" | "caller-interrupted" | "definition-changed" | "config-changed">()
 })
 
 test("the phase and code of a failure are closed lists", () => {
