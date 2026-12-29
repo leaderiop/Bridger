@@ -119,8 +119,6 @@ export interface Activation extends Held {
   readonly number: number
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
-  /** The services it requires, as it was given them: wrapped for it. Set once the build begins. */
-  captured?: Context.Context<unknown>
   readonly scope: Scope.Closeable
   readonly finalizers: KeptFinalizers
   /** The finalizers that have failed and are not reported yet. */
@@ -129,8 +127,6 @@ export interface Activation extends Held {
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
-  /** The latest decoded configuration; set once the build begins. */
-  config?: SubscriptionRef.SubscriptionRef<unknown>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */
@@ -141,11 +137,22 @@ export interface Activation extends Held {
   signal?: { readonly message: string; readonly seq?: number }
 }
 
+/** The latest decoded configuration of a run. */
+export type RunConfig = SubscriptionRef.SubscriptionRef<unknown>
+/** What a build has made. */
+export interface Built {
+  /** What it provides. */
+  readonly services: Context.Context<never>
+  /** The services it requires, as it was given them: wrapped for it. */
+  readonly captured: Context.Context<unknown>
+  readonly config: RunConfig
+}
+
 export interface Stopping {
   readonly state: "stopping"
   readonly running: Activation
-  /** What it provides again if the stop is aborted. */
-  readonly services: Context.Context<never>
+  /** It provides this again if the stop is aborted. */
+  readonly built: Built
   /**
    * "draining": waits for its dependents and leases. "parked": waits for a call, a provider's stop or the shutdown to take it up
    * again (BEH-BR-074). "closing": the scope has begun to close, so the stop can neither park nor be taken over.
@@ -170,12 +177,24 @@ export interface Building extends Placed {
   readonly phase: "building"
   readonly activation: number
   readonly running: Activation
+  /** Nothing until the build has read it. */
+  config: RunConfig | undefined
+}
+/** The build has failed. Its children stop under `drive`, then its scope closes. */
+export interface Clearing {
+  readonly state: "starting"
+  readonly phase: "clearing"
+  readonly activation: number
+  readonly running: Activation
+  /** Nothing when the build failed before it had read it. */
+  readonly config: RunConfig | undefined
+  readonly drive: Drive
 }
 
 export interface Active {
   readonly state: "active"
   readonly running: Activation
-  readonly services: Context.Context<never>
+  readonly built: Built
   /** Done when the plugin stops being active; another one when that is aborted. */
   readonly leaving: Deferred.Deferred<void>
 }
@@ -190,8 +209,7 @@ export type Status =
   | { readonly state: "waiting" }
   | Queued
   | Building
-  /** The build has failed. Its children stop under `drive`, then its scope closes. */
-  | { readonly state: "starting"; readonly phase: "clearing"; readonly activation: number; readonly running: Activation; readonly drive: Drive }
+  | Clearing
   | Active
   | Stopping
   | Broken
@@ -305,6 +323,14 @@ export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
 }
 /** The run that has not ended yet, one that is stopping included. */
 export const runOf = ({ status }: Registration): Activation | undefined => "running" in status ? status.running : undefined
+/** The configuration that its run has; nothing when there is no run, or its build has not read it. */
+export const runConfigOf = ({ status }: Registration): RunConfig | undefined => {
+  switch (status.state) {
+    case "starting": return status.phase === "queued" ? undefined : status.config
+    case "active": case "stopping": return status.built.config
+    case "waiting": case "failed": case "disabled": return undefined
+  }
+}
 
 export const nameOf = ({ def, realm }: Pick<Registration, "def" | "realm">): PluginId => ({ id: def.id, realm: realm.id })
 
