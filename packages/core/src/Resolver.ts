@@ -38,7 +38,7 @@ export const resolve = (registry: Registry, realm: Realm, serviceId: string): Pr
     const { status } = registration
     if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue
     const key = registration.def.provides.find((k) => k.key === serviceId)
-    if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.services }
+    if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.built.services }
   }
   return undefined
 }

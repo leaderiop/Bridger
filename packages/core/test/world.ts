@@ -1,5 +1,5 @@
 // Registrations as plain data, for the questions that are asked without a host.
-import { Context, Deferred, Effect, Scope } from "effect"
+import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
 import { keeping } from "../src/Lifecycle.js"
 import { DEFAULT, defaultRealm, keyOf, type Realm } from "../src/Realm.js"
@@ -23,7 +23,7 @@ export const world = () => {
     }
     const r: Registration = {
       def: service(name, key, requires), realm, intercept: { source: "install", list: [] }, discardedFailures: 0,
-      status: { state: "active", running, services: Context.make(key, name), leaving: Deferred.makeUnsafe() },
+      status: { state: "active", running, built: { services: Context.make(key, name), captured: Context.mergeAll<Array<unknown>>(), config: Effect.runSync(SubscriptionRef.make<unknown>(undefined)) }, leaving: Deferred.makeUnsafe() },
       ...(parent?.status.state === "active" && { parent: { registration: parent, running: parent.status.running, mounted: origin, bond: { state: "kept" } } })
     }
     plugins.set(keyOf({ id: name, realm: realm.id }), r)
@@ -36,8 +36,8 @@ export const unlocked: Locked = { assertLocked: () => {} }
 /** Its stop has begun, whatever it did before. */
 export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
   if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)
-  const { running, services } = r.status
-  const status: Stopping = { state: "stopping", running, services, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
+  const { built, running } = r.status
+  const status: Stopping = { state: "stopping", running, built, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
   become(unlocked, r, status)
   return status
 }

@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
 import { ConfigFingerprinter, ConfigFingerprintFailed, CurrentActor, CurrentCorrelation, Plugin, type Bridger } from "../src/index.js"
-import { A, audit, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next, the, matching } from "./support.js"
+import { A, audit, closable, failureOf, fingerprints, gate, holding, id, installed, logged, settle, stamp, states, ann, by, pass, next, the, matching } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const Config = Schema.Struct({ n: Schema.Number, db: Schema.optionalKey(Schema.Struct({ host: Schema.String, pool: Schema.Number })), secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })
@@ -230,6 +230,24 @@ it.effect("BEH-BR-054, 188, 197: a replace is approved and recorded with what it
   expect((yield* next(records)).filter((r) => r.operation === "replace")).toMatchObject([{ phase: "requested", configChange: change }, { phase: "completed", configChange: change }])
   expect(yield* Effect.flip(host.replace(tunable("3"), { config: { n: "s3cret" } }))).toMatchObject({ _tag: "ConfigInvalid" })
   expect([requests.length, yield* next(records)]).toEqual([1, []])
+}))
+
+it.effect.each<readonly [string, (until: Effect.Effect<void>) => Plugin.Any["build"]]>([
+  ["builds with it", (until) => Layer.effect(A, Effect.as(until, "built"))],
+  ["is cleared after a build that failed", (until) => Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => until), Effect.fail("broken")))]
+])("BEH-BR-197: what a reconfigure changes is told against the value the plugin has, also while it %s", ([, build]) => Effect.gen(function* () {
+  const port = fingerprints(), until = yield* Deferred.make<void>(), slow = { ...tunable(), build: build(Deferred.await(until)) }
+  let n = 1
+  const { host } = yield* port.stamped(audit().wired(closable({ config: () => Effect.sync(() => ({ n })) })))
+  yield* host.install(slow)
+  yield* settle
+  // The source says something else by now; the plugin still has 1.
+  n = 2
+  const call = yield* Effect.forkChild(host.reconfigure("a", { config: { n: 2 } }))
+  yield* settle
+  expect(port.asked.map(({ entries }) => entries)).toEqual([[{ path: "n", value: 2 }]])
+  yield* Deferred.succeed(until, undefined)
+  yield* Fiber.join(call)
 }))
 
 it.effect("BEH-BR-197: nobody can change a value once it was approved", () => Effect.gen(function* () {

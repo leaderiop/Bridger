@@ -30,7 +30,7 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
-import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Fate, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Draft, type Revisions, type UnderLock, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
@@ -280,8 +280,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       w.after(signal ? revisions.locked((under) => breakDown(under, r, running, () => signal)) : checkingHealth(r, status))
     }
   }
-  const up = (running: Activation, services: Active["services"]): Active => ({ state: "active", running, services, leaving: Deferred.makeUnsafe() })
-  const checkingHealth = (r: Registration, { leaving, running, services }: Active): Effect.Effect<void> => {
+  const up = (running: Activation, built: Built): Active => ({ state: "active", running, built, leaving: Deferred.makeUnsafe() })
+  const checkingHealth = (r: Registration, { built, leaving, running }: Active): Effect.Effect<void> => {
     const { health: check } = r.def
     if (!check) return Effect.void
     const show = (health: Health, tell: (w: Writer) => void) => revisions.locked(({ commit }) => isUp({ registration: r, running }) && running.health !== health ? commit((w) => Effect.sync(() => {
@@ -290,7 +290,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     })) : Effect.void)
     // Only getting worse is on record, as the root of what may follow.
     const degraded = correlated(undefined, options.nextId)(Effect.flatMap(correlation, (correlationId) => show("degraded", (w) => { note(w, "health-degraded", r, { correlationId }) })))
-    return watchHealth(r, check, running, Context.merge(services, present(running.captured, "what the plugin requires")), leaving, { show: (health) => health === "degraded" && audit ? degraded : show(health, () => {}), fail: signal(r, running) })
+    return watchHealth(r, check, running, Context.merge(built.services, built.captured), leaving, { show: (health) => health === "degraded" && audit ? degraded : show(health, () => {}), fail: signal(r, running) })
   }
   const unregister = (w: Writer, r: Registration) => {
     // A parent that has lost a child to its own stop cannot be taken back (`abort`).
@@ -358,9 +358,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, present(resolve(registry, r.realm, key), `the provider of ${key}`)]))
       const running: Activation = { number, providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
-      become(w, r, { state: "starting", phase: "building", activation: number, running, place: { state: "held" } })
+      const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
+      become(w, r, building)
       w.event({ type: "build-started", ...about(r) })
-      w.after(Effect.updateContext(activate(r, running), () => madeReadyIn))
+      w.after(Effect.updateContext(activate(r, building), () => madeReadyIn))
     }))
   })
 
@@ -384,13 +385,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
 
   /** It is active with what it has built, unless it has reported itself broken, or has to go or lost a provider: then that is discarded (BEH-BR-039). */
-  const publishBuilt = (r: Registration, running: Activation, services: Active["services"], durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broken" | "active" | Discard> => running.signal ? Effect.succeed("broken") : commit((w) => {
+  const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broken" | "active" | Discard> => running.signal ? Effect.succeed("broken") : commit((w) => {
     const discard = discardOf(r, running, mine)
     buildFinished(w, r, "success", durationMs, discard !== undefined)
-    if (discard) move(w, r, { state: "stopping", running, services, phase: "closing", system: discard.system, drive: discard.drive, childGone: false }, discard.why)
+    if (discard) move(w, r, { state: "stopping", running, built, phase: "closing", system: discard.system, drive: discard.drive, childGone: false }, discard.why)
     else {
       note(w, "system-start", r, mine)
-      move(w, r, up(running, services), { trigger: "system" })
+      move(w, r, up(running, built), { trigger: "system" })
     }
     return Effect.succeed(discard ?? "active")
   }))
@@ -403,12 +404,12 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return { message, failure: { phase: "activation", code: "RuntimeFailed", message }, end: (clear) => Effect.as(clear, []) }
   }
   /** Clears what a failed build leaves: its children, then its scope. */
-  const clearFailed = (r: Registration, running: Activation, { end, failure }: BuildFailure, durationMs: number, mine: Origin) => Effect.gen(function* () {
+  const clearFailed = (r: Registration, { config, running }: Building, { end, failure }: BuildFailure, durationMs: number, mine: Origin) => Effect.gen(function* () {
     let discard: Discard | undefined, drive = alone(mine)
     yield* revisions.report((w) => {
       discard = discardOf(r, running, mine)
       if (discard) drive = discard.drive
-      become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, drive })
+      become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, config, drive })
       if (failure.code === "ConfigInvalid") w.event({ type: "config-rejected", ...about(r), message: failure.message })
       buildFinished(w, r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, discard !== undefined)
     })
@@ -422,19 +423,20 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const remains = discard && leaks.length === 0 ? remainsOf(undefined, []) : remainsOf(failure, leaks)
     yield* following(drive.origin)(ended(r, running, remains, discard?.why))
   })
-  const buildOnce = (r: Registration, running: Activation): Effect.Effect<void> => Effect.gen(function* () {
-    const mine = yield* origin, owner: Owner = { registration: r, running }
+  const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
+    const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
-    const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, running, makeRuntime(r, running, signal(r, running), leasesIn(r.realm), Stream.concat(changes, Stream.never), mount(owner, mine)), options)))
+    const [took, result] = yield* Effect.timed(partOfChange(r)(build(r, building, makeRuntime(r, running, signal(r, running), leasesIn(r.realm), Stream.concat(changes, Stream.never), mount(owner, mine)), options)))
     const durationMs = wholeMillis(took)
-    if (Exit.isFailure(result)) return yield* clearFailed(r, running, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
+    if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
     if (outcome === "active") return
-    yield* outcome === "broken" ? clearFailed(r, running, brokeWhileBuilding(running), durationMs, mine) : throwAway(r, running, outcome)
+    yield* outcome === "broken" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine) : throwAway(r, running, outcome)
   })
-  const activate = (r: Registration, running: Activation): Effect.Effect<void> => rescued(buildOnce(r, running), Effect.suspend(() => {
+  const activate = (r: Registration, building: Building): Effect.Effect<void> => rescued(buildOnce(r, building), Effect.suspend(() => {
+    const { running } = building
     // Its build is over, however far it came: it is cleared like one that has failed.
-    if (buildOf({ registration: r, running })) return rescued(Effect.flatMap(origin, (mine) => clearFailed(r, running, brokeWhileBuilding(running, HOST_DIED), 0, mine)), giveUpOn(r, running))
+    if (buildOf({ registration: r, running })) return rescued(Effect.flatMap(origin, (mine) => clearFailed(r, building, brokeWhileBuilding(running, HOST_DIED), 0, mine)), giveUpOn(r, running))
     // It is up, and only the news of that was lost.
     return isUp({ registration: r, running }) ? onItsOwn(revisions.commit(nothing)) : giveUpOn(r, running)
   }))
@@ -555,8 +557,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
 
   /** Hides the plugin and all that depends on it in one revision (BEH-BR-042). What is being built is left to end: `activate` discards it. */
-  const beginStop = (w: Writer, r: Registration, { running, services }: Active, drive: Drive, system: boolean, why: Pick<StateChange, "trigger" | "causeSeq">, failure?: PluginFailure) => {
-    move(w, r, { state: "stopping", running, services, phase: "draining", system, drive, childGone: false, ...(failure && { failure }) }, why)
+  const beginStop = (w: Writer, r: Registration, { built, running }: Active, drive: Drive, system: boolean, why: Pick<StateChange, "trigger" | "causeSeq">, failure?: PluginFailure) => {
+    move(w, r, { state: "stopping", running, built, phase: "draining", system, drive, childGone: false, ...(failure && { failure }) }, why)
     w.after(stop(r, running, drive))
     cascade(w, r, drive)
     for (const d of plugins.values())
@@ -968,7 +970,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // Nothing that a snapshot shows changes.
     if (verdict.kind === "stores") return Effect.sync(() => { configure(r, config); return Effect.succeed(DONE) })
     if (status.state !== "active") return undefined
-    const current = present(status.running.config, "the configuration of a run"), paths = changedFields(SubscriptionRef.getUnsafe(current), Option.getOrUndefined(value))
+    const current = status.built.config, paths = changedFields(SubscriptionRef.getUnsafe(current), Option.getOrUndefined(value))
     if (!paths?.every((name) => r.def.volatile?.includes(name))) return undefined
     return Effect.gen(function* () {
       const isSame = paths.length === 0 && isSameConfig(r.override, config.override)
@@ -1094,7 +1096,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // A cleared one names what it had been stored for: what the source holds is nobody's change.
     let described: ConfigChange | undefined = override?.change && { paths: override.change.paths }
     if (config.override) {
-      const current = runOf(r)?.config, now = current ? yield* SubscriptionRef.get(current) : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(nameOf(r), r.def, override, options)))
+      const current = runConfigOf(r), now = current ? yield* SubscriptionRef.get(current) : Option.getOrUndefined(Exit.getSuccess(yield* tryConfig(nameOf(r), r.def, override, options)))
       described = yield* fingerprinted({ operation: request.operation === "replace" ? "replace" : "reconfigure", target: asked, form: "decoded" }, changesBetween(now ?? {}, read.result.value))
     }
     return { configChange: described, read, config: { change: described, override: config.override && { ...config.override, ...only("change", described) } } }
@@ -1152,7 +1154,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (x.pending) note(w, "intent-ended", x, origin, endOf(x.pending))
       w.event({ type: "stop-aborted", ...about(x), ...(x.pending && { endsIntent: x.pending.request.operation }) })
       delete x.pending
-      move(w, x, up(stopped.running, stopped.services), { trigger: "operator" })
+      move(w, x, up(stopped.running, stopped.built), { trigger: "operator" })
     }
     return Effect.void
   }), done))
@@ -1169,7 +1171,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         const { pending, status } = r
         live.push(untilAtRest(r))
         if (status.state === "active") {
-          move(w, r, { state: "stopping", running: status.running, services: status.services, phase: "draining", system: false, drive, childGone: false }, { trigger: "shutdown" })
+          move(w, r, { state: "stopping", running: status.running, built: status.built, phase: "draining", system: false, drive, childGone: false }, { trigger: "shutdown" })
           w.after(stop(r, status.running, drive))
         } else if (status.state === "stopping") {
           // Ends what still waits under it, and with that its limit.
