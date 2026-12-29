@@ -172,9 +172,11 @@ export interface Found {
   /** What the plugin had when that was worked out; absent when the call does not touch it. */
   readonly against?: Configured
 }
+/** What it changes to drop an override for what the source has: all that had been given. What the source has by now is nobody's change. */
+const dropOf = (override: Override | undefined): ConfigChange | undefined => override?.fields && { paths: override.fields }
 /** What a rollback to `own` is on record with: the fields that the failed `replace` had changed, as they were told of when they were stored. */
 export const broughtBack = (r: Registration, own: Own, def: Plugin.Any): Found =>
-  ({ configChange: takenBack(r.override?.change ?? own.override?.change, own.override?.change), configFrom: moveOf(r, own, def) })
+  ({ configChange: takenBack(r.override ? r.override.change : dropOf(own.override), own.override?.change), configFrom: moveOf(r, own, def) })
 /** What a call brings, with what the records say of it; as it is when nobody records or approves the call. */
 export const ownAsFound = (own: Own, { against, configChange: change }: Found): Own => {
   if (!change) return own
@@ -219,8 +221,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
     prepare: (r, request) => Effect.gen(function* () {
       if (!isBringing(request)) return {}
       const { config, operation } = request, { override } = config, def = defOf(r, request), against = configuredOf(r), configFrom = moveOf(r, config, def), target = nameOf(r)
-      // One that is dropped for what the source has names all that it had changed: what the source has by now is nobody's change.
-      let change: ConfigChange | undefined = against.override?.fields && { paths: against.override.fields }
+      let change = dropOf(against.override)
       if (!isToCheck(r, request)) return { configChange: change, configFrom, against }
       const found = yield* read(target, def, override)
       if (Exit.isFailure(found.result)) return yield* misfit(r, found.result)

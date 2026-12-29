@@ -22,7 +22,7 @@ export interface ImplementationEntry<A> extends RegistryEntry<A> {
   readonly methods: ReadonlyArray<string>
 }
 export interface RegistryView<A, Entry extends RegistryEntry<A> = RegistryEntry<A>> {
-  /** 0 when nothing was ever added; one more for each entry that comes or goes. */
+  /** 0 when nothing was ever added; one more for each change of what is there, however many entries come or go with it. */
   readonly revision: number
   /** The lowest `priority` first, and by `id` within one. */
   readonly entries: ReadonlyArray<Entry>
@@ -60,8 +60,9 @@ export interface RegistryReader<A, Entry extends RegistryEntry<A> = RegistryEntr
   readonly changes: Stream.Stream<RegistryView<A, Entry>>
   /**
    * Runs `run` in a child, and keeps the contribution until that has ended. When it has to go and `drainTimeout` has passed, the child
-   * is interrupted, and the call fails with `LeaseRevoked`. A callback that itself waits for the contribution to go, such as one that
-   * stops its plugin, is ended that way: with `drainTimeout: "forever"`, never.
+   * is interrupted, and the call fails with `LeaseRevoked`. A callback that stops the plugin of the contribution
+   * is refused at once with `WouldDeadlock`. One that closes the scope of the contribution itself is ended by that limit: with
+   * `drainTimeout: "forever"`, never.
    */
   readonly use: <B, E, R>(id: string, run: (value: A) => Effect.Effect<B, E, R>, options?: UseOptions) => Effect.Effect<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R>
   /** As `use`, with all there is now. */

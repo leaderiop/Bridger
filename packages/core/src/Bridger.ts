@@ -83,7 +83,7 @@ export interface BridgerOptions<EBase = never> {
   readonly staleFailureLimit?: number
   /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
   readonly eventBuffer?: number
-  /** How many calls of one listener may be in flight under `emit`, and how many listeners `parallel` runs at once, unless the listener or the event says otherwise. Default 64. */
+  /** How many calls of one listener may be in flight under `emit`, or of one observer, and how many listeners `parallel` runs at once, unless the listener or the event says otherwise. Default 64. */
   readonly listenerConcurrency?: number
   /** How deep dispatches from within listeners may nest. Default 16. */
   readonly emitDepthCap?: number

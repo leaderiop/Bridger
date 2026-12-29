@@ -65,6 +65,18 @@ it.effect("BEH-BR-188, 197: an install shows the fields as they were given; with
   expect(changes).toEqual([{ paths: [] }, undefined, { paths: ["n", "db", "secret"] }, undefined, undefined, undefined, { paths: [] }, undefined, { paths: [] }])
 }))
 
+it.effect("BEH-BR-197, 201: the way back from a replace that dropped a configuration names every field that it had dropped", () => Effect.gen(function* () {
+  const { host, records } = yield* stampedHost(), now = tunable()
+  yield* host.replace(now, NextConfig.source)
+  for (const config of [{ n: 2 }, { n: 2 }]) yield* host.reconfigure("a", NextConfig.value(config))
+  yield* host.awaitIdle()
+  yield* next(records)
+  const broken = Plugin.define({ id: "a", requires: [], provides: [A], meta: { version: "2" }, config: Config, build: Layer.effect(A, Effect.fail("broken")) })
+  yield* Effect.exit(host.replace(broken, NextConfig.source, { rollback: now }))
+  const changes = (yield* next(records)).filter((r) => r.phase !== "system").map((r) => [r.undoes !== undefined, r.configChange?.paths])
+  expect(changes).toEqual([[false, ["n", "db"]], [true, ["n", "db"]], [true, ["n", "db"]], [false, ["n", "db"]]])
+}))
+
 it.effect("BEH-BR-197: a clear names the fields it was stored for, without fingerprints", () => Effect.gen(function* () {
   const { host, records } = yield* stampedHost()
   yield* host.reconfigure("a", NextConfig.value({ n: 2 }))
