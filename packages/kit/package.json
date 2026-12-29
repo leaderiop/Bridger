@@ -1,0 +1,12 @@
+{
+  "name": "@bridger/kit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shorter ways to write Bridger plugins. Specified in references/kit; only definePlugin is implemented.",
+  "sideEffects": false,
+  "exports": { ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" } },
+  "files": ["lib"],
+  "peerDependencies": { "@bridger/core": "workspace:^", "effect": "^4.2.1" },
+  "devDependencies": { "@bridger/core": "workspace:*", "effect": "4.2.1" }
+}

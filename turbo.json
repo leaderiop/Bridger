@@ -2,7 +2,7 @@
   "$schema": "https://turborepo.com/schema.json",
   // One root task per runnable row of the merge gate (references/core/process/definitions-of-done.md).
   // A task whose inputs did not change is replayed from .turbo/cache; `pnpm check --force` runs everything again.
-  // shortcut: whole-repository tasks; give each package its own once there is a second one.
+  // shortcut: whole-repository tasks, also with the kit: it sits on core, so a change to core runs both anyway. Give each package its own once two of them do not depend on each other.
   "globalDependencies": ["tsconfig.base.json"],
   "tasks": {
     "//#typecheck": {
