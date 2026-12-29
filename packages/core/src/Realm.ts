@@ -3,6 +3,7 @@ import type { ConfigSource } from "./ConfigSource.js"
 import type { Interceptions, MandatoryInterceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
 import { only } from "./internal/only.js"
+import type { Names } from "./internal/options.js"
 import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 export const HOST_SERVICE = "@bridger/core/Host"
@@ -30,6 +31,7 @@ export interface RealmOptions {
    */
   readonly config?: ConfigSource
 }
+export const REALM: Names<RealmOptions> = { isolate: true, provideNonIsolated: true, interceptors: true, mandatory: true, config: true }
 /** Fixed when it is defined. */
 export interface Realm {
   readonly id: string

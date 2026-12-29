@@ -5,6 +5,10 @@ import type { ActivationFailed, CleanupError, HostClosed, PluginRemoved, RemoveE
 import type { Interceptions } from "./Interception.js"
 import type { InstallPolicy } from "./Policy.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
+import type { Names } from "./internal/options.js"
+
+export const OPERATION: Names<OperationOptions> = { context: true }
+export const TIMEOUT: Names<{ readonly timeout?: Duration.Input }> = { timeout: true }
 
 /** `Raw` is the encoded form of the plugin's configuration. */
 export interface InstallOptions<Raw = unknown> extends OperationOptions, InstallPolicy {
@@ -35,6 +39,9 @@ export interface StopOptions extends OperationOptions {
   /** Default: "abort". */
   readonly onDrainTimeout?: OnDrainTimeout
 }
+
+export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
+export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, intercept: true, mandatory: true, allowChildren: true }
 
 /** Bound to one installation: it never speaks for a later plugin with the same id. */
 export interface PluginHandle {

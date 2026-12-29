@@ -6,7 +6,8 @@ import type { Builds } from "./Builds.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf } from "./Configuration.js"
 import { ChildNotAllowed, HostClosed, UnknownPlugin, UnknownRealm, WouldDeadlock, type Conflict, type InstallError } from "./Errors.js"
-import type { ChildHandle, PluginHandle } from "./Handle.js"
+import { INSTALL, type ChildHandle, type PluginHandle } from "./Handle.js"
+import { checkNames, type Names } from "./internal/options.js"
 import type { HostLink } from "./HostLink.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
@@ -29,6 +30,10 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
+const { context: _, ...MOUNTED } = INSTALL
+/** A mount names nobody, so it has no `context`. */
+const MOUNT: Names<Plugin.MountOptions> = { ...MOUNTED, realm: true }
+
 export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecordId, refusalList, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register, turnAway } }: {
   readonly access: AccessPolicyShape | undefined
   readonly refusalList: RefusalListShape | undefined
@@ -62,6 +67,7 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
     return yield* new ChildNotAllowed({ parentId, childId, reason })
   })
   const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
+    checkNames(`plugin ${owner.registration.def.id} installs ${def.id}`, MOUNT, own)
     const { registration: parent, running } = owner, { override } = ownOf(config)
     const wraps: Registration["intercept"] = intercept ? { source: "install", list: [...intercept] } : { source: "inherited", list: parent.intercept.list }
     const policy = policyWithin(parent.policy, own)

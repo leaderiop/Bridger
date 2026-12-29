@@ -9,6 +9,7 @@ import { HostLink } from "./HostLink.js"
 import type { EventMode } from "./internal/eventMode.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isCount } from "./internal/isCount.js"
+import { checkNames, type Names } from "./internal/options.js"
 import { RuleMissing } from "./Errors.js"
 import { giveUp, HeldPlugins, holdingAs, leasing, noLeases, reserve, revoke, ScopedPlugins, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -66,7 +67,16 @@ export interface RuleOptions {
 }
 
 type OfRealm<Args extends EventArgs> = Pick<EventKey<Args, unknown, unknown>, "realm">
-const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, options?: ParallelOptions & OfRealm<Args> & Pick<EventKey<Args, Result, E>, "required">): EventKey<Args, Result, E, Mode> => Object.freeze({ ...options, id, mode })
+const OF_REALM: Names<OfRealm<[]>> = { realm: true }
+const RULE: Names<OfRealm<[]> & RuleOptions> = { ...OF_REALM, requiredFrom: true }
+/** `required` is what `check` makes of its `requiredFrom`. */
+const KEY: Readonly<Record<EventMode, Readonly<Record<string, true>>>> = {
+  emit: OF_REALM, ask: OF_REALM, waterfall: OF_REALM, check: { ...OF_REALM, required: true }, parallel: { ...OF_REALM, concurrency: true, failure: true }
+}
+const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, options?: ParallelOptions & OfRealm<Args> & Pick<EventKey<Args, Result, E>, "required">): EventKey<Args, Result, E, Mode> => {
+  checkNames(`event ${id}`, KEY[mode], options)
+  return Object.freeze({ ...options, id, mode })
+}
 
 // Overloads, not a conditional type: that would not resolve in code that is generic in its payload.
 function emit<_Payload extends void = void>(id: string): EventKey<[], unknown, unknown, "emit">
@@ -84,7 +94,9 @@ function check<_Payload extends void = void, E = never>(id: string, options: Rul
 function check<_Payload extends void = void, E = never>(id: string): EventKey<[], unknown, E, "check">
 function check<Payload, E = never>(id: string, options: RuleOptions & EventOptions<Payload>): EventKey<[payload: Payload], unknown, E | RuleMissing, "check">
 function check<Payload, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], unknown, E, "check">
-function check<Args extends EventArgs, E>(id: string, { requiredFrom: from, ...options }: OfRealm<Args> & Partial<RuleOptions> = {}): EventKey<Args, unknown, E | RuleMissing, "check"> {
+function check<Args extends EventArgs, E>(id: string, given: OfRealm<Args> & Partial<RuleOptions> = {}): EventKey<Args, unknown, E | RuleMissing, "check"> {
+  checkNames(`event ${id}`, RULE, given)
+  const { requiredFrom: from, ...options } = given
   if (from === undefined) return declare(id, "check", options)
   if (from.length === 0) throw new Error(`event ${id}: requiredFrom must name a plugin`)
   return declare<Args, unknown, E | RuleMissing, "check">(id, "check", { ...options, required: { from, missing: (plugins) => new RuleMissing({ event: id, plugins }) } })
@@ -122,6 +134,7 @@ export interface ListenerOptions extends OrderOptions {
   readonly serialised?: boolean
 }
 
+const LISTENER: Names<ListenerOptions> = { priority: true, prepend: true, maxInFlight: true, serialised: true }
 /** Refuses the options of `emit` also where they come in a variable. */
 interface AwaitedOptions extends OrderOptions { readonly maxInFlight?: never; readonly serialised?: never }
 interface OnOptions { readonly emit: ListenerOptions; readonly parallel: AwaitedOptions; readonly check: AwaitedOptions; readonly ask: AwaitedOptions }
@@ -270,7 +283,9 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     return Effect.andThen(listener.owner ? identified(nameOf(listener.owner.registration))(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
 
-  const register = (key: Declared, used: Listener["by"], make: (registered: Registered) => Listener, { maxInFlight, prepend = false, priority = 0, serialised }: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  const register = (key: Declared, used: Listener["by"], make: (registered: Registered) => Listener, options: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
+    const { maxInFlight, prepend = false, priority = 0, serialised } = options
+    checkNames(`a listener of ${key.id}`, LISTENER, options)
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "check", "ask"] : ["waterfall"])
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)

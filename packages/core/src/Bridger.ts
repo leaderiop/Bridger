@@ -16,6 +16,7 @@ import type { Interceptions, MandatoryInterceptions, NamedInterception } from ".
 import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { keysProblem } from "./internal/definition.js"
 import { isCount } from "./internal/isCount.js"
+import { checkNames, type Names } from "./internal/options.js"
 import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./ConfigSource.js"
 import type { IdentifiersOf, Keys } from "./Plugin.js"
@@ -125,6 +126,15 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
   readonly stallWarning?: Duration.Input | "never"
 }
 
+const OPTIONS: Names<BridgerOptions> = {
+  requires: true, base: true, shared: true, interceptors: true, mandatory: true, mandatoryCatalog: true,
+  requireDigest: true, config: true, concurrency: true, buildTimeout: true, closeTimeout: true, drainTimeout: true,
+  shutdownTimeout: true, onClose: true, attribution: true, auditTimeout: true, gateTimeout: true, fingerprintTimeout: true,
+  resolutionTimeout: true, callLogTimeout: true, auditMessage: true, staleFailureLimit: true, eventBuffer: true, listenerConcurrency: true,
+  emitDepthCap: true, stallWarning: true
+}
+const ATTRIBUTION: Names<AttributionPolicy> = { require: true, requireReason: true }
+
 type Limits = Required<Omit<BridgerOptions, "requires" | "base" | "interceptors" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
@@ -147,6 +157,8 @@ const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits
 
 /** A misconfigured host is a programming error: it dies, and is never clamped to something nobody asked for. */
 const checkOptions = (options: BridgerOptions<unknown, ReadonlyArray<Port>>) => Effect.suspend(() => {
+  checkNames("BridgerOptions", OPTIONS, options)
+  checkNames("BridgerOptions.attribution", ATTRIBUTION, options.attribution)
   const isWrong = <K extends keyof Limits>(name: K, { [name]: value }: Partial<Limits>) => value !== undefined && !DOMAINS[name][0](value)
   for (const name of Struct.keys(DOMAINS)) if (isWrong(name, options)) return Effect.die(new Error(`BridgerOptions.${name} must be ${DOMAINS[name][1]}`))
   const broken = options.base && keysProblem("provides", options.base.provides)

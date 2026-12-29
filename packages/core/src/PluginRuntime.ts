@@ -3,6 +3,7 @@ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedu
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { ResolutionRefused, ServiceUnavailable } from "./Errors.js"
+import { checkNames, type Names } from "./internal/options.js"
 import { optionalServicesOf } from "./internal/servicesOf.js"
 import { leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -42,6 +43,9 @@ const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.Opt
 })
 
 /** The host's services for one activation: `Plugin.Runtime`, and `Plugin.Optional` for each key of `optional`. */
+const WHEN_AVAILABLE: Names<Plugin.WhenAvailableOptions> = { name: true, onFailure: true }
+const BACKGROUND: Names<Plugin.BackgroundOptions> = { onFailure: true, schedule: true }
+
 export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
   /** Runs `work` until it ends, or this scope or the activation does. */
   const beside = <E>(work: Effect.Effect<void, E>) => Effect.gen(function* () {
@@ -71,7 +75,9 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   const runtime: Plugin.RuntimeShape = {
     plugin: nameOf(registration), install, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
-    background: (name, effect, { onFailure: policy = "fail-plugin", schedule = RESTARTS } = {}) => {
+    background: (name, effect, options = {}) => {
+      const { onFailure: policy = "fail-plugin", schedule = RESTARTS } = options
+      checkNames(`plugin ${def.id}, background ${name}`, BACKGROUND, options)
       const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
       // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
       const supervise = Effect.gen(function* () {
@@ -91,7 +97,9 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
         return beside(supervise)
       })
     },
-    whenAvailable: (given, run, { name, onFailure: policy = "fail-plugin" } = {}) => Effect.gen(function* () {
+    whenAvailable: (given, run, options = {}) => Effect.gen(function* () {
+      const { name, onFailure: policy = "fail-plugin" } = options
+      checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)
       const named = { ...given }, services = Object.values(named), keys = services.map(({ key }) => key)
       // One of another plugin or of an earlier run: this plugin would use what its definition does not say.
       const foreign = services.find((service) => !optionals.includes(service))

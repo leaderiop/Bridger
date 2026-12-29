@@ -2,14 +2,15 @@
 import { Cause, Effect, Exit, Option, Semaphore } from "effect"
 import type { Origin } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
-import { idOf, type DesiredPlugin } from "./Desired.js"
+import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
 import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, NotActive, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
-import type { InstallOptions, StopOptions } from "./Handle.js"
+import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
+import { notOneOf, unknownName, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { isLeaving, type Asked } from "./Legality.js"
 import { isAsListed, withMembers } from "./Observation.js"
@@ -37,6 +38,7 @@ export interface ReconcileOptions extends StopOptions {
    */
   readonly atomic?: boolean
 }
+export const RECONCILE: Names<ReconcileOptions> = { ...STOP, scope: true, prune: true, atomic: true }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
 /** What a call with `atomic` fails with besides. `WouldDeadlock`: its caller holds a plugin, or is a build or a finalizer of one, and the call would wait for that; nothing changed. */
@@ -170,6 +172,9 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
   const refusalOf = (entry: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
     // The types rule it out, but a list may come from a file: taken for one of this realm, it would run for the wrong tenant.
     if (entry.realm !== undefined) return new InvalidDefinition({ id: target.id, reason: "a list is that of one realm, and its entries name none: give each realm its own, by `reconcile` of its handle" })
+    // `disable` for `disabled` would start it.
+    const unknown = unknownName({ ...ENTRY, realm: true }, entry)
+    if (unknown !== undefined) return new InvalidDefinition({ id: target.id, reason: `in its entry ${notOneOf(ENTRY, unknown)}` })
     if ((listed.get(target.id) ?? 0) > 1) return new InvalidDefinition({ id: target.id, reason: "the list names it more than once" })
     if (r && !isOwn(r)) return new DuplicatePlugin(target)
     return checkDefinition(entry.plugin) ?? misnamed(registry, entry, target) ?? (r && mismatched(r, entry, target)) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)

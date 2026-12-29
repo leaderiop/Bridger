@@ -2,6 +2,7 @@
 import { Context, Effect, Option } from "effect"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
 import type { LazyTrigger, PluginManifest } from "./internal/manifest.js"
+import type { Names } from "./internal/options.js"
 import type { PluginId } from "./Snapshot.js"
 
 export interface WakeOptions {
@@ -14,6 +15,7 @@ export interface WakeOptions {
  * `triggered`: the plugins that it has started, or that wait for a provider now. One that is just going back to `dormant` as it was
  * idle is not among them, though it starts once it is there: an empty list does not say that nothing will start.
  */
+export const WAKE: Names<WakeOptions> = { realm: true, correlationId: true }
 export interface WakeReport { readonly triggered: ReadonlyArray<PluginId> }
 /** Starts the plugins that are `dormant` and that the trigger names in that realm. It does not wait for them. */
 export type Wake = (trigger: LazyTrigger, options?: WakeOptions) => Effect.Effect<WakeReport, UnknownRealm | HostClosed>

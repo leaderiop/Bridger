@@ -11,8 +11,8 @@ import { makeChildren, type Children } from "./Children.js"
 import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
-import type { InstallOptions, PluginHandle, StopOptions } from "./Handle.js"
-import type { HostLink, Wake } from "./HostLink.js"
+import { INSTALL, OPERATION, STOP, TIMEOUT, type InstallOptions, type PluginHandle, type StopOptions } from "./Handle.js"
+import { WAKE, type HostLink, type Wake } from "./HostLink.js"
 import { CurrentInjection } from "./Injection.js"
 import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
@@ -23,6 +23,7 @@ import { makeConfigurations, ownAsFound, ownFrom, ownOf, NextConfig, type Found 
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
+import { withNames } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
 import { onItsOwn } from "./internal/rescued.js"
@@ -30,15 +31,15 @@ import type { OperationGate } from "./OperationGate.js"
 import { makeOfferCallEntry, type OfferCallEntry } from "./OfferCallEntry.js"
 import { makeOperations, type Operations } from "./Operations.js"
 import { DONE, done, makeOversight, NOOP, type Ask } from "./Oversight.js"
-import type { Asked } from "./Legality.js"
+import { isStop, type Asked } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
 import { inactiveIn, inspectionOf, isHeldUp, isUnsettled, outcomeOf, snapshotOf, withMembers } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
-import { defaultRealm, hears, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
-import { failingFor, makeReconcile, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
+import { defaultRealm, hears, HOST_SERVICE, REALM, realmOf, type Realm, type RealmOptions } from "./Realm.js"
+import { failingFor, makeReconcile, RECONCILE, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
 import { callingOwner } from "./Principal.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
@@ -314,7 +315,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const link: HostLink = {
     hostId: options.hostId,
     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
-    wake: (trigger, options) => lazies.wake(trigger, options)
+    wake: (trigger, options) => withNames("wake", WAKE, options)(lazies.wake(trigger, options))
   }
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
 
@@ -336,8 +337,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return {
       plugin,
       state: Effect.sync(() => isInstalled(registry, r) ? r.status.state : "uninstalled"),
-      awaitActive: ({ timeout } = {}) => timeout === undefined ? settled
-        : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => late(timeout) }),
+      awaitActive: ({ timeout, ...rest } = {}) => withNames("awaitActive", TIMEOUT, rest)(timeout === undefined ? settled
+        : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => late(timeout) })),
       remove: (options) => on({ operation: "remove" }, () => isInstalled(registry, r) ? r : undefined, plugin, options),
       restart: (options) => on({ operation: "restart" }, () => isInstalled(registry, r) ? r : undefined, plugin, options)
     }
@@ -403,7 +404,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
   }))
-  const on = <R extends Asked>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => operations.operate(oversight.byCaller(options), request, find, target, options)
+  const on = <R extends Asked>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) =>
+    withNames(request.operation, isStop(request) ? STOP : OPERATION, options)(operations.operate(oversight.byCaller(options), request, find, target, options))
   const onNamed = <R extends Asked>(request: R, target: PluginId, options?: StopOptions) => on(request, () => find(registry, target), target, options)
 
   /** A plugin given by its id alone is one of this realm. */
@@ -412,7 +414,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const leases = Effect.flatMap(callingOwner, (caller) => Effect.map(into.realm, (realm) => leasesIn(realm, captures.deliveryTo(toCaller(registry, caller, realm)))))
     return {
       // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
-      install: (def, { config, ...options } = {}) => installs(oversight.byCaller(options), into, def, ownOf(config), options),
+      install: (def, { config, ...options } = {}) => withNames("install", INSTALL, options)(installs(oversight.byCaller(options), into, def, ownOf(config), options)),
       remove: (ref, options) => onNamed({ operation: "remove" }, idOf(ref), options),
       replace: (def: Plugin.Installable, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions = {}) =>
         onNamed({ operation: "replace", def, config: ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, idOf(def.id), options),
@@ -421,23 +423,23 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       disable: (ref, options) => onNamed({ operation: "disable" }, idOf(ref), options),
       enable: (ref, options) => onNamed({ operation: "enable" }, idOf(ref), options),
       retry: (ref, options) => onNamed({ operation: "retry" }, idOf(ref), options),
-      abort: (ref, options) => operations.abort(oversight.byCaller(options), idOf(ref)),
+      abort: (ref, options) => withNames("abort", OPERATION, options)(operations.abort(oversight.byCaller(options), idOf(ref))),
       retryCleanup: (ref, options) => onNamed({ operation: "retryCleanup" }, idOf(ref), options),
-      use: (key, run, options) => Effect.flatMap(leases, (from) => from.useAll("use", [key], (taking) => Effect.flatMap(taking, (get) => run(get(key))), options)),
-      useAll: (keys, run, options) => Effect.flatMap(leases, (from) => from.useAll("useAll", Object.values(keys), (taking) => Effect.flatMap(taking, (get) => run(servicesOf(keys, get))), options)),
+      use: (key, run, options) => withNames("use", TIMEOUT, options)(Effect.flatMap(leases, (from) => from.useAll("use", [key], (taking) => Effect.flatMap(taking, (get) => run(get(key))), options))),
+      useAll: (keys, run, options) => withNames("useAll", TIMEOUT, options)(Effect.flatMap(leases, (from) => from.useAll("useAll", Object.values(keys), (taking) => Effect.flatMap(taking, (get) => run(servicesOf(keys, get))), options))),
       lease: (keys) => Effect.flatMap(leases, (from) => leasedOrLost(Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get)))),
       reconcile: <const Raws extends ReadonlyArray<unknown>, Atomic extends boolean = false>(desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions & { readonly atomic?: Atomic }) => {
         // Read now, not when the effect runs.
         const list = reconcile(desired, options)
-        return Effect.flatMap(into.realm, (realm) => lendingHere(Effect.catch(list(realm), (error): Effect.Effect<never, E | ReconcileFailure<Atomic>> => error._tag === "UnknownRealm" ? into.gone(error) : failingFor(options?.atomic)(error))))
+        return withNames("reconcile", RECONCILE, options)(Effect.flatMap(into.realm, (realm) => lendingHere(Effect.catch(list(realm), (error): Effect.Effect<never, E | ReconcileFailure<Atomic>> => error._tag === "UnknownRealm" ? into.gone(error) : failingFor(options?.atomic)(error)))))
       },
-      awaitSettled: (refs, { timeout } = {}) => Effect.andThen(into.realm, shownOnceSettled(refs.map(idOf), timeout)),
-      requireActive: (refs, { timeout } = {}) => {
+      awaitSettled: (refs, options = {}) => withNames("awaitSettled", TIMEOUT, options)(Effect.andThen(into.realm, shownOnceSettled(refs.map(idOf), options.timeout))),
+      requireActive: (refs, options = {}) => {
         const ids = refs.map(idOf), missing = () => ids.flatMap((id): NotActive["plugins"] => {
           const r = find(registry, id)
           return r ? inactiveIn(registry, r) : [{ ...id, state: "uninstalled" }]
         })
-        return Effect.flatMap(Effect.andThen(into.realm, settledOf(ids, missing, timeout, () => revisions.between(() => Effect.sync(missing)))), (plugins) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins })))
+        return withNames("requireActive", TIMEOUT, options)(Effect.flatMap(Effect.andThen(into.realm, settledOf(ids, missing, options.timeout, () => revisions.between(() => Effect.sync(missing)))), (plugins) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins }))))
       },
       inspect: (ref) => revisions.between((revision): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed> => {
         if (isClosing(registry)) return Effect.fail(new HostClosed())
@@ -459,42 +461,42 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         if (owned !== undefined) return Effect.fail(new InvalidRealm({ id, reason: `${owned} belongs to the host: every realm shares it` }))
         return realms.has(id) ? Effect.fail(new DuplicateRealm({ id })) : Effect.void
       })
-      return oversight.byCaller(asked)("defineRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed> =>
-        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm); return realmHandle(id) }))), done))
+      return withNames("defineRealm", { ...REALM, ...OPERATION }, { ...given, ...asked })(oversight.byCaller(asked)("defineRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed> =>
+        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm); return realmHandle(id) }))), done)))
     },
     retireRealm: (id, asked) => {
       const check = Effect.flatMap(realmNamed(id), (): Effect.Effect<void, RealmInUse> => {
         const inIt = id === DEFAULT ? [] : Array.from(plugins.values()).filter(({ realm }) => realm.id === id).map(({ def }) => def.id)
         return id === DEFAULT || inIt.length > 0 ? Effect.fail(new RealmInUse({ id, plugins: inIt })) : Effect.void
       })
-      return oversight.byCaller(asked)("retireRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed> =>
-        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.delete(id) }))), done))
+      return withNames("retireRealm", OPERATION, asked)(oversight.byCaller(asked)("retireRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed> =>
+        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.delete(id) }))), done)))
     },
     realm: (id) => Effect.map(realmNamed(id), () => realmHandle(id)),
     snapshot: Effect.suspend(() => revisions.snapshot),
     changes,
     events: Stream.suspend(() => revisions.events),
-    shutdown: ({ timeout = options.shutdownTimeout, ...asked } = {}) => Effect.suspend(() => close.reported() ?? oversight.byCaller(asked)("shutdown", { check: mayClose }, ({ origin }) => Effect.andThen(mayClose, close.shutdown(origin, timeout, false))).pipe(Effect.catchTag(["HostClosed", "AuditUnavailable"], Effect.die))), // a missing record keeps no host from closing
-    acknowledgeAuditDegraded: (options) => oversight.byCaller(options)("acknowledgeAuditDegraded", {}, () => revisions.locked(({ commit }): Effect.Effect<Outcome<void, HostClosed>, HostClosed> => {
+    shutdown: ({ timeout = options.shutdownTimeout, ...asked } = {}) => withNames("shutdown", OPERATION, asked)(Effect.suspend(() => close.reported() ?? oversight.byCaller(asked)("shutdown", { check: mayClose }, ({ origin }) => Effect.andThen(mayClose, close.shutdown(origin, timeout, false))).pipe(Effect.catchTag(["HostClosed", "AuditUnavailable"], Effect.die)))), // a missing record keeps no host from closing
+    acknowledgeAuditDegraded: (options) => withNames("acknowledgeAuditDegraded", OPERATION, options)(oversight.byCaller(options)("acknowledgeAuditDegraded", {}, () => revisions.locked(({ commit }): Effect.Effect<Outcome<void, HostClosed>, HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       // Its request is written, and so is every record before it. The latch stays set for what was lost since.
       if (audit?.trail().state === "degraded") return commit(() => Effect.sync(() => { audit.acknowledge(); return DONE }))
       return Effect.succeed(NOOP)
-    })),
+    }))),
     offerCallEntry: makeOfferCallEntry(log, Effect.map(callingOwner, (caller) => toCaller(registry, caller, defaultRealm).consumer)),
     controls: Effect.sync(() => {
       const trail = audit?.trail()
       const mandatory = [{ serviceIds: serviceIdsOf(options.mandatory) }, ...Array.from(realms.values(), ({ id, mandatory }) => ({ realm: id, serviceIds: serviceIdsOf(mandatory) }))].filter(({ serviceIds }) => serviceIds.length > 0)
       return { ...options.controls, mandatory, callLog: log?.counts() ?? NO_CALLS, ...(trail && { auditPosition: { lastWritten: trail.lastWritten, lastNumbered: trail.lastNumbered } }) }
     }),
-    awaitIdle: ({ timeout } = {}) => Effect.gen(function* () {
+    awaitIdle: ({ timeout, ...rest } = {}) => withNames("awaitIdle", TIMEOUT, rest)(Effect.gen(function* () {
       yield* notHolding
       if (isClosing(registry)) return yield* new HostClosed()
       const idle = changes.pipe(Stream.filter((s) => !s.plugins.some(isMoving)), Stream.runHead,
         Effect.flatMap((s) => isClosing(registry) || Option.isNone(s) ? Effect.fail(new HostClosed()) : Effect.succeed(s.value)))
       return yield* timeout === undefined ? idle
         : Effect.timeoutOrElse(idle, { duration: timeout, orElse: () => Effect.flatMap(revisions.snapshot, (snapshot) => Effect.fail(new IdleTimeout({ snapshot }))) })
-    })
+    }))
   }
 
   // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.

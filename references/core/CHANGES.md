@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.87 (2026-12-29): CCR-BR-092 registered (CCR-BR-092)
+- 0.86 (2026-12-29): CCR-BR-091 registered (CCR-BR-091)
 - 0.85 (2026-12-29): CCR-BR-090 registered (CCR-BR-090)
 - 0.84 (2026-12-29): CCR-BR-089 registered (CCR-BR-089)
 - 0.83 (2026-12-29): CCR-BR-088 registered (CCR-BR-088)
@@ -414,6 +416,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)
+- 0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)
 - 0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)
 - 0.22 (2026-12-28): Source: `shutdown` and `onClose` exist (CCR-BR-054)
 - 0.21 (2026-12-28): `reconfigure` exists (CCR-BR-052)
@@ -735,6 +739,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)
 - 0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)
 - 0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)
