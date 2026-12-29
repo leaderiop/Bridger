@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "@effect/vitest"
 import { Deferred, Schema, Struct } from "effect"
-import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Verdict } from "../src/Legality.js"
-import { become, type Flight, type Registration, type Status } from "../src/Registration.js"
+import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
+import { become, type Registration, type Request, type Status } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service, the } from "./support.js"
 import { drive, everywhere, flight, stop, unlocked, world } from "./world.js"
@@ -35,11 +35,20 @@ const PUT = {
 } satisfies Record<string, (r: Registration) => Status>
 type Standing = keyof typeof PUT
 const runningOf = ({ status }: Registration) => { if (status.state !== "active") throw new Error("it does not run"); return status.running }
-/** The plugin `a`, and an operation in flight on it, which for a `reconfigure` brings `value`. */
-const given = (standing: Standing, inFlight?: Flight["operation"], value?: unknown) => {
+const next = service("a", A, [])
+/** The operation of that name; a `reconfigure` brings `value`. */
+const requestOf = (operation: Request["operation"], value?: unknown): Request => {
+  switch (operation) {
+    case "remove": case "disable": case "restart": return { operation }
+    case "reconfigure": return { operation, config: { override: { raw: value } } }
+    case "replace": return { operation, def: next, config: { override: undefined } }
+  }
+}
+/** The plugin `a`, and an operation in flight on it. */
+const given = (standing: Standing, inFlight?: Request["operation"], value?: unknown) => {
   const { add, registry } = world(), r = add("a", A)
   become(unlocked, r, PUT[standing](r))
-  if (inFlight) r.pending = { ...flight(r, inFlight, drive()), ...(inFlight === "reconfigure" && { config: { override: { raw: value } } }) }
+  if (inFlight) r.pending = flight(r, requestOf(inFlight, value), drive())
   return { registry, r }
 }
 
@@ -52,7 +61,12 @@ const FOLLOWS: Readonly<Record<string, Readonly<Record<string, Verdict["kind"]>>
   "failed-cleanup": { remove: "forgets", retryCleanup: "cleans" },
   disabled: { remove: "forgets", replace: "replaces", reconfigure: "stores", enable: "enables" }
 }
-const isAsked = Schema.is(Schema.Literals([...STOPS, "enable", "retry", "retryCleanup"]))
+const isStopName = Schema.is(Schema.Literals(STOPS)), STARTS = ["enable", "retry", "retryCleanup"] as const, isStartName = Schema.is(Schema.Literals(STARTS))
+const askedOf = (name: string, value?: unknown): Asked => {
+  if (isStopName(name)) return requestOf(name, value)
+  if (isStartName(name)) return { operation: name }
+  throw new Error(`the ledger names an operation that does not exist: ${name}`)
+}
 /** An outcome in the words of the ledger, but for what `FOLLOWS` says more closely. */
 const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, value?: unknown): string => {
   if (asked === "install") return checkInstall(registry, { realm: everywhere }, service("a", A, []), false)?._tag === "DuplicatePlugin" ? "duplicate-plugin" : "proceed"
@@ -60,8 +74,7 @@ const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, val
     const verdict = verdictOnAbort(registry, r)
     return verdict.kind === "refused" ? `conflict:${verdict.pending}` : "abort"
   }
-  if (!isAsked(asked)) throw new Error(`the ledger names an operation that does not exist: ${asked}`)
-  const verdict = verdictOn(registry, r, asked, asked === "reconfigure" ? { override: { raw: value } } : undefined)
+  const verdict = verdictOn(registry, r, askedOf(asked, value))
   switch (verdict.kind) {
     case "refused": return `conflict:${verdict.pending}`
     case "nothing": return "noop"
@@ -98,26 +111,26 @@ describe("BEH-BR-072, 074", () => {
 
 it("BEH-BR-073, 074: a parked stop of the host is taken up by an operation that stops, and refuses the others", () => {
   for (const asked of STOPS) expect(outcomeOf(given("parked"), asked)).toBe("resumes")
-  for (const asked of ["enable", "retry", "retryCleanup", "abort"]) expect(outcomeOf(given("parked"), asked)).toBe("conflict:dependency-loss")
+  for (const asked of [...STARTS, "abort"]) expect(outcomeOf(given("parked"), asked)).toBe("conflict:dependency-loss")
 })
 
 it("BEH-BR-073, 074: a cleanup that runs again is waited for, and has nothing to take back", () => {
-  for (const asked of [...STOPS, "enable", "retry", "retryCleanup"]) expect(outcomeOf(given("cleaning"), asked)).toBe("wait")
+  for (const asked of [...STOPS, ...STARTS]) expect(outcomeOf(given("cleaning"), asked)).toBe("wait")
   expect(outcomeOf(given("cleaning"), "abort")).toBe("conflict:not-parked")
 })
 
 it("BEH-BR-072: a stop that is joined goes on for the operation that it had, one that is overtaken for the new one", () => {
   const { r, registry } = given("parked", "restart")
-  expect(verdictOn(registry, r, "reconfigure", { override: undefined })).toMatchObject({ kind: "resumes", operation: "restart" })
-  expect(verdictOn(registry, r, "disable")).toMatchObject({ kind: "resumes", operation: "disable" })
+  expect(verdictOn(registry, r, { operation: "reconfigure", config: { override: undefined } })).toMatchObject({ kind: "resumes", request: { operation: "restart", config: { override: undefined } } })
+  expect(verdictOn(registry, r, { operation: "disable" })).toMatchObject({ kind: "resumes", request: { operation: "disable" } })
 })
 
 it("BEH-BR-125: of a child that goes with its parent, only a removal takes up the parked stop", () => {
   const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent })
   stop(parent, drive())
   stop(child, drive(), { phase: "parked", system: true })
-  child.pending = flight(child, "restart", drive())
-  for (const asked of [...STOPS, "enable", "retry", "retryCleanup"] as const) expect(verdictOn(registry, child, asked).kind).toBe(asked === "remove" ? "resumes" : "going")
+  child.pending = flight(child, { operation: "restart" }, drive())
+  for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "resumes" : "going")
   expect(verdictOnAbort(registry, child)).toEqual({ kind: "refused", pending: "remove" })
   expect(isLeaving(registry, child)).toBe(true)
 })
@@ -125,7 +138,7 @@ it("BEH-BR-125: of a child that goes with its parent, only a removal takes up th
 it("BEH-BR-074: abort names the provider that stops before the child that is gone, and else says who comes back", () => {
   const { add, registry } = world(), a = add("a", A), b = add("b", B, [A])
   stop(b, drive(), { phase: "parked", childGone: true })
-  b.pending = flight(b, "restart", drive())
+  b.pending = flight(b, { operation: "restart" }, drive())
   const provider = a.status
   stop(a, drive())
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "provider-stopping" })
@@ -142,11 +155,11 @@ it("BEH-BR-077, 154: only a removal in flight makes a plugin one that is leaving
 const asArgs = ({ r, registry }: ReturnType<typeof given>) => [registry, r] as const
 
 it("BEH-BR-073, 074: once all it waited for is over, the operation meets what is left", () => {
-  const after = (standing: Standing) => STOPS.map((operation) => verdictAfter({ operation }, given(standing).r.status).kind)
+  const after = (standing: Standing) => STOPS.map((operation) => verdictAfter(requestOf(operation), given(standing).r.status).kind)
   const fresh = ["forgets", "replaces", "starts", "starts", "disables"]
   for (const own of ["clearing", "building", "closing"] as const) expect(after(own)).toEqual(fresh)
   expect(after("waiting")).toEqual(["forgets", "replaces", "nothing", "stores", "disables"])
   expect(after("leaked")).toEqual(["forgets", "refused", "refused", "refused", "refused"])
   // A `reconfigure` joined it: its value must not be lost where nothing is to be started.
-  expect(verdictAfter({ operation: "restart", config: { override: { raw: "x" } } }, { state: "waiting" })).toEqual({ kind: "stores" })
+  expect(verdictAfter({ operation: "restart", config: { override: { raw: "x" } } }, { state: "waiting" })).toEqual({ kind: "stores", config: { override: { raw: "x" } } })
 })

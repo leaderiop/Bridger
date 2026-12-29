@@ -13,13 +13,13 @@ const ERRORS = {
   reconfigure: [...STOPS, "ConfigInvalid", "ConfigFingerprintUnavailable"],
   enable: [...STARTS, "InvalidDefinition", "DuplicatePlugin", "DuplicateProvider", "DependencyCycle"],
   retry: STARTS, retryCleanup: [...STARTS, "CleanupError"]
-} as const satisfies Record<Asked, ReadonlyArray<OperationError["_tag"]>>
+} as const satisfies Record<Asked["operation"], ReadonlyArray<OperationError["_tag"]>>
 
-export type ErrorOf<O extends Asked> = Extract<OperationError, { readonly _tag: (typeof ERRORS)[O][number] }>
-const isErrorOf = <O extends Asked>(operation: O, error: OperationError): error is ErrorOf<O> => {
+export type ErrorOf<O extends Asked["operation"]> = Extract<OperationError, { readonly _tag: (typeof ERRORS)[O][number] }>
+const isErrorOf = <O extends Asked["operation"]>(operation: O, error: OperationError): error is ErrorOf<O> => {
   const tags: ReadonlyArray<string> = ERRORS[operation]
   return tags.includes(error._tag)
 }
 /** Any other error is a fault of the host, not an answer that the caller could expect. */
-export const failingAs = <O extends Asked>(operation: O) => <A>(call: Effect.Effect<A, OperationError>): Effect.Effect<A, ErrorOf<O>> =>
+export const failingAs = <O extends Asked["operation"]>(operation: O) => <A>(call: Effect.Effect<A, OperationError>): Effect.Effect<A, ErrorOf<O>> =>
   Effect.catch(call, (error) => isErrorOf(operation, error) ? Effect.fail(error) : Effect.die(error))

@@ -38,7 +38,7 @@ it("BEH-BR-027: a stop says what it is for and what follows, whoever drives it n
   const { a, b, registry } = diamond(), own = drive()
   stop(a, own)
   for (const [operation, next] of [["remove", "gone"], ["disable", "disabled"], ["restart", "starting"]] as const) {
-    a.pending = flight(a, operation, own)
+    a.pending = flight(a, { operation }, own)
     expect(snapshotOf(registry, a, 3)).toMatchObject({ reason: operation, next })
   }
   stop(b, own, { system: true })

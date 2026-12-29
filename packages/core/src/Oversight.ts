@@ -10,7 +10,7 @@ import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
-import type { Change, Outcome } from "./Registration.js"
+import type { Outcome, Own } from "./Registration.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
@@ -22,7 +22,7 @@ export interface Found {
   /** As it was decoded then. */
   readonly read?: { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> } | undefined
   /** With what a record says of it; that of the operation counts when nobody records or approves it. */
-  readonly config?: Change["config"]
+  readonly config?: Own
 }
 /** One call that changes something, as the change sees it. */
 export interface Call extends Found {
