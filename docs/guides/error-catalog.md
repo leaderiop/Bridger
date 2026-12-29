@@ -368,16 +368,16 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/29 · raised by: `use`, `useAll`, `lease`
 
-- **Cause.** The `CapabilityPolicy` refused the resolution (`reason`).
+- **Cause.** The `CapabilityPolicy` refused the resolution (`reason`), or gave no usable answer: "policy-defect", "policy-timeout" or "malformed grant".
 - **Example.** A plugin without a grant for `Payments` calls `host.use(Payments, …)` with a capability policy wired.
-- **Fix.** Ask for a grant for this key.
+- **Fix.** Ask for a grant for this key; for the three reasons of core, mend the policy.
 
 ### CapabilityDenied
 
 *defect* · origin: core/29 · raised by: calling an ungranted member
 
 - **Cause.** The grant names members and this one is not among them.
-- **Example.** A grant of `Storage` with `members: ["read"]`; the plugin calls `write`.
+- **Example.** `Grant.of(Storage, { methods: ["read"] })`; the plugin calls `write`.
 - **Fix.** Ask for a grant that includes the member.
 
 ### HookRegistrationRefused
@@ -520,7 +520,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/29 · raised by: `Host.offerCallEntry`
 
-- **Cause.** An offered call-log entry is malformed (`message`): empty `companion`, a missing or extra info field for its `kind`, or an empty `dispatch.command`.
+- **Cause.** An offered call-log entry is malformed (`message`): empty `companion`, a missing or extra info field for its `kind`, an empty `dispatch.command`, or a dispatch whose outcome is "denied" or "refused".
 - **Example.** A companion offers a "crossing" entry without `crossing`
 - **Fix.** Fill the entry as BEH-BR-280 states.
 

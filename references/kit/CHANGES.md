@@ -57,6 +57,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.28 (2026-11-22): BEH-KT-053 reference catalogs generated from the definitions (improvement report 05 R5, DX-06)
 - 0.27 (2026-11-22): BEH-KT-051 `verify-errors.sh` is the check until the kit exists; rows `ReplaceRolledBack` and `SettleTimeout` gain their Fix, row `UndeclaredCallTimeUse` added (improvement report 05, R3, DX-03)
 - 0.26 (2026-11-22): `PlainCrossBoundaryKey` row (report 02 R2)
 - 0.26 (2026-11-22): `Conflict` raised by `abort` (improvement report 01)

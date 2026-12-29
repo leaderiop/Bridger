@@ -31,9 +31,9 @@ it.effect("BEH-BR-276: one entry for each call, with who, what and how it went, 
   })).pipe(Effect.provideService(CurrentActor, ann), CurrentCorrelation.with("req-1"), Annotation.add(Site, "north"), Annotation.add(Quiet, "s3cret")))
   yield* pass("20 millis")
   yield* pass("1 second")
-  const common = { ...about, actor: ann, correlationId: "req-1", annotations: [{ key: "acme/site", value: "north" }] }
+  const common = { ...about, callId: "", actor: ann, correlationId: "req-1", annotations: [{ key: "acme/site", value: "north" }] }
   const at = (ms: number) => new Date(ms).toISOString()
-  expect(entries.map(({ callId: _, ...entry }) => entry)).toEqual([
+  expect(entries.map((entry) => ({ ...entry, callId: "" }))).toEqual([
     { ...common, member: "get", outcome: "success", startedAt: at(0), durationMs: 20 },
     { ...common, member: "get", outcome: "failure", errorTag: "Empty", startedAt: at(20), durationMs: 0 },
     { ...common, member: "get", outcome: "defect", startedAt: at(20), durationMs: 0 },
