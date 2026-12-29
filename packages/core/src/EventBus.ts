@@ -13,8 +13,11 @@ import { identified } from "./Telemetry.js"
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */
 export type EventMode = "emit" | "parallel" | "serial" | "waterfall"
 
+/** What a dispatch passes to each listener: one payload, or nothing. */
+export type EventArgs = [] | [payload: unknown]
+
 /** One kind of event. Its owner exports the key, and whoever listens or dispatches imports it. */
-export interface EventKey<Args extends ReadonlyArray<unknown>, Result, E, Mode extends EventMode = EventMode> {
+export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventMode = EventMode> {
   /** "domain/action". It alone matches listeners to dispatches: a change of the types needs a new id. */
   readonly id: string
   readonly mode: Mode
@@ -32,15 +35,34 @@ export interface ParallelOptions {
   readonly failure?: "settle" | "fail-fast"
 }
 
-export const Event = {
-  /** `Event.make<[id: string], void, PostingError>()("billing/invoice-posted", { mode: "emit" })`: arguments, result, error of listeners. */
-  make: <Args extends ReadonlyArray<unknown>, Result = void, E = never>() =>
-    <const Mode extends EventMode>(id: string, options: { readonly mode: Mode } & (Mode extends "parallel" ? ParallelOptions : unknown)): EventKey<Args, Result, E, Mode> => {
-      const { concurrency }: { readonly mode: EventMode } & ParallelOptions = options
-      if (concurrency !== undefined && !isCount(concurrency)) throw new Error(`event ${id}: concurrency must be a positive integer`)
-      return Object.freeze({ ...options, id })
-    }
+const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, options?: ParallelOptions): EventKey<Args, Result, E, Mode> => Object.freeze({ ...options, id, mode })
+
+// Overloads, not a conditional type: that would not resolve in code that is generic in its payload.
+function emit<_Payload extends void = void>(id: string): EventKey<[], unknown, unknown, "emit">
+function emit<Payload>(id: string): EventKey<[payload: Payload], unknown, unknown, "emit">
+function emit<Args extends EventArgs>(id: string): EventKey<Args, unknown, unknown, "emit"> { return declare(id, "emit") }
+
+function parallel<_Payload extends void = void, Result = void, E = never>(id: string, options?: ParallelOptions): EventKey<[], Result, E, "parallel">
+function parallel<Payload, Result = void, E = never>(id: string, options?: ParallelOptions): EventKey<[payload: Payload], Result, E, "parallel">
+function parallel<Args extends EventArgs, Result, E>(id: string, options?: ParallelOptions): EventKey<Args, Result, E, "parallel"> {
+  if (options?.concurrency !== undefined && !isCount(options.concurrency)) throw new Error(`event ${id}: concurrency must be a positive integer`)
+  return declare(id, "parallel", options)
 }
+
+function serial<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "serial">
+function serial<Payload, Result = void, E = never>(id: string): EventKey<[payload: Payload], Result, E, "serial">
+function serial<Args extends EventArgs, Result, E>(id: string): EventKey<Args, Result, E, "serial"> { return declare(id, "serial") }
+
+function waterfall<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "waterfall">
+function waterfall<Payload, Result = void, E = never>(id: string): EventKey<[payload: Payload], Result, E, "waterfall">
+function waterfall<Args extends EventArgs, Result, E>(id: string): EventKey<Args, Result, E, "waterfall"> { return declare(id, "waterfall") }
+
+/**
+ * Declares an event, by the one way in which it is dispatched: `Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")`,
+ * and for the others `Event.serial<Payload, Result, E>(id)`, with the result and the error of each listener. `void` is no payload.
+ * An `emit` event states neither: its listeners may fail with anything, as whoever emits hears nothing of it.
+ */
+export const Event = { emit, parallel, serial, waterfall }
 
 export interface OrderOptions {
   /** The lower runs first. Default 0. */
@@ -48,7 +70,7 @@ export interface OrderOptions {
   /** First among those of the same priority, instead of last. */
   readonly prepend?: boolean
 }
-/** The last two concern `emit` alone: the other dispatches wait for their listeners. */
+/** Of a listener of `emit`. The other dispatches wait for their listeners, so that nothing piles up. */
 export interface ListenerOptions extends OrderOptions {
   /** How many of its calls may run or wait for their turn; one more is dropped, and reported. Default: the host's `listenerConcurrency`. */
   readonly maxInFlight?: number
@@ -60,6 +82,10 @@ export interface AroundOptions extends OrderOptions {
   readonly role: "observe" | "decide"
 }
 
+/** Refuses the options of `emit` also where they come in a variable. */
+interface AwaitedOptions extends OrderOptions { readonly maxInFlight?: never; readonly serialised?: never }
+interface OnOptions { readonly emit: ListenerOptions; readonly parallel: AwaitedOptions; readonly serial: AwaitedOptions }
+
 /**
  * A listener lives as long as the scope it is registered in; one of a plugin hears events while the plugin starts and runs. While it
  * runs it holds its plugin like a caller of `Host.use`, so that nothing it needs is closed under it.
@@ -68,21 +94,21 @@ export interface AroundOptions extends OrderOptions {
  * can refuse or change what the host does; that is for the `OperationGate`.
  */
 export interface EventBus {
-  readonly on: <Args extends ReadonlyArray<unknown>, Result, E>(
-    event: EventKey<Args, Result, E, "emit" | "parallel" | "serial">, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: ListenerOptions
+  readonly on: <Args extends EventArgs, Result, E, Mode extends "emit" | "parallel" | "serial">(
+    event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]
   ) => Effect.Effect<void, never, Scope.Scope>
-  /** `next` runs the rest of the chain, at most once. */
-  readonly around: <Args extends ReadonlyArray<unknown>, Result, E>(
-    event: EventKey<Args, Result, E, "waterfall">, listener: (args: NoInfer<Args>, next: Effect.Effect<Result, E>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options: AroundOptions
+  /** `next`, after the payload, runs the rest of the chain, at most once. */
+  readonly around: <Args extends EventArgs, Result, E>(
+    event: EventKey<Args, Result, E, "waterfall">, listener: (...args: NoInfer<[...Args, next: Effect.Effect<Result, E>]>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options: AroundOptions
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Starts every listener and waits for none. A failure is reported as `listener-failed`; under overload calls are dropped. */
-  readonly emit: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
+  readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
   /** Every result, in the order of the listeners. */
-  readonly parallel: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "parallel">, ...args: NoInfer<Args>) => Effect.Effect<ReadonlyArray<Result>, E>
+  readonly parallel: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "parallel">, ...args: NoInfer<Args>) => Effect.Effect<ReadonlyArray<Result>, E>
   /** One after the other, up to the first that returns something other than `undefined`. */
-  readonly serial: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "serial">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Exclude<Result, undefined | void>>, E>
-  /** Runs `final` inside the listeners, the first outermost. */
-  readonly waterfall: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "waterfall">, args: NoInfer<Args>, final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.Effect<Result, E>
+  readonly serial: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "serial">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Exclude<Result, undefined | void>>, E>
+  /** `post.pipe(events.waterfall(Posting, { invoiceId }))` runs `post` inside the listeners, the first outermost. `events.waterfall(...)(post)` is the same, and infers literals in `post`. */
+  readonly waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.Effect<Result, E>
 }
 /** A base service of every host: list it in `requires`. */
 export class Events extends Context.Service<Events, EventBus>()("@bridger/core/Events") {}
@@ -111,8 +137,8 @@ interface On<Args, Result, E> extends Registered { readonly by: "on"; run(args: 
 interface Around<Args, Result, E> extends Registered { readonly by: "around"; readonly role: AroundOptions["role"]; run(args: Args, next: Effect.Effect<Result, E>): Effect.Effect<Result, E> }
 type Listener = On<never, unknown, unknown> | Around<never, unknown, unknown>
 // The id alone tells the types of an event (see `EventKey`), and `claim` keeps the two kinds apart.
-const isOn = <Args extends ReadonlyArray<unknown>, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.event === id
-const isAround = <Args extends ReadonlyArray<unknown>, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.event === id
+const isOn = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.event === id
+const isAround = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.event === id
 const isGiven = <A>(result: A): result is Exclude<A, undefined | void> => result !== undefined
 interface Dispatch { readonly mode: EventMode; readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 /** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
@@ -232,11 +258,11 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
   })
 
   return {
-    on: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "emit" | "parallel" | "serial">, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: ListenerOptions) =>
+    on: <Args extends EventArgs, Result, E, Mode extends "emit" | "parallel" | "serial">(event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]) =>
       register(event, "on", (registered) => ({ ...registered, by: "on", run: (args: Args) => listener(...args) }), options),
-    around: (event, listener, options) => Effect.suspend(() => {
+    around: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: (...args: NoInfer<[...Args, next: Effect.Effect<Result, E>]>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options: AroundOptions) => Effect.suspend(() => {
       if (options?.role !== "observe" && options?.role !== "decide") throw new Error(`event ${event.id}: \`around\` needs a role, "observe" or "decide"`)
-      return register(event, "around", (registered) => ({ ...registered, by: "around", role: options.role, run: listener }), options)
+      return register(event, "around", (registered) => ({ ...registered, by: "around", role: options.role, run: (args: Args, next: Effect.Effect<Result, E>) => listener(...args, next) }), options)
     }),
     emit: (event, ...args) => Effect.flatMap(begin(event, "emit"), ({ dispatch, listeners }) => Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, args), { discard: true })),
     parallel: (event, ...args) => Effect.gen(function* () {
@@ -257,7 +283,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       }
       return Option.none()
     }),
-    waterfall: <Args extends ReadonlyArray<unknown>, Result, E>(event: EventKey<Args, Result, E, "waterfall">, args: NoInfer<Args>, final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.gen(function* () {
+    waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.gen(function* () {
       const { dispatch, listeners: heard } = yield* begin(event, "waterfall"), listeners = heard.filter(isAround(event)), dispatcher = yield* Effect.context<never>()
       const from = (i: number): Effect.Effect<Result, E> => {
         const listener = listeners[i]

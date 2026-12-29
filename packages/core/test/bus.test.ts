@@ -1,15 +1,15 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, type AroundOptions, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, type ListenerOptions, Plugin } from "../src/index.js"
+import { Annotation, type AroundOptions, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, type OrderOptions, Plugin } from "../src/index.js"
 import { A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
-const Told = Event.make<[n: number]>()("test/told", { mode: "emit" })
-const Asked = Event.make<[n: number], string, string>()("test/asked", { mode: "parallel" })
-const Hasty = Event.make<[n: number], string, string>()("test/hasty", { mode: "parallel", failure: "fail-fast", concurrency: 2 })
-const Found = Event.make<[n: number], string | null | undefined, string>()("test/found", { mode: "serial" })
-const Wrapped = Event.make<[n: number], string, string>()("test/wrapped", { mode: "waterfall" })
+const Told = Event.emit<number>("test/told")
+const Asked = Event.parallel<number, string, string>("test/asked")
+const Hasty = Event.parallel<number, string, string>("test/hasty", { failure: "fail-fast", concurrency: 2 })
+const Found = Event.serial<number, string | null | undefined, string>("test/found")
+const Wrapped = Event.waterfall<number, string, string>("test/wrapped")
 
 /** A plugin that does `listen` while it builds. */
 const listening = (name: string, listen: (events: EventBus) => Effect.Effect<unknown, unknown, Scope.Scope | Plugin.Runtime>, requires: Plugin.Keys = []) => Plugin.define({
@@ -41,15 +41,15 @@ it.effect("BEH-BR-138: an event has one mode, also for whoever goes around the t
   expect(yield* refused(events.around(Told, () => Effect.void, { role: "observe" }))).toContain("event test/told is of mode")
   // @ts-expect-error no role
   expect(yield* refused(events.around(Wrapped, () => Effect.void))).toContain("event test/wrapped: `around` needs a role")
-  for (const [mode, key] of [["emit", Asked], ["parallel", Found], ["serial", Told], ["waterfall", Told]] as const)
-    // @ts-expect-error each is of another mode
-    expect(yield* refused(events[mode](key, []))).toContain(`event ${key.id} is of mode "${key.mode}", not for \`${mode}\``)
+  // @ts-expect-error each is of another mode
+  for (const [mode, key, wrong] of [["emit", Asked, events.emit(Asked, 1)], ["parallel", Found, events.parallel(Found, 1)], ["serial", Told, events.serial(Told, 1)], ["waterfall", Told, Effect.void.pipe(events.waterfall(Told, 1))]] as const)
+    expect(yield* refused(wrong)).toContain(`event ${key.id} is of mode "${key.mode}", not for \`${mode}\``)
   // Refused uses count for nothing; the first that is accepted fixes the mode.
   yield* events.emit(Told, 1)
-  expect(yield* refused(events.serial(Event.make<[]>()("test/told", { mode: "serial" })))).toContain(`event test/told is of mode "emit", not for \`serial\` with a key of mode "serial"`)
-  expect(yield* refused(events.on(Event.make<[]>()("test/told", { mode: "serial" }), () => Effect.void))).toContain("not for `on` with a key of mode")
+  expect(yield* refused(events.serial(Event.serial("test/told")))).toContain(`event test/told is of mode "emit", not for \`serial\` with a key of mode "serial"`)
+  expect(yield* refused(events.on(Event.serial("test/told"), () => Effect.void))).toContain("not for `on` with a key of mode")
   for (const options of [{ priority: Number.NaN }, { maxInFlight: 0 }, { maxInFlight: 1.5 }]) expect(yield* refused(events.on(Told, () => Effect.void, options))).toContain("event test/told:")
-  for (const concurrency of [0, 1.5]) expect(() => Event.make<[]>()("x/y", { mode: "parallel", concurrency })).toThrow("event x/y: concurrency must be a positive integer")
+  for (const concurrency of [0, 1.5]) expect(() => Event.parallel("x/y", { concurrency })).toThrow("event x/y: concurrency must be a positive integer")
   expect(Object.isFrozen(Told)).toBe(true)
 }))
 
@@ -80,7 +80,7 @@ it.effect("BEH-BR-139, 119: a listener lives as long as its scope, and inspect s
 it.effect("BEH-BR-140: by priority, then by registration, prepended ones first; a dispatch keeps the list it began with", () => Effect.gen(function* () {
   const { events } = yield* bus()
   yield* Effect.scoped(Effect.gen(function* () {
-    const add = (name: string, options?: ListenerOptions) => events.on(Asked, () => Effect.succeed(name), options)
+    const add = (name: string, options?: OrderOptions) => events.on(Asked, () => Effect.succeed(name), options)
     yield* add("a")
     yield* add("b")
     yield* add("late", { priority: 1 })
@@ -240,7 +240,7 @@ it.effect("BEH-BR-140: a listener is not called any more once its plugin has rep
 
 it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it is the plugin's", () => Effect.gen(function* () {
   const { events, host } = yield* bus(), outside = yield* Scope.make(), again = yield* Deferred.make<void>(), heard: Array<string> = []
-  const Later = (name: string) => Event.make<[]>()(`later/${name}`, { mode: "emit" })
+  const Later = (name: string) => Event.emit(`later/${name}`)
   let activation = 0, asked: Effect.Effect<void, never, Scope.Scope> = Effect.void
   yield* host.install(Plugin.define({
     id: "p", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
@@ -463,7 +463,7 @@ it.effect("BEH-BR-142: a listener that has to go during a dispatch is missed, no
   yield* host.awaitIdle()
   const seen = yield* recorder(host)
   // While it runs.
-  const parallel = yield* Effect.forkChild(Effect.exit(events.parallel(Asked, 1))), waterfall = yield* Effect.forkChild(Effect.exit(events.waterfall(Wrapped, [1], Effect.succeed("end"))))
+  const parallel = yield* Effect.forkChild(Effect.exit(events.parallel(Asked, 1))), waterfall = yield* Effect.forkChild(Effect.exit(Effect.succeed("end").pipe(events.waterfall(Wrapped, 1))))
   yield* settle
   const removing = yield* Effect.forkChild(host.remove("busy", { drain: "1 second", force: true }))
   yield* settle
@@ -491,17 +491,17 @@ it.effect("BEH-BR-142: whoever interrupts a dispatch that waits has its listener
 it.effect("BEH-BR-143: waterfall runs its listeners around the end, each with a role", () => Effect.gen(function* () {
   const { events, host } = yield* bus()
   const seen = yield* recorder(host), log: Array<string> = []
-  const end = Effect.sync(() => { log.push("end"); return "end" }), run = events.waterfall(Wrapped, [1], end)
+  const end = Effect.sync(() => { log.push("end"); return "end" }), run = end.pipe(events.waterfall(Wrapped, 1))
   const around = (role: AroundOptions["role"], listener: (next: Effect.Effect<string, string>) => Effect.Effect<string, string>, options?: { readonly priority?: number }) => events.around(Wrapped, (_, next) => listener(next), { role, ...options })
   expect(yield* run).toBe("end")
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* around("observe", (next) => Effect.map(next, (x) => `a(${x})`))
+    yield* events.around(Wrapped, (n, next) => Effect.map(next, (x) => `${n}(${x})`), { role: "observe" })
     yield* around("observe", (next) => Effect.map(next, (x) => `b(${x})`))
-    expect(yield* run).toBe("a(b(end))")
+    expect(yield* run).toBe("1(b(end))")
     // One that observes cannot answer in place of the rest.
     log.length = 0
     yield* around("observe", () => Effect.succeed("mine"), { priority: -1 })
-    expect(yield* run).toBe("a(b(end))")
+    expect(yield* run).toBe("1(b(end))")
     expect(log).toEqual(["end"])
     yield* settle
     expect(seen.filter((e) => e.type === "listener-failed")).toMatchObject([{ event: "test/wrapped", message: "observer skipped next" }])
@@ -521,7 +521,7 @@ it.effect("BEH-BR-143: next runs once, whatever the listener does with a second"
   yield* plants("defects")
   const { events } = yield* bus()
   let ends = 0
-  const run = events.waterfall(Wrapped, [1], Effect.sync(() => { ends++; return "end" })), twice = "Error: a listener of test/wrapped ran `next` twice"
+  const run = Effect.sync(() => { ends++; return "end" }).pipe(events.waterfall(Wrapped, 1)), twice = "Error: a listener of test/wrapped ran `next` twice"
   for (const second of [
     (next: Effect.Effect<string, string>) => Effect.andThen(next, next), (next: Effect.Effect<string, string>) => Effect.map(Effect.all([next, next], { concurrency: 2 }), () => "both"),
     (next: Effect.Effect<string, string>) => Effect.andThen(next, Effect.catchCause(next, () => Effect.succeed("hidden")))
@@ -562,7 +562,7 @@ it.effect("BEH-BR-144: a listener runs for the dispatcher, not as the dispatcher
     yield* events.emit(Told, 1)
     yield* events.parallel(Asked, 1)
     yield* events.serial(Found, 1)
-    yield* events.waterfall(Wrapped, [1], Effect.gen(function* () { final.push((yield* CurrentActor).id, Option.isSome(yield* Effect.serviceOption(Mine)), HashSet.has(yield* HeldPlugins, id("p"))); return "" }))
+    yield* Effect.gen(function* () { final.push((yield* CurrentActor).id, Option.isSome(yield* Effect.serviceOption(Mine)), HashSet.has(yield* HeldPlugins, id("p"))); return "" }).pipe(events.waterfall(Wrapped, 1))
     yield* settle
   }).pipe(Annotation.add(Label, "x"), Annotation.add(Hidden, "y"), CurrentCorrelation.with("c-1"), Effect.provideService(CurrentActor, { kind: "user", id: "ada" }), Effect.provideService(Mine, "m"), Effect.annotateLogs({ dispatcher: "yes" }), Effect.withSpan("dispatch"))
   yield* host.use(A, () => dispatch)

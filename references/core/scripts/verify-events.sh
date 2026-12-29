@@ -5,7 +5,8 @@
 #
 # Requires bash and python3 (standard library only). Extracts every event the system declares:
 #   host events    the `HostEventBody` tags of prototypes/host-core/src/events.ts, against the union in 13;
-#   bus events     every `Event.make<...>()(id, { mode })` in prototypes/host-core/src and in references/**/*.md;
+#   bus events     every `Event.<mode><...>(id)` in references/**/*.md, and every `Event.make<...>()(id, { mode })`, the form the
+#                  prototype keeps (CCR-BR-077), in prototypes/host-core/src;
 #   hook points    every `HookPoint.make<...>(name` in the same places.
 # and checks: each bus event declares a mode; one id is never declared with two modes; in every file, an event
 # constant is dispatched and listened to only with its own mode; every host event of the prototype is specified in 13;
@@ -30,6 +31,12 @@ def walk(base, ext, skip=()):
 fails = []
 MODES = ("emit", "parallel", "serial", "waterfall")
 MAKE = re.compile(r'Event\.make<.*?>\(\)\(\s*"([^"]+)"\s*(?:,\s*\{([^}]*)\})?\s*\)')
+BYMODE = re.compile(r'\bEvent\.(emit|parallel|serial|waterfall)(?:<(?:[^<>]|=>|<(?:[^<>]|=>|<(?:[^<>]|=>)*>)*>)*>)?\(\s*"([^"]+)"[^()]*\)')
+def modes_of(t):
+    """variable name -> mode, for the event constants a text declares in either form."""
+    out = {m.group(1): m.group(2) for m in re.finditer(r'(?:const|let)\s+(\w+)\s*=\s*Event\.make<.*?>\(\)\(\s*"[^"]+"\s*,\s*\{[^}]*mode:\s*"(\w+)"', t)}
+    out.update({m.group(1): m.group(2) for m in re.finditer(r'(?:const|let)\s+(\w+)\s*=\s*' + BYMODE.pattern, t)})
+    return out
 bus, files = [], []   # bus: (id, mode, file)
 EXTRA = os.environ.get("VERIFY_EVENTS_EXTRA")   # a directory of fixtures to check as well (the script's own test); the catalog is then not compared
 sources = list(walk(os.path.join(ROOT, "prototypes/host-core/src"), ".ts")) + list(walk(os.path.join(ROOT, "references"), ".md"))
@@ -42,13 +49,14 @@ for p in sources:
         if not mode or mode.group(1) not in MODES:
             fails.append(f"{rel(p)}: Event.make for {ident!r} declares no mode (one of {', '.join(MODES)})"); continue
         bus.append((ident, mode.group(1), rel(p)))
-# every `Event.make` occurrence must be a recognised declaration: a helper that builds keys, or a computed id or mode, would hide them from this check
+    for m in BYMODE.finditer(t): bus.append((m.group(2), m.group(1), rel(p)))
+# every use of `Event` must be a recognised declaration: a helper that builds keys, or a computed id or mode, would hide them from this check
 for p in sources:
     t = read(p)
-    total = len(re.findall(r'Event\.make<', t))
-    seen = len(MAKE.findall(t))
+    total = len(re.findall(r'\bEvent\.(?:make<|(?:emit|parallel|serial|waterfall)[<(])', t))
+    seen = len(MAKE.findall(t)) + len(BYMODE.findall(t))
     if total != seen and not p.endswith("bus.ts"):
-        fails.append(f"{rel(p)}: {total - seen} Event.make use(s) are not a declaration with a literal id and mode (a helper-built key is not checked)")
+        fails.append(f"{rel(p)}: {total - seen} use(s) of Event are not a declaration with a literal id and mode (a helper-built key is not checked)")
 # one id, one mode
 by_id = {}
 for ident, mode, f in bus: by_id.setdefault(ident, set()).add(mode)
@@ -61,7 +69,7 @@ def exported_events(path, seen=None):
     if path in seen or not os.path.exists(path): return {}
     seen.add(path)
     t, out = read(path), {}
-    for m in re.finditer(r'export\s+const\s+(\w+)\s*=\s*Event\.make<.*?>\(\)\(\s*"[^"]+"\s*,\s*\{[^}]*mode:\s*"(\w+)"', t): out[m.group(1)] = m.group(2)
+    out.update({name: mode for name, mode in modes_of(t).items() if re.search(r'export\s+const\s+' + name + r'\b', t)})
     for m in re.finditer(r'export\s*\{([^}]*)\}\s*from\s*"(\.[^"]*?)(?:\.js)?"', t):
         sub = exported_events(os.path.normpath(os.path.join(os.path.dirname(path), m.group(2) + ".ts")), seen)
         for part in m.group(1).split(","):
@@ -75,9 +83,7 @@ DISP = {"emit": "emit", "parallel": "parallel", "serial": "serial", "waterfall":
 checked = 0
 for p in sources + list(walk(os.path.join(ROOT, "prototypes/host-core/test"), ".ts")):
     t = read(p)
-    consts = {m.group(1): None for m in re.finditer(r'(?:const|let)\s+(\w+)\s*=\s*Event\.make', t)}
-    for m in re.finditer(r'(?:const|let)\s+(\w+)\s*=\s*Event\.make<.*?>\(\)\(\s*"[^"]+"\s*,\s*\{[^}]*mode:\s*"(\w+)"', t):
-        consts[m.group(1)] = m.group(2)
+    consts = modes_of(t)
     for im in re.finditer(r'import\s*\{([^}]*)\}\s*from\s*"(\.[^"]*?)(?:\.js)?"', t):
         exported = exported_events(os.path.normpath(os.path.join(os.path.dirname(p), im.group(2) + ".ts")))
         for part in im.group(1).split(","):
@@ -188,7 +194,7 @@ L = []
 L.append("# Appendix — Event catalog\n")
 L.append("> **Document Control**\n>\n> | Property       | Value                                                        |\n> | -------------- | ------------------------------------------------------------ |\n> | Document ID    | BRIDGER-APP-03                                               |\n> | Revision       | 0.1                                                          |\n> | Effective Date | — (pending approval)                                         |\n> | Status         | Draft                                                        |\n> | Author         | Bridger Engineering                                          |\n> | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |\n> | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |\n> | Classification | Appendix — Informative                                       |\n> | Change History | 0.1 (2026-11-22): Generated by `scripts/verify-events.sh --write` (improvement report 04, R2) |\n\n---\n")
 L.append("This appendix is **generated**; do not edit it by hand. `bash references/core/scripts/verify-events.sh` fails when it differs from what the sources declare, so a new event, hook point or host event needs its row in the same change (PROC rule: [change control](../process/change-control.md)). It is informative: the normative text is in [16](../behaviors/16-event-bus.md), [13](../behaviors/13-observability-and-diagnostics.md) and [31](../behaviors/31-hook-points.md).\n")
-L.append("## Bus events (`Event.make`)\n\nEach event has exactly one dispatch mode (BEH-BR-138). Declarations are those of `prototypes/host-core/src` and of the specifications; test fixtures are not listed.\n")
+L.append("## Bus events (`Event`)\n\nEach event has exactly one dispatch mode (BEH-BR-138). Declarations are those of `prototypes/host-core/src` and of the specifications; test fixtures are not listed.\n")
 L.append("| Event id | Mode | Declared in |\n| --- | --- | --- |")
 for ident in sorted(by_id):
     mode = sorted(by_id[ident])[0]

@@ -10,8 +10,8 @@ class Outside extends Context.Service<Outside, string>()("test/Outside") {}
 class Starter extends Context.Service<Starter, { readonly start: Effect.Effect<void> }>()("test/Starter") {}
 const label = (id: string, flows: ReadonlyArray<"events" | "audit">) => Annotation.key(id, { schema: Schema.String, combine: (_, b) => b, monotonic: false, flows })
 const Shared = label("test/shared", ["events"]), Private = label("test/private", ["audit"])
-const Emitted = Event.make<[]>()("test/emitted", { mode: "emit" }), Asked = Event.make<[]>()("test/asked", { mode: "parallel" })
-const Wrapped = Event.make<[], void>()("test/wrapped", { mode: "waterfall" })
+const Emitted = Event.emit("test/emitted"), Asked = Event.parallel("test/asked")
+const Wrapped = Event.waterfall("test/wrapped")
 
 type Seen = Record<string, string>
 const seeing = (seen: Seen, run: string) => Effect.gen(function* () {
@@ -51,7 +51,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       let emitted = 0, asked = 0
       yield* events.on(Emitted, () => look(++emitted === 1 ? "emit, from a build" : "emit"))
       yield* events.on(Asked, () => look(++asked === 1 ? "parallel, from a build" : "parallel"))
-      yield* events.around(Wrapped, (_, next) => Effect.andThen(look("waterfall"), next), { role: "observe" })
+      yield* events.around(Wrapped, (next) => Effect.andThen(look("waterfall"), next), { role: "observe" })
       yield* events.emit(Emitted)
       yield* events.parallel(Asked)
       yield* work("a build")
@@ -68,7 +68,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     yield* host.use(Bridger.Events, (events) => Effect.gen(function* () {
       yield* events.emit(Emitted)
       yield* events.parallel(Asked)
-      yield* events.waterfall(Wrapped, [], look("waterfall: final"))
+      yield* look("waterfall: final").pipe(events.waterfall(Wrapped))
     }))
     yield* settle
   })))

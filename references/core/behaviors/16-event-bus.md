@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)<br>0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -65,23 +65,26 @@ fiber (`"fail-plugin"`, `"restart"` or `"ignore"`,
 // Bridger.Events: Context.Service with identifier "@bridger/core/Events"
 interface EventBus {
   // Registers for the lifetime of the caller's Scope; closing the scope removes the listener.
-  readonly on: <Args extends readonly unknown[], Result, E>(
-    event: EventKey<Args, Result, E, "emit" | "parallel" | "serial">,
+  readonly on: <Args extends EventArgs, Result, E, Mode extends "emit" | "parallel" | "serial">(
+    event: EventKey<Args, Result, E, Mode>,
     listener: (...args: Args) => Effect.Effect<Result, E>,
-    options?: { readonly priority?: number; readonly prepend?: boolean
-      readonly maxInFlight?: number; readonly serialised?: boolean }   // `emit` only (BEH-BR-141)
+    options?: OnOptions[Mode]
   ) => Effect.Effect<void, never, Scope.Scope>
-  readonly around: <Args extends readonly unknown[], Result, E>(          // waterfall listener (middleware)
+  readonly around: <Args extends EventArgs, Result, E>(          // waterfall listener (middleware)
     event: EventKey<Args, Result, E, "waterfall">,
-    listener: (args: Args, next: Effect.Effect<Result, E>) => Effect.Effect<Result, E>,
+    listener: (...args: [...Args, next: Effect.Effect<Result, E>]) => Effect.Effect<Result, E>,
     options: { readonly role: "observe" | "decide"; readonly priority?: number; readonly prepend?: boolean }
   ) => Effect.Effect<void, never, Scope.Scope>
-  readonly emit: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E, "emit">, ...args: Args) => Effect.Effect<void>
-  readonly parallel: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E, "parallel">, ...args: Args) => Effect.Effect<readonly R[], E>
-  readonly serial: <Args extends readonly unknown[], R, E>(event: EventKey<Args, R, E, "serial">, ...args: Args) => Effect.Effect<Option.Option<Exclude<R, undefined | void>>, E>
-  readonly waterfall: <Args extends readonly unknown[], R, E>(
-    event: EventKey<Args, R, E, "waterfall">, args: Args, final: Effect.Effect<R, E>) => Effect.Effect<R, E>
+  readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: Args) => Effect.Effect<void>
+  readonly parallel: <Args extends EventArgs, R, E>(event: EventKey<Args, R, E, "parallel">, ...args: Args) => Effect.Effect<readonly R[], E>
+  readonly serial: <Args extends EventArgs, R, E>(event: EventKey<Args, R, E, "serial">, ...args: Args) => Effect.Effect<Option.Option<Exclude<R, undefined | void>>, E>
+  readonly waterfall: <Args extends EventArgs, R, E>(
+    event: EventKey<Args, R, E, "waterfall">, ...args: Args) => (final: Effect.Effect<R, E>) => Effect.Effect<R, E>
 }
+interface OrderOptions { readonly priority?: number; readonly prepend?: boolean }
+interface ListenerOptions extends OrderOptions { readonly maxInFlight?: number; readonly serialised?: boolean }   // BEH-BR-141
+interface AwaitedOptions extends OrderOptions { readonly maxInFlight?: never; readonly serialised?: never }
+interface OnOptions { readonly emit: ListenerOptions; readonly parallel: AwaitedOptions; readonly serial: AwaitedOptions }
 ```
 
 ```
@@ -119,20 +122,24 @@ realms would no longer share one bus, which INV-BR-020 states they do
 
 ```ts
 type EventMode = "emit" | "parallel" | "serial" | "waterfall"
-interface EventKey<Args extends readonly unknown[], Result, E, Mode extends EventMode> {
+type EventArgs = [] | [payload: unknown]                                   // one payload, or none
+interface EventKey<Args extends EventArgs, Result, E, Mode extends EventMode> {
   readonly id: string; readonly mode: Mode
   readonly concurrency?: number; readonly failure?: "settle" | "fail-fast"   // `parallel` keys only (BEH-BR-142)
 }
 
-const InvoicePosted = Event.make<[invoiceId: string], void, PostingError>()("billing/invoice-posted", { mode: "emit" })
-//                               ^ args             ^ result ^ error type of listeners and dispatch   ^ the one dispatch mode
+const InvoicePosted = Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")
+const Priced = Event.parallel<{ readonly itemId: string }, number, PriceUnknown>("shop/priced", { concurrency: 4 })
+//                            ^ payload                    ^ result ^ error of each listener and of the dispatch
 ```
 
 ```
 REQUIREMENT: An event MUST be an `EventKey<Args, Result, E, Mode>` made by
-             `Event.make`, carrying its argument tuple, result and error
-             types and exactly one dispatch mode: `"emit"`, `"parallel"`,
-             `"serial"` or `"waterfall"`. A listener whose signature does not
+             the constructor of its one dispatch mode, `Event.emit`,
+             `Event.parallel`, `Event.serial` or `Event.waterfall`. It MUST
+             carry the type of its payload, one value or none, and, but for
+             `emit`, those of the result and the error of its listeners
+             (CCR-BR-077). A listener whose signature does not
              match MUST be a compile error, and dispatch results and errors
              MUST be typed.
 ```
@@ -149,13 +156,19 @@ REQUIREMENT: The mode MUST be part of the key's type, so that registering a
 ```
 
 ```
+REQUIREMENT: The key of an `emit` event MUST NOT state a result or an error
+             of its listeners: a listener of `emit` may fail with anything,
+             as no emitter ever sees it (BEH-BR-141; CCR-BR-077).
+```
+
+```
 REQUIREMENT: Events MUST NOT be declared by declaration merging. The owner of
              an event exports its key and consumers import it.
 ```
 
 ```
 REQUIREMENT: Event identifiers SHOULD follow `domain/action`. A breaking
-             change to an event's arguments, result or error SHOULD use a new
+             change to an event's payload, result or error SHOULD use a new
              identifier carrying the major version.
 ```
 
@@ -170,6 +183,10 @@ REQUIREMENT: Every event key, hook point and `Host.events` tag declared in the
              13 does not specify, and on a catalog that differs from what the
              sources declare.
 ```
+
+**Settled here (CCR-BR-077).** An event has one payload, whose fields have
+names, where it had a tuple of arguments: `emit(Moved, to, from)` compiled
+when both were strings, and adding an argument moved the others.
 
 **Settled here.** The bus matches listeners to dispatches by `EventKey.id`.
 Unlike service keys, there is no activation at which two key objects could
@@ -277,7 +294,7 @@ the bus is one service shared by every realm (BEH-BR-137), so a listener
 registered by any plugin hears every dispatch whatever realm the emitter is
 in, and realms do not partition listeners (INV-BR-020 concerns resolution of
 keys, which BEH-BR-146 defines, not the bus). An application that wants a
-listener to hear only some emitters filters on the arguments, or on
+listener to hear only some emitters filters on the payload, or on
 `CurrentPlugin` (BEH-BR-144).
 
 (3) The bus keeps its lists itself. An earlier revision stored them in a
@@ -357,6 +374,12 @@ REQUIREMENT: A dispatch that applies an `OnEvent` trigger MUST hand the
              delivery MUST NOT be a second run of the triggering dispatch:
              listeners that received the event from the triggering dispatch
              MUST NOT receive it again.
+```
+
+```
+REQUIREMENT: `maxInFlight` and `serialised` MUST be accepted for a listener of
+             an `emit` event only: the other dispatches wait for their
+             listeners, and have no use for them (CCR-BR-077).
 ```
 
 ```
@@ -479,9 +502,10 @@ G23, CCR-BR-010).
 > **Satisfies:** [URS-BR-013](../urs.md#urs-br-013-exchange-typed-events-between-plugins)
 
 ```
-REQUIREMENT: `waterfall(event, args, final)` MUST compose the event's
-             `around` listeners in order over `final`: each receives `args`
-             and a `next` that runs the rest of the chain.
+REQUIREMENT: `waterfall(event, payload)(final)` MUST compose the event's
+             `around` listeners in order over `final`: each receives the
+             payload, if the event has one, and a `next` that runs the rest
+             of the chain.
 ```
 
 ```
