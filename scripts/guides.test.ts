@@ -31,7 +31,7 @@ for (const { dir, files } of pages) {
 }
 
 it("there are guides to check, and nothing is wrong outside of them", () => {
-  expect(pages.map(({ page }) => basename(page))).toEqual(expect.arrayContaining(["bridger-in-5-minutes.md", "plugin-author-guide.md"]))
+  expect(pages.map(({ page }) => basename(page))).toEqual(expect.arrayContaining(["bridger-in-5-minutes.md", "lazy-plugins.md", "plugin-author-guide.md"]))
   expect(found.filter(({ file }) => !file.startsWith(OUT))).toEqual([])
 })
 for (const page of pages) {

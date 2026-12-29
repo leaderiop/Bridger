@@ -1,9 +1,10 @@
 # Bridger guides
 
-Status: **two pages run, the others describe the prototype.**
+Status: **three pages run, the others describe the prototype.**
 
-- [Bridger in 5 minutes](./bridger-in-5-minutes.md) and the
-  [plugin author guide](./plugin-author-guide.md) are about `packages/core` and
+- [Bridger in 5 minutes](./bridger-in-5-minutes.md), the
+  [plugin author guide](./plugin-author-guide.md) and
+  [lazy plugins](./lazy-plugins.md) are about `packages/core` and
   `packages/kit`. Their blocks are marked `ts product`.
   [`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them, runs
   them and compares what they print, as part of `pnpm test`.
@@ -23,6 +24,7 @@ library documentation.
 | ----- | --- | ---- |
 | [Bridger in 5 minutes](./bridger-in-5-minutes.md) | everyone | 5 minutes |
 | [Plugin author guide](./plugin-author-guide.md) | people writing in-process plugins with Effect | 30 minutes |
+| [Lazy plugins](./lazy-plugins.md) | people whose application has big or rarely used plugins | 10 minutes |
 | [Planned](./planned.md) | anyone who misses something | 2 minutes |
 | [Partner SDK guide](./partner-sdk-guide.md) | partners implementing a contract, without Effect | 15 minutes |
 | [Cookbook](./cookbook/README.md) | seven tasks, each a snippet from a test that runs | 5 minutes each |
@@ -59,4 +61,4 @@ Change log: 2026-11-09, independent review — rule 2 and the partner persona: p
 
 Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — partner persona links the sandboxed partner UI section of EFFECT-UI-PLUGINS.md.
 
-Change log: 2026-12-29 — the two starting pages are about the packages, and [planned](./planned.md) is new.
+Change log: 2026-12-29 — the two starting pages are about the packages, and [planned](./planned.md) is new. [Lazy plugins](./lazy-plugins.md) is new.
