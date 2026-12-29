@@ -10,7 +10,7 @@ const lists = { installed: [], replaced: [], reconfigured: [], enabled: [], disa
 /** Each list by the ids in it; of what was rejected also the error. */
 const shown = (report: ReconcileReport) => Object.fromEntries(Object.entries(report).flatMap(([name, found]: [string, ReadonlyArray<{ readonly id: string; readonly reason?: { readonly _tag: string } }>]) =>
   found.length === 0 ? [] : [[name, found.map((x) => x.reason ? `${x.id} ${x.reason._tag}` : x.id)]]))
-const listing = (plugin: Plugin.Any, more: Partial<DesiredPlugin> = {}): DesiredPlugin => ({ id: plugin.id, plugin, ...more })
+const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
 /** Logs each build with its version and what it was configured with. */
 const versioned = (id: string, version: string, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.define({
   id, requires: [], provides: [], config: Schema.UndefinedOr(Schema.Struct({ port: Schema.optionalKey(Schema.Number) })), meta: { version, digest: `sha-${version}` },
@@ -100,11 +100,11 @@ it.effect("BEH-BR-155: a plugin that changes hands while the list is carried out
   expect(yield* entry(host, "a")).not.toHaveProperty("scope")
 }))
 
-it.effect("BEH-BR-153: an entry that says two things at once is refused, and what is installed under its name stays", () => Effect.gen(function* () {
+it.effect("BEH-BR-153: an entry that is there twice or cannot be is refused, and what is installed under its name stays", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.reconcile([listing(a), listing(b), listing(c)])
-  const report = yield* host.reconcile([{ id: "a", plugin: b }, listing(b), listing(b, { disabled: true }), listing(c), listing(service("d", D, []), { realm: "nowhere" }), listing({ ...a, id: "e", requires: [A] })])
-  expect(shown(report)).toEqual({ unchanged: ["c"], rejected: ["a InvalidDefinition", "b InvalidDefinition", "b InvalidDefinition", "d UnknownRealm", "e InvalidDefinition"] })
+  const report = yield* host.reconcile([listing(a, { realm: "nowhere" }), listing(a), listing(b), listing(b, { disabled: true }), listing(c), listing(service("d", D, []), { realm: "nowhere" }), listing({ ...a, id: "e", requires: [A] })])
+  expect(shown(report)).toEqual({ unchanged: ["a", "c"], rejected: ["a UnknownRealm", "b InvalidDefinition", "b InvalidDefinition", "d UnknownRealm", "e InvalidDefinition"] })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active", c: "active" })
 }))
 
@@ -317,7 +317,7 @@ it.effect("BEH-BR-157: a plugin whose cleanup fails is reported, and the next ru
 it.effect("BEH-BR-157, 158, 201: the gate decides about each change; the records of all belong to that of the list", () => Effect.gen(function* () {
   const { records, wired } = audit(), guard = gate(({ operation, target }) => target?.id === "b" ? Effect.fail(new OperationRejected({ operation, reason: "not b" })) : Effect.void)
   const { host } = yield* wired(guard.guarded(closable()))
-  expect(shown(yield* host.reconcile([listing(a), listing(b), { id: "x", plugin: c }], by("r-1", "monthly")))).toEqual({ installed: ["a"], rejected: ["x InvalidDefinition", "b OperationRejected"] })
+  expect(shown(yield* host.reconcile([listing(a), listing(b), listing({ ...c, id: "x", requires: [C] })], by("r-1", "monthly")))).toEqual({ installed: ["a"], rejected: ["x InvalidDefinition", "b OperationRejected"] })
   yield* host.awaitIdle()
   yield* settle
   expect(guard.asked.map((x) => [x.operation, x.target?.id, x.actor.id, x.reason, x.correlationId])).toEqual([["install", "a", "u-1", "monthly", "r-1"], ["install", "b", "u-1", "monthly", "r-1"]])
@@ -443,10 +443,10 @@ it("BEH-BR-153: overlay puts lists together, later over earlier, `config` object
   const other = { ...a }
   const result = Desired.overlay(base, [
     { id: "a", config: { db: { port: 2 }, tags: ["c"] } }, { id: "b", disabled: false }, { id: "nobody", disabled: true }, { id: "a", realm: "tenant", config: { only: "here" } },
-    listing(c), { id: "a", plugin: other, config: { db: { port: 3, user: "u" } } }, { id: "c", disabled: true }
+    listing(c), { plugin: other, config: { db: { port: 3, user: "u" } } }, { id: "c", disabled: true }
   ])
-  expect(result).toEqual([
-    { id: "a", plugin: other, config: { db: { host: "x", port: 3, user: "u" }, tags: ["c"] } }, { id: "b", plugin: b, disabled: false }, { id: "a", plugin: a, realm: "tenant", config: { only: "here" } }, { id: "c", plugin: c, disabled: true }
+  expect(result).toStrictEqual([
+    { plugin: other, config: { db: { host: "x", port: 3, user: "u" }, tags: ["c"] } }, { plugin: b, disabled: false }, { plugin: a, realm: "tenant", config: { only: "here" } }, { plugin: c, disabled: true }
   ])
   expect(JSON.stringify(base)).toBe(before)
   // A value that is no plain object is one value; a name is only a name.

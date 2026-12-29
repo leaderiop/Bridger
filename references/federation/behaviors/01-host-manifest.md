@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-01                                            |
-> | Revision       | 0.11                                                         |
+> | Revision       | 0.12                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
+> | Change History | 0.12 (2026-12-29): BEH-FD-005: a definition with another id than its entry is dropped; `toDesired` takes `DesiredPatch` (CCR-FD-013)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
 
 ---
 
@@ -342,7 +342,7 @@ declare const Manifest: {
   toDesired(
     manifest: HostManifest,
     resolved: ReadonlyMap<string, PluginDefinition<any, any, any, any>>,  // digest -> definition
-    local: readonly (Partial<DesiredPlugin> & { readonly id: string })[],
+    local: readonly DesiredPatch[],                                       // core BEH-BR-153
     options: {
       readonly fresh: boolean
       readonly deliveryImports: readonly string[]   // FederationOptions.deliveryImports (02, BEH-FD-014)
@@ -382,7 +382,10 @@ REQUIREMENT: A resolver whose resolution is refused because the current
 REQUIREMENT: A definition returned for a digest MUST carry `meta.digest`
              equal to that digest and `meta.version` equal to the entry's
              `version`; otherwise the entry MUST be dropped with reason
-             "digest-mismatch". With both set, core reconcile treats an
+             "digest-mismatch". Its `id` MUST equal the entry's; otherwise
+             the entry MUST be dropped with reason "id-mismatch", as core
+             takes the name of an entry from its definition (CCR-FD-013).
+             With version and digest set, core reconcile treats an
              unchanged entry as the same definition (BEH-BR-154), so a
              re-applied manifest restarts nothing.
 ```

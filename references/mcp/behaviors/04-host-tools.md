@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-MC-BEH-04                                            |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-28): `Host.snapshot` is a value (CCR-MC-010)<br>0.11 (2026-11-22): S49, S50: apply binds the plan; host-tool text is scrubbed (improvement report 06)<br>0.10 (2026-11-11): BEH-MC-029: the call path adds the plugins listed under the annotation "@bridger/agent/spawned-by" — a subagent's ancestor loops — and closes over them, so a subagent's tool call cannot apply a plan that stops its parent's loop (SPEC-AUDIT-08 A1) (CCR-MC-009)<br>0.9 (2026-11-11): BEH-MC-029: the call path adds each call-path plugin's parent, transitively, from the snapshot's `parentId`, since a parent's stop removes its children first (core BEH-BR-125, BEH-BR-027) (SPEC-AUDIT-07 MC1) (CCR-MC-008)<br>0.8 (2026-11-11): BEH-MC-029: `PlanAffectsCaller.plugins` names each call-path plugin by the record `{ id, realm }`, as core names a plugin in structured fields (core BEH-BR-147), instead of a joined "<realm>/<id>" string (SPEC-AUDIT-05 PL2) (CCR-MC-007)<br>0.7 (2026-11-10): BEH-MC-029: the call path names the agent loop's plugin because the loop runs each turn under its own principal (agent BEH-AG-003) (H4), and includes the plugin in the handler fiber's `CurrentTransition`, so a dispatching build or `load` is on it (core BEH-BR-088; final review); the `ReconcileInput` comment names reconcile-plan only, apply taking `{ planId, reason }` (low finding) (CCR-MC-006)<br>0.6 (2026-11-10): Round 2 findings of the specification audit of 2026-11-09 — host calls pass `{ actor, reason }` with the served actor, never a context without one (P22); reconcile-apply refuses a plan that would stop a plugin on its own call path with `PlanAffectsCaller` (P24); the call path's providers are found through `Host.inspect`, since the snapshot carries no dependency edges (CCR-MC-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-mc-beh-04) |
+> | Change History | 0.13 (2026-12-29): BEH-MC-028: a resolved plugin with another id than its reference counts as unresolved (CCR-MC-011)<br>0.12 (2026-12-28): `Host.snapshot` is a value (CCR-MC-010)<br>0.11 (2026-11-22): S49, S50: apply binds the plan; host-tool text is scrubbed (improvement report 06)<br>0.10 (2026-11-11): BEH-MC-029: the call path adds the plugins listed under the annotation "@bridger/agent/spawned-by" — a subagent's ancestor loops — and closes over them, so a subagent's tool call cannot apply a plan that stops its parent's loop (SPEC-AUDIT-08 A1) (CCR-MC-009)<br>0.9 (2026-11-11): BEH-MC-029: the call path adds each call-path plugin's parent, transitively, from the snapshot's `parentId`, since a parent's stop removes its children first (core BEH-BR-125, BEH-BR-027) (SPEC-AUDIT-07 MC1) (CCR-MC-008)<br>0.8 (2026-11-11): BEH-MC-029: `PlanAffectsCaller.plugins` names each call-path plugin by the record `{ id, realm }`, as core names a plugin in structured fields (core BEH-BR-147), instead of a joined "<realm>/<id>" string (SPEC-AUDIT-05 PL2) (CCR-MC-007)<br>0.7 (2026-11-10): BEH-MC-029: the call path names the agent loop's plugin because the loop runs each turn under its own principal (agent BEH-AG-003) (H4), and includes the plugin in the handler fiber's `CurrentTransition`, so a dispatching build or `load` is on it (core BEH-BR-088; final review); the `ReconcileInput` comment names reconcile-plan only, apply taking `{ planId, reason }` (low finding) (CCR-MC-006)<br>0.6 (2026-11-10): Round 2 findings of the specification audit of 2026-11-09 — host calls pass `{ actor, reason }` with the served actor, never a context without one (P22); reconcile-apply refuses a plan that would stop a plugin on its own call path with `PlanAffectsCaller` (P24); the call path's providers are found through `Host.inspect`, since the snapshot carries no dependency edges (CCR-MC-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-mc-beh-04) |
 
 ---
 
@@ -202,8 +202,11 @@ REQUIREMENT: `bridger.host.reconcile-plan` MUST resolve every entry through
              return core's `ReconcilePlan` (BEH-BR-318): per entry, the
              action sequence core would run and the host revision the plan
              was computed at, plus the unresolved entries with their
-             `DefinitionUnresolved` reason. It MUST NOT install, replace,
-             remove, disable or reconfigure anything.
+             `DefinitionUnresolved` reason. A resolved entry whose plugin
+             has another `id` than the reference, or that is for another
+             realm, MUST count as unresolved with reason "id-mismatch"
+             (CCR-MC-011). It MUST NOT install, replace, remove, disable or
+             reconfigure anything.
 ```
 
 ```

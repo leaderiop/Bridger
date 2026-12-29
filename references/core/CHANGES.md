@@ -142,6 +142,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.34 (2026-12-27): `packages/core` scaffold; CCR-BR-044 row (CCR-BR-044)
+- 0.33 (2026-12-27): CCR-BR-043 row (CCR-BR-043)
+- 0.32 (2026-12-27): CCR-BR-042 row (CCR-BR-042)
 - 0.31 (2026-11-22): retry of bare layer finalizers is built; only finalizers on a hand-made scope stay not planned (improvement report 03, R8)
 - 0.30 (2026-11-22): retry of a finalizer outside `Runtime.acquire` recorded as explicitly not planned, with the reason (improvement report 03, R8)
 - 0.29 (2026-11-11): B4 row: the kill switch removes revoked plugins of its own scope and only reports one outside it (CL8); CCR-BR-040 row impact copied from the README entry (CL9); "Round 2 core fixes" table carried through CCR-BR-041 (SPEC-AUDIT-09) (CCR-BR-041)
