@@ -21,7 +21,7 @@ import { onItsOwn, rescued } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
 import { done, makeOversight, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
-import { answerAfterCleanup, hasLeaked, verdictOnCleanup, verdictOnEnd, type AfterRun } from "./Ending.js"
+import { answerAfterCleanup, hasLeaked, lostTo, unwantedOf, verdictOnBuild, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
 import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, close, closeAgain, keeping, leakedWith, partOfChange, remainsOf, tryConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
@@ -32,8 +32,8 @@ import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
 import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
-import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Life, type Registry } from "./Resolver.js"
-import { makeRevisions, type Draft, type Revisions, type UnderLock, type Writer } from "./Revisions.js"
+import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Life, type Registry } from "./Resolver.js"
+import { makeRevisions, type Revisions, type UnderLock, type Why, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CloseReport, Failure, Health, HostSnapshot, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
 
@@ -200,9 +200,6 @@ export interface HostConfig {
   readonly stallWarning: Duration.Input | "never"
 }
 
-type StateChange = Extract<Draft, { readonly type: "state-changed" }>
-type Why = Pick<StateChange, "trigger" | "causeSeq">
-
 /** What a snapshot and an error say; the log has the cause. */
 const HOST_DIED = "a step of the host died"
 /** What `move` is given: it numbers a stop itself. */
@@ -211,8 +208,6 @@ type Next = Exclude<Status, Stopping> | Omit<Stopping, "seq">
 const stopwatch = Effect.map(Clock.monotonicTimeNanos, (began) => Effect.map(Clock.monotonicTimeNanos, (now) => Duration.nanos(now - began)))
 const wholeMillis = (time: Duration.Duration) => Math.round(Duration.toMillis(time))
 const activationOf = (status: Next) => "running" in status ? status.running.number : status.state === "starting" ? status.activation : undefined
-/** Why nobody wants what a build has made, and under what it goes. `system`: no operation asked for that. */
-interface Discard { readonly drive: Drive; readonly why: Why; readonly system: boolean }
 const isPlain = (x: unknown): x is Readonly<Record<string, unknown>> => typeof x === "object" && x !== null && !Array.isArray(x)
 /** Of a snapshot: it is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
 const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
@@ -367,38 +362,31 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }))
   })
 
-  /** A parent that was never active has no stop to name. */
-  const lostTo = ({ status }: Registration): Why => status.state === "stopping" ? { trigger: "dependency-loss", causeSeq: status.seq } : { trigger: "system" }
   /** Nobody waits for such a stop and could decide, so at the limit it takes the leases back. */
   const alone = (origin: Origin): Drive => ({ expiry: Effect.sleep(options.drainTimeout), force: true, over: Deferred.makeUnsafe(), origin, settled: false })
-  /** What follows such a build is part of the change that wants it gone, not of `mine`, which began it. */
-  const discardOf = (r: Registration, running: Activation, mine: Origin): Discard | undefined => {
-    const fate = fateOf(registry, r)
-    switch (fate.kind) {
-      case "host-closes": return { drive: alone(fate.origin), why: { trigger: "shutdown" }, system: true }
-      case "removed": return { drive: fate.drive, why: { trigger: "system" }, system: true }
-      // What was asked of the child itself comes before what follows from its parent, which `leavingProvider` finds.
-      case "parent-ends": case "stays": break
-    }
-    if (r.pending) return { drive: alone(r.pending.origin), why: { trigger: "operator" }, system: false }
-    const lost = leavingProvider(r, running)
-    // A provider that is at rest already left nothing to name.
-    return lost && { drive: alone(driveOf(lost)?.origin ?? mine), why: lostTo(lost), system: true }
-  }
+  const driveFor = ({ under }: Unwanted): Drive => under.kind === "removal" ? under.drive : alone(under.origin)
 
-  /** It is active with what it has built, unless it has reported itself broken, or has to go or lost a provider: then that is discarded (BEH-BR-039). */
-  const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broken" | "active" | Discard> => running.signal ? Effect.succeed("broken") : commit((w) => {
-    const discard = discardOf(r, running, mine)
-    buildFinished(w, r, "success", durationMs, discard !== undefined)
-    if (discard) move(w, r, { state: "stopping", running, built, phase: "closing", system: discard.system, drive: discard.drive, childGone: false }, discard.why)
-    else {
-      note(w, "system-start", r, mine)
-      move(w, r, up(running, built), { trigger: "system" })
+  /** It is active with what it has built, or stops at once: then under the drive that this yields. */
+  const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broke" | "active" | Drive> => {
+    const verdict = verdictOnBuild(registry, r, running, mine)
+    switch (verdict.kind) {
+      case "broke": return Effect.succeed("broke")
+      case "discarded": return commit((w) => Effect.sync(() => {
+        const { system, why } = verdict.unwanted, drive = driveFor(verdict.unwanted)
+        buildFinished(w, r, "success", durationMs, true)
+        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, childGone: false }, why)
+        return drive
+      }))
+      case "goes up": return commit((w) => Effect.sync(() => {
+        buildFinished(w, r, "success", durationMs, false)
+        note(w, "system-start", r, mine)
+        move(w, r, up(running, built), { trigger: "system" })
+        return "active"
+      }))
     }
-    return Effect.succeed(discard ?? "active")
-  }))
+  })
   /** Nobody wants what was built: it stops before it was ever active. */
-  const throwAway = (r: Registration, running: Activation, { drive }: Discard) => following(drive.origin)(
+  const throwAway = (r: Registration, running: Activation, drive: Drive) => following(drive.origin)(
     Effect.flatMap(traced("stop", nameOf(r), running.number)(Effect.andThen(clear(r, drive), closeStopped(r, running))), stopEnded(r, running)))
   /** It built without a failure of its own, and has reported itself broken meanwhile. */
   const brokeWhileBuilding = ({ signal }: Activation, otherwise = "unknown error"): BuildFailure => {
@@ -407,13 +395,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
   /** Clears what a failed build leaves: its children, then its scope. */
   const clearFailed = (r: Registration, { config, running }: Building, { end, failure }: BuildFailure, durationMs: number, mine: Origin) => Effect.gen(function* () {
-    let discard: Discard | undefined, drive = alone(mine)
+    let unwanted: Unwanted | undefined, drive = alone(mine)
     yield* revisions.report((w) => {
-      discard = discardOf(r, running, mine)
-      if (discard) drive = discard.drive
+      unwanted = unwantedOf(registry, r, running, mine)
+      if (unwanted) drive = driveFor(unwanted)
       become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, config, drive })
       if (failure.code === "ConfigInvalid") w.event({ type: "config-rejected", ...about(r), message: failure.message })
-      buildFinished(w, r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, discard !== undefined)
+      buildFinished(w, r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, unwanted !== undefined)
     })
     // It has left its place.
     yield* places.refill
@@ -422,8 +410,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       return [...early, ...yield* partOfChange(r)(close(r, running, options.closeTimeout))]
     }))
     // A discarded build has not failed its plugin; what it leaked has.
-    const remains = discard && leaks.length === 0 ? remainsOf(undefined, []) : remainsOf(failure, leaks)
-    yield* following(drive.origin)(ended(r, running, remains, discard?.why))
+    const remains = unwanted && leaks.length === 0 ? remainsOf(undefined, []) : remainsOf(failure, leaks)
+    yield* following(drive.origin)(ended(r, running, remains, unwanted?.why))
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
@@ -433,7 +421,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
     if (outcome === "active") return
-    yield* outcome === "broken" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine) : throwAway(r, running, outcome)
+    yield* outcome === "broke" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine) : throwAway(r, running, outcome)
   })
   const activate = (r: Registration, building: Building): Effect.Effect<void> => rescued(buildOnce(r, building), Effect.suspend(() => {
     const { running } = building
@@ -825,14 +813,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     else delete r.override
   }
   /** To `starting` when all it requires is there, else to `waiting` (BEH-BR-057). */
-  const land = (w: Writer, r: Registration, trigger: StateChange["trigger"]) => {
+  const land = (w: Writer, r: Registration, trigger: Why["trigger"]) => {
     // A build that failed and was discarded ends its start; what follows is another one.
     if (isUnderway(r.status)) move(w, r, { state: "waiting" }, { trigger })
     if (missing(registry, r.realm, r.def).length > 0) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
     else if (r.status.state !== "starting") move(w, r, queued(), { trigger })
   }
   /** Carries out what an operation comes to when nothing of the plugin runs: the refusal, a change to make, or nothing to do. */
-  const changeFor = (r: Registration, verdict: AtRest, trigger: StateChange["trigger"]): Conflict | InstallError | ((w: Writer) => void) | undefined => {
+  const changeFor = (r: Registration, verdict: AtRest, trigger: Why["trigger"]): Conflict | InstallError | ((w: Writer) => void) | undefined => {
     switch (verdict.kind) {
       case "refused": return conflict(r, verdict.pending)
       case "nothing": return undefined

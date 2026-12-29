@@ -5,11 +5,49 @@ import { HostClosed, type CleanupError } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
 import type { Remains } from "./Lifecycle.js"
-import { driveOf, isHostStop, leakOf, stopOf, type Drive, type Flight, type Leaked, type Registration } from "./Registration.js"
-import { fateOf, isClosing, type Fate, type Registry } from "./Resolver.js"
+import { driveOf, isHostStop, leakOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration } from "./Registration.js"
+import { fateOf, isClosing, leavingProvider, type Fate, type Registry } from "./Resolver.js"
+import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
 
 export const hasLeaked = (remains: Remains): remains is Leaked => remains.state === "failed" && remains.phase === "leaked"
+
+/** Why what goes with `r`, or lost it, changes its state. A parent that was never active has no stop to name. */
+export const lostTo = ({ status }: Registration): Why => status.state === "stopping" ? { trigger: "dependency-loss", causeSeq: status.seq } : { trigger: "system" }
+
+/** Why nobody wants what a build has made. */
+export interface Unwanted {
+  readonly why: Why
+  /** No operation asked for that. */
+  readonly system: boolean
+  /** A removal has a drive already. Else it goes under one of its own, for `origin`. */
+  readonly under: { readonly kind: "removal"; readonly drive: Drive } | { readonly kind: "own"; readonly origin: Origin }
+}
+/** What follows such a build is part of the change that wants it gone, not of `mine`, which began it. */
+export const unwantedOf = (registry: Registry, r: Registration, running: Activation, mine: Origin): Unwanted | undefined => {
+  const fate = fateOf(registry, r)
+  switch (fate.kind) {
+    case "host-closes": return { why: { trigger: "shutdown" }, system: true, under: { kind: "own", origin: fate.origin } }
+    case "removed": return { why: { trigger: "system" }, system: true, under: { kind: "removal", drive: fate.drive } }
+    // What was asked of the child itself comes before what follows from its parent, which `leavingProvider` finds.
+    case "parent-ends": case "stays": break
+  }
+  if (r.pending) return { why: { trigger: "operator" }, system: false, under: { kind: "own", origin: r.pending.origin } }
+  const lost = leavingProvider(r, running)
+  // A provider that is at rest already left nothing to name.
+  return lost && { why: lostTo(lost), system: true, under: { kind: "own", origin: driveOf(lost)?.origin ?? mine } }
+}
+export type AfterBuild =
+  | { readonly kind: "goes up" }
+  /** It has reported itself broken meanwhile. */
+  | { readonly kind: "broke" }
+  | { readonly kind: "discarded"; readonly unwanted: Unwanted }
+/** What becomes of a build that made what it should (BEH-BR-039). One that broke is discarded, if it has to be, once it is cleared. */
+export const verdictOnBuild = (registry: Registry, r: Registration, running: Activation, mine: Origin): AfterBuild => {
+  if (running.signal) return { kind: "broke" }
+  const unwanted = unwantedOf(registry, r, running, mine)
+  return unwanted ? { kind: "discarded", unwanted } : { kind: "goes up" }
+}
 
 /** Where a cleanup that ran again leaves the plugin. One that was to go meanwhile goes now, under `drive`, however the cleanup ended. */
 export type AfterCleanup =

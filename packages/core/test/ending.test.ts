@@ -1,11 +1,11 @@
 // How a build, a run and a repeated cleanup end for their plugin: no host, no clock and no fibers.
 import { describe, expect, it } from "@effect/vitest"
 import { Exit } from "effect"
-import { answerAfterCleanup, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
+import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
 import { leakedWith, remainsOf } from "../src/Lifecycle.js"
-import { become, type Request } from "../src/Registration.js"
+import { become, driveOf, runOf, type Request } from "../src/Registration.js"
 import type { Fate } from "../src/Resolver.js"
-import { A, B, failureOf, the } from "./support.js"
+import { A, B, C, failureOf, the } from "./support.js"
 import { drive, flight, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
 
 const FATES = ["stays", "host-closes", "removed", "parent-ends"] as const satisfies ReadonlyArray<Fate["kind"]>
@@ -22,6 +22,54 @@ const given = (standing: Standing, fate: Fate["kind"]) => {
   return { registry, app, kid, going }
 }
 const left = leakedWith(undefined, [{ message: "still stuck" }]), clean = remainsOf(undefined, []), broke = remainsOf({ phase: "runtime", code: "RuntimeFailed", message: "no route" }, [])
+
+describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
+  const mine = { correlationId: "mine", recordId: undefined }, theirs = { correlationId: "theirs", recordId: undefined }
+  /** `kid` builds, and requires what `a` provides. */
+  const building = (fate: Fate["kind"]) => {
+    const { add, registry } = world(), app = add("app", A), a = add("a", C), kid = add("kid", B, [C], { parent: app }), running = the(runOf(kid)), going = { ...drive(), origin: theirs }
+    become(unlocked, kid, PUT.building(kid))
+    if (fate === "host-closes") registry.life = { state: "closing", origin: theirs }
+    if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }
+    if (fate === "parent-ends") stop(app, going, { seq: 7 })
+    return { registry, a, app, kid, running, going, verdict: () => verdictOnBuild(registry, kid, running, mine) }
+  }
+  const own = (origin: typeof mine) => ({ kind: "own", origin })
+
+  it("goes up when nothing wants it gone", () => { expect(building("stays").verdict()).toEqual({ kind: "goes up" }) })
+  it("broke when it said so, whatever else is the case", () => {
+    for (const fate of FATES) {
+      const { running, verdict } = building(fate)
+      running.signal = { message: "no route" }
+      expect(verdict()).toEqual({ kind: "broke" })
+    }
+  })
+  it("is discarded for its fate, then for the operation that waits, then for what it lost", () => {
+    const operation = { why: { trigger: "operator" }, system: false, under: own(origin) }
+    for (const [fate, alone, whenAsked] of [
+      ["host-closes", { why: { trigger: "shutdown" }, system: true, under: own(theirs) }, undefined],
+      ["removed", { why: { trigger: "system" }, system: true, under: { kind: "removal" } }, undefined],
+      ["parent-ends", { why: { trigger: "dependency-loss", causeSeq: 7 }, system: true, under: own(theirs) }, operation]
+    ] as const) {
+      const { kid, verdict } = building(fate)
+      expect(verdict()).toMatchObject({ kind: "discarded", unwanted: alone })
+      kid.pending = flight(kid, { operation: "disable" }, drive())
+      expect(verdict()).toMatchObject({ kind: "discarded", unwanted: whenAsked ?? alone })
+    }
+  })
+  it("goes under the very drive of its removal", () => {
+    const { going, verdict } = building("removed"), found = verdict()
+    expect(found.kind === "discarded" && found.unwanted.under.kind === "removal" && found.unwanted.under.drive).toBe(going)
+  })
+  it("a lost provider is named by its stop, and one at rest by nothing: then it follows what began the build", () => {
+    const { a, verdict } = building("stays")
+    stop(a, { ...drive(), origin: theirs }, { seq: 9 })
+    expect(verdict()).toEqual({ kind: "discarded", unwanted: { why: { trigger: "dependency-loss", causeSeq: 9 }, system: true, under: own(theirs) } })
+    become(unlocked, a, { state: "waiting" })
+    expect(driveOf(a)).toBeUndefined()
+    expect(verdict()).toEqual({ kind: "discarded", unwanted: { why: { trigger: "system" }, system: true, under: own(mine) } })
+  })
+})
 
 describe("BEH-BR-074, 106, 126: a cleanup that ran again", () => {
   const EXPECTED = {
