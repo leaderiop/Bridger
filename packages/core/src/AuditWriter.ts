@@ -18,7 +18,11 @@ export interface AuditWriter {
   readonly add: (make: () => RecordDraft, recordId?: string) => Effect.Effect<{ readonly recordId: string; /** False once `auditTimeout` has passed. */ readonly written: Effect.Effect<boolean> } | undefined>
   /** A record is lost that never came here: records may be missing from now on. Says nothing to the log. */
   readonly lose: (why: string) => Effect.Effect<void>
-  /** Somebody has looked, and says so. Only once the request for that is written, and with it all that came before; the record that it is done then settles the count of the lost. */
+  /**
+   * Somebody has looked, and says so. Only once the request for that is written, and with it all that came before; the record
+   * that it is done then settles the count of the lost. What went wrong after the request had its place nobody has looked at,
+   * so the latch stays set for that (BEH-BR-206).
+   */
   readonly acknowledge: () => void
   readonly trail: () => Trail
   /** Runs `tell` each time that records may be missing. Nothing is added before the host runs, so it misses none if it is set by then. */
@@ -36,13 +40,17 @@ export type Trail = Latch & {
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout`. */
 export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {
   const queue = yield* Queue.unbounded<Pending>(), unwritten = new Set<Pending>(), watching = yield* Scope.make()
-  let last: Deferred.Deferred<void> | undefined, latch: Latch = { state: "recording" }, told = Effect.void
+  let last: Deferred.Deferred<void> | undefined, latch: Latch = { state: "recording" }, sinceRequest: Latch = latch, told = Effect.void
   let dropped = 0, droppedSinceAck = 0, lastNumbered = 0, lastWritten = 0
 
   const nameOf = ({ content: { operation, phase, target } }: Pending) => `the ${phase} record of ${operation}${target ? ` ${target.id}` : ""}`
   // A change whose request was not written is not made; a shutdown is.
   const matters = ({ content: { operation, phase } }: Pending) => phase !== "requested" || operation === "shutdown"
-  const doubt = (why: string) => { if (latch.state === "recording") latch = { state: "degraded", why } }
+  const doubt = (why: string) => {
+    const degraded: Latch = { state: "degraded", why }
+    if (latch.state === "recording") latch = degraded
+    if (sinceRequest.state === "recording") sinceRequest = degraded
+  }
   const tell = Effect.suspend(() => Effect.forkDetach(told))
   const degrade = (why: string) => Effect.suspend(() => {
     doubt(why)
@@ -51,7 +59,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
   const writer: AuditWriter = {
     trail: () => ({ ...latch, dropped, lastNumbered, lastWritten }),
     lose: (why) => Effect.suspend(() => { doubt(why); return Effect.asVoid(tell) }),
-    acknowledge: () => { latch = { state: "recording" } },
+    acknowledge: () => { latch = sinceRequest },
     onLoss: (work) => { told = work },
     add: (make, given) => Effect.gen(function* () {
       const recordId = given ?? (yield* options.nextId), timestamp = new Date(yield* Clock.currentTimeMillis).toISOString()
@@ -66,6 +74,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
       }
       // Told by this very record. One that found no room has told nobody.
       if (acknowledges && draft.phase === "completed") droppedSinceAck = 0
+      if (acknowledges && draft.phase === "requested") sinceRequest = { state: "recording" }
       unwritten.add(pending)
       last = pending.written
       Queue.offerUnsafe(queue, pending)

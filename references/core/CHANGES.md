@@ -104,6 +104,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)
 - 0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)
 - 0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)
 - 0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)
@@ -152,6 +153,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.45 (2026-12-28): CCR-BR-055 row (CCR-BR-055)
+- 0.44 (2026-12-28): CCR-BR-054 row (CCR-BR-054)
+- 0.43 (2026-12-28): CCR-BR-053 row (CCR-BR-053)
 - 0.42 (2026-12-28): CCR-BR-052 row (CCR-BR-052)
 - 0.41 (2026-12-28): CCR-BR-051 row (CCR-BR-051)
 - 0.40 (2026-12-28): CCR-BR-050 row (CCR-BR-050)
@@ -665,6 +669,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)
 - 0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)
 - 0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)
 - 0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)

@@ -1355,7 +1355,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     shutdown: ({ timeout = options.shutdownTimeout, ...asked } = {}) => Effect.suspend(() => end && Deferred.isDoneUnsafe(end.report) ? Deferred.await(end.report) : oversight.byCaller(asked)("shutdown", { check: mayClose }, ({ origin }) => Effect.andThen(mayClose, shutdown(origin, timeout, false))).pipe(Effect.catchTag(["HostClosed", "AuditUnavailable", "OperationRejected"], Effect.die))), // neither a missing record nor a gate keeps a host from closing,
     acknowledgeAuditDegraded: (options) => oversight.byCaller(options)("acknowledgeAuditDegraded", {}, () => revisions.locked(({ commit }): Effect.Effect<Outcome<void, HostClosed>, HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
-      // Its request is written, and so is every record before it.
+      // Its request is written, and so is every record before it. The latch stays set for what was lost since.
       if (audit?.trail().state === "degraded") return commit(() => Effect.sync(() => { audit.acknowledge(); return DONE }))
       return Effect.succeed(NOOP)
     })),

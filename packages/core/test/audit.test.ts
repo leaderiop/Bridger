@@ -688,3 +688,36 @@ it.effect("BEH-BR-108: a call that is still being checked when the host closes i
   yield* close
   expect(records.map(told)).toEqual(["shutdown requested", "system-stop a", "shutdown completed"])
 }))
+
+it.effect("BEH-BR-205, 206: what goes wrong after an acknowledgement was asked for is shown, and stays until the next one", () => Effect.gen(function* () {
+  let ids = 0, slow = false
+  const idHeld = yield* Deferred.make<void>(), first = yield* Deferred.make<void>(), later = yield* Deferred.make<void>(), breaks = yield* Deferred.make<void>(), builds = yield* Deferred.make<void>()
+  const store = audit((r) => r.operation === "acknowledgeAuditDegraded" && r.phase === "requested" ? Deferred.await(first) : r.operation === "runtime-failure" ? Deferred.await(later) : Effect.void)
+  const a = Plugin.define({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => runtime.background("work", Effect.andThen(Deferred.await(breaks), Effect.fail("broke"))))) })
+  const c = Plugin.define({ id: "c", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(builds)) })
+  const { host } = yield* store.wired(installed([a], { auditTimeout: "1 second" })).pipe(Effect.provideServiceEffect(IdGenerator, Effect.succeed({ next: Effect.suspend(() => slow ? Effect.as(Deferred.await(idHeld), `id-${++ids}`) : Effect.sync(() => `id-${++ids}`)) })))
+  yield* host.install(c)
+  yield* settle
+  const seen = yield* recorder(host)
+  const asked = yield* Effect.forkChild(host.acknowledgeAuditDegraded(because("ack", "looked")))
+  yield* settle
+  // Its record comes after the request, and is never written in time.
+  yield* Deferred.succeed(breaks, undefined)
+  yield* settle
+  // A change that waits for an identifier has the lock.
+  slow = true
+  yield* Deferred.succeed(builds, undefined)
+  yield* settle
+  yield* Deferred.succeed(first, undefined)
+  yield* pass("1 second")
+  slow = false
+  yield* Deferred.succeed(idHeld, undefined)
+  yield* Fiber.join(asked)
+  yield* settle
+  const { audit: shown } = yield* host.snapshot
+  yield* Deferred.succeed(later, undefined)
+  // The sink is tried again after a while.
+  yield* pass("1 second")
+  expect(store.records.map(told)).toContain("acknowledgeAuditDegraded completed")
+  expect([shown.state, seen.filter((e) => e.type.startsWith("audit")).map((e) => e.type)]).toEqual(["degraded", ["audit-degraded"]])
+}))

@@ -46,11 +46,28 @@ it.effect("INV-BR-029, BEH-BR-205: the latch outlives the trouble, until somebod
   yield* open
   expect(records).toHaveLength(1)
   expect(writer.trail()).toMatchObject({ state: "degraded", lastWritten: 1 })
+  yield* add(acknowledge, "requested")
+  yield* settle
   writer.acknowledge()
-  expect(writer.trail()).toEqual({ state: "recording", dropped: 0, lastNumbered: 1, lastWritten: 1 })
+  expect(writer.trail()).toEqual({ state: "recording", dropped: 0, lastNumbered: 2, lastWritten: 2 })
   yield* writer.lose("another")
   yield* writer.lose("a third")
   expect(writer.trail()).toMatchObject({ state: "degraded", why: "another" })
+  yield* end
+}))
+
+it.effect.each([true, false])("BEH-BR-206: an acknowledgement clears what was lost before it was asked for, not what was lost since (lost before: %o)", (before) => Effect.gen(function* () {
+  const { add, end, open, writer } = yield* make
+  yield* open
+  if (before) yield* writer.lose("the first")
+  yield* add(acknowledge, "requested")
+  yield* writer.lose("the second")
+  expect(writer.trail()).toMatchObject({ state: "degraded", why: before ? "the first" : "the second" })
+  writer.acknowledge()
+  expect(writer.trail()).toMatchObject({ state: "degraded", why: "the second" })
+  yield* add(acknowledge, "requested")
+  writer.acknowledge()
+  expect(writer.trail()).toMatchObject({ state: "recording" })
   yield* end
 }))
 
@@ -71,10 +88,9 @@ it.effect("BEH-BR-202, 206: an acknowledgement tells what was dropped since the 
     expect(writer.trail()).toMatchObject({ state: "recording", dropped: 0 })
     expect(yield* add("remove", "completed")).toBeUndefined()
     expect(writer.trail()).toMatchObject({ state: "degraded", why: "the completed record of remove a was dropped, as 1024 others wait for the sink", dropped: 1 })
-    writer.acknowledge()
-    // The outcome of the acknowledgement is lost itself: that sets the latch again, and none is settled.
+    // The outcome of the acknowledgement is lost itself: that is one more, and none is settled.
     expect(yield* add(acknowledge, "completed")).toBeUndefined()
-    expect(writer.trail()).toMatchObject({ state: "degraded", why: "the completed record of acknowledgeAuditDegraded a was dropped, as 1024 others wait for the sink", dropped: 2 })
+    expect(writer.trail()).toMatchObject({ state: "degraded", dropped: 2 })
     yield* open
     records.length = 0
     for (const phase of ["requested", "failed", "requested", "completed", "requested", "completed"] as const) yield* add(acknowledge, phase)
