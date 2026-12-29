@@ -5,18 +5,18 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-00                                                |
-> | Revision       | 0.29                                                        |
+> | Revision       | 0.30                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Companion Specification — Master Index                       |
-> | Change History | 0.29 (2026-12-29): CCR-KT-027 registered; `definePlugin` is implemented (coupling answer to core CCR-BR-109 to CCR-BR-116) (CCR-BR-115)<br>0.28 (2026-12-29): CCR-KT-026 registered (CCR-KT-026)<br>0.27 (2026-12-29): CCR-KT-025 registered (CCR-KT-025)<br>0.26 (2026-12-29): CCR-KT-024 registered (CCR-KT-024)<br>0.25 (2026-12-29): CCR-KT-023 registered (CCR-KT-023)<br>0.24 (2026-12-29): CCR-KT-022 registered (CCR-KT-022)<br>0.23 (2026-12-29): CCR-KT-021 registered (coupling answer to core CCR-BR-088) (CCR-KT-021)<br>0.22 (2026-12-29): CCR-KT-020 registered (coupling answer to core CCR-BR-086) (CCR-KT-020)<br>0.21 (2026-12-29): CCR-KT-019 registered (CCR-KT-019)<br>0.20 (2026-12-29): CCR-KT-018 registered (CCR-KT-018)<br>0.19 (2026-12-29): CCR-KT-017 registered (CCR-KT-017)<br>0.18 (2026-12-29): CCR-KT-016 registered (CCR-KT-016)<br>0.17 (2026-12-28): CCR-KT-015 registered (Effect UI only, browser and native) (CCR-KT-015)<br>0.16 (2026-12-28): CCR-KT-014 registered (coupling answer to core CCR-BR-047) (CCR-KT-014)<br>0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)<br>0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)<br>0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-kt-00) |
+> | Change History | 0.30 (2026-12-29): `implementation: partial`: `packages/kit` exists (CCR-KT-027)<br>0.29 (2026-12-29): CCR-KT-027 registered; `definePlugin` is implemented (coupling answer to core CCR-BR-109 to CCR-BR-116) (CCR-BR-115)<br>0.28 (2026-12-29): CCR-KT-026 registered (CCR-KT-026)<br>0.27 (2026-12-29): CCR-KT-025 registered (CCR-KT-025)<br>0.26 (2026-12-29): CCR-KT-024 registered (CCR-KT-024)<br>0.25 (2026-12-29): CCR-KT-023 registered (CCR-KT-023)<br>0.24 (2026-12-29): CCR-KT-022 registered (CCR-KT-022)<br>0.23 (2026-12-29): CCR-KT-021 registered (coupling answer to core CCR-BR-088) (CCR-KT-021)<br>0.22 (2026-12-29): CCR-KT-020 registered (coupling answer to core CCR-BR-086) (CCR-KT-020)<br>0.21 (2026-12-29): CCR-KT-019 registered (CCR-KT-019)<br>0.20 (2026-12-29): CCR-KT-018 registered (CCR-KT-018)<br>0.19 (2026-12-29): CCR-KT-017 registered (CCR-KT-017)<br>0.18 (2026-12-29): CCR-KT-016 registered (CCR-KT-016)<br>0.17 (2026-12-28): CCR-KT-015 registered (Effect UI only, browser and native) (CCR-KT-015)<br>0.16 (2026-12-28): CCR-KT-014 registered (coupling answer to core CCR-BR-047) (CCR-KT-014)<br>0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)<br>0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)<br>0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-kt-00) |
 
 ---
 
-**implementation: absent**
+**implementation: partial**
 
 This is the specification of `@bridger/kit`, the developer-experience
 companion of `@bridger/core`. It gives the people who adopt Bridger a shorter
@@ -47,9 +47,9 @@ Human-facing guides built on this specification live in
 `definePlugin` ([behaviour 01](./behaviors/01-plugin-facade.md)) is implemented in
 `packages/kit`; nothing else described here is. Every document is a `Draft`, every
 decision is `Proposed`, and every source or test path that does not exist is marked *Planned*. The
-line `implementation: absent` above has the meaning it has in the
-[core README](../core/README.md): while it says `absent`, no document here may
-call itself Effective and no decision may call itself Accepted
+line `implementation: partial` above has the meaning it has in the
+[core README](../core/README.md). A document becomes Effective, and a decision
+Accepted, only through review
 ([ADR-BR-036](../core/decisions/036-prospective-specification.md)).
 
 This specification is not evidence that the package behaves as described. A

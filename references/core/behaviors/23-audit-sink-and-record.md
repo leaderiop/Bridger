@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.44                                                        |
+> | Revision       | 0.45                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.45 (2026-12-29): BEH-BR-197: `configFrom` "unknown" for a lazy plugin (CCR-BR-114)<br>0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -226,7 +226,7 @@ interface ConfigChange {
   readonly fingerprints?: readonly { readonly path: string; readonly fingerprint: string }[]
                                                    // only from a wired ConfigFingerprinter (22, step 4a)
 }
-type ConfigOrigin = "caller" | "source" | "none"
+type ConfigOrigin = "caller" | "source" | "none" | "unknown"
 interface ConfigMove { readonly before: ConfigOrigin; readonly after: ConfigOrigin }
 
 // SystemTransition (22 — Attributable Operations, BEH-BR-185):
@@ -586,7 +586,10 @@ REQUIREMENT: `configFrom` MUST be present on every record of a `replace` or a
              from when the call was checked, and `after` where it comes from
              with the change: "caller" when a call gave it, "source" when it
              is left to the source, "none" when the definition takes no
-             configuration (CCR-BR-114).
+             configuration (CCR-BR-114). For a lazy definition whose code is
+             not loaded and whose manifest names no `config`, and to which no
+             call gave a configuration, it MUST be "unknown": only the code
+             can say whether it takes one.
 ```
 
 A path tells a reviewer *that* `db.password` changed and *who* changed it,

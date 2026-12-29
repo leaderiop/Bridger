@@ -226,6 +226,9 @@ are mainly about; the second to the file per behaviour that is planned. Type-lev
 | [24-time-ids-and-sequence.md](behaviors/24-time-ids-and-sequence.md) | `packages/core/test/audit.test.ts`, `packages/core/test/bridger.test.ts` |
 | [25-operation-gate.md](behaviors/25-operation-gate.md) | `packages/core/test/gate.test.ts`, `packages/core/test/oversight.test.ts` |
 | [26-versioned-contracts.md](behaviors/26-versioned-contracts.md) | `packages/core/test/contract.test.ts`, `packages/core/test/implementations.test.ts`, `packages/core/test/types/contracts.tst.ts` |
+| [27-manifest-and-lazy-activation.md](behaviors/27-manifest-and-lazy-activation.md) | `packages/core/test/lazy.test.ts`, `packages/core/test/seams.test.ts` |
+| [28-plugin-principal-and-mandatory-policy.md](behaviors/28-plugin-principal-and-mandatory-policy.md) | `packages/core/test/principal.test.ts`, `packages/core/test/policy.test.ts`, `packages/core/test/access-policy.test.ts`, `packages/core/test/refusal-list.test.ts`, `packages/core/test/seams.test.ts` |
+| [29-capability-grants-and-call-log.md](behaviors/29-capability-grants-and-call-log.md) | `packages/core/test/capability.test.ts`, `packages/core/test/call-log.test.ts` |
 | [30-operation-context-annotations.md](behaviors/30-operation-context-annotations.md) | `packages/core/test/annotations.test.ts`, `packages/core/test/types/annotations.tst.ts` |
 
 `packages/core/test/errors.test.ts` checks the message of every public error

@@ -95,4 +95,14 @@ describe("definePlugin", () => {
     expect(seen.failure.code).toBe("NotProvided")
     expect(seen.failure.message).toContain("kit/Writer")
   }))
+
+  it.effect("BEH-KT-001: it is also the code of a plugin that is installed by its manifest", () => Effect.gen(function* () {
+    const code = definePlugin({ id: "p", provides: { reader: Reader }, meta: { version: "1.0.0" } }, () => Effect.succeed({ reader: { read: Effect.succeed("late") } }))
+    const host = yield* Bridger.make()
+    yield* host.install(Plugin.lazy({ manifest: { manifestVersion: 1, id: "p", version: "1.0.0", provides: [{ serviceId: Reader.key }], requires: [] }, load: Effect.succeed(code) }))
+    expect((yield* host.snapshot).plugins).toMatchObject([{ state: "dormant" }])
+    yield* host.wake({ _tag: "OnService", serviceId: Reader.key })
+    yield* host.awaitIdle()
+    expect(yield* host.use(Reader, ({ read }) => read)).toBe("late")
+  }))
 })

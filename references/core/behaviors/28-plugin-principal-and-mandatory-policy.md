@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-28                                               |
-> | Revision       | 0.24                                                        |
+> | Revision       | 0.25                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)<br>0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)<br>0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-267 the loader's kill switch stops a revoked running plugin with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
+> | Change History | 0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)<br>0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)<br>0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-267 the loader's kill switch stops a revoked running plugin with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
 
 ---
 
@@ -475,6 +475,15 @@ REQUIREMENT: Mandatory interceptions MUST apply to host captures only:
              any interception of 17 or of this file applies to it.
              `Host.controls` (BEH-BR-265) reports the keys covered; it MUST
              NOT list a key as covered for reads that are not captures.
+```
+
+```
+REQUIREMENT: A mandatory interception MUST be found by the `ServiceId` of its
+             key, and that key MUST be the object under which the service is
+             provided. Under another one of the same id the start of the
+             consumer, or the call, MUST fail with `KeyMismatch`, as for an
+             ordinary interception (17, BEH-BR-153; 05, BEH-BR-038): it MUST
+             NOT be left out in silence.
 ```
 
 **Settled here.** (1) Ordinary interceptions keep their replace-on-child

@@ -778,6 +778,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)
 - 0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)
 - 0.25 (2026-12-28): `controls` is a value (CCR-BR-048)
 - 0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)

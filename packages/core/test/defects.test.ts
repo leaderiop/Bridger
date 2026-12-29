@@ -74,7 +74,8 @@ for (const { closes, failed, name, story } of [
   { name: "cleanups and builds that fail", story: repairs, failed: "", closes: ["a closed"] }
 ])
   for (const [how, forGood] of [["once", false], ["for good", true]] as const)
-    it.effect(`BEH-BR-107, 116: wherever a step of the host dies ${how} in ${name}, every call and the close come to an end`, () => Effect.gen(function* () {
+    // In parts, as each place takes a whole life of a host.
+    for (const part of [1, 2, 3, 4]) it.effect(`BEH-BR-107, 116: wherever a step of the host dies ${how} in ${name}, every call and the close come to an end (${part} of 4)`, () => Effect.gen(function* () {
       yield* plants("defects")
       const { arm, here, heal, uses } = yield* failing, run = (at: number, log: Array<string>) => story(() => arm(at, forGood), log).pipe(here)
       const whole: Array<string> = [], { calls, ...rest } = yield* run(Infinity, whole)
@@ -83,7 +84,7 @@ for (const { closes, failed, name, story } of [
       expect(whole).toEqual(closes)
       const places = uses(), stuck: Array<unknown> = []
       expect(places).toBeGreaterThan(10)
-      for (let at = 1; at <= places; at++) {
+      for (let at = part; at <= places; at += 4) {
         const log: Array<string> = [], { calls, close, shutdown } = yield* run(at, log)
         heal()
         if (calls.includes(false) || !close || shutdown === undefined) stuck.push({ at, calls, close, shutdown })

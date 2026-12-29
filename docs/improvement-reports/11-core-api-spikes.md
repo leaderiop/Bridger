@@ -1,6 +1,6 @@
 # 11 The API for authors
 
-`packages/core` and `packages/kit`, 29 December 2026, on `spike/api-next`: main at 8d5fc28 with the pull requests #90 to #93. A review of the API made fifteen recommendations. Each was built in a worktree of its own, with a rule set beforehand for when to drop it. What held was put together, and then given the cleanest shape instead of the smallest change.
+`packages/core` and `packages/kit`, 29 December 2026, on `core/author-api`: the work of the spikes on main at e70a7ba, thus with lazy plugins, principals, policies, grants and the call log (#90 to #96). A review of the API made fifteen recommendations. Each was built in a worktree of its own, with a rule set beforehand for when to drop it. What held was put together, and then given the cleanest shape instead of the smallest change.
 
 The seven reports beside this page describe the single spikes. Where one shows another shape than this page, this page counts.
 
@@ -39,14 +39,22 @@ One option has one meaning and one type. So there is no `boolean | {…}`, no te
 - **The wrong tenant.** An untyped list entry with a `realm` was installed in the realm of the call.
 - **A clear that named nothing.** After the same configuration had been given twice, the record of dropping it had no fields.
 
+## Where main and this work met
+
+- **Who wakes.** An event that says its realm wakes only the dormant plugins that would hear it.
+- **What a key is checked against.** The key of the caller and those of all wrappers, ordinary and mandatory, in the one place that admits a call.
+- **What a lazy plugin says of its configuration.** `replace` asks for the next one as for any plugin. As long as nobody can know whether the code takes one, the trail says "unknown".
+- **Kills.** Core undoes a removal that runs out of time. A kill therefore disables and parks first, in the federation spec by manifest as by revocation list.
+
+`packages/core/test/seams.test.ts` holds a test for each.
+
 ## Measured
 
 A stop of one provider with 600 dependents, each in use, on a busy laptop: 2.5 s, as before the change (2.2 to 2.5 s). The first version of the two-phase stop took 3.8 to 5.1 s, as it looked for dependents anew for each plugin after each lease that ended.
 
-The random test of removals passed 15,500 seeds that it had never run (from 800000 to 2200999), after the fault above was fixed.
+The random test of removals passed 15,500 seeds that it had never run (from 800000 to 2200999), after the fault above was fixed, and 2,100 more (from 3100000) on the merged code.
 
 ## Open
 
-- `defects.test.ts` can reach its limit of 20 seconds on a busy machine, on main too.
 - Not measured: anything but the time of a stop.
 - Not tried: the packages as they are published, outside this workspace.

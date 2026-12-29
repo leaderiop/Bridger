@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-01                                            |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-12-29): one desired list and one reconcile per realm: BEH-FD-005, 006, 008; what an undone removal means for a kill: BEH-FD-007 (CCR-FD-015)<br>0.12 (2026-12-29): BEH-FD-005: a definition with another id than its entry is dropped; `toDesired` takes `DesiredPatch` (CCR-FD-013)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
+> | Change History | 0.14 (2026-12-29): BEH-FD-007: a kill entry disables and parks before the reconcile that removes the plugin (CCR-FD-016)<br>0.13 (2026-12-29): one desired list and one reconcile per realm: BEH-FD-005, 006, 008; what an undone removal means for a kill: BEH-FD-007 (CCR-FD-015)<br>0.12 (2026-12-29): BEH-FD-005: a definition with another id than its entry is dropped; `toDesired` takes `DesiredPatch` (CCR-FD-013)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
 
 ---
 
@@ -509,6 +509,18 @@ REQUIREMENT: After the overlay, every entry matching a kill entry — by
 ```
 
 ```
+REQUIREMENT: Before that reconcile, each plugin of the federation scope
+             that a kill entry matches and that is not `disabled` MUST be
+             given to `host.disable(ref, { onDrainTimeout: "park",
+             context })`, with the `context` of the apply (BEH-FD-008), so
+             that a plugin whose callers outlast the limit stays closed to
+             new ones. One that does not finish MUST be reported as
+             `kill-pending` and given to `disable` again at every retry; the
+             reconcile that prunes it follows once it is `disabled`. The
+             other entries of the manifest MUST NOT wait for it.
+```
+
+```
 REQUIREMENT: A kill entry matching a plugin installed outside the federation
              scope MUST NOT cause any host operation on it; it MUST be
              reported as `kill-unowned { id, realm, reason }` on
@@ -600,16 +612,17 @@ manifest, before a re-bootstrap and past the offline cap
 ([06 — Kill path, placement and skew](./06-kill-path-placement-and-skew.md),
 BEH-FD-041, BEH-FD-042). An urgent kill is therefore issued as a revocation
 list by digest; an entry here names what the next desired state excludes.
-Removal goes through core `remove`, so a plugin in use drains under its
-leases first ([09 — Leases](../../core/behaviors/09-leases.md)). When the limit
-passes, core undoes the removal: the plugin takes calls again, is reported
-`kill-pending`, and is removed at a later retry (BEH-FD-008).
+A plugin in use drains under its leases first
+([09 — Leases](../../core/behaviors/09-leases.md)). A removal that runs out of
+time is undone by default: the plugin would take calls again until the next
+retry. So a kill disables first and parks at the limit, as the revocation path
+does (BEH-FD-042): from the first attempt on nobody new reaches the plugin, and
+the removal then finds nothing that is still in use. Core's test "what a parked
+disable keeps closed, a later list that leaves it out removes" runs this order.
 
-**Open.** A kill that must interrupt calls in flight would need a forced
-removal. Core's `drain` and `onDrainTimeout` (core BEH-BR-155) apply to
-every plugin that one reconcile stops, not to one entry; whether a kill entry may
-carry `onDrainTimeout: "revoke"`, served by a reconcile of its own, is left open,
-since a revocation interrupts writes ([RSK-BR-015](../../core/gxp/03-risk-assessment.md#rsk-br-015)).
+**Open.** A kill that must interrupt calls in flight would give
+`onDrainTimeout: "revoke"` to its `disable`. Whether a kill entry may ask for
+that is left open, since a revocation interrupts writes ([RSK-BR-015](../../core/gxp/03-risk-assessment.md#rsk-br-015)).
 
 ## BEH-FD-008: A manifest is applied through one attributed reconcile
 

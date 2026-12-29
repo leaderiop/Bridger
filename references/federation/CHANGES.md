@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `federation/README.md`
 
+- 0.6 (2026-11-09): CCR-FD-004 registered; honest-claims bullet on identity sent to peers; CCR-FD-004 row extended for core CCR-BR-033 (local contracts, disclosed claims); CCR-FD-004 row: file 05 introduction (independent review) (CCR-FD-004)
 - 0.5 (2026-11-08): CCR-FD-003 extended with the resolutions of the round-2 agent review; claims line on statement and list verification; open questions on the blast-radius helper and kill reach without links (CCR-FD-003)
 - 0.4 (2026-11-08): round 2: recheck items 18–20 and 22 (X10) — file 06, ADR-FD-009, honest-claims lines for statements and residency, open question on the `RefusalList`, register row CCR-FD-003 (CCR-FD-003)
 - 0.3 (2026-11-08): resolutions of the agent review of 2026-11-08; register row and open questions added (CCR-FD-002)
