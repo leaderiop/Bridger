@@ -1,6 +1,9 @@
 // What wraps a service on its way to whoever uses it, and in which order (references/core BEH-BR-151, 260, 261 and 262).
-import type { Context } from "effect"
+import { Context, Effect } from "effect"
+import { Annotation } from "./Annotations.js"
 import type { Consumer, Interception, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
+import { isService, runningAs, viewOf, type Work } from "./internal/members.js"
+import type { Keys } from "./Plugin.js"
 import { refOf } from "./Principal.js"
 import type { Realm } from "./Realm.js"
 import { nameOf, type Owner, type Registration } from "./Registration.js"
@@ -27,14 +30,35 @@ const wrapped = <S, For>(all: ReadonlyArray<Wrapper<unknown, For>>, consumer: Fo
   all.reduce<S>((inner, wrapper) => isFor(wrapper, key) ? wrapper.wrap(inner, consumer) : inner, service)
 const consumerOf = ({ running }: Owner): Consumer => ({ kind: "plugin", principal: refOf(running.principal) })
 
-/** Gives a service as somebody is to have it. Throws what a `wrap` throws. */
-export type Deliver = <S>(key: Context.Key<unknown, S>, service: S) => S
-/** To a plugin that requires it, or lists it as optional. */
-export const toPlugin = (registry: Mandatory, owner: Owner): Deliver => (key, service) => {
-  const { registration: r } = owner
-  return wrapped(mandatoryOf(registry, r, r.realm), consumerOf(owner), key, wrapped(ordinaryOf(r).map(({ interception }) => interception), nameOf(r), key, service))
+/**
+ * What a plugin provides, as everybody gets it, itself aside: while a method runs, `Annotation.Via` names the plugin whose code that is (BEH-BR-282). On
+ * whose behalf it runs stays as it was. What a method returns is not looked into, and neither is a service that is a plain value.
+ */
+export const offered = ({ running }: Pick<Owner, "running">, provides: Keys, services: Context.Context<never>): Context.Context<never> => {
+  const { revision: _, ...provider } = refOf(running.principal), named = (run: Work) => Annotation.add(Annotation.Via, [provider])(run)
+  const marked = <S>(service: S): S => !isService(service) ? service : viewOf(service, {
+    method: (_name, method) => (args) => {
+      const made = Reflect.apply(method, service, args)
+      return Effect.isEffect(made) ? runningAs(made, named(made)) : made
+    },
+    work: named
+  })
+  return Context.merge(services, Context.mergeAll(...provides.map((key) => Context.make(key, marked(Context.getUnsafe(services, key))))))
 }
-/** To whoever asks the host itself on `realm`: only what is mandatory reaches them. `caller` is the plugin whose code asks, if one does. */
-export const toCaller = (registry: Mandatory, caller: Owner | undefined, realm: Realm): Deliver => (key, service) => caller
-  ? wrapped(mandatoryOf(registry, caller.registration, realm), consumerOf(caller), key, service)
-  : wrapped([...realm.mandatory, ...registry.mandatory].filter(({ appliesTo }) => appliesTo !== "plugins"), { kind: "application", realm: realm.id }, key, service)
+
+/** Who gets services, and everything that wraps those for them. `wrap` throws what one of these throws. */
+export interface Recipient { readonly consumer: Consumer; readonly wrap: <S>(key: Context.Key<unknown, S>, service: S) => S }
+/** A plugin that requires a service, or lists it as optional. */
+export const toPlugin = (registry: Mandatory, owner: Owner): Recipient => {
+  const { registration: r } = owner, consumer = consumerOf(owner)
+  return { consumer, wrap: (key, service) => wrapped(mandatoryOf(registry, r, r.realm), consumer, key, wrapped(ordinaryOf(r).map(({ interception }) => interception), nameOf(r), key, service)) }
+}
+/** Whoever asks the host itself on `realm`: only what is mandatory reaches them. `caller` is the plugin whose code asks, if one does. */
+export const toCaller = (registry: Mandatory, caller: Owner | undefined, realm: Realm): Recipient => {
+  if (caller) {
+    const consumer = consumerOf(caller)
+    return { consumer, wrap: (key, service) => wrapped(mandatoryOf(registry, caller.registration, realm), consumer, key, service) }
+  }
+  const consumer: Consumer = { kind: "application", realm: realm.id }
+  return { consumer, wrap: (key, service) => wrapped([...realm.mandatory, ...registry.mandatory].filter(({ appliesTo }) => appliesTo !== "plugins"), consumer, key, service) }
+}

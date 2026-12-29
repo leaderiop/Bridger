@@ -1,0 +1,111 @@
+// Stands between a consumer and a service: only what is granted can be called, and each call has its entry (references/core BEH-BR-275, 276, 277 and 279).
+import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Predicate, Stream } from "effect"
+import { during, type CallOutcome } from "./CallLog.js"
+import { callerOf, isoOf, type CallLogWriter, type Slot } from "./CallLogWriter.js"
+import { CapabilityDenied, consumerName, type Grant, type ServedBy } from "./Capability.js"
+import { returnedBy } from "./Contract.js"
+import type { Consumer } from "./Interception.js"
+import { membersOf, methodsOf, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
+import { only } from "./internal/only.js"
+
+/** A service that somebody has. `members` can change as long as they have it (BEH-BR-281). */
+export interface Granted { readonly consumer: Consumer; readonly serviceId: string; readonly provider: ServedBy; members: Grant["members"] }
+/** Where the calls are recorded, and whether they depend on that. */
+export interface Recorded { readonly writer: CallLogWriter; readonly policy: "drop" | "refuse" }
+
+const allows = ({ members }: Granted, member: string) => members === "all" || members.includes(member)
+const outcomeOf = (exit: Exit.Exit<unknown, unknown>): { readonly outcome: CallOutcome; readonly errorTag?: string } => {
+  if (Exit.isSuccess(exit)) return { outcome: "success" }
+  const failure = exit.cause.reasons.find(Cause.isFailReason)
+  if (failure) return { outcome: "failure", ...only("errorTag", Predicate.hasProperty(failure.error, "_tag") && typeof failure.error._tag === "string" ? failure.error._tag : undefined) }
+  return { outcome: Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "defect" }
+}
+
+/** What a consumer calls in place of the method, which `call` runs. */
+const answering = (key: Context.Key<unknown, unknown>, granted: Granted, member: string, call: Method, nextId: Effect.Effect<string>, recorded: Recorded | undefined) => {
+  const { consumer, provider, serviceId } = granted, returned = returnedBy(key, member), of = { serviceId, member }
+  const denied = () => new CapabilityDenied({ serviceId, member, consumer: consumerName(consumer) })
+  const about = { kind: "call" as const, consumer, serviceId, provider, member, origin: "core" as const }
+
+  /** One run of an effect that the method has returned, or would have. A call begins here: until then the grant can change. */
+  const running = (made?: Work): Work => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+    const { members } = granted, isAllowed = made !== undefined && allows(granted, member)
+    let slot: Slot | undefined, contribution: string | undefined
+    if (isAllowed && recorded?.policy === "refuse") {
+      const room = recorded.writer.reserve()
+      if (typeof room === "string") return yield* Effect.die(recorded.writer.unavailable(of, room))
+      slot = room
+    }
+    const callId = yield* nextId, started = yield* Clock.currentTimeMillis
+    const exit = yield* Effect.exit(isAllowed ? restore(during({ callId, consumer, serviceId, member, grant: members, contributed: (id) => { contribution = id } })(made)) : Effect.die(denied()))
+    if (recorded) {
+      const draft = { ...about, callId, ...(yield* callerOf), ...only("contribution", contribution), ...(isAllowed ? outcomeOf(exit) : { outcome: "denied" as const }), startedAt: isoOf(started), durationMs: (yield* Clock.currentTimeMillis) - started }
+      if (slot) {
+        // The entry is queued: an interruption ends only the wait for it.
+        const fate = yield* restore(Deferred.await(slot.fill(draft)))
+        if (fate !== "recorded") return yield* Effect.die(recorded.writer.unavailable(of, fate))
+      } else yield* recorded.writer.offer(draft)
+    }
+    return yield* exit
+  }))
+
+  /** The entry of a call that is over when the method returns. It is made in the step of the caller, who cannot wait. */
+  const over = (outcome: CallOutcome, started: number, slot?: Slot) => {
+    if (!recorded) return
+    const context = Fiber.getCurrent()?.context ?? Context.empty(), clock = Context.get(context, Clock.Clock)
+    Effect.runSyncWith(context)(Effect.flatMap(callerOf, (caller) => {
+      const draft = { ...about, ...caller, outcome, startedAt: isoOf(started), durationMs: clock.currentTimeMillisUnsafe() - started }
+      return slot ? Effect.sync(() => { slot.fill(draft) }) : recorded.writer.offer(draft)
+    }))
+  }
+  const now = () => Context.get(Fiber.getCurrent()?.context ?? Context.empty(), Clock.Clock).currentTimeMillisUnsafe()
+
+  return (args: ReadonlyArray<unknown>): unknown => {
+    const started = now()
+    if (!allows(granted, member)) switch (returned) {
+      case "effect": return running()
+      case "stream": return Stream.unwrap(Effect.as(running(), Stream.empty))
+      // An effect would pass for an answer where one is expected, and a truthy one at that.
+      case "unknown": over("denied", started); throw denied()
+    }
+    let slot: Slot | undefined
+    if (recorded?.policy === "refuse" && returned !== "effect") {
+      const room = recorded.writer.reserve()
+      if (typeof room === "string") throw recorded.writer.unavailable(of, room)
+      slot = room
+    }
+    let made: unknown
+    try { made = call(...args) } catch (error) {
+      over("defect", started, slot)
+      throw error
+    }
+    if (Effect.isEffect(made)) {
+      // Each run of it takes room of its own.
+      slot?.free()
+      return runningAs(made, running(made))
+    }
+    over("success", started, slot)
+    return made
+  }
+}
+
+const isStandIn = <S>(_: S, given: unknown): given is S => typeof given === "object"
+/** What the consumer gets. `granted` names only members that `service` has. */
+export const guarded = <S>(service: S, key: Context.Key<unknown, S>, granted: Granted, nextId: Effect.Effect<string>, recorded: Recorded | undefined): S => {
+  const calling = (name: string, method: Method) => answering(key, granted, name, (...args) => Reflect.apply(method, service, args), nextId, recorded)
+  if (granted.members === "all") return viewOf(service, { method: calling })
+  const names = granted.members, narrowed: object = {}
+  if (typeof service === "object" && service !== null) {
+    const target: object = service, methods = methodsOf(target)
+    for (const name of membersOf(target)) {
+      const member: unknown = methods.has(name) ? Reflect.get(target, name) : undefined
+      if (typeof member === "function") {
+        const call = calling(name, (...args) => Reflect.apply(member, target, args))
+        Object.defineProperty(narrowed, name, { enumerable: true, value: (...args: ReadonlyArray<unknown>) => call(args) })
+      } else if (names.includes(name)) Object.defineProperty(narrowed, name, { enumerable: true, get: (): unknown => Reflect.get(target, name) })
+    }
+  }
+  const frozen: unknown = Object.freeze(narrowed)
+  // What is missing was not granted, which the compiler cannot know.
+  return isStandIn(service, frozen) ? frozen : service
+}

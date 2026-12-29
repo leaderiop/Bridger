@@ -275,6 +275,11 @@ export const providedBy = (key: Context.Key<unknown, unknown>): ContractDescript
     case "provision": return descriptorAt(key.contract.descriptor, key.version, key.methods)
   }
 }
+/** What a method gives, as far as a contract says: a member of a local contract, or a service without one, may be anything. */
+export const returnedBy = (key: Context.Key<unknown, unknown>, method: string): "effect" | "stream" | "unknown" => {
+  const methods: Members = isReference(key) ? contractOf(key).methods : {}, spec = Object.hasOwn(methods, method) ? methods[method] : undefined
+  return spec && isMethod(spec) ? spec.stream === true ? "stream" : "effect" : "unknown"
+}
 /** Whether both mean the same service, though they may be different objects: two contracts are compared by version instead. */
 export const isSameKey = (required: Context.Key<unknown, unknown>, provided: Context.Key<unknown, unknown>): boolean => {
   if (isReference(required) && isReference(provided)) return true

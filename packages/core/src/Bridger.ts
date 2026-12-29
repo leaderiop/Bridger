@@ -6,6 +6,9 @@ import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
 import { ConfigFingerprinter } from "./ConfigFingerprinter.js"
 import { makeAuditWriter, showing, type AuditWriter } from "./AuditWriter.js"
+import { CallLog } from "./CallLog.js"
+import { makeCallLogWriter, QUEUE, type CallLogWriter } from "./CallLogWriter.js"
+import { CapabilityPolicy } from "./Capability.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
@@ -77,6 +80,10 @@ export interface BridgerOptions<EBase = never> {
   readonly gateTimeout?: Duration.Input | "forever"
   /** How long the configuration fingerprinter may take for one call; after that the call fails. Default 5 seconds. */
   readonly fingerprintTimeout?: Duration.Input
+  /** How long the capability policy may take for one service; after that it has refused. Default 5 seconds. */
+  readonly resolutionTimeout?: Duration.Input
+  /** How long the call log may take for one entry, and a closing host waits for what is left. Default 1 second. */
+  readonly callLogTimeout?: Duration.Input
   /** Rewrites every text that a plugin's own failure puts into an audit record, which may quote a secret. Default: as it is. */
   readonly auditMessage?: (message: string) => string
   /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
@@ -102,6 +109,8 @@ const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits
   auditTimeout: [isPositiveFinite, "a positive finite duration"],
   gateTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   fingerprintTimeout: [isPositiveFinite, "a positive finite duration"],
+  resolutionTimeout: [isPositiveFinite, "a positive finite duration"],
+  callLogTimeout: [isPositiveFinite, "a positive finite duration"],
   staleFailureLimit: [isCount, "a positive integer"],
   eventBuffer: [isCount, "a positive integer"],
   listenerConcurrency: [isCount, "a positive integer"],
@@ -131,7 +140,7 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
-  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), refusalList = yield* Effect.serviceOption(RefusalList), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter)
+  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), refusalList = yield* Effect.serviceOption(RefusalList), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter), capabilities = yield* Effect.serviceOption(CapabilityPolicy), callLog = yield* Effect.serviceOption(CallLog)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
   const nextId = Effect.catchCause(next, (cause) => Effect.andThen(Effect.logError("Bridger: the IdGenerator failed; the default gives this identifier", cause), defaultIdGenerator.next))
@@ -141,6 +150,13 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   let audit: AuditWriter | undefined
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, showing(audit, "lastNumbered", "lastWritten")))
   if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: sink.value, hostId, nextId, timeout: Duration.toMillis(auditTimeout) })
+  let calls: CallLogWriter | undefined
+  if (Option.isSome(callLog)) {
+    const { onFailure = "drop", queue = QUEUE } = callLog.value
+    if (onFailure !== "drop" && onFailure !== "refuse") return yield* Effect.die(new Error(`CallLog.onFailure must be "drop" or "refuse"`))
+    if (!isCount(queue)) return yield* Effect.die(new Error("CallLog.queue must be a positive integer"))
+    calls = yield* makeCallLogWriter({ log: callLog.value, nextId, timeout: Duration.fromInputUnsafe(options.callLogTimeout ?? "1 second") })
+  }
   const base = options.base === undefined ? Context.empty() : Context.isContext(options.base) ? options.base : yield* Layer.build(options.base)
   const baseContracts = new Map((options.baseContracts ?? []).map((contract) => [contract.key, contract]))
   for (const serviceId of baseContracts.keys()) if (!base.mapUnsafe.has(serviceId)) return yield* Effect.die(new Error(`BridgerOptions.baseContracts names ${serviceId}, which base does not provide`))
@@ -148,7 +164,7 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => Context.add(base, Host, host),
     baseContracts,
     mandatory: [...options.mandatory ?? []],
@@ -166,6 +182,9 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     gate: Option.getOrUndefined(gate),
     access: Option.getOrUndefined(access),
     refusalList: Option.getOrUndefined(refusalList),
+    capabilities: Option.getOrUndefined(capabilities),
+    callLog: calls,
+    resolutionTimeout: Duration.fromInputUnsafe(options.resolutionTimeout ?? "5 seconds"),
     requireDigest: options.requireDigest ?? false,
     fingerprinter: Option.getOrUndefined(fingerprinter),
     auditMessage: options.auditMessage ?? ((message) => message),

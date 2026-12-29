@@ -4,6 +4,8 @@ import { AccessPolicy, type AccessDecision, type AccessRequest } from "../Access
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
 import * as Bridger from "../Bridger.js"
+import { CallLog, type CallEntry, type OnFailure } from "../CallLog.js"
+import { CapabilityPolicy, ResolutionRefused, type Grant, type ResolutionRequest } from "../Capability.js"
 import type { Host, RealmHandle, ReplaceOptions } from "../Host.js"
 import { IdGenerator } from "../IdGenerator.js"
 import { GateRefused, OperationGate, type OperationRequest } from "../OperationGate.js"
@@ -272,6 +274,20 @@ export const TestHost: {
     readonly layer: Layer.Layer<RefusalList>
     readonly subjects: Effect.Effect<ReadonlyArray<RefusalSubject>>
   }>
+  /** TEST FIXTURE. As `scriptedGate`, for the `CapabilityPolicy`: there is none that grants all. */
+  readonly scriptedCapabilityPolicy: (resolve: (request: ResolutionRequest, index: number) => Grant | { readonly refuse: string } | "die" | "hang") => Effect.Effect<{
+    readonly layer: Layer.Layer<CapabilityPolicy>
+    readonly requests: Effect.Effect<ReadonlyArray<ResolutionRequest>>
+  }>
+  /**
+   * TEST FIXTURE. Has the calls of every service recorded, and keeps the entries in the memory of the process: it is no record of who has read what.
+   * `behave` says what each attempt does; the default is "store".
+   */
+  readonly memoryCallLog: (options?: { readonly behave?: (attempt: number, entry: CallEntry) => "store" | "die" | "hang"; readonly onFailure?: OnFailure; readonly queue?: number }) => Effect.Effect<{
+    readonly layer: Layer.Layer<CallLog>
+    /** In the order in which they came. */
+    readonly entries: Effect.Effect<ReadonlyArray<CallEntry>>
+  }>
 } = {
   make,
   layer: (options) => Layer.effect(Bridger.Host, make(options)),
@@ -322,5 +338,27 @@ export const TestHost: {
       } }),
       subjects: Effect.sync(() => [...subjects])
     }
+  }),
+  scriptedCapabilityPolicy: (answer) => Effect.sync(() => {
+    const requests: Array<ResolutionRequest> = []
+    const resolve: CapabilityPolicy["Service"]["resolve"] = (request) => Effect.suspend(() => {
+      const given = answer(request, requests.push(request) - 1)
+      if (given === "hang") return Effect.never
+      if (given === "die") return Effect.die(new Error("scriptedCapabilityPolicy: told to die"))
+      return "refuse" in given ? Effect.fail(new ResolutionRefused({ serviceId: request.serviceId, consumer: "", reason: given.refuse })) : Effect.succeed(given)
+    })
+    return { layer: Layer.succeed(CapabilityPolicy, { resolve }), requests: Effect.sync(() => [...requests]) }
+  }),
+  memoryCallLog: ({ behave, ...options } = {}) => Effect.sync(() => {
+    const entries: Array<CallEntry> = []
+    let attempts = 0
+    const record: CallLog["Service"]["record"] = (entry) => Effect.suspend((): Effect.Effect<void> => {
+      switch (behave?.(++attempts, entry) ?? "store") {
+        case "store": entries.push(entry); return Effect.void
+        case "hang": return Effect.never
+        case "die": return Effect.die(new Error("memoryCallLog: told to die"))
+      }
+    })
+    return { layer: Layer.succeed(CallLog, { select: () => true, record, ...options }), entries: Effect.sync(() => [...entries]) }
   })
 }

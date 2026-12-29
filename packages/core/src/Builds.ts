@@ -22,7 +22,7 @@ import type { Health, PluginFailure } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
 import { identified } from "./Telemetry.js"
 import { about, up, type Transitions } from "./Transitions.js"
-import { toPlugin } from "./Wrapping.js"
+import type { Delivery } from "./Captures.js"
 
 export interface Builds {
   /**
@@ -47,13 +47,14 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, refusalList, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, letGo, move, note, turnAway } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, deliveryTo, nextId, nextRecordId, refusalList, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, letGo, move, note, turnAway } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
   readonly stops: Stops
   readonly scheduler: Scheduler
   /** What the build of a run gets of the host. `cause` is what the build follows from, `watch` what its own work is reported to. */
+  readonly deliveryTo: (owner: Owner) => Delivery
   readonly runtimeOf: (owner: Owner, cause: Origin, watch: Watch) => Context.Context<Plugin.Runtime>
   /** The scope of each run is one of these. */
   readonly activationScopes: Scope.Scope
@@ -217,7 +218,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, buildTimeout, closeTimeout, deliver: toPlugin(registry, owner), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, buildTimeout, closeTimeout, deliver: deliveryTo(owner).deliver, keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)

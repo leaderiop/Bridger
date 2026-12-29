@@ -14,7 +14,8 @@ import { isSameKey } from "./Contract.js"
 import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
-import type { Deliver } from "./Wrapping.js"
+import type { Delivery } from "./Captures.js"
+import { offered } from "./Wrapping.js"
 
 const messageOf = (thrown: unknown): string => {
   const told = [Predicate.hasProperty(thrown, "message") && thrown.message, Predicate.hasProperty(thrown, "_tag") && thrown._tag, thrown]
@@ -97,7 +98,7 @@ const loadedOf = (def: Plugin.Lazy, limit: Duration.Duration, fail: (code: Plugi
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly deliver: Deliver }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly deliver: Delivery["deliver"] }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -113,7 +114,9 @@ export const build = (
     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
     if (provider.key !== undefined && !isSameKey(key, provider.key))
       return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
-    const given = yield* Effect.exit(Effect.sync(() => Context.make(key, options.deliver(key, Context.getUnsafe(provider.services, key)))))
+    const given = yield* Effect.exit(Effect.map(options.deliver(key, provider, "required", scope), (service) => Context.make(key, service)))
+    const refusal = Option.getOrUndefined(Exit.findErrorOption(given))
+    if (refusal) return yield* activation("ResolutionRefused", refusal.message)
     if (Exit.isFailure(given)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(given.cause))}`, given.cause)
     wrapped.push(given.value)
   }
@@ -157,7 +160,7 @@ export const build = (
   if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.mapUnsafe.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
-  return { services, captured: required, config: current }
+  return { services, offered: offered(building, def.provides, services), captured: required, config: current }
 }).pipe(runAs({ kind: "build", owner: { registration, running: building.running } }), identified(nameOf(registration)), traced("build", nameOf(registration), building.running.number), Effect.exit, partOfChange(registration))
 
 /** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */

@@ -1,6 +1,7 @@
 // What a host shows of itself (references/core behaviours 04 and 13): identifiers, states and messages, never a value, a
 // key or a cause. Everything here is a Schema, so that a tool can decode what another process printed.
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
+import { wellFormed } from "./internal/wellFormed.js"
 import { LazyTrigger, PluginManifest } from "./internal/manifest.js"
 
 const Strings = Schema.Array(Schema.String)
@@ -9,9 +10,23 @@ const Id = { id: Schema.String, realm: Schema.String }
 /** Names a plugin, everywhere. Compares by value with `Equal`. */
 export const PluginId = Schema.Struct(Id)
 export type PluginId = typeof PluginId.Type
+const Principal = Schema.Struct({ ...Id, version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), revision: Schema.Natural })
+export type PrincipalRef = typeof Principal.Type
 /** On whose behalf something was done: a plugin, as it was installed then. `revision` is that of the snapshot which first showed this run of it `starting`. */
-export const PrincipalRef = Schema.Struct({ ...Id, version: Schema.optionalKey(Schema.String), digest: Schema.optionalKey(Schema.String), revision: Schema.Natural })
-export type PrincipalRef = typeof PrincipalRef.Type
+export const PrincipalRef = Object.assign(Principal, {
+  /** As one text, for whoever sends it to another host: "p1;" and the fields, each percent-encoded. */
+  encode: ({ digest = "", id, realm, revision, version = "" }: PrincipalRef): string => ["p1", ...[id, realm, version, digest, String(revision)].map((x) => encodeURIComponent(wellFormed(x)))].join(";"),
+  /** Only what `encode` gives; it proves nothing about who sent it. */
+  decode: (encoded: string): Option.Option<PrincipalRef> => {
+    try {
+      const [, id = "", realm = "", version, digest, revision] = encoded.split(";").map(decodeURIComponent)
+      const ref = { id, realm, ...(version && { version }), ...(digest && { digest }), revision: Number(revision) }
+      return id !== "" && realm !== "" && Number.isSafeInteger(ref.revision) && ref.revision >= 0 && PrincipalRef.encode(ref) === encoded ? Option.some(ref) : Option.none()
+    } catch {
+      return Option.none()
+    }
+  }
+})
 /** A bare string means the plugin of that id in the "default" realm. */
 export type PluginRef = string | PluginId
 
@@ -36,7 +51,7 @@ const PluginFailure = Schema.Struct({
   /** "load": the code of a lazy plugin did not come, or is not what its manifest says. "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. */
   phase: Schema.Literals(["load", "build", "activation", "runtime"]),
   /** What went wrong, for programs; `message` is for people and its text may change. */
-  code: Schema.Literals(["LoadFailed", "InvalidDefinition", "ManifestMismatch", "BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "InterceptionFailed", "NotProvided", "RuntimeFailed"]),
+  code: Schema.Literals(["LoadFailed", "InvalidDefinition", "ManifestMismatch", "BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "InterceptionFailed", "ResolutionRefused", "NotProvided", "RuntimeFailed"]),
   message: Schema.String
 })
 export type PluginFailure = typeof PluginFailure.Type
