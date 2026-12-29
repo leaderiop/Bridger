@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.31                                                        |
+> | Revision       | 0.32                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -186,6 +186,16 @@ REQUIREMENT: The constructor of every mode MUST accept, for an event with a
 ```
 
 ```
+REQUIREMENT: While a listener of an event is heard (BEH-BR-140), the bus MUST
+             fail every registration and dispatch with another key object of
+             the same identifier with a defect that names the event and whose
+             listener it is, whether or not the keys look alike. A listener
+             that is not heard any more MUST NOT count, so that a plugin
+             which is loaded anew can bring a key object of its own
+             (CCR-BR-118).
+```
+
+```
 REQUIREMENT: Events MUST NOT be declared by declaration merging. The owner of
              an event exports its key and consumers import it.
 ```
@@ -212,16 +222,22 @@ REQUIREMENT: Every event key, hook point and `Host.events` tag declared in the
 names, where it had a tuple of arguments: `emit(Moved, to, from)` compiled
 when both were strings, and adding an argument moved the others.
 
-**Settled here.** The bus matches listeners to dispatches by `EventKey.id`.
-Unlike service keys, there is no activation at which two key objects could
-be compared, so the bus does not fail on two key objects that share an `id`;
-it cannot detect a changed shape under an unchanged identifier, exactly as
-the core cannot for services ([RSK-BR-010](../gxp/03-risk-assessment.md#rsk-br-010)).
-The versioned-identifier convention is the mitigation. The one thing it does
-detect is a changed *mode*, and a key that says which realm it concerns beside
-one that does not: the bus records both for an identifier at its first
-registration or dispatch and refuses a key that disagrees (improvement
-report 04, EV-01; CCR-BR-111). Cordis gives each event exactly one mode for the same
+**Settled here (CCR-BR-118).** The bus finds listeners by `EventKey.id` and
+then compares the key object, as is done for a service (ADR-BR-011): types are
+erased, so it cannot tell whether two keys of one identifier agree, and a
+listener that expected another payload got `undefined` where it read a field.
+It compares with the listeners there are, and not with the first key it ever
+saw: that one would refuse every plugin whose code is loaded anew. So a
+dispatch with one key and a later registration with another both succeed while
+nobody listens, and the next dispatch fails. A shape that changes under the
+*same* key object cannot happen in one program; across versions of a package
+the versioned identifier remains the mitigation
+([RSK-BR-010](../gxp/03-risk-assessment.md#rsk-br-010)).
+
+**Settled here.** The bus also records for an identifier, at its first
+registration or dispatch, the *mode* and whether the key says which realm it
+concerns, and refuses a key that disagrees, also while nobody listens
+(improvement report 04, EV-01; CCR-BR-111). Cordis gives each event exactly one mode for the same
 reason: a listener cannot then be registered for a style the emitter never
 uses and be silently never called.
 

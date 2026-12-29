@@ -148,9 +148,9 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(correlationId), owner) }
   })))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
-    const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.id)(r))
+    const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.key.id)(r))
     if (named().every((r) => verdictOnTrigger(r) === "ignores")) return Effect.void
-    const trigger: LazyTrigger = { _tag: "OnEvent", eventId: event.id }
+    const trigger: LazyTrigger = { _tag: "OnEvent", eventId: event.key.id }
     return Effect.flatMap(actingOwner, (owner) => Effect.asVoid(Effect.forkDetach(onItsOwn(revisions.locked((under) => isClosing(registry) ? Effect.void
       : Effect.flatMap(correlationOf(Option.getOrUndefined(event.correlationId)), (id) => applied(under, named(), trigger, id, owner, event)))), { startImmediately: true })))
   })

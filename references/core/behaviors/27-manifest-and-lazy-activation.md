@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.22                                                        |
+> | Revision       | 0.23                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -1093,6 +1093,13 @@ REQUIREMENT: When the activation the trigger started reaches `active`, after
              as `listener-failed`.
              No new access decision is made for the emitter: the dispatch
              was allowed when it applied the trigger (16, BEH-BR-141).
+```
+
+```
+REQUIREMENT: A listener for that identifier under another key object than the
+             one the event was dispatched with MUST NOT be given the held
+             event, and MUST be reported as `listener-failed` (16 — Event
+             Bus, BEH-BR-138; CCR-BR-118).
 ```
 
 ```

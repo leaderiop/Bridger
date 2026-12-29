@@ -22,7 +22,10 @@ export type EventArgs = [] | [payload: unknown]
 
 /** One kind of event. Its owner exports the key, and whoever listens or dispatches imports it. */
 export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventMode = EventMode> {
-  /** "domain/action". It alone matches listeners to dispatches: a change of the types needs a new id. */
+  /**
+   * "domain/action". Whoever listens or dispatches with another key object of the same id is refused while one listens with this one,
+   * as the payloads may differ: declare the key once and import it.
+   */
   readonly id: string
   readonly mode: Mode
   readonly concurrency?: number
@@ -143,9 +146,11 @@ export class Events extends Context.Service<Events, EventBus>()("@bridger/core/E
 interface Chain { readonly events: ReadonlyArray<string>; readonly listeners: ReadonlyArray<Listener> }
 const CurrentDispatchChain = Context.Reference<Chain>("@bridger/core/CurrentDispatchChain", { defaultValue: () => ({ events: [], listeners: [] }) })
 
+/** What the bus reads of a key that it does not have to call. */
+interface Declared { readonly id: string; readonly mode: EventMode; readonly realm?: unknown }
 interface Registered extends Held, ListenerOptions {
   readonly id: string
-  readonly event: string
+  readonly key: Declared
   readonly owner: Owner | undefined
   readonly priority: number
   /** Among those of its priority. */
@@ -158,20 +163,20 @@ interface Registered extends Held, ListenerOptions {
   /** Done when the latest call of a serialised listener is over. */
   last?: Deferred.Deferred<void>
 }
-// `run` is a method, so that one list can hold those of every event: `event` says of which they are.
+// `run` is a method, so that one list can hold those of every event: `key` says of which they are.
 interface On<Args, Result, E> extends Registered { readonly by: "on"; run(args: Args): Effect.Effect<Result, E> }
 interface Around<Args, Result, E> extends Registered { readonly by: "around"; run(args: Args, next: Effect.Effect<Result, E>): Effect.Effect<Result, E> }
 interface Observe<Args, Result, E> extends Registered { readonly by: "observe"; run(args: Args, exit: Exit.Exit<Result, E>): Effect.Effect<unknown, unknown> }
 type Listener = On<never, unknown, unknown> | Around<never, unknown, unknown> | Observe<never, unknown, unknown>
-// The id alone tells the types of an event (see `EventKey`).
-const isOn = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.event === id
-const isAround = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.event === id
-const isObserve = <Args extends EventArgs, Result, E>({ id }: EventKey<Args, Result, E>) => (x: Listener): x is Observe<Args, Result, E> => x.by === "observe" && x.event === id
+// The key object tells the types of an event (see `EventKey`).
+const isOn = <Args extends EventArgs, Result, E>(key: EventKey<Args, Result, E>) => (x: Listener): x is On<Args, Result, E> => x.by === "on" && x.key === key
+const isAround = <Args extends EventArgs, Result, E>(key: EventKey<Args, Result, E>) => (x: Listener): x is Around<Args, Result, E> => x.by === "around" && x.key === key
+const isObserve = <Args extends EventArgs, Result, E>(key: EventKey<Args, Result, E>) => (x: Listener): x is Observe<Args, Result, E> => x.by === "observe" && x.key === key
 interface Dispatch { readonly chain: ReadonlyArray<string>; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 /** The result of `listener` is missing because its plugin had to go: that is not its failure, but may be one of whoever asked it. */
 class Removed extends Error {
   constructor(readonly listener: Listener) {
-    super(`a listener of ${listener.event} was removed during the dispatch`)
+    super(`a listener of ${listener.key.id} was removed during the dispatch`)
     // Effect compares the reasons of a cause, and would otherwise walk through the whole host.
     Equal.byReferenceUnsafe(this)
   }
@@ -180,8 +185,9 @@ class Removed extends Error {
 type Told = Extract<HostEvent, { readonly type: "listener-failed" | "listener-overflow" }>
 export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "hostId" | "seq" | "timestamp" | "revision"> : never : never) => Effect.Effect<void>
 
-/** What the bus reads of a key that it does not have to call. */
-interface Declared { readonly id: string; readonly mode: EventMode; readonly realm?: unknown }
+/** The types cannot tell two keys of one id apart, nor can the bus tell whether they differ: only the object that both import is safe (ADR-BR-011). */
+const heardUnderOtherKey = ({ key: { id }, owner }: Listener) =>
+  new Error(`event ${id} has two keys, which may differ in their payload: ${owner ? `plugin ${owner.registration.def.id}` : "the application"} listens with another one than this; is a package bundled twice?`)
 /** Whether the listener hears a dispatch that concerns `realm`, or, when that is undefined, every realm. */
 const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
 
@@ -206,10 +212,13 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   let registered = 0
 
   /** The types say all this already, to whoever does not go around them. */
-  const claim = ({ id, mode, realm }: Declared, used: string, accepts: ReadonlyArray<EventMode>) => {
-    const ofRealm = realm !== undefined, known = declared.get(id) ?? { mode, ofRealm }, first = known.mode
+  const claim = (key: Declared, used: string, accepts: ReadonlyArray<EventMode>) => {
+    const { id, mode, realm } = key, ofRealm = realm !== undefined, known = declared.get(id) ?? { mode, ofRealm }, first = known.mode
     if (!accepts.includes(mode) || first !== mode) throw new Error(`event ${id} is of mode "${first}", not for ${used}${first === mode ? "" : ` with a key of mode "${mode}"`}`)
     if (known.ofRealm !== ofRealm) throw new Error(`event ${id} has two keys, and only one says which realm it concerns`)
+    // Only those that listen now: a plugin that is loaded anew brings a key object of its own.
+    const other = of(id).find((listener) => listener.key !== key)
+    if (other) throw heardUnderOtherKey(other)
     declared.set(id, known)
   }
   /** Like the services of its plugin, but from the build on: a plugin that listens before it reads a state misses no change of it. */
@@ -218,11 +227,11 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     return !isOver(owner) && !owner.running.signal // reported broken: it will be stopped
   }
   const of = (event: string) => (listeners.get(event) ?? []).filter(admits)
-  const whose = ({ event, id, owner }: Listener) => ({ event, listenerId: id, ...(owner && { plugin: nameOf(owner.registration), activation: owner.running.number }) })
+  const whose = ({ id, key, owner }: Listener) => ({ event: key.id, listenerId: id, ...(owner && { plugin: nameOf(owner.registration), activation: owner.running.number }) })
   const failedWith = (listener: Listener, cause: Cause.Cause<unknown>) => {
     const error = Cause.squash(cause)
     if (error instanceof Removed && error.listener === listener) return Effect.void
-    const message = messagesOf(Exit.failCause(cause))[0] ?? "it was interrupted", log = Effect.logWarning(`Bridger: a listener of ${listener.event} failed: ${message}`, cause)
+    const message = messagesOf(Exit.failCause(cause))[0] ?? "it was interrupted", log = Effect.logWarning(`Bridger: a listener of ${listener.key.id} failed: ${message}`, cause)
     return Effect.andThen(listener.owner ? identified(nameOf(listener.owner.registration))(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
 
@@ -233,7 +242,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     yield* permitted(policy, { kind: "listen", event: key.id, style: used })
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
     const listener = make({
-      id: String(n), event: key.id, owner, priority, rank: prepend ? -n : n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
+      id: String(n), key, owner, priority, rank: prepend ? -n : n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
       ...(serialised && { serialised }), ...(maxInFlight !== undefined && { maxInFlight })
     })
     listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort((a, b) => a.priority - b.priority || a.rank - b.rank))
@@ -255,7 +264,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   }))
   const drained = (listener: Listener) => Effect.gen(function* () {
     if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
-    yield* Effect.logWarning(`Bridger: a listener of ${listener.event} is interrupted: it was removed, and still runs at the host's drainTimeout`)
+    yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs at the host's drainTimeout`)
     return false
   })
 
@@ -268,13 +277,13 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     if (realm !== undefined && !isRealm(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
     const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
     const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
-    yield* dispatched({ id: key.id, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
+    yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
     return { dispatch, listeners }
   })
   /** One call of a listener, `awaited` by the dispatcher or not. Dies with `Removed` when it is gone, or has to go before it is done. */
   const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, awaited = true): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId } = dispatch
-    const held = { of: { kind: "listener" as const, id: listener.event }, ...(owner && { plugin: nameOf(owner.registration) }) }
+    const held = { of: { kind: "listener" as const, id: listener.key.id }, ...(owner && { plugin: nameOf(owner.registration) }) }
     const work = Effect.suspend(call).pipe(
       Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", link, owner, awaited, annotations, correlationId }))
     return leasing(() => !admits(listener) ? gone : {
@@ -303,12 +312,12 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     })), scope, { startImmediately: true })
   })
 
-  const deliver = (running: Activation, { annotations, args, correlationId, id }: HeldEvent) => {
-    const heard = of(id).filter((x): x is On<ReadonlyArray<unknown>, unknown, unknown> => x.by === "on" && x.owner?.running === running)
+  const deliver = (running: Activation, { annotations, args, correlationId, key }: HeldEvent) => {
+    const heard = of(key.id).filter((x): x is On<ReadonlyArray<unknown>, unknown, unknown> => x.by === "on" && x.owner?.running === running)
     if (heard.length === 0) return undefined
-    const dispatch: Dispatch = { chain: [id], annotations, correlationId }
+    const dispatch: Dispatch = { chain: [key.id], annotations, correlationId }
     // It runs in the fiber context of whatever woke the plugin, which waits for none of this.
-    return Effect.forEach(heard, (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true }).pipe(
+    return Effect.forEach(heard, (listener) => listener.key === key ? start(dispatch, listener, () => listener.run(args)) : failedWith(listener, Cause.die(heardUnderOtherKey(listener))), { discard: true }).pipe(
       Effect.provideService(HeldPlugins, HashSet.empty()), Effect.provideService(ScopedPlugins, HashSet.empty()))
   }
 

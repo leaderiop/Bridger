@@ -140,7 +140,7 @@ export interface Activation extends Held {
   /** Done once the scope has closed. */
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
-  readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
+  readonly listeners: Set<{ readonly key: { readonly id: string }; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** What it has added to registries, until that is removed. A registry shows it while the run lasts, and is told by `refresh` when that begins or ends. */
   readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
   background: ReadonlyArray<Background>
@@ -271,7 +271,8 @@ export type Bond =
 
 /** The event that woke a plugin, until its listeners are there. Its content is for them alone: nothing that the host tells may show it. */
 export interface HeldEvent {
-  readonly id: string
+  /** The key it was dispatched with: a listener under another one of the same id may expect another payload. */
+  readonly key: { readonly id: string }
   readonly args: ReadonlyArray<unknown>
   /** The one that it concerns, if it says so. */
   readonly realm: string | undefined

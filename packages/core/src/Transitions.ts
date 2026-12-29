@@ -77,8 +77,8 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     const { held } = r
     if (!held) return
     delete r.held
-    w.event({ type: "held-event-dropped", ...about(r), event: held.id, reason })
-    w.after(identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} does not get the event ${held.id} that woke it: ${reason}`)))
+    w.event({ type: "held-event-dropped", ...about(r), event: held.key.id, reason })
+    w.after(identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} does not get the event ${held.key.id} that woke it: ${reason}`)))
   }
   /** Why the event that woke it can no longer reach it, now that it goes from one state to the next. */
   const endsHold = (r: Registration, from: Status, next: Next): "ended" | "activation-failed" | undefined => {
