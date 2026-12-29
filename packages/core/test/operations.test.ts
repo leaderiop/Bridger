@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Bridger, Conflict, HeldPlugins, Plugin, type RemoveOptions } from "../src/index.js"
-import { A, B, brief, C, chain, closable, D, entry, fork, failureOf, holding, id, installed, recorder, service, settle, states, broken as failing, the, errorOf, field, matching, including } from "./support.js"
+import { Bridger, Conflict, HeldPlugins, IdGenerator, Plugin, type RemoveOptions } from "../src/index.js"
+import { A, audit, B, brief, by, C, chain, closable, D, entry, fork, failureOf, holding, id, installed, pass, recorder, service, settle, states, broken as failing, the, errorOf, field, matching, including } from "./support.js"
 import { it, plants } from "./watched.js"
 
 /** `service`, told apart by its version. */
@@ -781,6 +781,62 @@ it.effect("BEH-BR-049: a rollback that fails too, or cannot be made, is said to 
   const leaking = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Effect.fail("no"))) })
   expect(yield* Effect.flip(host.replace(leaking, { onFailure: { rollback: service("a", A, []) } }))).toMatchObject({ failure: { phase: "cleanup", causes: [{}] }, rollback: { state: "failed", message: "Conflict" } })
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "cleanup" } })
+}))
+
+it.effect("BEH-BR-049: a rollback is over with the first outcome of its activation, however long its record takes and whatever follows", () => Effect.gen(function* () {
+  for (const then of ["parks", "breaks", "is cleaned up"] as const) {
+    const breaks = yield* Deferred.make<void>(), recorded = yield* Deferred.make<void>(), gate = yield* Deferred.make<void>()
+    // The first identifier once the old definition is back is that of the record that says so.
+    let isBack = false
+    const next = Effect.suspend(() => {
+      const waits = isBack
+      isBack = false
+      return Effect.as(waits ? Deferred.await(recorded) : Effect.void, crypto.randomUUID())
+    })
+    const old: Plugin.Any = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+      yield* (yield* Plugin.Runtime).background("work", Effect.andThen(Deferred.await(breaks), Effect.fail("late")))
+      return "old"
+    })) })
+    let times = 1
+    /** Does not start, and leaks once. */
+    const leaking = Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => times-- > 0 ? Effect.die("busy") : Effect.void), Effect.fail("no"))) })
+    const { host } = yield* audit().wired(Effect.provideService(Effect.suspend(() => installed([old])), IdGenerator, { next }))
+    yield* Effect.forkChild(Stream.runForEach(host.events, (e) => Effect.sync(() => { if (e.type === "state-changed" && e.from === "failed" && e.to === "starting") isBack = true })))
+    const replacing = yield* fork(host.replace(failing("a"), { ...by("x"), onFailure: { rollback: then === "is cleaned up" ? leaking : old } }))
+    yield* settle
+    expect([replacing.pollUnsafe(), states(yield* host.snapshot)]).toEqual([undefined, { a: then === "is cleaned up" ? "failed" : "active" }])
+    if (then === "breaks") yield* Deferred.succeed(breaks, undefined)
+    if (then === "is cleaned up") {
+      yield* host.retryCleanup("a", by("y"))
+      expect(states(yield* host.snapshot)).toEqual({ a: "disabled" })
+    }
+    if (then === "parks") {
+      yield* holding(host, A, gate)
+      yield* settle
+      yield* fork(host.remove("a", { ...by("y"), drain: "1 second" }))
+      yield* pass("1 second")
+      expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", parked: true })
+    }
+    yield* settle
+    yield* Deferred.succeed(recorded, undefined)
+    yield* settle
+    expect([then, replacing.pollUnsafe() !== undefined]).toEqual([then, true])
+    expect(failureOf(yield* Fiber.join(replacing))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: then === "is cleaned up" ? "failed" : "restored" } })
+    yield* Deferred.succeed(gate, undefined)
+  }
+}))
+
+it.effect("BEH-BR-049: a build that is discarded is no outcome yet: a replace with a rollback waits for the next one", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, [])]), gates = [yield* Deferred.make<void, string>(), yield* Deferred.make<void, string>()]
+  let builds = 0
+  const replacing = yield* fork(host.replace(Plugin.define({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.suspend(() => Effect.as(Deferred.await(the(gates[builds++])), "new"))) }), { onFailure: { rollback: service("a", A, []) } }))
+  const restarting = yield* fork(host.restart("a"))
+  yield* Deferred.succeed(the(gates[0]), undefined)
+  yield* settle
+  expect([builds, replacing.pollUnsafe(), states(yield* host.snapshot)]).toEqual([2, undefined, { a: "starting" }])
+  yield* Deferred.fail(the(gates[1]), "no luck")
+  expect(failureOf(yield* Fiber.join(replacing))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { message: "no luck" }, rollback: { state: "restored" } })
+  expect(failureOf(yield* Fiber.join(restarting))).toBeUndefined()
 }))
 
 it.effect("BEH-BR-050: the definition to roll back to is checked like the new one, before anything stops", () => Effect.gen(function* () {
