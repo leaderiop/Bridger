@@ -88,7 +88,6 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(found.a).type.toBe<RealmHandle>()
   expect(found.e).type.toBe<UnknownRealm>()
   expect(realm.remove).type.toBeCallableWith("a")
-  expect(realm.remove).type.not.toBeCallableWith({ id: "a", realm: "default" })
   expect(effectOf(realm.lease({ log: Log })).e).type.toBe<ServiceUnavailable | KeyMismatch | ResolutionRefused | UnknownRealm>()
   expect(effectOf(realm.install(Plugin.group("suite", []))).e).type.toBe<InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>()
   expect(effectOf(host.install(Plugin.group("suite", []))).e).type.toBe<Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | Refusal>()
@@ -101,7 +100,9 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(effectOf(realm.awaitSettled(["a"])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
   expect(effectOf(host.requireActive(["a"])).e).type.toBe<NotActive | WouldDeadlock | HostClosed>()
   expect(effectOf(realm.requireActive(["a"], { timeout: "1 second" })).e).type.toBe<NotActive | WouldDeadlock | HostClosed | UnknownRealm>()
-  expect(realm.awaitSettled).type.not.toBeCallableWith([{ id: "b", realm: "default" }])
+  // What a realm reports is what its handle takes. One of another realm is a defect.
+  expect(realm.awaitSettled).type.toBeCallableWith([{ id: "b", realm: "tenant" }])
+  expect(realm.remove).type.toBeCallableWith({ id: "b", realm: "tenant" })
   expect(host.awaitSettled).type.not.toBeCallableWith("a")
   expect(host.reconcile).type.toBeCallableWith([], { prune: false })
   expect(host.reconcile).type.not.toBeCallableWith([], { prune: { drain: "1 second" } })
