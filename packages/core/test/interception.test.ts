@@ -1,8 +1,8 @@
 // A plugin's own view of a service (references/core behaviour 17, BEH-BR-151 and 152).
 import { expect } from "@effect/vitest"
-import { type Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
-import { Interception, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the } from "./support.js"
+import { Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
+import { NextConfig, Contract, Interception, Plugin, PluginInspection } from "../src/index.js"
+import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the, based, containing } from "./support.js"
 import { it } from "./watched.js"
 
 const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ id, key, wrap: (inner) => `${id}(${inner})` })
@@ -80,7 +80,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   yield* host.restart({ id: "p", realm: "r" })
   yield* host.awaitIdle()
   expect(log.splice(0)).toEqual(["p: own2(realm1(a))"])
-  yield* inR.replace(reader("p", log))
+  yield* inR.replace(reader("p", log), NextConfig.source)
   yield* host.awaitIdle()
   expect(log).toEqual(["p: own4(realm3(a))"])
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })
@@ -112,6 +112,48 @@ it.effect("BEH-BR-152: a wrapper that throws keeps its own consumer from startin
   expect(yield* entry(host, "bad")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "InterceptionFailed", message: "an interception of test/A failed: no wrapper" } })
   expect(states(yield* host.snapshot)).toEqual({ a: "active", bad: "failed", good: "active" })
   expect((yield* host.inspect("a")).leases).toBe(0)
+}))
+
+/** `test/A` from a second copy of the package that defines it. */
+class CopyOfA extends Context.Service<CopyOfA, string>()("test/A") {}
+
+it.effect("BEH-BR-038, 151: one under another key object than the provider's keeps its own consumer from the service, and wraps nothing", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, [])], { base: based(C, "base") }), log: Array<string> = [], given: Array<Given> = []
+  let wrapped = 0
+  const copy = Interception.make({ key: CopyOfA, wrap: (inner) => { wrapped++; return inner } })
+  class CopyOfC extends Context.Service<CopyOfC, string>()("test/C") {}
+  yield* host.install(reader("p", log), { intercept: [tag("W"), copy] })
+  yield* host.install(service("q", D, [C]), { intercept: [Interception.make({ key: CopyOfC, wrap: (inner) => inner })] })
+  yield* host.install(reader("good", log), { intercept: [tag("W"), Interception.make({ key: CopyOfC, wrap: (inner) => inner })] })
+  yield* host.install(optional(given), { intercept: [copy] })
+  yield* host.awaitIdle()
+  for (const [plugin, serviceId] of [["p", "test/A"], ["q", "test/C"]] as const) expect(yield* entry(host, plugin)).toMatchObject({ state: "failed", failure: { phase: "activation", code: "KeyMismatch", message: containing(serviceId) } })
+  const { a, runtime } = the(given[0])
+  expect(yield* a.isThere).toBe(true)
+  expect(yield* Effect.flip(a.use(() => Effect.die("ran")))).toMatchObject({ _tag: "KeyMismatch", serviceId: "test/A" })
+  expect([log, wrapped]).toEqual([["good: W(a)"], 0])
+  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable({ a }, () => Effect.die("ran"), { name: "x" }), settle))
+  expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: containing("whenAvailable x: test/A") } })
+}))
+
+it.effect("BEH-BR-151, 229: one for a version that the provider does not have: a plugin that requires the service does not start, and to one that may use it none is there", () => Effect.gen(function* () {
+  class Audit extends Context.Service<Audit, { readonly append: (x: string) => Effect.Effect<number> }>()("test/Audit@2") {}
+  const at = (version: string) => Contract.make(Audit, { version, methods: { append: { payload: Schema.String, success: Schema.Number } } })
+  const audit = Plugin.define({ id: "audit", requires: [], provides: [at("2.1.0")], build: Layer.succeed(Audit, { append: (x) => Effect.succeed(x.length) }) })
+  for (const [version, fits] of [["2.0.0", true], ["2.2.0", false]] as const) {
+    const { host } = yield* installed([audit]), intercept = [Interception.make({ key: at(version), wrap: (inner) => inner })], given: Array<Plugin.OptionalService<Audit["Service"]>> = []
+    yield* host.install(Plugin.define({ id: "p", requires: [at("2.1.0")], provides: [], build: Layer.effectDiscard(Audit) }), { intercept })
+    yield* host.install(Plugin.define({ id: "q", requires: [], provides: [], optional: [Audit], build: Layer.effectDiscard(Effect.gen(function* () {
+      given.push(yield* Plugin.Optional(Audit))
+      yield* (yield* Plugin.Runtime).whenAvailable({ audit: the(given[0]) }, () => Effect.void)
+    })) }), { intercept })
+    yield* host.awaitIdle()
+    yield* settle
+    expect(yield* entry(host, "p")).toMatchObject(fits ? { state: "active" } : { state: "failed", failure: { code: "InterceptionFailed", message: "an interception of test/Audit@2 is for another version than its provider has" } })
+    const audits = the(given[0])
+    expect([yield* audits.isThere, yield* audits.use(({ append }) => append("four"))]).toEqual([fits, fits ? Option.some(4) : Option.none()])
+    expect((yield* host.inspect("q")).whenAvailable).toEqual([{ name: "whenAvailable#1", keys: ["test/Audit@2"], running: fits }])
+  }
 }))
 
 it.effect("BEH-BR-152: one that throws at a use of an optional service fails that use alone, and gives its lease back", () => Effect.gen(function* () {

@@ -1,6 +1,7 @@
 // What a consumer gets of a service, as the application decides (references/core behaviour 29, BEH-BR-273, 274 and 281; ADR-BR-044).
 import { Context, Schema, type Effect, type Stream } from "effect"
 import type { Annotations } from "./Annotations.js"
+import type { ResolutionRefused } from "./Errors.js"
 import type { Consumer } from "./Interception.js"
 
 /** How a service is asked for: by `requires`, by `Plugin.Optional` or `whenAvailable`, or by `Host.use`, `useAll` or `lease`. */
@@ -28,15 +29,6 @@ export const Grant = {
   of: <S>(key: Context.Key<unknown, S>, { methods }: { readonly methods: ReadonlyArray<keyof S & string> }): Grant => ({ serviceId: key.key, members: [...methods] })
 }
 
-const Refusal = { serviceId: Schema.String, /** "plugin:<id>@<realm>" or "application@<realm>". */ consumer: Schema.String }
-/** Whoever asked does not get the service. What was to run with it did not. From a policy, only `reason` counts: the host fills in the rest. */
-export class ResolutionRefused extends Schema.TaggedError<ResolutionRefused>()("ResolutionRefused", { ...Refusal, reason: Schema.String }) {
-  override get message() { return `resolution refused: ${this.serviceId}: ${this.reason}` }
-}
-/** A defect: the consumer called a member that was not granted to it. */
-export class CapabilityDenied extends Schema.TaggedError<CapabilityDenied>()("CapabilityDenied", { ...Refusal, member: Schema.String }) {
-  override get message() { return `${this.serviceId}.${this.member} is not granted to ${this.consumer}` }
-}
 /** As errors, events and `ResolveAgain` name a consumer. */
 export const consumerName = (consumer: Consumer): string => {
   switch (consumer.kind) {

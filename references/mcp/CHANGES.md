@@ -31,6 +31,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `mcp/behaviors/04-host-tools.md`
 
+- 0.6 (2026-11-10): Round 2 findings of the specification audit of 2026-11-09 — host calls pass `{ actor, reason }` with the served actor, never a context without one (P22); reconcile-apply refuses a plan that would stop a plugin on its own call path with `PlanAffectsCaller` (P24); the call path's providers are found through `Host.inspect`, since the snapshot carries no dependency edges (CCR-MC-005)
 - 0.5 (2026-11-08): `reconcile-plan` no longer declared `readOnly`: it writes a plan into the `PlanStore` and may evict others (round-2 agent review A-18) (CCR-MC-003)
 - 0.4 (2026-11-08): Reads and plans declared `readOnly`; host calls carry the dispatch's correlation through core `CurrentCorrelation`; `reconcile-plan` takes `atomic`, `reconcile-apply` reports `ApplyRolledBack` and `PartialApply`, undo requests, core's order and refused digests; call-log wording (CCR-MC-003, round 2: recheck item 9; core round 2 alignment)
 - 0.3 (2026-11-08): `PlanStore` and `PlanUnknown`; `UnknownPlugin`; inspect without id; served host calls; error classes declared (CCR-MC-002)

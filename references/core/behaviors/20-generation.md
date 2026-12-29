@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-20                                               |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-12-29): `Generation` exists; `revokeTimeout` and `stuck` bound a forced drain; `owner` is a `PluginId`; who counts as the owner (CCR-BR-104)<br>0.7 (2026-11-22): S69: a generation has one owner (improvement report 06)<br>0.6 (2026-11-10): BEH-BR-174 note: `ActivePlugin.report` lists a registration for `inspect` and publishes nothing (C12) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-169 `GenerationRevoked.owner` is an `EntryOwner`, and `revocations` ends only after the scope-close revocation is published (audit round 3, Low) (CCR-BR-035)<br>0.4 (2026-11-10): BEH-BR-169 `Generation.revocations` feed of `GenerationRevoked` notices and `GenerationOptions.name` default "generation"; BEH-BR-174 a forced revocation is published on that feed and logged, never on `Host.events` (C7; audit round 2, Low) (CCR-BR-034)<br>0.3 (2026-11-08): `changes` feed of published revisions and the read-only `GenerationView` for non-owners (CCR-BR-022)<br>0.2 (2026-10-02): A forced drain revokes an `acquire` lease by interrupting the acquiring fiber, as host leases are revoked (prototype finding G26) (CCR-BR-011)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.9 (2026-12-29): BEH-BR-169, 173 and 174: `GenerationDrainTimeout`, and `LeaseRevoked.of` (CCR-BR-116)<br>0.8 (2026-12-29): `Generation` exists; `revokeTimeout` and `stuck` bound a forced drain; `owner` is a `PluginId`; who counts as the owner (CCR-BR-104)<br>0.7 (2026-11-22): S69: a generation has one owner (improvement report 06)<br>0.6 (2026-11-10): BEH-BR-174 note: `ActivePlugin.report` lists a registration for `inspect` and publishes nothing (C12) (CCR-BR-036)<br>0.5 (2026-11-10): BEH-BR-169 `GenerationRevoked.owner` is an `EntryOwner`, and `revocations` ends only after the scope-close revocation is published (audit round 3, Low) (CCR-BR-035)<br>0.4 (2026-11-10): BEH-BR-169 `Generation.revocations` feed of `GenerationRevoked` notices and `GenerationOptions.name` default "generation"; BEH-BR-174 a forced revocation is published on that feed and logged, never on `Host.events` (C7; audit round 2, Low) (CCR-BR-034)<br>0.3 (2026-11-08): `changes` feed of published revisions and the read-only `GenerationView` for non-owners (CCR-BR-022)<br>0.2 (2026-10-02): A forced drain revokes an `acquire` lease by interrupting the acquiring fiber, as host leases are revoked (prototype finding G26) (CCR-BR-011)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -41,7 +41,7 @@ interface Generation<A> {
   readonly publish: (next: A) => Effect.Effect<Retired<A>>
   readonly closeAdmission: Effect.Effect<void>
   readonly reopenAdmission: Effect.Effect<void>
-  readonly awaitDrained: (options?: DrainOptions) => Effect.Effect<void, DrainTimeout>
+  readonly awaitDrained: (options?: DrainOptions) => Effect.Effect<void, GenerationDrainTimeout>
   readonly use: <B, E, R>(run: (value: A) => Effect.Effect<B, E, R>) =>
     Effect.Effect<B, E | AdmissionClosed | LeaseRevoked, R>
   readonly current: Effect.Effect<{ readonly revision: number; readonly open: boolean }>
@@ -76,7 +76,7 @@ interface Lease<A> { readonly value: A; readonly revision: number }
 interface Retired<A> {
   readonly value: A
   readonly drained: Effect.Effect<void>                                 // unbounded
-  readonly drain: (options?: DrainOptions) => Effect.Effect<void, DrainTimeout>
+  readonly drain: (options?: DrainOptions) => Effect.Effect<void, GenerationDrainTimeout>
   readonly holders: Effect.Effect<number>
 }
 
@@ -86,7 +86,7 @@ interface DrainOptions {
 }
 
 interface GenerationOptions {
-  readonly name?: string                               // identifies the generation in DrainTimeout and reports; default "generation"
+  readonly name?: string                               // identifies the generation in GenerationDrainTimeout and reports; default "generation"
   readonly drainTimeout?: Duration.Input | "forever"   // default 30 seconds
   readonly revokeTimeout?: Duration.Input | "forever"  // wait for revoked holders' finalizers; default 30 seconds (BEH-BR-174)
 }
@@ -272,12 +272,12 @@ REQUIREMENT: `Retired.drain(options)` and `awaitDrained(options)` MUST wait at
              most `options.timeout` (default `GenerationOptions.drainTimeout`,
              itself defaulting to 30 seconds; an infinite `timeout` MUST be
              a defect) and then fail with
-             `DrainTimeout { id: name, leases }`, where `leases` is the
+             `GenerationDrainTimeout { name, leases }`, where `leases` is the
              number still held.
 ```
 
 ```
-REQUIREMENT: After a `DrainTimeout` the value MUST remain retired (or, for
+REQUIREMENT: After a `GenerationDrainTimeout` the value MUST remain retired (or, for
              `awaitDrained`, current) and the call MUST be repeatable with a
              longer timeout or with `force`.
 ```
@@ -312,7 +312,7 @@ REQUIREMENT: With `force: true`, after `timeout` the generation MUST revoke
              lease with `acquire` MUST be interrupted, as a forced removal
              revokes a scoped host lease (09 — Leases, BEH-BR-086);
              callbacks started through `use` MUST be interrupted and fail
-             with `LeaseRevoked`; and the call MUST wait for their finalizers
+             with `LeaseRevoked { of: { kind: "generation", id: name } }`; and the call MUST wait for their finalizers
              before completing.
 ```
 
@@ -320,7 +320,7 @@ REQUIREMENT: With `force: true`, after `timeout` the generation MUST revoke
 REQUIREMENT: That wait MUST be bounded by `GenerationOptions.revokeTimeout`
              (default 30 seconds, "forever" only when stated). A call whose
              holders have not all ended by then MUST fail with
-             `DrainTimeout`, `leases` being their number, and
+             `GenerationDrainTimeout`, `leases` being their number, and
              `GenerationRevoked.stuck` MUST count those of the revoked
              leases; a scope that closes goes on. Once leases are being
              revoked, an interruption of the caller MUST NOT keep the

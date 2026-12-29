@@ -4,7 +4,7 @@ import { Deferred, Duration, Effect, Exit, Fiber, Option, type Scope } from "eff
 import { TestClock } from "effect/testing"
 import { DrainTimeout, Superseded } from "../src/index.js"
 import { leasing } from "../src/Lease.js"
-import { OFF, pendingOf, runOf, type Drive, type Flight, type Registration, type Request } from "../src/Registration.js"
+import { OFF, pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
 import { A, B, id, pass, settle, the } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
@@ -16,7 +16,7 @@ const made = Effect.gen(function* () {
     move(w, r, OFF, { trigger: "operator" })
     return Exit.void
   } })
-  const asked = (r: Registration, request: Request, limit: Duration.Input, more: Partial<Drive> = {}): Flight => flight(r, request, { ...drive(), expiry: Effect.sleep(limit), ...more })
+  const asked = (r: Registration, request: Request, limit: Duration.Input, more: Partial<Pick<Flight, "onDrainTimeout">> = {}): Flight => flight(r, request, { ...drive(), expiry: Effect.sleep(limit), ...more })
   /** Begins what the operation asks of a plugin that runs. */
   const begin = (r: Registration, of: Flight) => Effect.andThen(revisions.commit((w) => Effect.sync(() => {
     if (r.status.state !== "active") throw new Error("it does not run")
@@ -26,7 +26,7 @@ const made = Effect.gen(function* () {
 })
 /** Holds a lease on the run of `r` until `gate` opens. */
 const use = (r: Registration, gate: Deferred.Deferred<void>): Effect.Effect<Fiber.Fiber<unknown, unknown>, never, Scope.Scope> =>
-  Effect.tap(Effect.forkScoped(leasing(() => ({ on: new Map([[the(runOf(r)), { serviceId: "s" }]]), use: (run) => run(Deferred.await(gate), Fiber.await) }))), settle)
+  Effect.tap(Effect.forkScoped(leasing(() => ({ on: new Map([[the(runOf(r)), { of: { kind: "service" as const, id: "s" } }]]), use: (run) => run(Deferred.await(gate), Fiber.await) }))), settle)
 const phaseOf = ({ status }: Registration) => "phase" in status ? status.phase : status.state
 /** What the callers of an operation have got so far. */
 const answer = ({ outcome }: Flight) => Effect.map(Effect.flatMap(Deferred.poll(outcome), Option.match({ onNone: () => Effect.undefined, onSome: (x) => x })), (x) => x && { ...x.how, ...(Exit.isFailure(x.exit) ? { error: Option.getOrUndefined(Exit.findErrorOption(x.exit)) } : { ok: true }) })
@@ -38,7 +38,7 @@ it.effect("BEH-BR-074: a stop that nobody forces parks at its limit with its lea
   yield* begin(a, first)
   expect([phaseOf(a), yield* answer(first)]).toEqual(["draining", undefined])
   yield* pass("1 second")
-  expect([phaseOf(a), runOf(a)?.leases.size, yield* answer(first)]).toEqual(["parked", 1, { error: new DrainTimeout({ ...id("a"), leases: 1 }) }])
+  expect([phaseOf(a), runOf(a)?.leases.size, yield* answer(first)]).toEqual(["parked", 1, { error: new DrainTimeout({ ...id("a"), leases: 1, stop: { state: "parked", because: "asked" } }) }])
   // Nothing ends it by itself, though nothing holds it any more.
   yield* Deferred.succeed(gate, undefined)
   yield* pass("1 hour")
@@ -72,15 +72,15 @@ it.effect("ADR-BR-038: a provider closes after its dependent, and both park when
   const first = asked(a, { operation: "remove" }, "1 second")
   yield* begin(a, first)
   yield* pass("1 second")
-  expect([phaseOf(a), phaseOf(b), yield* answer(first)]).toEqual(["parked", "parked", { error: new DrainTimeout({ ...id("b"), leases: 1, target: id("a") }) }])
+  expect([phaseOf(a), phaseOf(b), yield* answer(first)]).toEqual(["parked", "parked", { error: new DrainTimeout({ ...id("b"), leases: 1, target: id("a"), stop: { state: "parked", because: "asked" } }) }])
   log.length = 0
-  const again = asked(a, { operation: "remove" }, "1 second", { force: true })
+  const again = asked(a, { operation: "remove" }, "1 second", { onDrainTimeout: "revoke" })
   yield* revisions.commit((w) => Effect.sync(() => { if (a.status.state === "stopping") stops.resume(w, a, a.status, { asked: "operator", flight: again }) }))
   yield* settle
-  // The provider waits for it, and has taken it up; its limit then takes the lease back.
-  expect([phaseOf(a), phaseOf(b)]).toEqual(["draining", "draining"])
+  // It stays parked until the provider can no longer be taken back; the limit of that takes its lease back.
+  expect([phaseOf(a), phaseOf(b)]).toEqual(["draining", "parked"])
   yield* pass("1 second")
-  expect(log).toEqual(["stop-resumed a operator", "stop-resumed b cascade", "lease-revoked b 1", "stopping>waiting b system", "a forgets", "stopping>disabled a operator"])
+  expect(log).toEqual(["stop-resumed a operator", "lease-revoked b 1", "stop-resumed b cascade", "stopping>waiting b system", "a forgets", "stopping>disabled a operator"])
 }).pipe(Effect.scoped))
 
 it.effect("a parked stop that is taken back runs on, and its operation is forgotten", () => Effect.gen(function* () {
@@ -108,7 +108,7 @@ it.effect("ADR-BR-038: a removed child is seen off under a limit of its own, wha
     stops.seeOff(w, kid, own)
   }))
   yield* settle
-  expect([phaseOf(kid), log]).toEqual(["draining", ["stop-resumed kid unmount ends disable"]])
+  expect([phaseOf(kid), log]).toEqual(["ending", ["stop-resumed kid unmount ends disable"]])
   // Nobody is left to repeat a call, so it takes the lease back and does not park.
   yield* pass("30 seconds")
   expect(log.slice(1)).toEqual(["lease-revoked kid 1", "plugin-removed kid"])

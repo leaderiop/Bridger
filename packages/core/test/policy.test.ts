@@ -1,7 +1,7 @@
 // What an application imposes on its plugins, and they cannot leave away (references/core BEH-BR-260 to 263, 153 and 219).
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Layer, Schema, Scope } from "effect"
-import { type Consumer, GateRefused, HostSnapshot, Interception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
+import { NextConfig, type Consumer, GateRefused, HostSnapshot, Interception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
 import { A, audit, B, closable, containing, D, entry, errorOf, failureOf, gate, id, installed, logged, next, recorder, service, states, the } from "./support.js"
 import { it } from "./watched.js"
 
@@ -47,7 +47,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
     yield* inR.install(reader("p", log), { mandatory: own })
     for (const list of [ofHost, own, ofRealm]) list.length = 0
     yield* host.awaitIdle()
-    yield* inR.replace(reader("p", log))
+    yield* inR.replace(reader("p", log), NextConfig.source)
     yield* host.awaitIdle()
     yield* inR.disable("p")
     yield* inR.enable("p")
@@ -167,7 +167,7 @@ describe("BEH-BR-219: what the gate is told", () => {
     yield* host.install(open(runtimes), { allowChildren: false, mandatory: [listed, must("listed"), must("own", "all", B)] })
     yield* host.awaitIdle()
     yield* host.restart("app")
-    yield* host.replace(open(runtimes))
+    yield* host.replace(open(runtimes), NextConfig.source)
     yield* host.awaitIdle()
     yield* host.defineRealm("r", { isolate: [] })
     yield* host.remove("app")

@@ -1,15 +1,16 @@
 // Keeping a provider open while something calls it (references/core behaviour 09).
 import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, Option, Scope } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
-import type { ResolutionRefused, Route } from "./Capability.js"
+import type { Route } from "./Capability.js"
 import type { Delivery } from "./Captures.js"
+import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
-import { LeaseRevoked, LeaseTimeout, ServiceUnavailable } from "./Errors.js"
+import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
 import type * as Plugin from "./Plugin.js"
-import { nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
-import { isClosing, resolveKey, type Registry } from "./Resolver.js"
+import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
+import { absentProvider, accepts, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -57,10 +58,10 @@ export interface UseOptions {
 export interface Leases {
   /** `run` takes the services once, when it wants them: they are delivered then, and it decides what becomes of a refusal. */
   readonly useAll: <A, E, R>(route: Route, keys: Plugin.Keys, run: (taking: Effect.Effect<Get, ResolutionRefused>) => Effect.Effect<A, E, R>, options?: UseOptions) =>
-    Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
+    Effect.Effect<A, E | UseError, R>
   /** When it fails, or is interrupted, the lease may be held until the scope closes. */
-  readonly lease: (keys: Plugin.Keys) => Effect.Effect<Get, ServiceUnavailable | ResolutionRefused, Scope.Scope>
-  /** Whether a lease on all of `keys` would be granted now. */
+  readonly lease: (keys: Plugin.Keys) => Effect.Effect<Get, LeaseError, Scope.Scope>
+  /** Whether all of `keys` have a provider now. Not whether a lease would be granted: under another key object one is there, and `lease` says what is wrong with it. */
   readonly available: (keys: Plugin.Keys) => boolean
   /** Whether an optional service is available, and would be given. */
   readonly isThere: (key: Context.Key<unknown, unknown>) => Effect.Effect<boolean>
@@ -78,38 +79,43 @@ const release = (lease: Lease) => {
   // Before anybody who waits for the leases goes on.
   lease.over?.()
   delete lease.over
-  for (const activation of lease.on.keys()) {
-    if (activation.leases.size > 0) continue
-    activation.freed?.()
-    if (activation.drained) {
-      Deferred.doneUnsafe(activation.drained, Effect.void)
-      // The stop that waited may have been aborted: the next one must wait for the leases granted since.
-      delete activation.drained
-    }
-  }
+  if (lease.ended) Deferred.doneUnsafe(lease.ended, Effect.void)
+  for (const held of lease.on.keys()) if (held.leases.size === 0) held.freed?.()
 }
+/** Until the lease has ended: whoever holds it releases it, or the interruption that takes it back does. */
+export const untilReleased = (lease: Lease): Effect.Effect<void> => Effect.suspend(() =>
+  Array.from(lease.on.keys()).some(({ leases }) => leases.has(lease)) ? Deferred.await(lease.ended ??= Deferred.makeUnsafe()) : Effect.void)
 /** A lease that `fiber` itself holds until `release`: it has no child to end, so revoking interrupts the fiber. */
 const takeFor = (fiber: Fiber.Fiber<unknown, unknown>, what: Pick<Lease, "on" | "over">): Lease => {
   // Released here too, as the scope may outlive the fiber that a revocation ends.
-  const lease = take({ ...what, interrupt: Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease))) })
+  const lease = take({ ...what, by: Context.get(fiber.context, ActivePlugin), interrupt: Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease))) })
   return lease
 }
-/** Takes the lease that `decide` asks for, in the same step, until the scope closes. */
+const pluginsOf = ({ on }: Pick<Lease, "on">): ReadonlyArray<PluginId> => Array.from(on.values()).flatMap(({ plugin }) => plugin ? [plugin] : [])
+/** Takes the lease that `decide` asks for, in the same step, until the scope closes. The fiber holds its plugins for that long. */
 export const leased = <A, E>(decide: () => Pick<Lease, "on" | "over"> & { readonly value: A } | Effect.Effect<never, E>): Effect.Effect<A, E, Scope.Scope> => Effect.uninterruptible(Effect.withFiber((fiber) => {
   const decided = decide()
   if (Effect.isEffect(decided)) return decided
-  const { value, ...what } = decided, lease = takeFor(fiber, what)
-  return Effect.as(Effect.addFinalizer(() => Effect.sync(() => release(lease))), value)
+  const { value, ...what } = decided, lease = takeFor(fiber, what), own = scopedLeasesOf(fiber)
+  own.set(lease, pluginsOf(lease))
+  fiber.setContext(fiber.context)
+  return Effect.as(Effect.addFinalizer(() => Effect.sync(() => {
+    release(lease)
+    own.delete(lease)
+    fiber.setContext(fiber.context)
+  })), value)
 }))
 
 /** Only for what is stopping: it admits no new lease, so once there is none there will be none. */
-export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspend(() =>
-  activation.leases.size === 0 ? Effect.void : Deferred.await(activation.drained ??= Deferred.makeUnsafe()))
+export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspend(() => {
+  const [lease] = activation.leases
+  return lease ? Effect.andThen(untilReleased(lease), noLeases(activation)) : Effect.void
+})
 
-/** Marks the leases that nobody has revoked yet; `interrupt` ends them, finalizers included, and `left` counts those that have not ended. */
-export const revoke = (activation: Held): { readonly count: number; readonly interrupt: Effect.Effect<void>; readonly left: () => number } => {
-  const leases = [...activation.leases].filter((lease) => lease.revoked === undefined)
-  for (const lease of leases) lease.revoked = present(lease.on.get(activation), "what a lease is on").serviceId
+/** Marks the leases, or those `of` them, that nobody has revoked yet; `interrupt` ends them, finalizers included, and `left` counts those that have not ended. */
+export const revoke = (activation: Held, of: Iterable<Lease> = activation.leases): { readonly count: number; readonly interrupt: Effect.Effect<void>; readonly left: () => number } => {
+  const leases = [...of].filter((lease) => lease.revoked === undefined)
+  for (const lease of leases) lease.revoked = present(lease.on.get(activation), "what a lease is on").of
   return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }), left: () => leases.filter((lease) => activation.leases.has(lease)).length }
 }
 /** Whether the leases have ended when the time is up. */
@@ -133,11 +139,11 @@ const ownFailure = <E>(exit: Exit.Exit<unknown, E>): Cause.Cause<E> | undefined 
 /** How leased work has ended. "taken back": the host has interrupted it, as the provider of that service had to go, and it failed with nothing of its own. */
 export type End<A, E> =
   | { readonly state: "ended"; readonly exit: Exit.Exit<A, E> }
-  | { readonly state: "taken back"; readonly serviceId: string }
+  | { readonly state: "taken back"; readonly of: Leased }
 const endOf = <A, E>({ revoked }: Lease, exit: Exit.Exit<A, E>): End<A, E> => {
   if (revoked === undefined || Exit.isSuccess(exit) || !Cause.hasInterrupts(exit.cause)) return { state: "ended", exit }
   const own = ownFailure(exit)
-  return own ? { state: "ended", exit: Exit.failCause(own) } : { state: "taken back", serviceId: revoked }
+  return own ? { state: "ended", exit: Exit.failCause(own) } : { state: "taken back", of: revoked }
 }
 
 /** Runs `work`, once, in a child that the host can end, and `watch` beside it. When `watch` is over or interrupted the child is ended, and then the lease. */
@@ -147,12 +153,12 @@ export interface Leasing<A, E, R> extends Pick<Lease, "on" | "over"> {
   readonly use: (run: RunLeased) => Effect.Effect<A, E, R>
 }
 /** Takes the lease that `decide` asks for, in the same step, and ends it with `use` at the latest. Without one it does what `decide` gives instead. */
-export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.uninterruptibleMask((restore) => Effect.suspend(() => {
+export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.uninterruptibleMask((restore) => Effect.withFiber((fiber) => {
   const decided = decide()
   if (Effect.isEffect(decided)) return decided
   // The lease may be taken back before the child exists: the interruption then waits for it, or until `use` has ended without one.
   const { on, over, use } = decided, child = Deferred.makeUnsafe<Fiber.Fiber<unknown, unknown> | undefined>()
-  const lease = take({ on, interrupt: Effect.flatMap(Deferred.await(child), (fiber) => fiber ? Fiber.interrupt(fiber) : Effect.void), ...(over && { over }) })
+  const lease = take({ on, by: Context.get(fiber.context, ActivePlugin), interrupt: Effect.flatMap(Deferred.await(child), (fiber) => fiber ? Fiber.interrupt(fiber) : Effect.void), ...(over && { over }) })
   const run: RunLeased = (work, watch) => Effect.flatMap(Effect.forkChild(work), (fiber) => {
     Deferred.doneUnsafe(child, Exit.succeed(fiber))
     // If the lease ended first, the finalizers of `work` would find a closed provider (BEH-BR-084).
@@ -165,60 +171,73 @@ export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<
   }))
 }))
 
-/** Runs `work` under its lease, for `timeout` at most and not beyond the caller's deadline. `named` puts the name of what is held in an error, `first` is the one that a timeout names, and `tell` hears of that. */
-export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>, { first, named, tell = Effect.void, timeout }: {
+/** Runs `work` under its lease on `on`, as one that holds the plugins of that, for `timeout` at most and not beyond the caller's deadline. A timeout names `first`, and `tell` hears of it. */
+export const runWithin = <A, E, R>(run: RunLeased, on: Lease["on"], work: Effect.Effect<A, E, R>, { first, tell = Effect.void, timeout }: {
   readonly timeout: Duration.Input | undefined
-  readonly named: (name: string) => { readonly serviceId: string } | { readonly id: string }
-  readonly first?: string | undefined
+  /** What the call asked for first. */
+  readonly first?: Leased | undefined
   readonly tell?: Effect.Effect<void>
 }): Effect.Effect<A, E | LeaseRevoked | LeaseTimeout, R> => Effect.gen(function* () {
   const limit = timeout === undefined ? undefined : yield* withinDeadline(yield* Annotation.current, timeout)
   const expired = (millis: number, own?: Cause.Cause<E>) => Effect.andThen(tell,
-    Effect.failCause<E | LeaseTimeout>(own ?? Cause.fail(new LeaseTimeout({ ...(first !== undefined && named(first)), timeout: millis }))))
+    Effect.failCause<E | LeaseTimeout>(own ?? Cause.fail(new LeaseTimeout({ ...(first && { of: first }), timeout: millis }))))
   if (limit === "past") {
     // Ends the lease, as any other that expires, before that is told.
     yield* run(Effect.void, () => Effect.void)
     return yield* expired(0)
   }
-  const { end, watched: inTime } = yield* run(work, (child) =>
+  const held = pluginsOf({ on }).reduce((set, plugin) => HashSet.add(set, plugin), yield* HeldPlugins)
+  const { end, watched: inTime } = yield* run(Effect.provideService(work, HeldPlugins, held), (child) =>
     limit === undefined ? Effect.as(Fiber.await(child), true) : Effect.map(Effect.timeoutOption(Fiber.await(child), limit), Option.isSome))
   if (limit !== undefined && !inTime) return yield* expired(limit, end.state === "ended" ? ownFailure(end.exit) : undefined)
-  return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked(named(end.serviceId)))
+  return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ of: end.of }))
 })
 
+/** What a call for services was granted. */
+interface Admitted extends Pick<Lease, "on"> {
+  /** The first service it asked for, by id. */
+  readonly first: string | undefined
+  /** For as long as `scope` is open. Each service is delivered once, whatever number of keys ask for it. */
+  readonly taking: (route: Route, scope: Scope.Scope) => Effect.Effect<Get, ResolutionRefused>
+  readonly span: { readonly attributes: Record<string, unknown> }
+}
 /** `delivery` puts a service in the form that whoever gets it is to have. */
 export const makeLeases = (
   registry: Registry, link: HostLink, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): ((realm: Realm, delivery: Delivery) => Leases) => (realm, delivery) => {
   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
-  const admit = (keys: Plugin.Keys) => {
+  const admit = (keys: Plugin.Keys): Admitted | Effect.Effect<never, LeaseError> => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
     const found = new Map<string, Provider>()
-    const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>()
+    const on = new Map<Activation, { readonly plugin: PluginId; readonly of: Leased }>()
     for (const serviceId of ids) {
+      // No provider is to blame: a closing host grants no lease.
+      if (isClosing(registry)) return Effect.fail(new ServiceUnavailable({ serviceId }))
+      const provider = resolve(registry, realm, serviceId)
+      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...only("provider", absentProvider(registry, realm, serviceId)) }))
       // A service may be asked for with several keys, each with a range of its own.
-      const asked = keys.filter(({ key }) => key === serviceId).map((key) => isClosing(registry) ? undefined : resolveKey(registry, realm, key)), [provider] = asked
-      if (provider === undefined || asked.includes(undefined)) return new ServiceUnavailable({ serviceId })
+      const asked = keys.filter(({ key }) => key === serviceId).flatMap(delivery.keysFor)
+      if (asked.some((key) => isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))
+      if (asked.some((key) => !accepts(key, provider))) return Effect.fail(new ServiceUnavailable({ serviceId }))
       found.set(serviceId, provider)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner
-      if (!on.has(running)) on.set(running, { serviceId, plugin: nameOf(registration) })
+      if (!on.has(running)) on.set(running, { of: { kind: "service", id: serviceId }, plugin: nameOf(registration) })
     }
-    /** For as long as `scope` is open. Each service is delivered once, whatever number of keys ask for it. */
-    const taking = (route: Route, scope: Scope.Scope): Effect.Effect<Get, ResolutionRefused> => Effect.map(
+    const taking: Admitted["taking"] = (route, scope) => Effect.map(
       Effect.forEach(ids, (id) => {
         const key = present(keys.find(({ key }) => key === id), "a key that was asked for")
         return Effect.map(delivery.deliver(key, present(found.get(id), `the provider of ${id}`), route, scope), (service) => Context.make(key, service))
       }), (given) => { const services = Context.mergeAll(...given); return (key) => Context.getUnsafe(services, key) })
-    return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, taking, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
+    return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, taking }
   }
 
-  const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.every((key) => resolveKey(registry, realm, key) !== undefined)
+  const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.flatMap(delivery.keysFor).every((key) => resolveKey(registry, realm, key) !== undefined)
   return {
     available,
     isThere: (key) => Effect.suspend(() => {
-      const provider = isClosing(registry) ? undefined : resolveKey(registry, realm, key)
-      return provider ? delivery.wouldDeliver(key, provider) : Effect.succeed(false)
+      const provider = resolve(registry, realm, key.key)
+      return provider && available([key]) ? delivery.wouldDeliver(key, provider) : Effect.succeed(false)
     }),
     leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap((key) => {
       const owner = resolveKey(registry, realm, key)?.owner
@@ -226,30 +245,19 @@ export const makeLeases = (
     })]),
     // The callback runs in a child, so that the host can end it without interrupting its caller.
     useAll: <A, E, R>(route: Route, keys: Plugin.Keys, run: (taking: Effect.Effect<Get, ResolutionRefused>) => Effect.Effect<A, E, R>, { timeout }: UseOptions = {}) =>
-      leasing((): Leasing<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ServiceUnavailable> => {
+      leasing((): Leasing<A, E | UseError, R> | Effect.Effect<never, LeaseError> => {
         const admitted = admit(keys)
-        if (admitted instanceof ServiceUnavailable) return Effect.fail(admitted)
-        const { first, on, plugins, span, taking } = admitted, scope = Scope.makeUnsafe()
-        return { on, over: begin(), use: (runLeased) => Effect.gen(function* () {
-          const held = plugins.reduce((set, plugin) => HashSet.add(set, plugin), yield* HeldPlugins)
-          return yield* runWithin(runLeased, Effect.ensuring(Effect.suspend(() => run(taking(route, scope))), Scope.close(scope, Exit.void)).pipe(Effect.provideService(HeldPlugins, held), Effect.provideService(HostLink.reference, Option.some(link))), {
-            timeout, first, named: (serviceId) => ({ serviceId }),
-            tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ serviceId }) => serviceId === first)?.plugin))
-          })
+        if (Effect.isEffect(admitted)) return admitted
+        const { first, on, span, taking } = admitted, scope = Scope.makeUnsafe()
+        const work = Effect.ensuring(Effect.suspend(() => run(taking(route, scope))), Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)))
+        return { on, over: begin(), use: (runLeased) => runWithin(runLeased, on, work, {
+          timeout, first: first === undefined ? undefined : { kind: "service", id: first },
+          tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ of }) => of.id === first)?.plugin))
         }).pipe(Effect.withSpan("bridger.lease", span, { captureStackTrace: false })) }
       }),
-    lease: (keys) => Effect.flatten(Effect.uninterruptible(Effect.flatMap(Effect.scope, (scope) => Effect.withFiber((fiber) => {
-      const granted = admit(keys)
-      if (granted instanceof ServiceUnavailable) return Effect.fail(granted)
-      const { on, plugins, span, taking } = granted, lease = takeFor(fiber, { on, over: begin() })
-      const own = scopedLeasesOf(fiber)
-      own.set(lease, plugins)
-      fiber.setContext(fiber.context)
-      return Effect.andThen(Effect.makeSpanScoped("bridger.lease", span), Effect.as(Scope.addFinalizer(scope, Effect.sync(() => {
-        release(lease)
-        own.delete(lease)
-        fiber.setContext(fiber.context)
-      })), taking("lease", scope)))
-    }))))
+    lease: (keys) => Effect.flatMap(leased((): Pick<Lease, "on" | "over"> & { readonly value: Admitted } | Effect.Effect<never, LeaseError> => {
+      const admitted = admit(keys)
+      return Effect.isEffect(admitted) ? admitted : { on: admitted.on, over: begin(), value: admitted }
+    }), ({ span, taking }) => Effect.andThen(Effect.makeSpanScoped("bridger.lease", span), Effect.flatMap(Effect.scope, (scope) => taking("lease", scope))))
   }
 }

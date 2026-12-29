@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-05                                            |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-12-27): Check 20: withdrawal (CCR-CM-014)<br>0.14 (2026-12-27): Check 20: dependencies on other actions, restore of the authority (CCR-CM-013)<br>0.13 (2026-12-27): Check 20 (requests that wait) (CCR-CM-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — check 14: the port receives the `DispatchOptions.services` the call passed, never the dispatching fiber's environment; nested dispatches and a task's fiber receive none; the subscription-handler dispatch passes its inbox transaction; check 15: wrappers and batch wrappers receive the services in force at their position (BEH-CM-041, BEH-CM-042, BEH-CM-050) (CCR-CM-011)<br>0.11 (2026-11-11): Check 17: only a wrapper's host call ends a task "PrincipalRetired"; a settlement's death changes nothing (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.10 (2026-11-11): Check 17: `PrincipalRetired` comes from a wrapper or an admission's settlement, never the handler (BEH-CM-052) (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.9 (2026-11-10): Check 17: the task's fiber carries the dispatching fiber's plugin principal, and a task whose dispatcher's activation ends keeps running and fails "PrincipalRetired" on its next mutating host call (BEH-CM-052) (T3) (CCR-CM-007)<br>0.8 (2026-11-10): Checks 15 and 19: wrappers and admissions see the dispatching fiber's plugin principal, none for application code (H5) (CCR-CM-006)<br>0.7 (2026-11-10): Check 6 compares the actor and annotations of offered call-log entries and hook inputs with a context supplied only in `options.context` (H9) (CCR-CM-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-05) |
+> | Change History | 0.16 (2026-12-29): check 9 follows BEH-CM-013 (CCR-CM-016)<br>0.15 (2026-12-27): Check 20: withdrawal (CCR-CM-014)<br>0.14 (2026-12-27): Check 20: dependencies on other actions, restore of the authority (CCR-CM-013)<br>0.13 (2026-12-27): Check 20 (requests that wait) (CCR-CM-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — check 14: the port receives the `DispatchOptions.services` the call passed, never the dispatching fiber's environment; nested dispatches and a task's fiber receive none; the subscription-handler dispatch passes its inbox transaction; check 15: wrappers and batch wrappers receive the services in force at their position (BEH-CM-041, BEH-CM-042, BEH-CM-050) (CCR-CM-011)<br>0.11 (2026-11-11): Check 17: only a wrapper's host call ends a task "PrincipalRetired"; a settlement's death changes nothing (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.10 (2026-11-11): Check 17: `PrincipalRetired` comes from a wrapper or an admission's settlement, never the handler (BEH-CM-052) (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.9 (2026-11-10): Check 17: the task's fiber carries the dispatching fiber's plugin principal, and a task whose dispatcher's activation ends keeps running and fails "PrincipalRetired" on its next mutating host call (BEH-CM-052) (T3) (CCR-CM-007)<br>0.8 (2026-11-10): Checks 15 and 19: wrappers and admissions see the dispatching fiber's plugin principal, none for application code (H5) (CCR-CM-006)<br>0.7 (2026-11-10): Check 6 compares the actor and annotations of offered call-log entries and hook inputs with a context supplied only in `options.context` (H9) (CCR-CM-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-05) |
 
 ---
 
@@ -91,8 +91,11 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                 outside a point's roles are refused before `who`; an
                 `after` hook failure changes no outcome; hook inputs carry
                 no output value.
-             9. Lease and timeout: removal waits for a running handler and
-                revokes at `drainTimeout`; a remove-and-re-contribute race
+             9. Lease and timeout: removal of the plugin waits for a running
+                handler, at its limit leaves the command in the catalog, and
+                with `onDrainTimeout: "revoke"` interrupts the handler; a
+                command withdrawn alone revokes at the catalog's
+                `drainTimeout`; a remove-and-re-contribute race
                 between steps 1 and 6 fails with `ToolChanged`; the
                 smallest of the three bounds applies; `CallLog` reports
                 carry no values and its failure changes nothing.

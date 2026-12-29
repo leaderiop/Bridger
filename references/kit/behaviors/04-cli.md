@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-04                                            |
-> | Revision       | 0.15                                                          |
+> | Revision       | 0.16                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-11-22): BEH-KT-030: the Sigstore adapter reads DSSE-envelope bundles and Rekor v2 entry forms (improvement report 05 follow-up 7)<br>0.18 (2026-11-22): BEH-KT-030: publish targets are a port with a module adapter; the Sigstore adapter reads Sigstore bundles (SET or inclusion proof with checkpoint) (improvement report 05 follow-up 5)<br>0.17 (2026-11-22): BEH-KT-030, 032: publish re-runs check, a revocation list is verified under a trust root, data packs are packed, published and countersigned (improvement report 05 follow-up 4)<br>0.16 (2026-11-22): BEH-KT-026, 029, 030, 032: `dev --plan`, `pack`, `publish` and `countersign` are prototyped over the loader kernel (improvement report 05 follow-up 3)<br>0.15 (2026-11-22): BEH-KT-025..027, 031: the prototype CLI (`cli.ts`) is described (improvement report 05 follow-up)<br>0.14 (2026-11-22): BEH-KT-028 the `UndeclaredCallTimeUse` lint is prototyped (`lint.ts`, `check()` over `sources`) (improvement report 05 follow-up)<br>0.13 (2026-11-22): BEH-KT-025 extension commands and the `verify-cli.sh` gate; ERP-DX commands are extensions, `new plugin` is `create --template plugin` (improvement report 05 R10, DX-11)<br>0.12 (2026-11-22): BEH-KT-028 `doc-typecheck.sh` is the vehicle until the CLI exists (improvement report 05, R2, DX-02)<br>0.11 (2026-11-22): BEH-KT-028 `check` reports `UndeclaredCallTimeUse` (improvement report 05 R8, DX-05)<br>0.10 (2026-11-22): BEH-KT-028 `check` reports `plain-cross-boundary-key` for a plain key not annotated internal (report 02 R2, D-02)<br>0.9 (2026-11-11): BEH-KT-026: `dev --plan` calls `Host.plan` with the options it passes to `reconcile`, `cold` included (PL14) (SPEC-AUDIT-08) (CCR-KT-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-04) |
+> | Change History | 0.16 (2026-12-29): BEH-KT-028: `UndeclaredCallTimeUse` says to list the key; `Dev.app` takes no layer of its own beside `host.base` (CCR-KT-027) (CCR-BR-113, CCR-BR-115)<br>0.19 (2026-11-22): BEH-KT-030: the Sigstore adapter reads DSSE-envelope bundles and Rekor v2 entry forms (improvement report 05 follow-up 7)<br>0.18 (2026-11-22): BEH-KT-030: publish targets are a port with a module adapter; the Sigstore adapter reads Sigstore bundles (SET or inclusion proof with checkpoint) (improvement report 05 follow-up 5)<br>0.17 (2026-11-22): BEH-KT-030, 032: publish re-runs check, a revocation list is verified under a trust root, data packs are packed, published and countersigned (improvement report 05 follow-up 4)<br>0.16 (2026-11-22): BEH-KT-026, 029, 030, 032: `dev --plan`, `pack`, `publish` and `countersign` are prototyped over the loader kernel (improvement report 05 follow-up 3)<br>0.15 (2026-11-22): BEH-KT-025..027, 031: the prototype CLI (`cli.ts`) is described (improvement report 05 follow-up)<br>0.14 (2026-11-22): BEH-KT-028 the `UndeclaredCallTimeUse` lint is prototyped (`lint.ts`, `check()` over `sources`) (improvement report 05 follow-up)<br>0.13 (2026-11-22): BEH-KT-025 extension commands and the `verify-cli.sh` gate; ERP-DX commands are extensions, `new plugin` is `create --template plugin` (improvement report 05 R10, DX-11)<br>0.12 (2026-11-22): BEH-KT-028 `doc-typecheck.sh` is the vehicle until the CLI exists (improvement report 05, R2, DX-02)<br>0.11 (2026-11-22): BEH-KT-028 `check` reports `UndeclaredCallTimeUse` (improvement report 05 R8, DX-05)<br>0.10 (2026-11-22): BEH-KT-028 `check` reports `plain-cross-boundary-key` for a plain key not annotated internal (report 02 R2, D-02)<br>0.9 (2026-11-11): BEH-KT-026: `dev --plan` calls `Host.plan` with the options it passes to `reconcile`, `cold` included (PL14) (SPEC-AUDIT-08) (CCR-KT-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-04) |
 
 ---
 
@@ -88,9 +88,8 @@ The entry module exports a desired list:
 ```ts
 // illustrative — not type-checked
 export default Dev.app({
-  host: { stallWarning: "5 seconds" },                // BridgerOptions for the dev host
-  plugins: [logger, greeter],                          // Plugin.Any[]
-  base: Layer.empty
+  host: { stallWarning: "5 seconds" },                // BridgerOptions for the dev host, `base` among them
+  plugins: [logger, greeter]                           // Plugin.Any[]
 })
 ```
 
@@ -247,11 +246,10 @@ REQUIREMENT: `check` MUST fail with `PlainCrossBoundaryKey { serviceId,
 
 ```
 REQUIREMENT: `check` MUST report `UndeclaredCallTimeUse { pluginId, serviceId }`
-             for a `yield*` of a key, inside a function a `make` or `run`
+             for a `yield*` of a key, inside a function that `make`
              returns, that the definition does not list in `requires` or
-             `optional`, and say to use `ctx.use` or `ctx.useOptional`
-             (BEH-KT-003). The compiler cannot see the closure's requirement;
-             this is the backstop for code that does not use them. Prototype: `prototypes/host-core/src/lint.ts`, run by `check()` over a package's `sources` (syntactic: names, not ServiceIds).
+             `optional`, and say to list it (BEH-KT-003). The compiler cannot
+             see the closure's requirement. Prototype: `prototypes/host-core/src/lint.ts`, run by `check()` over a package's `sources` (syntactic: names, not ServiceIds).
 ```
 
 ```

@@ -1,15 +1,14 @@
 // Which provider a service means, by where it is asked for (references/core behaviour 17).
 import type { Interceptions, MandatoryInterceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
-import type { PluginId } from "./Snapshot.js"
+import { DEFAULT, type PluginId } from "./Snapshot.js"
 
-/** The realm of the application's own services, and of whatever names no other. */
-export const DEFAULT = "default"
 export const HOST_SERVICE = "@bridger/core/Host"
 
 /**
  * A realm changes which provider a service means, and nothing else: its plugins share the process, the host and the event bus
- * with all others and can reach what those can. To keep the data of tenants apart is the services' own work.
+ * with all others and can reach what those can. An event is for one realm only if its key says so (`EventOptions`). To keep the data of tenants
+ * apart is the services' own work.
  */
 export interface RealmOptions {
   /** The services that only plugins of this realm provide to it, and to nobody else. Any other is that of the "default" realm. */
@@ -44,3 +43,5 @@ export const sharesSlot = (a: Realm, b: Realm, serviceId: string): boolean => sc
 
 /** A plugin's name as one string. No separator would do: neither part has a grammar that keeps it out (BEH-BR-147). */
 export const keyOf = ({ id, realm }: PluginId): string => JSON.stringify([realm, id])
+/** Whether what concerns the realm `concerned`, or every realm when that is undefined, is for a plugin of the realm `own`. */
+export const hears = (own: string, concerned: string | undefined): boolean => concerned === undefined || own === concerned || own === DEFAULT

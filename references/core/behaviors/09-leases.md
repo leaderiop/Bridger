@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-12-29): BEH-BR-088: `awaitActive` (CCR-BR-101)<br>0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)<br>0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)<br>0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)<br>0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)<br>0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.33 (2026-12-29): BEH-BR-085, 086: `onDrainTimeout` in place of `force`, one limit for the whole call, and a call that runs out of time is undone; BEH-BR-088: a plugin that drains for a call the caller holds up; BEH-BR-081, 082, 087: `KeyMismatch`, what an error says of the provider and of the lease (CCR-BR-110, CCR-BR-113); who uses a contribution holds its plugin (CCR-BR-116) (CCR-BR-109)<br>0.32 (2026-12-29): BEH-BR-088: `awaitActive` (CCR-BR-101)<br>0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)<br>0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)<br>0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)<br>0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)<br>0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)<br>0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)<br>0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)<br>0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)<br>0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)<br>0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)<br>0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -22,12 +22,13 @@ it names does not close. This file converts SPEC.md "Leases: limits,
 supervision and re-entrancy" together with the `use`, `useAll` and `lease`
 paragraphs of "Host interface". It covers the one lease primitive, the
 supervised child that makes a callback interruptible, the bounded drain, the
-explicit force, the per-call timeout, and re-entrancy detection with its
+explicit revocation, the per-call timeout, and re-entrancy detection with its
 limit. This file owns BEH-BR-081–088 and uses all eight.
 
 Source: `packages/core/src/Lease.ts` for admission, the callback's child, the
 revocation and `HeldPlugins`, `packages/core/src/CodeContext.ts` for what work
 beside a plugin holds, `packages/core/src/Stops.ts` for the drain,
+`packages/core/src/ContributionRegistry.ts` for the plugin of a contribution,
 and `packages/core/src/Host.ts` for the realm of a call.
 
 Removal ordering itself (dependents first, hide from new consumers) is in
@@ -48,7 +49,7 @@ interface Host {
     key: Context.Key<any, Service>,
     run: (service: Service) => Effect.Effect<A, E, R>,
     options?: { readonly timeout?: Duration.Input }
-  ): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
+  ): Effect.Effect<A, E | ServiceUnavailable | KeyMismatch | LeaseRevoked | LeaseTimeout
       | ResolutionRefused, R>                                    // ResolutionRefused: 29, BEH-BR-274
   // useAll and lease: see BEH-BR-082 and BEH-BR-083
   // on a RealmHandle all three also fail with UnknownRealm (17, BEH-BR-147)
@@ -60,7 +61,18 @@ REQUIREMENT: `use` MUST admit a lease only on a provider that is `active` in
              the resolution scope of the realm it is called on: the default
              realm for `Host`, its own for a `RealmHandle` (17 — Realms and
              Interception, BEH-BR-147). When no such provider exists it MUST fail with
-             `ServiceUnavailable { serviceId }` and MUST NOT run `run`.
+             `ServiceUnavailable { serviceId, provider? }` and MUST NOT run
+             `run`. `provider` MUST be `{ id, realm, state }` of the
+             installed plugin that would provide the service, when there is
+             one.
+```
+
+```
+REQUIREMENT: `use`, `useAll` and `lease` MUST fail with
+             `KeyMismatch { serviceId }`, admitting no lease, when the key
+             they are given and the key the provider supplies the service
+             under are different objects with one identifier — a plugin's,
+             or one of the base (05 — Activation, BEH-BR-038).
 ```
 
 ```
@@ -82,7 +94,9 @@ REQUIREMENT: A provider that is `stopping`, failing (BEH-BR-094) or hidden
              from new consumers by a removal in progress MUST be treated as
              not `active` for admission: new leases on it fail with
              `ServiceUnavailable`, while leases admitted earlier keep it
-             open until they end or are revoked.
+             open until they end or are revoked. When the stop is undone
+             (08 — Operation Legality, BEH-BR-074), it admits leases again
+             and the earlier ones go on.
 ```
 
 ```
@@ -100,14 +114,14 @@ contract, stated here so that nobody reads the lease as a guarantee it is not.
 
 Leases are reads of the provider table, not changes to the plugin set, so the
 GxP hooks of [22](./22-attributable-operations.md) to
-[25](./25-operation-gate.md) do not apply to them. A forced revocation of a
+[25](./25-operation-gate.md) do not apply to them. The revocation of a
 lease is a change and is audited (BEH-BR-086).
 
 **Settled here.** (1) After shutdown has begun, `use`, `useAll` and `lease`
 fail with `ServiceUnavailable`, not `HostClosed`: their error unions in
 SPEC.md do not include `HostClosed`, every provider is by then stopping or
 gone, and `ServiceUnavailable` is the accurate statement. (2) A key served
-by the base Context or base Layer can be leased like any provider; such a
+by the base can be leased like any provider; such a
 lease never delays the removal of any plugin, and base services remain
 available until every plugin has stopped during shutdown. (3) A realm that is gone fails with
 `UnknownRealm`, as in the `RealmHandle` of
@@ -126,7 +140,7 @@ useAll<Keys extends Readonly<Record<string, Context.Key<any, any>>>, A, E, R>(
   keys: Keys,
   run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R>,
   options?: { readonly timeout?: Duration.Input }
-): Effect.Effect<A, E | ServiceUnavailable | LeaseRevoked | LeaseTimeout
+): Effect.Effect<A, E | ServiceUnavailable | KeyMismatch | LeaseRevoked | LeaseTimeout
     | ResolutionRefused, R>                                      // ResolutionRefused: 29, BEH-BR-274
 
 // Each service under the name of its key.
@@ -217,8 +231,8 @@ REQUIREMENT: Admitting a scoped `lease(keys)` MUST add each leased
 ```
 
 ```
-REQUIREMENT: The drain and force rules of BEH-BR-085 and BEH-BR-086 MUST apply
-             to scoped leases. A forced revocation MUST close the lease's
+REQUIREMENT: The drain and revocation rules of BEH-BR-085 and BEH-BR-086 MUST
+             apply to scoped leases. A revocation MUST close the lease's
              contribution to the holder's scope, so that the holder observes
              interruption of fibers it forked under the lease.
 ```
@@ -275,7 +289,7 @@ REQUIREMENT: Fibers the callback forks outside the child's scope MUST NOT be
              treated as part of the lease.
 ```
 
-Running the callback in a child is what makes a force or a timeout possible
+Running the callback in a child is what makes a revocation or a timeout possible
 without the host reaching into a fiber it does not own. If the host
 interrupted the caller instead, an unrelated `use` deep inside an
 application request handler could abort the whole request. The ordering on
@@ -304,58 +318,42 @@ before the release step runs. Both behaviours were observed on effect 4.0.0
 > **Risk:** [RSK-BR-001](../gxp/03-risk-assessment.md#rsk-br-001)
 
 ```ts
-interface RemoveOptions extends OperationOptions {
-  readonly drain?: Duration.Input | "forever"   // default: BridgerOptions.drainTimeout (30 seconds)
-  readonly force?: boolean                      // interrupt leases still held after `drain`
+interface StopOptions extends OperationOptions {
+  readonly drain?: Duration.Input | "forever"              // default: BridgerOptions.drainTimeout (30 seconds)
+  readonly onDrainTimeout?: "abort" | "park" | "revoke"    // default: "abort" (08, BEH-BR-074)
 }
 ```
 
 ```
-REQUIREMENT: `remove`, `replace`, `restart` and `disable` MUST wait for the
-             leases on a stopping plugin for at most `drain`, which defaults
-             to `BridgerOptions.drainTimeout` (default 30 seconds).
+REQUIREMENT: `remove`, `replace`, `restart`, `reconfigure` and `disable` MUST
+             wait for the leases on the plugin they stop, and on every
+             plugin that has to stop with it, for at most `drain`, once for
+             the whole call. It defaults
+             to `BridgerOptions.drainTimeout` (default 30 seconds). Nothing
+             closes until all of them are free (08 — Operation Legality,
+             BEH-BR-079).
 ```
 
 ```
-REQUIREMENT: When the drain limit expires without `force`, the call MUST fail
-             with `DrainTimeout { id, realm?, leases, target? }`, where `id`
-             names the plugin (or `Generation`) whose leases did not drain,
-             or whose running transition step the call was waiting for,
-             `realm` that plugin's realm (absent for a `Generation`),
-             `leases` is the number still held on it (0 when the call was
-             waiting for a build step), and `target` names the plugin the
-             call named as the record `{ id, realm }`, present exactly when
-             it differs from the plugin `id` and `realm` name (06 —
-             Removal, BEH-BR-045; CCR-BR-037). The plugin MUST
-             remain `stopping` and unavailable to new consumers, its stop
-             parked (08 — Operation Legality, BEH-BR-074), and the operation
-             MAY be repeated with a longer `drain` or with `force: true`, or
-             the stop MAY be aborted (08, BEH-BR-074), which returns the
-             plugin to `active` and revokes nothing.
+REQUIREMENT: When the drain limit expires, `onDrainTimeout` MUST decide
+             (08 — Operation Legality, BEH-BR-074). Under "abort" and
+             "park" the call MUST interrupt nobody and MUST fail with
+             `DrainTimeout { id, realm, leases, target?, stop }`, whose
+             fields 06 — Removal, BEH-BR-045, gives. Under "abort", the
+             default, the plugin and all that stopped for the call MUST
+             return to `active`, the leases on them untouched. Under "park",
+             and where a plugin cannot return, the plugin MUST stay
+             `stopping` and unavailable to new consumers, its stop parked;
+             the operation MAY then be repeated with a longer `drain` or
+             with `onDrainTimeout: "revoke"`, or the stop MAY be aborted.
+             Under "revoke" the leases MUST be revoked (BEH-BR-086).
 ```
 
 ```
-REQUIREMENT: When a call fails with `DrainTimeout`, every stop it drives that
-             has not settled — its own stop and every dependency-loss stop
-             it started, at any depth — MUST park in the same revision
-             (08 — Operation Legality, BEH-BR-079). Only the call under whose
-             options the drain ran MUST fail; another cascade waiting on that
-             stop MUST then find it parked and resume it under its own
-             options (BEH-BR-080).
-```
-
-```
-REQUIREMENT: While a stopping call waits for a dependent's running
-             transition step — a build or a stop (08 — Operation Legality,
-             BEH-BR-079) — its own drain limit MUST run. When the limit
-             expires without `force`, the call MUST fail with `DrainTimeout`
-             naming that dependent in `id` (`leases` 0 when the step is a
-             build), and every stop it drives that has not settled MUST park
-             as the previous requirement states; the dependent's step
-             continues under its owner's options. With `force`, the
-             dependent's remaining leases MUST be revoked (BEH-BR-086). For a
-             cascade with no caller at its root, an expiry while it waits for
-             a build step MUST continue the wait under `buildTimeout`.
+REQUIREMENT: A lease MUST NOT hold up a stop when its holder is the
+             activation of a plugin that closes first in the same stop: it
+             ends with that activation. A lease on a dependent, and the
+             running build of one, MUST hold the stop up (08, BEH-BR-079).
 ```
 
 ```
@@ -367,7 +365,7 @@ REQUIREMENT: An unbounded drain MUST be requested explicitly with
 ```
 REQUIREMENT: A `DrainTimeout` MUST emit a `drain-timeout` host event whose
              `plugin` is the error's `id` and `realm` and
-             whose `target` is the error's `target`, and each stop that
+             whose `target` and `stop` are the error's, and each stop that
              parks MUST emit a `stop-parked` event whose `plugin`
              names the plugin whose stop parked and whose `target`
              names the plugin named by the one failing call, when it
@@ -377,32 +375,29 @@ REQUIREMENT: A `DrainTimeout` MUST emit a `drain-timeout` host event whose
 A lease is held for as long as a callback runs, so a stuck callback would
 otherwise hold a removal forever — the failure mode
 [URS-BR-010](../urs.md#urs-br-010-detect-a-plugin-that-waits-forever) exists
-to rule out. `DrainTimeout` leaves the plugin `stopping`, its stop parked, rather than
-rolling back on its own: the provider has already been hidden from new
-consumers and its dependents have already stopped, and silently republishing
-it would undo a removal the caller asked for. Only an explicit `abort`
-(08 — Operation Legality, BEH-BR-074) republishes a parked stop.
+to rule out. What a call that gave up leaves behind is its own to say; when it
+says nothing it leaves nothing, since no dependent has closed by then and the
+provider only has to be shown again.
 
 How a `DrainTimeout` interacts with the per-plugin operation order and with a
 repeated call is specified in [08 — Operation Legality](./08-operation-legality.md).
-A cascading call's total wait is bounded by its own drain limit for the
-plugin it named and for each plugin on the dependency path below it, plus
-`buildTimeout` for each build step it waits for: its own limit runs while it
-waits, so another call's limit — even `drain: "forever"` — does not add to it.
+A cascading call's total wait is bounded by its own drain limit, once, however
+many plugins stop with the one it named: it runs while the call
+waits for a build too, so another call's limit — even `drain: "forever"` — does not add to it.
 Closing a scope adds at most `closeTimeout`
 ([06 — Removal](./06-removal.md), BEH-BR-046); with `closeTimeout: "forever"`
 the bound holds for finalizers that return.
 
 **Settled here.** When a call fails with `DrainTimeout`, every stop it was
-driving parks with it, at any depth (CCR-BR-008). A dependency-loss stop that
+driving is undone or parks with it, at any depth (CCR-BR-008, CCR-BR-109). A dependency-loss stop that
 the failing call started and left running would have no call driving it and
 no limit of its own; parking it makes it visible (`parked` true) and lets the
 next call, cascade or shutdown resume it. Only the call whose options the
-drain ran under fails: another cascade waiting on the same stop is not told
-`DrainTimeout` for a limit it did not set, and resumes the parked stop under
+drain ran under fails: another call that waits for the same plugin is not told
+`DrainTimeout` for a limit it did not set, and goes on under
 its own options.
 
-## BEH-BR-086: Force revokes leases, and revocation is reported and audited
+## BEH-BR-086: Leases are revoked only on request, and revocation is reported and audited
 
 > **Invariant:** [INV-BR-006](../invariants.md#inv-br-006-a-leased-provider-does-not-close-under-its-lease)
 > **See:** [ADR-BR-015](../decisions/015-leases-one-primitive.md), [ADR-BR-030](../decisions/030-audit-sink-port.md)
@@ -410,7 +405,7 @@ its own options.
 > **Risk:** [RSK-BR-015](../gxp/03-risk-assessment.md#rsk-br-015), [RSK-BR-004](../gxp/03-risk-assessment.md#rsk-br-004)
 
 ```
-REQUIREMENT: With `force: true`, after the drain limit the host MUST interrupt
+REQUIREMENT: With `onDrainTimeout: "revoke"`, after the drain limit the host MUST interrupt
              the remaining lease callbacks (and revoke remaining scoped
              leases), MUST wait for their finalizers, and only then MUST close
              the plugin's activation scope. A callback that was granted its
@@ -428,15 +423,17 @@ REQUIREMENT: A scoped lease taken with `lease(keys)` has no child fiber of its
 
 **Prototype finding G12 (CCR-BR-004).** "Revoke remaining scoped leases"
 named no mechanism. A scoped lease is held by the fiber that called
-`lease(keys)`; there is no child to interrupt instead, so a forced removal can
+`lease(keys)`; there is no child to interrupt instead, so a revocation can
 only interrupt that fiber. The prototype does exactly that. This is the same
 trade-off `Generation.acquire` makes against `Generation.use` (behaviour 20),
 and it is now stated rather than implied.
 
 ```
 REQUIREMENT: An interrupted `use` or `useAll` callback MUST fail its caller
-             with `LeaseRevoked`. The caller's own fiber MUST NOT be
-             interrupted.
+             with `LeaseRevoked { of }`, `of` being `{ kind, id }` of what
+             the lease was on: the service, or the contribution, generation,
+             listener or plugin where the host leases one of those. The
+             caller's own fiber MUST NOT be interrupted.
 ```
 
 ```
@@ -444,13 +441,15 @@ REQUIREMENT: Every revocation MUST be reported as a `lease-revoked` host
              event. When an `AuditSink` is wired, it MUST also be audited as
              the system transition `lease-revoked`, attributed to
              `Actor.system`, with `causationId` set to the record id of the
-             operation (or system event) that forced it.
+             operation (or system event) that revoked the lease.
 ```
 
 ```
-REQUIREMENT: `force` MUST NOT be applied unless the caller passed
-             `force: true`, except where this specification names a path
-             with no caller: the runtime failure transition (BEH-BR-095),
+REQUIREMENT: Leases MUST NOT be revoked unless the caller said
+             `onDrainTimeout: "revoke"`, except on a plugin whose stop can
+             no longer be undone, once `BridgerOptions.drainTimeout` has
+             passed again (08 — Operation Legality, BEH-BR-079), and where
+             this specification names a path with no caller: the runtime failure transition (BEH-BR-095),
              the overall shutdown limit (behaviour 12), a refused background
              restart (28 — Plugin Principal and Mandatory Policy,
              BEH-BR-267), the close of a sub-scope or a
@@ -472,17 +471,18 @@ REQUIREMENT: `force` MUST NOT be applied unless the caller passed
 ```
 
 ```
-REQUIREMENT: A path whose cascade root is an operator call MUST NOT revoke
-             without that call's `force: true`: on expiry it MUST fail the
-             call with `DrainTimeout` and park the stop (BEH-BR-085).
+REQUIREMENT: At the limit of an operator call that does not say "revoke", the
+             host MUST revoke nothing: it fails the
+             call with `DrainTimeout` and undoes or parks the stop
+             (BEH-BR-085).
 ```
 
 ```
 REQUIREMENT: A sub-scope close or `ChildHandle.unmount` that waits for a
              child removal its parent's stop or shutdown has begun — from
              the revision in which the parent becomes `stopping` or shutdown
-             begins, whichever comes first — MUST NOT revoke on its own: the wait MUST follow the limits of that stop — parked with
-             an operator call at its root, the overall limit under
+             begins, whichever comes first — MUST NOT revoke on its own: the wait MUST follow the limits of that stop — undone or
+             parked with an operator call at its root, the overall limit under
              shutdown, revocation at the drain limit only on a path with no
              caller (14 — Children and Groups, BEH-BR-121; CCR-BR-036,
              CCR-BR-039, CCR-BR-040). It MUST NOT resume a child stop that
@@ -508,15 +508,15 @@ Interruption does **not** undo external effects. A callback interrupted
 halfway through writing a batch to an external system leaves that batch
 however the external system leaves interrupted writes; Bridger promises only
 that the callback's finalizers have run before the provider closes. That is
-why force is never a default: a consumer whose callbacks perform regulated
+why revoking is never a default: a consumer whose callbacks perform regulated
 writes sets `drainTimeout` long enough for the longest such write, or uses
-`drain: "forever"`, and treats `force` as an operator decision.
+`drain: "forever"`, and treats "revoke" as an operator decision.
 
 SPEC.md said "forcing is audited as a host event". That conflated two
 channels. `Host.events` is a lossy diagnostic feed, not an audit trail
 ([13 — Observability and Diagnostics](./13-observability-and-diagnostics.md));
 the audit trail is the `AuditSink` record of
-[23 — Audit Sink and Record](./23-audit-sink-and-record.md). Forcing is
+[23 — Audit Sink and Record](./23-audit-sink-and-record.md). A revocation is
 therefore *reported* on the event feed and, when a sink is wired, *also*
 recorded through the sink.
 
@@ -529,7 +529,8 @@ recorded through the sink.
 REQUIREMENT: When `options.timeout` is given to `use` or `useAll`, expiry MUST
              interrupt the supervised child, await its finalizers, release
              the lease, and fail the caller with
-             `LeaseTimeout { serviceId, timeout }`.
+             `LeaseTimeout { of?, timeout }`, `of` as in `LeaseRevoked`
+             (BEH-BR-086).
 ```
 
 ```
@@ -547,8 +548,8 @@ REQUIREMENT: A `LeaseTimeout` MUST emit a `lease-timeout` host event. It is
 The per-call timeout is the caller's own bound and the drain limit is the
 remover's; they are independent. A short `timeout` protects a request
 handler from a slow provider; a `drainTimeout` protects a removal from a slow
-callback. For `useAll`, `serviceId` names the first key in canonical order; a call that
-asked for no service has none to name, so `serviceId` is absent and no
+callback. For `useAll`, `of` names the first key in canonical order; a call that
+asked for no service has none to name, so `of` is absent and no
 `lease-timeout` event follows (CCR-BR-064).
 
 ```
@@ -599,6 +600,15 @@ REQUIREMENT: A fiber holding a lease on plugin P, and every fiber it forks,
 ```
 
 ```
+REQUIREMENT: Whoever uses an entry of a `ContributionRegistry` that a plugin
+             added MUST hold that plugin as well as the entry: the use
+             counts among the leases of the plugin, holds up its stop, is
+             revoked with it, and names it in `HeldPlugins`. The entry MUST
+             be out of sight while the plugin stops, and back when that stop
+             is undone. An entry that the application added holds no plugin.
+```
+
+```
 REQUIREMENT: A fiber running plugin P's `build` or `load`
              (27 — Manifest and Lazy Activation), or one of the finalizers
              of P's activation scope, MUST carry P in
@@ -634,7 +644,11 @@ REQUIREMENT: From a fiber that carries P in `HeldPlugins` or in
              running, or while a `retryCleanup` of P runs finalizers
              (08 — Operation Legality, BEH-BR-073, BEH-BR-074); `remove`, `replace`,
              `restart`, `disable` or `reconfigure` of any provider whose
-             stopping would first stop P; and `awaitIdle` and `awaitSettled`.
+             stopping would first stop P, or of any plugin that drains for a
+             call about such a provider, or about P itself, as it stops only
+             once P has drained (08, BEH-BR-079); `awaitIdle`; and
+             `awaitSettled` as long as a plugin it waits for waits for P in
+             one of these ways.
 ```
 
 ```
@@ -657,7 +671,9 @@ REQUIREMENT: `ChildHandle.unmount` from a fiber that carries in
              — MUST fail at once with `WouldDeadlock { id, realm }` naming
              the child, before any wait; it writes no record, since an
              unmount writes none until it begins or takes over a removal
-             (BEH-BR-126; CCR-BR-039). A sub-scope finalizer, which cannot
+             (BEH-BR-126; CCR-BR-039). A child or a dependent that merely
+             drains for a call that waits for P MUST NOT count: the removal
+             takes it along (08, BEH-BR-079). A sub-scope finalizer, which cannot
              fail, never raises it (BEH-BR-121).
 ```
 

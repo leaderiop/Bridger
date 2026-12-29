@@ -1,7 +1,7 @@
 // Services with a version, and which of them fit together (references/core behaviour 26).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
-import { Bridger, Contract, Interception, Plugin } from "../src/index.js"
+import { NextConfig, Bridger, Contract, Interception, Plugin } from "../src/index.js"
 import { mismatchOf, providedBy, requiredBy } from "../src/Contract.js"
 import { closable, containing, entry, errorOf, failureOf, id, loaded, matching, problemOf, settle, the, untyped } from "./support.js"
 import { it } from "./watched.js"
@@ -155,7 +155,7 @@ it.effect("BEH-BR-228: a definition that a replace may still go back to counts t
   const { host } = yield* closable(), never = Plugin.define({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
-  yield* Effect.forkChild(Effect.exit(host.replace(never, { onFailure: { rollback: provider(audit("2.1.0")) } })))
+  yield* Effect.forkChild(Effect.exit(host.replace(never, NextConfig.source, { rollback: provider(audit("2.1.0")) })))
   yield* settle
   expect(yield* refused(host.install(consumer(audit("2.3.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.1.0" })
   expect((yield* refused(host.install(consumer(audit("2.6.0").range("^2.6")))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.5.0" })
@@ -195,20 +195,19 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   expect(yield* refused(host.useAll({ a: wants, b: wants.range("~2.4") }, () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
 }))
 
-it.effect("BEH-BR-227: the base declares its versions with baseContracts", () => Effect.gen(function* () {
-  const base = Context.make(Audit, impl).pipe(Context.add(Plain, impl)), made = (baseContracts: Bridger.BridgerOptions["baseContracts"]) => closable({ base, ...(baseContracts && { baseContracts }) })
-  const { host } = yield* made([audit("2.2.0")])
+it.effect("BEH-BR-227: the base declares its versions where it lists its services", () => Effect.gen(function* () {
+  const made = (key: Context.Key<Audit, AuditShape>) => closable({ base: Bridger.base({ provides: [key, Plain], build: Layer.merge(Layer.succeed(Audit, impl), Layer.succeed(Plain, impl)) }) })
+  const { host } = yield* made(audit("2.2.0"))
   yield* host.install(consumer(audit("2.2.0")))
   yield* host.install(consumer(Audit, "plain"))
   yield* host.awaitIdle()
   expect((yield* host.inspect("consumer")).contracts).toEqual({ requires: [{ serviceId: "test/Audit@2", range: "^2.2.0", bound: "2.2.0" }], provides: [] })
   expect((yield* entry(host, "plain"))?.state).toBe("active")
   expect(yield* refused(host.install(consumer(audit("2.3.0"), "other")))).toMatchObject({ provider: "base", provided: "2.2.0" })
-  const undeclared = yield* refused((yield* made(undefined)).host.install(consumer(audit("2.2.0"))))
+  const undeclared = yield* refused((yield* made(Audit)).host.install(consumer(audit("2.2.0"))))
   expect(undeclared).toMatchObject({ _tag: "IncompatibleContract", provider: "base" })
   expect(undeclared).not.toHaveProperty("provided")
-  for (const [contracts, message] of [[[audit("2.0")], "BridgerOptions.baseContracts: contract test/Audit@2"], [[Contract.makeUnchecked(Context.Service<Audit, AuditShape>("test/None@1"), { version: "1.0.0", methods: { append: text } })], "BridgerOptions.baseContracts names test/None@1"]] as const)
-    expect(failureOf(yield* Effect.exit(made(contracts)))).toMatchObject({ message: containing(message) })
+  expect(failureOf(yield* Effect.exit(made(audit("2.0"))))).toMatchObject({ message: containing("BridgerOptions.base: contract test/Audit@2") })
 }))
 
 it.effect("BEH-BR-232: inspect tells of the versions of a plugin, and of no plain key", () => Effect.gen(function* () {

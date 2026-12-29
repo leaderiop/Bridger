@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-BEH-02                                            |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.14 (2026-11-22): BEH-LD-011 resolution detail: a relative import may not leave the package, a `node:` or protocol specifier resolves only through `externals`, and `externals` naming a Node built-in needs an explicit allow (improvement report 06, R7)<br>0.13 (2026-11-22): BEH-LD-014 a manifest naming a plain key not marked `internal` is refused with `PackageRefused` predicate "plain-cross-boundary-key" (report 02 R2, D-02)<br>0.12 (2026-11-11): BEH-LD-015: a `"catalog-entry"` acceptance is also left withdrawn by the end of the catalog activation that recorded it (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): BEH-LD-015: a `Loader` no longer clears its pinned list when it stops; the next `Loader` of its source replaces it, as a stopped loader's acceptances stay current until then (L1); `remove(digest, "catalog-entry")` keeps the acceptance with `current: false` and `withdrawn: true` — it admits nothing and is judged as a record, never "verification-unknown"; in memory only (L2); `markNotCurrent(source)` marks `via: "load"` acceptances only, so the catalog keeps its acceptances current while contributed (L3); a `LoaderPlugin`'s source takes its principal's id (a child's "parent/child"), and a `Loader.layer` outside a plugin publishes under "@bridger/loader:" + `JSON.stringify(["layer", LoaderOptions.id])` (PL13) (SPEC-AUDIT-08) (CCR-LD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ld-beh-02) |
+> | Change History | 0.15 (2026-12-29): the wiring example gives a `Bridger.base` (CCR-LD-015)<br>0.14 (2026-11-22): BEH-LD-011 resolution detail: a relative import may not leave the package, a `node:` or protocol specifier resolves only through `externals`, and `externals` naming a Node built-in needs an explicit allow (improvement report 06, R7)<br>0.13 (2026-11-22): BEH-LD-014 a manifest naming a plain key not marked `internal` is refused with `PackageRefused` predicate "plain-cross-boundary-key" (report 02 R2, D-02)<br>0.12 (2026-11-11): BEH-LD-015: a `"catalog-entry"` acceptance is also left withdrawn by the end of the catalog activation that recorded it (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): BEH-LD-015: a `Loader` no longer clears its pinned list when it stops; the next `Loader` of its source replaces it, as a stopped loader's acceptances stay current until then (L1); `remove(digest, "catalog-entry")` keeps the acceptance with `current: false` and `withdrawn: true` — it admits nothing and is judged as a record, never "verification-unknown"; in memory only (L2); `markNotCurrent(source)` marks `via: "load"` acceptances only, so the catalog keeps its acceptances current while contributed (L3); a `LoaderPlugin`'s source takes its principal's id (a child's "parent/child"), and a `Loader.layer` outside a plugin publishes under "@bridger/loader:" + `JSON.stringify(["layer", LoaderOptions.id])` (PL13) (SPEC-AUDIT-08) (CCR-LD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ld-beh-02) |
 
 ---
 
@@ -427,13 +427,14 @@ interface LoaderGateOptions {
 }
 
 // Wiring: one instance of each shared service, built before the host, handed to the
-// gate and to the host as a Context base (used as given, core BEH-BR-012).
+// gate and to the host, as a base that builds nothing new (core BEH-BR-012).
 const program = Effect.gen(function* () {
   const shared = yield* Layer.build(Layer.merge(AcceptedDigests.layer, revocations))
   // the package rule's pinned digests are read live from AcceptedDigests.pinned; none passed here
   const signature = yield* LoaderGate.piece({ exempt: { ids: ["@bridger/loader", "catalog"] }, maxAge: "7 days", timeout: "2 seconds" })
     .pipe(Effect.provide(shared))
-  const HostLive = Bridger.layer({ base: shared /* , ... */ }).pipe(
+  const base = Bridger.base({ provides: [AcceptedDigests, RevocationSource], build: Layer.succeedContext(shared) })
+  const HostLive = Bridger.layer({ base /* , ... */ }).pipe(
     Layer.provide(Layer.succeed(OperationGate, OperationGate.fromGate(Gate.all([signature, approval]))))
   )
   // ...

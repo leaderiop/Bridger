@@ -1,16 +1,16 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
-import { Deferred, Effect, HashSet, type Context } from "effect"
+import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, type UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, type ServiceUnavailable, type UnknownRealm } from "./Errors.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { MandatoryInterceptions, NamedInterception } from "./Interception.js"
 import { isLazy, type Declared, type Installable } from "./Plugin.js"
-import { DEFAULT, keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
+import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { present } from "./internal/present.js"
-import { codeOf, driveOf, incoming, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Owner, type Provider, type Registration, type Status, type Stopping } from "./Registration.js"
-import type { PluginId } from "./Snapshot.js"
+import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, stopOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Status, type Stopping } from "./Registration.js"
+import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
 export type Life =
@@ -18,11 +18,17 @@ export type Life =
   | { readonly state: "closing"; readonly origin: Origin }
   | { readonly state: "closed"; readonly origin: Origin }
 
+/** What the application and the host itself give to every plugin. */
+export interface BaseServices {
+  /** By service, the key it is declared with. A service without one is not of the base, whatever `services` holds. */
+  readonly keys: ReadonlyMap<string, Context.Key<unknown, unknown>>
+  readonly services: Context.Context<never>
+}
+export const withService = <I, S>({ keys, services }: BaseServices, key: Context.Key<I, S>, service: NoInfer<S>): BaseServices => ({ keys: new Map(keys).set(key.key, key), services: Context.add(services, key, service) })
+
 export interface Registry {
-  /** The application's services, which belong to the "default" realm. */
-  readonly base: Context.Context<never>
-  /** The versions that some of them declare (`BridgerOptions.baseContracts`), by service. */
-  readonly baseContracts: ReadonlyMap<string, Context.Key<unknown, unknown>>
+  /** They belong to the "default" realm. */
+  readonly base: BaseServices
   readonly realms: ReadonlyMap<string, Realm>
   /** Around every service that the host gives to anybody (`BridgerOptions.mandatory`). */
   readonly mandatory: MandatoryInterceptions
@@ -41,15 +47,15 @@ export const isClosing = ({ life }: Pick<Registry, "life">) => life.state !== "o
 /** Until the close of the host has begun. */
 export const untilClosing = (registry: Pick<Registry, "life">): Effect.Effect<void> => Effect.suspend(() => registry.life.state === "open" ? Deferred.await(registry.life.over) : Effect.void)
 
-/** Whether the application itself provides the service to that realm. */
-const isBase = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(realm, serviceId) === DEFAULT && base.mapUnsafe.has(serviceId)
+/** The key under which the application itself provides the service to that realm. */
+const baseKeyFor = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(realm, serviceId) === DEFAULT ? base.keys.get(serviceId) : undefined
 
+/** The key under which the plugin provides the service to `realm` while it is active. */
+const keyFor = (r: Registration, realm: Realm, serviceId: string) => sharesSlot(r.realm, realm, serviceId) ? r.def.provides.find(({ key }) => key === serviceId) : undefined
 /** The active provider of a service for a plugin of `realm`. One that is still building does not count: its services are not published. */
 export const resolve = (registry: Registry, realm: Realm, serviceId: string): Provider | undefined => {
-  if (isBase(registry, realm, serviceId)) {
-    const key = registry.baseContracts.get(serviceId)
-    return { owner: "base", ...(key && { key }), services: registry.base }
-  }
+  const base = baseKeyFor(registry, realm, serviceId)
+  if (base) return { owner: "base", key: base, services: registry.base.services }
   for (const registration of registry.plugins.values()) {
     const { status } = registration
     if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue
@@ -60,22 +66,32 @@ export const resolve = (registry: Registry, realm: Realm, serviceId: string): Pr
   return undefined
 }
 
-/** Whether a provider that declares its service with `offered`, if with anything, will do for whoever asks with `key`. */
-const accepts = (key: Context.Key<unknown, unknown>, offered: Context.Key<unknown, unknown> | undefined) => {
+/** When `resolve` finds none: the plugin that would provide the service if it were active. A disabled one holds no service, so any other goes before it. */
+export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: string): ServiceUnavailable["provider"] => {
+  const absent = Array.from(plugins.values()).flatMap((r) => {
+    const { state } = r.status
+    return state !== "active" && keyFor(r, realm, serviceId) ? [{ ...nameOf(r), state }] : []
+  })
+  return absent.find(({ state }) => state !== "disabled") ?? absent[0]
+}
+/** Whether the version of the provider, if it declares one, will do for whoever asks with `key`. */
+export const accepts = (key: Context.Key<unknown, unknown>, provider: Provider): boolean => {
   const required = requiredBy(key)
-  return required === undefined || mismatchOf(required, offered && providedBy(offered)) === undefined
+  return required === undefined || mismatchOf(required, providedBy(provider.key)) === undefined
 }
 /** As `resolve`, for whoever asks with a key: a provider of a version that the key does not accept is none to them (BEH-BR-229). */
 export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<unknown, unknown>): Provider | undefined => {
   const provider = resolve(registry, realm, key.key)
-  return provider && accepts(key, provider.key) ? provider : undefined
+  return provider && accepts(key, provider) ? provider : undefined
 }
 
 export const missing = (registry: Registry, realm: Realm, def: Declared): ReadonlyArray<string> =>
   def.requires.map((key) => key.key).filter((id) => resolve(registry, realm, id) === undefined)
+/** All that it requires is there. A child starts only while the run that mounted it is on. */
+export const isReady = (registry: Registry, { def, parent, realm }: Registration): boolean => missing(registry, realm, def).length === 0 && !(parent && isOver(parent))
 /** The services that a plugin of `realm` can use now, sorted. */
 export const availableIn = (registry: Registry, realm: Realm): ReadonlyArray<string> => [
-  ...[...registry.base.mapUnsafe.keys()].filter((id) => isBase(registry, realm, id)),
+  ...[...registry.base.keys.keys()].filter((id) => baseKeyFor(registry, realm, id)),
   ...Array.from(registry.plugins.values()).flatMap((r) => r.status.state === "active" ? r.def.provides.map(({ key }) => key).filter((id) => sharesSlot(r.realm, realm, id)) : [])
 ].sort()
 /** Whether a plugin in this state needs what it requires. */
@@ -109,7 +125,7 @@ const held = (r: Registration): ReadonlyArray<Declared> => r.status.state === "d
 /** Where a definition is or will be: its realm, and for a child the plugin that mounts it. */
 export type Site = Pick<Registration, "realm"> & { readonly parent?: Pick<Owner, "registration"> }
 /** The plugin other than the one named `except` that holds the service, as it means it in `realm`. */
-const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string, except: string): Registration | undefined => {
+export const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string, except: string): Registration | undefined => {
   for (const [name, r] of plugins) if (name !== except && sharesSlot(r.realm, realm, serviceId) && held(r).some(({ provides }) => provides.some((k) => k.key === serviceId))) return r
   return undefined
 }
@@ -136,16 +152,16 @@ const cycleThrough = (registry: Registry, site: Site, def: Declared): ReadonlyAr
  * then as the one that provides, by who requires it. All that a plugin may still put in place counts, so no `replace` in flight can end in a bad pair.
  */
 const badPair = (registry: Registry, { realm }: Site, def: Declared): IncompatibleContract | undefined => {
-  const own = nameOf({ def, realm }), pair = (dependent: PluginId, required: Required, provider: PluginId | "base", offered: Context.Key<unknown, unknown> | undefined) => {
-    const mismatch = mismatchOf(required, offered && providedBy(offered))
+  const own = nameOf({ def, realm }), pair = (dependent: PluginId, required: Required, provider: PluginId | "base", offered: Context.Key<unknown, unknown>) => {
+    const mismatch = mismatchOf(required, providedBy(offered))
     return mismatch && new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
   }
   for (const key of def.requires) {
     const required = requiredBy(key)
     if (!required) continue
-    const holder = isBase(registry, realm, key.key) ? undefined : holderOf(registry, realm, key.key, keyOf(own))
+    const base = baseKeyFor(registry, realm, key.key), holder = base ? undefined : holderOf(registry, realm, key.key, keyOf(own))
     const bad = holder ? held(holder).flatMap(({ provides }) => provides.filter((k) => k.key === key.key)).map((k) => pair(own, required, nameOf(holder), k)).find((x) => x !== undefined)
-      : isBase(registry, realm, key.key) ? pair(own, required, "base", registry.baseContracts.get(key.key)) : undefined
+      : base && pair(own, required, "base", base)
     if (bad) return bad
   }
   const others = Array.from(registry.plugins.values()).filter((r) => keyOf(nameOf(r)) !== keyOf(own)).sort((a, b) => byCodeUnit(a.def.id, b.def.id) || byCodeUnit(a.realm.id, b.realm.id))
@@ -159,7 +175,7 @@ const badPair = (registry: Registry, { realm }: Site, def: Declared): Incompatib
 
 /** Whether the service, as a plugin of `realm` means it, may ever have a provider. */
 const mayExist = ({ base, shared }: Registry, realm: Realm, serviceId: string) =>
-  scopeOf(realm, serviceId) !== DEFAULT || shared === "anything" || shared.has(serviceId) || base.mapUnsafe.has(serviceId)
+  scopeOf(realm, serviceId) !== DEFAULT || shared === "anything" || shared.has(serviceId) || base.keys.has(serviceId)
 /** What is wrong with the definition itself, or with having it in this realm. */
 const checkIn = (registry: Registry, { parent, realm }: Site, def: Installable): InvalidDefinition | IncompatibleEngine | undefined => {
   const invalid = checkDefinition(def, parent && nameOf(parent.registration).id)
@@ -186,7 +202,7 @@ export const checkAgain = (registry: Registry, site: Site, def: Installable, dis
   const invalid = checkIn(registry, site, def)
   if (invalid || disabled) return invalid
   for (const { key: serviceId } of def.provides) {
-    if (isBase(registry, site.realm, serviceId)) return new DuplicateProvider({ serviceId, provider: "base" })
+    if (baseKeyFor(registry, site.realm, serviceId)) return new DuplicateProvider({ serviceId, provider: "base" })
     const holder = holderOf(registry, site.realm, serviceId, keyOf(nameOf({ def, realm: site.realm })))
     if (holder) return new DuplicateProvider({ serviceId, provider: nameOf(holder) })
   }
@@ -201,26 +217,91 @@ export type Placed = Pick<Registration, "def" | "realm">
 /** Neither gone, nor followed by another installation of its name. */
 export const isInstalled = <P extends Placed>(registry: Registry, r: P | Registration): r is Registration => find(registry, nameOf(r)) === r
 export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).filter(({ parent }) => parent?.registration === r)
+interface Dependent { readonly d: Registration; readonly running: Activation }
+/** Answers `dependentsOf` for any plugin after one pass over all of them. Only until the next change. */
+const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Dependent> => {
+  const dependents = new Map<Registration, Array<Dependent>>()
+  for (const d of plugins.values()) {
+    const running = runOf(d)
+    if (!running) continue
+    const uses = new Set(Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration]))
+    if (d.parent) uses.add(d.parent.registration)
+    for (const used of uses) {
+      const known = dependents.get(used)
+      if (known) known.push({ d, running })
+      else dependents.set(used, [{ d, running }])
+    }
+  }
+  return (r) => dependents.get(r) ?? []
+}
 /** Every activation that captured a service of `r`, or that `r` has mounted: built, building or stopping. */
-export const dependentsOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).flatMap((d) => {
-  const running = runOf(d)
-  return running && (d.parent?.registration === r || Array.from(running.providers.values()).some(({ owner }) => owner !== "base" && owner.registration === r)) ? [{ d, running }] : []
-})
-/** Whether `r` cannot stop before one of `held` does: it is one of them, or one of them goes before it. */
-export const waitsFor = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
-  // Many ways can lead to one dependent; it is asked once.
-  const asked = new Set<Registration>()
+export const dependentsOf = (registry: Registry, r: Registration) => dependentsIn(registry)(r)
+/** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
+export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+  // Many ways can lead to one plugin; it is asked once.
+  const asked = new Set<Registration>(), dependents = dependentsIn(registry)
   const waits = (x: Registration): boolean => {
     if (asked.has(x)) return false
     asked.add(x)
-    return HashSet.has(held, nameOf(x)) || dependentsOf(registry, x).some(({ d }) => waits(d))
+    return HashSet.has(held, nameOf(x)) || dependents(x).some(({ d }) => waits(d))
   }
   return waits(r)
 }
-/** The provider whose stop makes what this activation captured useless, or the parent with which it goes. No provider can be back in another run: its stop waits for all that captured it. */
-export const leavingProvider = ({ parent }: Registration, { providers }: Activation): Registration | undefined => {
-  for (const { owner } of providers.values()) if (owner !== "base" && owner.registration.status.state !== "active") return owner.registration
-  return parent && isOver(parent) ? parent.registration : undefined
+/** Whether the stop of `r`, one that runs or one that is asked for, cannot end before one of `held` closes. One that drains for a call ends only once all has drained that stops for that call. */
+export const stopEndsAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+  const waits = closesAfter(registry, held), stop = stopOf(r)
+  return waits(r) || (stop?.phase === "draining" && stop.drive.target !== undefined && waits(stop.drive.target))
+}
+/** `r` and all that has to close before it does, in the order in which they can. */
+export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {
+  const all = new Map<Registration, Activation>(), seen = new Set<Registration>(), dependents = dependentsIn(registry)
+  const visit = (d: Registration, running: Activation) => {
+    if (seen.has(d)) return
+    seen.add(d)
+    for (const x of dependents(d)) visit(x.d, x.running)
+    all.set(d, running)
+  }
+  const running = runOf(r)
+  if (running) visit(r, running)
+  return all
+}
+/** Why not all that goes with a plugin has drained: the first of them that is still in use, or that has not come to its end by itself. */
+export type HeldUp =
+  | { readonly by: "leases"; readonly r: Registration; readonly running: Activation; readonly leases: readonly [Lease, ...Array<Lease>] }
+  /** It is then discarded, or stops with the others. */
+  | { readonly by: "build"; readonly r: Registration; readonly running: Activation }
+  /** It closes already, or is about to. */
+  | { readonly by: "end"; readonly r: Registration; readonly running: Activation }
+/** What keeps `target`, whose stop can still be undone, and all that goes with it from closing. Which call stops each of them does not count: two that overlap would wait for each other. */
+export const heldUpBy = (registry: Registry, target: Registration): HeldUp | undefined => {
+  const all = goingWith(registry, target)
+  /** A run that closes before `r` does takes its own leases on that along: to wait for them would be to wait for ever. */
+  const goesWithItsHolder = ({ by }: Lease, r: Registration) => Option.exists(by, (x) => all.get(x.registration) === x.running && !goingWith(registry, x.registration).has(r))
+  for (const [r, running] of all) switch (r.status.state) {
+    case "starting": return { by: r.status.phase === "building" ? "build" : "end", r, running }
+    case "stopping": {
+      if (!canReturn(r.status)) return { by: "end", r, running }
+      const [first, ...others] = [...running.leases].filter((lease) => !goesWithItsHolder(lease, r))
+      if (first) return { by: "leases", r, running, leases: [first, ...others] }
+      break
+    }
+    // Without a run, or, as what it uses is not active, never here.
+    case "dormant": case "waiting": case "active": case "failed": case "disabled": break
+  }
+  return undefined
+}
+/** What has become of what a run has captured, and of the run of its parent. No provider can be back in another run: its stop waits for all that captured it. */
+export type Loss =
+  | { readonly kind: "none" }
+  /** `of` them stops, and no other has gone: it comes back if that is undone. */
+  | { readonly kind: "may return"; readonly of: Registration; readonly status: Stopping }
+  | { readonly kind: "gone"; readonly of: Registration }
+export const lossOf = ({ parent }: Registration, { providers }: Activation): Loss => {
+  const lost = Array.from(providers.values()).flatMap(({ owner }) => owner !== "base" && owner.registration.status.state !== "active" ? [owner.registration] : [])
+  if (parent && isOver(parent)) lost.push(parent.registration)
+  const gone = lost.find(({ status }) => !canReturn(status)), [of] = lost
+  if (gone) return { kind: "gone", of: gone }
+  return of && canReturn(of.status) ? { kind: "may return", of, status: of.status } : { kind: "none" }
 }
 
 /** What it comes to that a run reports itself broken (BEH-BR-091). */
@@ -248,6 +329,8 @@ export type Fate =
   | { readonly kind: "stays" }
   | { readonly kind: "host-closes"; readonly origin: Origin }
   | { readonly kind: "removed"; readonly by: "sub-scope" | "unmount"; readonly drive: Drive }
+  /** Its parent stops, and it with that; if that is undone it stays. */
+  | { readonly kind: "parent-stops" }
   | { readonly kind: "parent-ends"; readonly drive: Drive }
 /** The host removes it, while it runs on itself. */
 export const isGoing = (fate: Fate): fate is Extract<Fate, { readonly drive: Drive }> => fate.kind === "removed" || fate.kind === "parent-ends"
@@ -257,24 +340,35 @@ export const fateOf = ({ life }: Registry, { parent }: Registration): Fate => {
   if (!parent) return { kind: "stays" }
   if (parent.bond.state === "leaving") return { kind: "removed", by: parent.bond.by, drive: parent.bond.drive }
   if (!isOver(parent)) return { kind: "stays" }
+  if (canReturn(parent.registration.status)) return { kind: "parent-stops" }
   // Always there: a run waits for its children before it ends (`alongside`), so a parent at rest has none.
   return { kind: "parent-ends", drive: present(driveOf(parent.registration), "what a parent goes under") }
 }
-/** It goes whatever is asked of it, as its parent ends or removes it: its parked stop can only go on. */
-export const isParkedForGood = (registry: Registry, r: Registration) => isParked(r.status) && isGoing(fateOf(registry, r))
+/** Whether its parent stops or removes it, so that it only stays if that is undone. */
+const isDeparting = (registry: Registry, r: Registration): boolean => {
+  const fate = fateOf(registry, r)
+  switch (fate.kind) {
+    case "removed": case "parent-stops": case "parent-ends": return true
+    case "stays": case "host-closes": return false
+  }
+}
+/** Its parked stop can only go on, or come back with that of its parent. */
+export const isParkedForGood = (registry: Registry, r: Registration) => isParked(r.status) && isDeparting(registry, r)
+/** Nothing but its removal can be asked of it: it neither runs nor starts before its parent is back, and goes if that does not come back. */
+export const isBoundToGo = (registry: Registry, r: Registration) => isParkedForGood(registry, r) || (isAtRest(r.status) && isDeparting(registry, r))
 
-/** `r`, and all that stopped only because it did: they come back with it, each after its providers. */
+/** `r`, and all that stopped only because it did, or whose own call would have been undone but for that: they come back with it, each after its providers. */
 export const returnsWith = (registry: Registry, r: Registration, status: Stopping): ReadonlyMap<Registration, Stopping> => {
   const back = new Map([[r, status]])
   const isBack = (x: Registration) => x.status.state === "active" || back.has(x)
   // Grows as it goes: one that also uses another provider which stops is asked again when that one is back.
   for (const x of back.keys()) for (const { d, running } of dependentsOf(registry, x)) {
     const { parent, status } = d
-    if (!isParked(status) || pendingOf(d) || parent?.bond.state === "leaving") continue
+    if (!isParked(status) || parent?.bond.state === "leaving") continue
+    const own = pendingOf(d)
+    if (own && own.onDrainTimeout !== "abort") continue
     const needs = [...Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration]), ...(parent ? [parent.registration] : [])]
     if (needs.every(isBack)) back.set(d, status)
   }
   return back
 }
-/** Taken back, it would be left without a child that it had mounted. */
-export const isBereft = (registry: Registry, x: Registration, { childGone }: Stopping) => childGone || childrenOf(registry, x).some((child) => child.status.state === "stopping" && child.status.phase === "closing")

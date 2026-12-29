@@ -93,7 +93,7 @@ export class CallLog extends Context.Service<CallLog, CallLogShape>()("@bridger/
 export class CallLogUnavailable extends Schema.TaggedError<CallLogUnavailable>()("CallLogUnavailable", {
   serviceId: Schema.String, member: Schema.optionalKey(Schema.String), why: Schema.Literals(["queue-full", "record-failed", "record-timeout", "host-closing"])
 }) {
-  override get message() { return `the call log could not take an entry of ${this.serviceId}: ${this.why}` }
+  override get message() { return `the call log could not take an entry of ${this.serviceId}${this.member === undefined ? "" : `.${this.member}`}: ${this.why}` }
 }
 /** The entry is not what its kind asks for. Nothing was recorded. */
 export class InvalidCallEntry extends Schema.TaggedError<InvalidCallEntry>()("InvalidCallEntry", { message: Schema.String }) {}

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-BEH-04                                            |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.15 (2026-11-22): S66: release matches the held identity (improvement report 06)<br>0.14 (2026-11-22): the revocation gate rule names `disable` for a federation kill (improvement report 06, follow-up review)<br>0.13 (2026-11-22): BEH-LD-031 `KillSwitchStatus.restartRequired` and the opt-in `restartGate` piece (improvement report 06, R5)<br>0.12 (2026-11-11): BEH-LD-032: run ids are "<startId>-<n>", `startId` drawn once per start from core's `IdGenerator.next`, never from `Clock` (L2); BEH-LD-029: a loader's replacement starts a run (its successor's `markNotCurrent`) that removes nothing under an unchanged rule (L3); second pass (cleanest design): BEH-LD-026: un-revocation enables no plugin and a package digest is usable again only through a load or a gated install, while an un-revoked data pack is current again at that change, its standing being derived (L4) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): BEH-LD-029: no run judges "verification-unknown" a digest whose `lookup` returns a withdrawn catalog acceptance (L2); a loader's stop starts no run (L1); a run or desired-list reconcile meeting `HostClosed` stops, removes nothing more and is not retried (L1); BEH-LD-032: run ids are "<startedAt>-<n>", unique across restarts, and `release` of an id this start never issued fails with the new `UnknownKillSwitchRun` (L4); Settled (3) and (4) restated (SPEC-AUDIT-08) (CCR-LD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ld-beh-04) |
+> | Change History | 0.16 (2026-12-29): BEH-LD-029 `drain` and `onDrainTimeout`, by default "park"; `realm`: a list is that of one realm (CCR-LD-015)<br>0.15 (2026-11-22): S66: release matches the held identity (improvement report 06)<br>0.14 (2026-11-22): the revocation gate rule names `disable` for a federation kill (improvement report 06, follow-up review)<br>0.13 (2026-11-22): BEH-LD-031 `KillSwitchStatus.restartRequired` and the opt-in `restartGate` piece (improvement report 06, R5)<br>0.12 (2026-11-11): BEH-LD-032: run ids are "<startId>-<n>", `startId` drawn once per start from core's `IdGenerator.next`, never from `Clock` (L2); BEH-LD-029: a loader's replacement starts a run (its successor's `markNotCurrent`) that removes nothing under an unchanged rule (L3); second pass (cleanest design): BEH-LD-026: un-revocation enables no plugin and a package digest is usable again only through a load or a gated install, while an un-revoked data pack is current again at that change, its standing being derived (L4) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.11 (2026-11-11): BEH-LD-029: no run judges "verification-unknown" a digest whose `lookup` returns a withdrawn catalog acceptance (L2); a loader's stop starts no run (L1); a run or desired-list reconcile meeting `HostClosed` stops, removes nothing more and is not retried (L1); BEH-LD-032: run ids are "<startedAt>-<n>", unique across restarts, and `release` of an id this start never issued fails with the new `UnknownKillSwitchRun` (L4); Settled (3) and (4) restated (SPEC-AUDIT-08) (CCR-LD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ld-beh-04) |
 
 ---
 
@@ -340,7 +340,7 @@ declare const Revocation: {
       readonly verification: (digest: string) => Option.Option<VerificationRecord>
       readonly pinned: readonly string[]          // AcceptedDigests.pinned (the union over its sources: the rule's pinned digests, federation's proxy digests; 02, BEH-LD-015) and LoaderGate's exempt.digests; may be empty
     }
-  ) => { readonly kept: readonly DesiredPlugin[]; readonly dropped: readonly { readonly id: string; readonly realm?: string; readonly digest?: string; readonly reason: string }[] }
+  ) => { readonly kept: readonly DesiredPlugin[]; readonly dropped: readonly { readonly id: string; readonly digest?: string; readonly reason: string }[] }
 }
 ```
 
@@ -407,16 +407,16 @@ declare const KillSwitch: {
   readonly run: (options: {
     readonly desired: Stream.Stream<readonly DesiredPlugin[]>     // the application's desired list, latest wins
     readonly scope: string                                        // the reconcile ownership scope (18, BEH-BR-155)
+    readonly realm?: string                                       // the realm of the list and of the scope (18, BEH-BR-153); default "default"
     readonly actor: Actor                                         // the application's actor for desired-list changes
     readonly revocationActor: Actor                               // kind "service"; never an id beginning "bridger:"
     // LoaderGate's exempt.digests and its further pinned digests (LoaderGateOptions.pinned): the same list
     // RevokedDigests.layer is given (02, BEH-LD-015; 09, BEH-LD-070), added to filterDesired's pinned; default none
     readonly pinned?: readonly string[]
     readonly maxDroppedPerRun?: number                            // blast-radius guard (BEH-LD-032); no default
-    // RemoveOptions.drain and force of every removal the kill switch makes (core 02, BEH-BR-013);
-    // absent: the defaults of a direct Host.remove
-    readonly drain?: Duration.Input | "forever"
-    readonly force?: boolean
+    // StopOptions of every removal the kill switch makes (core 09, BEH-BR-085)
+    readonly drain?: Duration.Input | "forever"                   // absent: the default of a direct Host.remove
+    readonly onDrainTimeout?: OnDrainTimeout                      // default "park": a revoked plugin takes no new call
     readonly retryInterval: Duration.Input                        // no default
   }) => Effect.Effect<never, never, Bridger.Host | RevocationSource | AcceptedDigests | Scope.Scope>
   readonly status: Stream.Stream<KillSwitchStatus>
@@ -446,8 +446,11 @@ interface KillSwitchStatus {
 ```
 
 ```
-REQUIREMENT: `KillSwitch.run` MUST be the only caller of `Host.reconcile`
-             for its `scope`. Documentation MUST state that the application
+REQUIREMENT: `KillSwitch.run` MUST be the only caller of `reconcile`
+             for its `scope` in its `realm`: of `Host` for the default realm,
+             of `Host.realm(realm)` for another. `Host.reconcile` below stands
+             for either. An application with lists for several realms MUST run
+             one kill switch for each. Documentation MUST state that the application
              MUST NOT reconcile the same scope elsewhere: it hands its
              desired list to the kill switch instead, and the kill switch
              applies `filterDesired` (BEH-LD-028) to every list it applies.
@@ -467,7 +470,7 @@ REQUIREMENT: Documentation MUST state that `KillSwitch.run` MUST NOT be
 ```
 REQUIREMENT: The plugins of the kill switch's scope are those
              `Host.snapshot` reports owned by its `scope`: `PluginSnapshot.scope`
-             equal to it (core 18, BEH-BR-155 ownership, reported in core
+             equal to it, in its `realm` (core 18, BEH-BR-155 ownership, reported in core
              04, BEH-BR-027). A plugin the scope's own reconcile did not
              install — one an operator removed and installed again by hand,
              for example, whose ownership ended at its removal — is not of
@@ -515,8 +518,8 @@ REQUIREMENT: In a run, `KillSwitch.run` MUST apply the rule of
              `filterDesired` (BEH-LD-028), under the current set, to the
              plugins the run covers, judged by the installed definition's
              `meta.digest`, and MUST call `Host.remove` for each plugin
-             dropped, with `RemoveOptions` `drain` and `force` as given to
-             `run` and an `OperationContext` whose `actor` is
+             dropped, with `drain` as given to `run`, `onDrainTimeout` as given
+             or else "park", and an `OperationContext` whose `actor` is
              `revocationActor` and whose `reason` names the revocation
              revision and the dropped digests, so that its only actions are
              the removals of the dropped plugins. A plugin not in the
@@ -641,7 +644,7 @@ removal. A digest with no record is handled by BEH-LD-028.
 REQUIREMENT: A run MUST remove only plugins of its scope (BEH-LD-029).
              The kill switch MUST read `Host.snapshot` after each run and
              report every installed plugin that is not of its scope (its
-             `PluginSnapshot.scope` is another scope's, or absent) and whose
+             `PluginSnapshot.scope` is another scope's or absent, or it is in another realm) and whose
              `meta.digest` the rule of `filterDesired` would drop under the
              current set: in `status.outsideScope`, naming the run, its
              `{ id, realm }`, its `PluginSnapshot.scope` (absent when it has
@@ -704,8 +707,8 @@ and anything it scheduled outside the plugin's scope — remains until restart.
 ```
 REQUIREMENT: The kill switch MUST change the plugin set only through
              `Host.reconcile` and `Host.remove`. It MUST NOT use a core
-             internal, a privileged option, a `drain` or `force` other than
-             those given to `run`, or a second host.
+             internal, a privileged option, a `drain` or `onDrainTimeout` other
+             than BEH-LD-029 states, or a second host.
 ```
 
 ```
@@ -764,9 +767,12 @@ removals that follow are still gated and audited. Going through the host means a
 exactly the records an operator's removal leaves, waits for in-flight calls
 like any removal (so a revoked plugin is not cut off in the middle of a write),
 and stops when the audit trail cannot record it. An application may choose a
-drain limit and `force` for revocations — `run`'s `drain` and `force`, passed
-as the `RemoveOptions` of every removal; the choice is configuration, visible
-in review.
+drain limit for revocations, and what happens at it — `run`'s `drain` and
+`onDrainTimeout`, passed to every removal; the choice is configuration, visible
+in review. A direct `remove` that runs out of time is undone, and the plugin
+takes calls again. For a revoked plugin that is the wrong default, so the kill
+switch parks it: it stays closed to new callers, and the next retry resumes its
+removal.
 
 **Settled here.** (1) Revocation is a signed, monotonic list kept by the
 application's store across restarts; signers are revoked by identity;

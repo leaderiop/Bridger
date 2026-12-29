@@ -2,7 +2,7 @@
 import { Cause, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
 import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
-import type { Registry, RegistryEntry } from "./ContributionRegistry.js"
+import type { ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
 import { contributors } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
@@ -73,8 +73,8 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
  * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the
  * proposals went by is still so.
  */
-export const collect = <A, K extends keyof A & string>(registry: Registry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
-  const { contract, name } = registry, spec = contract?.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
+export const collect = <A, K extends keyof A & string>(registry: ContractRegistry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
+  const { contract, name } = registry, spec = contract.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
   if (!gives<SuccessOf<A[K]>>(spec)) throw new Error(`proposals: registry ${name} has no proposal contract with a method ${method}`)
   if (!isPositiveFinite(timeout)) throw new Error("proposals: timeout must be a positive finite duration")
   if (!isCount(concurrency)) throw new Error("proposals: concurrency must be a positive integer")
@@ -96,8 +96,8 @@ export const collect = <A, K extends keyof A & string>(registry: Registry<A>, me
   }).pipe(Effect.catchCause((cause) => Effect.succeed(failed(Cause.hasFails(cause) ? "failed" : "defect", Cause.squash(cause)))))
 
   /** Whether the entry is still the one that the view showed: another may have come under its id. */
-  const isStill = (entry: RegistryEntry<A>) => Effect.map(registry.view, ({ entries }) => entries.some(({ id, value, version }) => id === entry.id && value === entry.value && version === entry.version))
-  const ask = (entry: RegistryEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+  const isStill = (entry: ImplementationEntry<A>) => Effect.map(registry.view, ({ entries }) => entries.some(({ id, value, version }) => id === entry.id && value === entry.value && version === entry.version))
+  const ask = (entry: ImplementationEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
     const asking = registry.use(entry.id, (value) => Effect.flatMap(isStill(entry), (isSame) => isSame ? answerOf(value) : Effect.succeed(failed("withdrawn"))), { timeout })
     // A fiber of its own, which was never given what the caller has.
     const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: contributors.get(entry) })(Effect.provideService(asking, Collecting, new Set([...collecting, registry]))))
@@ -117,5 +117,5 @@ export const collect = <A, K extends keyof A & string>(registry: Registry<A>, me
     ...answers.flatMap(({ answer, entry: { id } }) => "failure" in answer ? [{ id, ...answer.failure }] : [])
   ]
   if (failures.length > 0 && onFailure === "refuse") return yield* Effect.fail(new ProposalsFailed({ registry: name, method, failures }))
-  return { failures, proposals: answers.flatMap(({ answer, entry: { id, version = "" } }) => "value" in answer ? [{ id, version, value: answer.value }] : []) }
+  return { failures, proposals: answers.flatMap(({ answer, entry: { id, version } }) => "value" in answer ? [{ id, version, value: answer.value }] : []) }
 })

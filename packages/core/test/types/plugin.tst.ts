@@ -24,10 +24,59 @@ test("an undeclared requirement and a missing provision are refused", () => {
 
 test("a build reads the runtime and the configuration type the schema decodes to", () => {
   const reads = <C>() => Layer.effectDiscard(Effect.andThen(Plugin.Runtime, Plugin.Config<C>()))
-  expect(Plugin.define).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["port"], build: reads<{ readonly port: number }>() })
+  expect(Plugin.define).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, build: reads<{ readonly port: number }>() })
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, build: reads<{ readonly port: string }>() })
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], build: reads<{ readonly port: number }>() })
   expect(Plugin.define).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["host"], build: empty })
+  expect(Plugin.define).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["port"], build: empty })
+})
+
+test("what may change while the plugin runs is not in `value`, and the build says which fields those are", () => {
+  const Tuned = Schema.Struct({ port: Schema.Number, rate: Schema.Number })
+  type Tuned = typeof Tuned.Type
+  const tuned = { id: "p", requires: [], provides: [], config: Tuned, volatile: ["rate"] } as const
+  expect(Plugin.define).type.not.toBeCallableWith({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) })
+  expect(Plugin.define).type.toBeCallableWith({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })
+  expect(Plugin.define).type.not.toBeCallableWith({ ...tuned, volatile: [], build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })
+  const loose = (plugin: Plugin.Any) => plugin
+  // Also where the plugin is defined inside a call, whose parameter knows no names.
+  loose(Plugin.define({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) }))
+  // Here the build does not say that `rate` may change.
+  // @ts-expect-error "rate"
+  loose(Plugin.define({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) }))
+  type Shape = Plugin.ConfigShape<Tuned, "rate">
+  expect<Shape["value"]>().type.toBe<Omit<Tuned, "rate">>()
+  expect<Effect.Success<Shape["current"]>>().type.toBe<Tuned>()
+  expect<Plugin.ConfigShape<Tuned>["value"]>().type.toBe<Tuned>()
+  // A configuration that is no object, or one of several, stays what it is.
+  expect<Plugin.ConfigShape<string>["value"]>().type.toBe<string>()
+  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n: 1 } | { readonly b: 1; readonly n: 1 }, "n">["value"]>().type.toBe<{ readonly a: 1 } | { readonly b: 1 }>()
+  expect(Plugin.define({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })).type.toBeAssignableTo<Plugin.Any>()
+})
+
+test("an optional volatile field does not slip through: `value` is not the whole configuration with the field not set", () => {
+  const Tuned = Schema.Struct({ port: Schema.Number, rate: Schema.optionalKey(Schema.Number), level: Schema.optional(Schema.String), key: Schema.String })
+  type Tuned = typeof Tuned.Type
+  type Value = Plugin.ConfigShape<Tuned, "rate" | "level" | "key">["value"]
+  expect<Value>().type.toBeAssignableTo<{ readonly port: number }>()
+  expect<Value>().type.not.toBeAssignableTo<{ readonly port: number; readonly rate?: number }>()
+  expect<Value>().type.not.toBeAssignableTo<{ readonly port: number; readonly level?: string | undefined }>()
+  expect<Value>().type.not.toHaveProperty("key")
+  expect<Value["rate"]>().type.not.toBeAssignableTo<number | undefined>()
+  expect<Plugin.ConfigShape<Tuned, "key">["value"]>().type.toBe<Omit<Tuned, "key">>()
+  // One of several forms has it as optional.
+  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n?: 1 } | { readonly b: 1; readonly n: 1 }, "n">["value"]>().type.not.toBeAssignableTo<{ readonly n?: 1 }>()
+})
+
+test("a field that an index signature covers cannot be volatile: `value` would still show it", () => {
+  const settings = <S extends Schema.Codec<unknown, unknown>>(config: S) => ({ id: "p", requires: [], provides: [], config, build: empty }) as const
+  expect(Plugin.define).type.not.toBeCallableWith({ ...settings(Schema.Record(Schema.String, Schema.Number)), volatile: ["rate"] })
+  expect(Plugin.define).type.not.toBeCallableWith({ ...settings(Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.String, Schema.Number)])), volatile: ["rate"] })
+  const Labelled = Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.TemplateLiteral(["x-", Schema.String]), Schema.Number)])
+  expect(Plugin.define).type.not.toBeCallableWith({ ...settings(Labelled), volatile: ["x-rate"] })
+  expect(Plugin.define).type.toBeCallableWith({ ...settings(Labelled), volatile: ["rate"] })
+  expect<Plugin.ConfigShape<typeof Labelled.Type, "rate">["value"]>().type.not.toHaveProperty("rate")
+  expect(Plugin.Config<{ readonly [x: string]: number }, never>).type.toBeCallableWith()
 })
 
 test("without a schema the configuration is void, also when the plugin is defined inside a call", () => {
@@ -63,7 +112,9 @@ test("background work is given a scope of its own and nothing else; the scope it
   const start = (runtime: Plugin.RuntimeShape) => runtime.background("loop", Effect.scope)
   expect(start).type.toBe<(runtime: Plugin.RuntimeShape) => Effect.Effect<void, never, Scope.Scope>>()
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Db)
-  expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.void, { onFailure: { restart: Schedule.forever } })
+  expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.void, { onFailure: "restart", schedule: Schedule.forever })
+  expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { onFailure: "ignore", schedule: Schedule.forever })
+  expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { schedule: Schedule.forever })
   // Alone it would say nothing of whether the work runs again.
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { restart: Schedule.forever })
   expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.provideService(Db, Db, { url: "db" }))

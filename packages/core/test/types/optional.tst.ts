@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of optional services.
 import { Context, Effect, Layer, Option, Scope } from "effect"
 import { expect, test } from "tstyche"
-import { type LeaseRevoked, type LeaseTimeout, Plugin } from "../../src/index.js"
+import { type KeyMismatch, type LeaseRevoked, type LeaseTimeout, Plugin } from "../../src/index.js"
 
 class Db extends Context.Service<Db, { readonly query: Effect.Effect<number> }>()("a/Db") {}
 class Mail extends Context.Service<Mail, string>()("a/Mail") {}
@@ -25,8 +25,8 @@ test("the way to an optional service tells that it is there, never which", () =>
   expect(db.isThere).type.toBe<Effect.Effect<boolean>>()
 })
 test("use keeps the errors and needs of the callback, and does not need the service", () => {
-  expect(db.use((x) => x.query)).type.toBe<Effect.Effect<Option.Option<number>, LeaseRevoked | LeaseTimeout>>()
-  expect(db.use(() => Effect.andThen(Mail, Effect.fail("no" as const)), { timeout: "1 second" })).type.toBe<Effect.Effect<Option.Option<never>, "no" | LeaseRevoked | LeaseTimeout, Mail>>()
+  expect(db.use((x) => x.query)).type.toBe<Effect.Effect<Option.Option<number>, KeyMismatch | LeaseRevoked | LeaseTimeout>>()
+  expect(db.use(() => Effect.andThen(Mail, Effect.fail("no" as const)), { timeout: "1 second" })).type.toBe<Effect.Effect<Option.Option<never>, "no" | KeyMismatch | LeaseRevoked | LeaseTimeout, Mail>>()
 })
 test("whenAvailable gives each run the services it names and a scope, and nothing else", () => {
   runtime.whenAvailable({ db, mail }, (services) => {

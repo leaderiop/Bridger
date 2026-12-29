@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.18                                                         |
+> | Revision       | 0.19                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers<br>0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers<br>0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -26,8 +26,11 @@ versioning" paragraph, and "Dynamic code loading". This file owns
 BEH-BR-001–008 and uses all eight.
 
 Source: `packages/core/src/Plugin.ts`, with `Plugin.group` (14), and `src/internal/definition.ts` for
-the run-time rules of BEH-BR-003. Rules (i) and (j) and the fields `manifest`
-and `handoff` are not implemented.
+the run-time rules of BEH-BR-003. Rule (i) and the fields `manifest` and
+`handoff` are not implemented. `definePlugin` of `@bridger/kit`
+(`packages/kit/src/definePlugin.ts`) writes the same definition with a
+function in place of a Layer; it is specified in
+[references/kit](../../kit/README.md).
 
 ## BEH-BR-001: A plugin definition is an inert, declarative record
 
@@ -39,12 +42,12 @@ and `handoff` are not implemented.
 type Keys = readonly (Context.Key<any, any> | ContractReference)[]
 type ContractReference = Contract | ContractRequirement | ContractProvision   // 26 — Versioned Contracts, BEH-BR-227
 
-type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optional extends Keys = readonly []> = {
+type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optional extends Keys = readonly [], Volatile extends string = never> = {
   readonly id: string
   readonly requires: Requires                          // const tuple; the type-level source of truth
   readonly provides: Provides
   readonly config?: Schema.Codec<C, Raw>               // 11 — Configuration; Raw: the encoded form, which a caller gives
-  readonly volatile?: readonly (keyof NoInfer<C> & string)[]   // 11 — Configuration
+  readonly volatile?: readonly (Volatile & FieldOf<NoInfer<C>>)[]   // 11 — Configuration; FieldOf: the named top-level fields, none that an index signature covers
   readonly optional?: Optional                         // 15 — Optional and Reactive Dependencies
   readonly meta?: {
     readonly version?: string
@@ -64,7 +67,7 @@ type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void,
   readonly build: Layer.Layer<
     IdentifiersOf<Provides>,
     E,
-    IdentifiersOf<Requires> | Plugin.Runtime | Plugin.Config<NoInfer<C>>   // `config` alone fixes C
+    IdentifiersOf<Requires> | Plugin.Runtime | Plugin.Config<NoInfer<C>, NoInfer<Volatile>>   // `config` alone fixes C, and `volatile` alone fixes Volatile
     | OptionalsOf<Optional>                          // Plugin.Optional<I> for each key of `optional` (15)
   >
 }
@@ -73,12 +76,12 @@ type IdentifiersOf<K extends Keys> =                       // union of key ident
   K[number] extends infer X ? (X extends Context.Key<infer I, any> ? I : never) : never
 
 declare const PluginTypeId: unique symbol
-type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optional extends Keys = readonly []> =
-  PluginDefinition<Requires, Provides, E, C, Raw, Optional> & { readonly [PluginTypeId]: typeof PluginTypeId }   // phantom brand
+type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optional extends Keys = readonly [], Volatile extends string = never> =
+  PluginDefinition<Requires, Provides, E, C, Raw, Optional, Volatile> & { readonly [PluginTypeId]: typeof PluginTypeId }   // phantom brand
 
-Plugin.define<const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optional extends Keys = readonly []>(
-  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optional>
-): Plugin<Requires, Provides, E, C, Raw, Optional>
+Plugin.define<const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optional extends Keys = readonly [], const Volatile extends string = never>(
+  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optional, Volatile>
+): Plugin<Requires, Provides, E, C, Raw, Optional, Volatile>
 
 interface PluginAny {                       // exported as Plugin.Any
   readonly [PluginTypeId]: typeof PluginTypeId
@@ -92,9 +95,11 @@ interface PluginAny {                       // exported as Plugin.Any
   readonly manifest?: PluginManifest
   readonly handoff?: Handoff<any, any, any>
   readonly health?: unknown
+  readonly closeTimeout?: Duration.Input | "forever"
+  readonly group?: true                     // made by Plugin.group (14)
   readonly build: Layer.Layer<never, unknown, any>   // Layer is contravariant in ROut: never is the top
 }
-// What install and replace take: `config` is then of this plugin's Raw. never: it has no schema, so no `config`;
+// What install and replace take: the configuration that the call gives is then of this plugin's Raw. never: it has no schema, so none can be given;
 // unknown: only Plugin.Any is known, and the value is checked when it is decoded.
 interface PluginConfigured<Raw> extends PluginAny { readonly config?: Schema.Codec<unknown, Raw> }   // exported as Plugin.Configured
 ```
@@ -106,8 +111,8 @@ Activation](./27-manifest-and-lazy-activation.md), BEH-BR-244).
 ```
 REQUIREMENT: A plugin MUST be described by a `PluginDefinition` carrying
              `id`, `requires`, `provides` and `build`. The fields `config`,
-             `volatile`, `optional`, `meta`, `health`, `manifest` and
-             `handoff` are optional and are specified in the behaviour files
+             `volatile`, `optional`, `meta`, `health`, `closeTimeout`,
+             `manifest` and `handoff` are optional and are specified in the behaviour files
              named beside them above.
 ```
 
@@ -177,9 +182,13 @@ still rejects a `build` that is not a `Layer`.
 ```
 REQUIREMENT: The type of `Plugin.define` MUST reject, as a compile error, a
              `build` whose input (`RIn`) exceeds
-             `IdentifiersOf<Requires> | Plugin.Runtime | Plugin.Config<C>`,
-             and `Plugin.Optional<I>` for each key of `optional`
-             (15, BEH-BR-130; CCR-BR-080).
+             `IdentifiersOf<Requires> | Plugin.Runtime |
+             Plugin.Config<C, Volatile>`, and `Plugin.Optional<I>` for each
+             key of `optional` (15, BEH-BR-130; CCR-BR-080). `C` is the
+             decoded type of `config` and `Volatile` the names that
+             `volatile` lists: a build that asks for the configuration with
+             another type, or with more or fewer volatile fields, MUST NOT
+             compile.
 ```
 
 ```
@@ -265,6 +274,11 @@ time for the common case; the runtime checks catch what a type cannot, such as
 a definition produced by an untyped loader. `reason` names which rule failed;
 it carries identifiers only (see [ADR-BR-008](../decisions/008-error-taxonomy.md)).
 
+The list of keys that `Bridger.base` takes obeys rules (b), (c), (j) and (k)
+as well. No operation is there to refuse it, so a list that breaks one is a
+defect of `Bridger.make` ([02 — Host Construction](./02-host-construction.md),
+BEH-BR-011).
+
 A rejected definition registers nothing — that rule belongs to `install` and
 is specified in [03 — Installation](./03-installation.md).
 
@@ -310,8 +324,9 @@ REQUIREMENT: `Plugin.fromEffect` MUST return an ordinary `Layer` equivalent
 not the key lists: a key list cannot be inferred from the union of its
 identifiers, so the earlier form needed both lists written again at every
 call. `Plugin.define` checks the result as it checks any `build`. For the same
-reason `C` is inferred from `config` only: a `build` that reads a
-configuration the definition does not declare is a compile error.
+reason `C` is inferred from `config` only, and the volatile names from
+`volatile` only: a `build` that reads a configuration the definition does not
+declare is a compile error.
 
 One activation path means one set of guarantees to test. The sugar exists for
 readability only; it must never become a route around fresh memo maps,
@@ -370,6 +385,16 @@ REQUIREMENT: When a required key and the active provider's key share a
              `KeyMismatch` as specified in 05 — Activation — except between
              two contract references, which are compared by version and
              method names instead (26 — Versioned Contracts, BEH-BR-229).
+             The provider's key is the one its definition lists or, for a
+             base service, the one `Bridger.base` lists: both MUST be held
+             to the same rule.
+```
+
+```
+REQUIREMENT: The rule MUST hold wherever the host hands a service out: to a
+             build, to `use`, `useAll` and `lease`, to an optional service
+             (15) and to an interception, whose `wrap` is given the service
+             too (17, BEH-BR-151).
 ```
 
 ```

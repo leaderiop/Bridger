@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "@effect/vitest"
 import { Schema, Struct } from "effect"
 import { isLeaving, letsStart, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
-import { become, type Request } from "../src/Registration.js"
+import { become, OFF, type Request } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service, the } from "./support.js"
 import { ask, drive, everywhere, PUT, stop, unlocked, world, type Standing } from "./world.js"
@@ -117,17 +117,19 @@ it("BEH-BR-125: of a child that goes with its parent, only a removal takes up th
   for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "resumes" : "going")
   expect(verdictOnAbort(registry, child)).toEqual({ kind: "refused", pending: "remove" })
   expect(isLeaving(registry, child)).toBe(true)
+  // At rest it stays as long as the stop of its parent can be undone, and cannot start.
+  become(unlocked, child, OFF)
+  for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "forgets" : "going")
 })
 
-it("BEH-BR-074: abort names the provider that stops before the child that is gone, and else says who comes back", () => {
+it("BEH-BR-074: abort names the provider that stops, and else says who comes back", () => {
   const { add, registry } = world(), a = add("a", A), b = add("b", B, [A])
-  stop(b, drive(), { phase: "parked", childGone: true })
+  stop(b, drive(), { phase: "parked" })
   const own = ask(b, { operation: "restart" })
   const provider = a.status
   stop(a, drive())
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "provider-stopping" })
   become(unlocked, a, provider)
-  expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "child-removed" })
   const parked = stop(b, own, { phase: "parked" })
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "returns", back: new Map([[b, parked]]) })
 })
@@ -146,7 +148,7 @@ it("BEH-BR-267: a call lets something start unless it is refused, joins another 
   const EXPECTED: Readonly<Record<Standing, ReadonlyArray<string>>> = {
     dormant: ["replace"], waiting: ["replace"], queued: ["replace"], building: stops, clearing: stops, active: stops, broken: [...stops, "retry"], leaked: [], disabled: ["enable"], refused: ["replace", "enable"],
     // What waits for a stop of the host's own meets what that leaves; after a cleanup the plugin stays off.
-    draining: [...stops, "enable", "retry"], closing: [...stops, "enable", "retry"], parked: stops, cleaning: []
+    draining: [...stops, "enable", "retry"], ending: [...stops, "enable", "retry"], closing: [...stops, "enable", "retry"], parked: stops, cleaning: []
   }
   for (const standing of Struct.keys(EXPECTED)) expect([standing, starting(standing)]).toEqual([standing, EXPECTED[standing]])
   for (const standing of ["building", "draining", "parked"] as const) {

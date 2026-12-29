@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-08                                            |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-11-22): Check 30 and REQ-KT-030: a plain key crossing a package boundary, and a contract's schema digest (report 02 R1, R2)<br>0.7 (2026-11-11): Check 9 and REQ-KT-009: a "cleanup" entry of a plugin listed in `expectFailed` does not fail the close check (L5); check 24 and REQ-KT-024: `why` names `ref` and providers by `{ id, realm }` (PL9) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.6 (2026-11-11): Check 24 (REQ-KT-024): edges named by `{ id, realm }` (PL17); check 27 (REQ-KT-027): `dev --plan --cold` (PL14) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.5 (2026-11-11): Check 27 (REQ-KT-027): `dev --cold` passes `cold: true` on the reload's `reconcile` (H9) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.4 (2026-11-10): BEH-KT-057: check 1 (REQ-KT-001) covers `manifest` and `handoff` passed through (L3); check 26 covers `--keyed`, `--expect-keyed` and exit 4 for "key-unavailable" (A1) (SPEC-AUDIT-04) (CCR-KT-007)<br>0.3 (2026-11-09): Check 28 and REQ-KT-028: disclosed claims, callback clients from `requested.capabilities`, the loader entry key, guest-shaped partner manifests, first-party countersigning (F-06, F-07, C-19, M-03); check 29 and REQ-KT-029: local contracts (core CCR-BR-033) (CCR-KT-004)<br>0.2 (2026-11-08): Checks 25–27 and REQ-KT-025–027 (round 2: recheck items 11, 14, 17; core alignment) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.9 (2026-12-29): checks 1, 3 and 5: one form of `definePlugin`; checks 1 to 4 have tests (CCR-KT-027) (CCR-BR-115)<br>0.8 (2026-11-22): Check 30 and REQ-KT-030: a plain key crossing a package boundary, and a contract's schema digest (report 02 R1, R2)<br>0.7 (2026-11-11): Check 9 and REQ-KT-009: a "cleanup" entry of a plugin listed in `expectFailed` does not fail the close check (L5); check 24 and REQ-KT-024: `why` names `ref` and providers by `{ id, realm }` (PL9) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.6 (2026-11-11): Check 24 (REQ-KT-024): edges named by `{ id, realm }` (PL17); check 27 (REQ-KT-027): `dev --plan --cold` (PL14) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.5 (2026-11-11): Check 27 (REQ-KT-027): `dev --cold` passes `cold: true` on the reload's `reconcile` (H9) (SPEC-AUDIT-05) (CCR-KT-008)<br>0.4 (2026-11-10): BEH-KT-057: check 1 (REQ-KT-001) covers `manifest` and `handoff` passed through (L3); check 26 covers `--keyed`, `--expect-keyed` and exit 4 for "key-unavailable" (A1) (SPEC-AUDIT-04) (CCR-KT-007)<br>0.3 (2026-11-09): Check 28 and REQ-KT-028: disclosed claims, callback clients from `requested.capabilities`, the loader entry key, guest-shaped partner manifests, first-party countersigning (F-06, F-07, C-19, M-03); check 29 and REQ-KT-029: local contracts (core CCR-BR-033) (CCR-KT-004)<br>0.2 (2026-11-08): Checks 25–27 and REQ-KT-025–027 (round 2: recheck items 11, 14, 17; core alignment) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -22,7 +22,8 @@ listed here with no executed test is a gap in the evidence and must be reported
 as such ([ADR-BR-035](../../core/decisions/035-evidence-from-executed-tests.md)).
 This file owns BEH-KT-057–064 and uses BEH-KT-057; 058–064 are reserved. Checks 25–27 were added by CCR-KT-003.
 
-Planned tests: `packages/kit/test/` *(Planned)*. Type-level checks (1–6, 11,
+Tests: those of checks 1 to 4 and 6 are in `packages/kit/test/`; the others are
+planned. Type-level checks (1–6, 11,
 16, 20) are compile tests: a file that must compile and a file whose expected
 errors are asserted by message.
 
@@ -34,18 +35,20 @@ errors are asserted by message.
 REQUIREMENT: The kit test suite MUST contain at least one test for each of
              the following:
              1. definePlugin returns a core definition equal to its
-                Plugin.define equivalent for all four forms, `manifest` and
-                `handoff` included and passed through unchanged; nothing
+                Plugin.define equivalent, with one service, several and
+                none, every other field passed through unchanged; nothing
                 runs at definition.
              2. requires/provides inferred as tuples without as const;
                 omitted requires is [].
-             3. Undeclared requirement, unreturned provide, key both
-                required and provided, bad volatile, non-literal id each
-                give the specified KitTypeError message.
+             3. An undeclared service, required or optional, a service that
+                is not returned, does not fit or is not named, and a make
+                that is no function each give the message of BEH-KT-003; a
+                bad volatile name is refused.
              4. Every definePlugin value, including provides-nothing, is
                 assignable to Plugin.Any; an unbranded literal is not; no
                 run-time brand.
-             5. A union of tuples is rejected with the specified message.
+             5. The documentation shows one definition per shape for a key
+                list that depends on a run-time value.
              6. Contracts pass through unchanged; a missing contract
                 method is a compile error at make.
              7. mount installs provisions then subject, attributed, on a
@@ -157,11 +160,11 @@ REQUIREMENT: The kit test suite MUST contain at least one test for each of
 
 | REQ | Check | Behaviours | Status |
 | --- | --- | --- | --- |
-| REQ-KT-001 | 1. definePlugin returns a core definition equal to its Plugin.define equivalent for all four forms (`manifest` and `handoff` passed through); nothing runs at definition | [BEH-KT-001](./01-plugin-facade.md#beh-kt-001-defineplugin-returns-a-core-definition-and-nothing-more) | Not run |
+| REQ-KT-001 | 1. definePlugin returns a core definition equal to its Plugin.define equivalent, with one service, several and none, every other field passed through; nothing runs at definition | [BEH-KT-001](./01-plugin-facade.md#beh-kt-001-defineplugin-returns-a-core-definition-and-nothing-more) | Not run |
 | REQ-KT-002 | 2. requires/provides inferred as tuples without as const; omitted requires is [] | [BEH-KT-002](./01-plugin-facade.md#beh-kt-002-requires-and-provides-are-inferred-as-tuples-without-as-const) | Not run |
-| REQ-KT-003 | 3. Undeclared requirement, unreturned provide, key both required and provided, bad volatile, non-literal id each give the specified KitTypeError message | [BEH-KT-003](./01-plugin-facade.md#beh-kt-003-the-keys-a-build-uses-are-checked-against-requires-with-a-readable-error) | Not run |
+| REQ-KT-003 | 3. An undeclared service, required or optional, a service that is not returned, does not fit or is not named, and a make that is no function each give the message of BEH-KT-003; a bad volatile name is refused | [BEH-KT-003](./01-plugin-facade.md#beh-kt-003-the-keys-a-build-uses-are-checked-against-requires-with-a-readable-error) | Not run |
 | REQ-KT-004 | 4. Every definePlugin value, including provides-nothing, is assignable to Plugin.Any; an unbranded literal is not; no run-time brand | [BEH-KT-004](./01-plugin-facade.md#beh-kt-004-pluginany-accepts-every-definition-and-only-definitions) | Not run |
-| REQ-KT-005 | 5. A union of tuples is rejected with the specified message | [BEH-KT-005](./01-plugin-facade.md#beh-kt-005-a-data-dependent-key-list-is-two-definitions) | Not run |
+| REQ-KT-005 | 5. The documentation shows one definition per shape for a key list that depends on a run-time value | [BEH-KT-005](./01-plugin-facade.md#beh-kt-005-a-data-dependent-key-list-is-two-definitions) | Not run |
 | REQ-KT-006 | 6. Contracts pass through unchanged; a missing contract method is a compile error at make | [BEH-KT-006](./01-plugin-facade.md#beh-kt-006-the-facade-accepts-contracts-wherever-core-does) | Not run |
 | REQ-KT-007 | 7. mount installs provisions then subject, attributed, on a TestHost with memory sink; MissingProvision and allowWaiting | [BEH-KT-009](./02-plugin-test.md#beh-kt-009-mount-installs-one-plugin-with-its-provisions-and-waits-for-it) | Not run |
 | REQ-KT-008 | 8. Stubs are plugins test-stub/<serviceId>; a partial's missing member dies with StubNotImplemented | [BEH-KT-010](./02-plugin-test.md#beh-kt-010-stubs-are-typed-doubles-installed-as-plugins) | Not run |

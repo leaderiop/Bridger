@@ -1,7 +1,7 @@
 // What the host lets a plugin's code see of whoever caused it to run, for each kind of run (BEH-BR-036, 088, 131, 144, 187, 292).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Layer, Option, Schema, Scope } from "effect"
-import { Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentTransition, Event, HeldPlugins, Plugin } from "../src/index.js"
+import { NextConfig, Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentTransition, Event, HeldPlugins, Plugin } from "../src/index.js"
 import { ActivePlugin } from "../src/Registration.js"
 import { A, B, C, ann, closable, pass, service, settle } from "./support.js"
 import { it } from "./watched.js"
@@ -52,7 +52,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       let emitted = 0, asked = 0
       yield* events.on(Emitted, () => look(++emitted === 1 ? "emit, from a build" : "emit"))
       yield* events.on(Asked, () => look(++asked === 1 ? "parallel, from a build" : "parallel"))
-      yield* events.around(Wrapped, (next) => Effect.andThen(look("waterfall"), next), { role: "observe" })
+      yield* events.around(Wrapped, (next) => Effect.andThen(look("waterfall"), next))
       yield* events.emit(Emitted)
       yield* events.parallel(Asked)
       yield* work("a build", b)
@@ -73,8 +73,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     }))
     yield* settle
   })))
-  yield* as("reconfigure")(host.reconfigure("p", "source"))
-  yield* as("reconfigure")(host.reconfigure("p", { config: "own" }))
+  yield* as("reconfigure")(host.reconfigure("p", NextConfig.source))
+  yield* as("reconfigure")(host.reconfigure("p", NextConfig.value("own")))
   yield* host.awaitIdle()
   yield* close
   expect(seen).toMatchInlineSnapshot(`

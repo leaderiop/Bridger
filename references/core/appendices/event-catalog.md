@@ -25,7 +25,10 @@ Each event has exactly one dispatch mode (BEH-BR-138). Declarations are those of
 | Event id | Mode | Declared in |
 | --- | --- | --- |
 | `billing/invoice-posted` | `emit` | `references/core/behaviors/16-event-bus.md`, `references/core/decisions/020-typed-event-bus.md` |
+| `billing/paid` | `emit` | `references/core/behaviors/16-event-bus.md`, `references/core/decisions/020-typed-event-bus.md` |
+| `billing/posting` | `check` | `references/core/behaviors/16-event-bus.md` |
 | `shop/priced` | `parallel` | `references/core/behaviors/16-event-bus.md` |
+| `tax/rate` | `ask` | `references/core/behaviors/16-event-bus.md` |
 
 ## Hook points (`HookPoint.make`)
 

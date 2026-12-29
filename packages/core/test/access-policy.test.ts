@@ -6,7 +6,7 @@ import { TestHost } from "../src/testing/TestHost.js"
 import { A, B, closable, errorOf, failureOf, id, installed, logged, next, recorder, service, settle, states, the } from "./support.js"
 import { it } from "./watched.js"
 
-const PING = Event.emit<string>("t/ping"), ASK = Event.parallel<string>("t/ask"), TRY = Event.serial<string>("t/try"), WRAP = Event.waterfall<string>("t/wrap")
+const PING = Event.emit<string>("t/ping"), ASK = Event.parallel<string>("t/ask"), TRY = Event.check<string>("t/try"), WRAP = Event.waterfall<string>("t/wrap")
 /** A host and a registry that ask `decide`, and what they asked. */
 const policed = <A, E, R>(decide: (request: AccessRequest) => AccessDecision, make: Effect.Effect<A, E, R>) => Effect.gen(function* () {
   const { layer, requests } = yield* TestHost.scriptedAccessPolicy(decide), wired = yield* Layer.build(layer)
@@ -28,9 +28,9 @@ describe("BEH-BR-264: what the policy is asked", () => {
     const events = yield* busOf(host), { asSelf, install, principal } = the(runtimes[0]), scope = yield* Effect.scope
     yield* events.on(PING, () => Effect.void)
     yield* events.on(PING, () => Effect.void)
-    yield* asSelf(events.around(WRAP, (_, next) => next, { role: "observe" }))
+    yield* asSelf(events.around(WRAP, (_, next) => next))
     yield* events.emit(PING, "a")
-    yield* asSelf(Effect.all([events.emit(PING, "a"), events.parallel(ASK, "a"), events.serial(TRY, "a"), Effect.void.pipe(events.waterfall(WRAP, "a"))]))
+    yield* asSelf(Effect.all([events.emit(PING, "a"), events.parallel(ASK, "a"), events.check(TRY, "a"), Effect.void.pipe(events.waterfall(WRAP, "a"))]))
     yield* registry.add("own", "v")
     yield* asSelf(registry.add("x", "v"))
     // The parent, though the application calls.
@@ -38,7 +38,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
     const by = { principal: { id: "app", realm: "default", version: "1.0.0", digest: "sha-1", revision: principal.revision }, declared: { contributions: [{ registry: "menu", id: "x" }], events: ["t/ping", "t/ask"], emits: ["t/try"], mounts: ["app/kid"] } }
     expect(yield* requests).toEqual([
       { kind: "listen", event: "t/ping", style: "on" }, { kind: "listen", event: "t/ping", style: "on" }, { ...by, kind: "listen", event: "t/wrap", style: "around" },
-      { kind: "emit", event: "t/ping", mode: "emit" }, ...(["emit", "parallel", "serial", "waterfall"] as const).map((mode) => ({ ...by, kind: "emit", event: { emit: "t/ping", parallel: "t/ask", serial: "t/try", waterfall: "t/wrap" }[mode], mode })),
+      { kind: "emit", event: "t/ping", mode: "emit" }, ...(["emit", "parallel", "check", "waterfall"] as const).map((mode) => ({ ...by, kind: "emit", event: { emit: "t/ping", parallel: "t/ask", check: "t/try", waterfall: "t/wrap" }[mode], mode })),
       { kind: "contribute", registry: "menu", id: "own" }, { ...by, kind: "contribute", registry: "menu", id: "x" },
       { ...by, kind: "child", childId: "app/kid", childRealm: "default", definition: { version: "3", digest: "sha-3" } }
     ])

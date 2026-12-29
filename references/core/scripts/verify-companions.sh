@@ -26,7 +26,7 @@
 #                               defined in references/core (same definition
 #                               rules as verify-traceability.sh)
 #   5. structure              — each tree has README.md with a Document Control
-#                               table and an `implementation: absent` line, a root
+#                               table and an `implementation: absent|partial|present` line, a root
 #                               index.yaml, and every directory holding .md files
 #                               has an index.yaml listing exactly those files
 # Exit status is 1 if any check fails.
@@ -243,7 +243,7 @@ for t in trees:
     else:
         s = read(rp)
         if "**Document Control**" not in s[:600]: fails[5].append(f"{t}/README.md: no Document Control table at top")
-        if not re.search(r"\*\*implementation:\s*absent\*\*", s): fails[5].append(f"{t}/README.md: no '**implementation: absent**' line")
+        if not re.search(r"\*\*implementation:\s*(absent|partial|present)\*\*", s): fails[5].append(f"{t}/README.md: no '**implementation: absent|partial|present**' line")
     for d, _, fs in os.walk(base):
         mds = sorted(f for f in fs if f.endswith(".md"))
         if not mds: continue

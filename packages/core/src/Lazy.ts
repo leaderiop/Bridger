@@ -10,11 +10,11 @@ import { onItsOwn } from "./internal/rescued.js"
 import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
 import { actingOwner, refOf } from "./Principal.js"
-import { DEFAULT, sharesSlot, type Realm } from "./Realm.js"
+import { hears, sharesSlot, type Realm } from "./Realm.js"
 import { become, isIdling, nameOf, turnedOffBy, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
 import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
-import type { PluginId } from "./Snapshot.js"
+import { DEFAULT, type PluginId } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
 
@@ -148,7 +148,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(correlationId), owner) }
   })))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
-    const named = () => Array.from(plugins.values()).filter(isWokenByEvent(event.id))
+    const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.id)(r))
     if (named().every((r) => verdictOnTrigger(r) === "ignores")) return Effect.void
     const trigger: LazyTrigger = { _tag: "OnEvent", eventId: event.id }
     return Effect.flatMap(actingOwner, (owner) => Effect.asVoid(Effect.forkDetach(onItsOwn(revisions.locked((under) => isClosing(registry) ? Effect.void

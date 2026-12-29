@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.43                                                         |
+> | Revision       | 0.45                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.45 (2026-12-29): BEH-BR-197: `configFrom` "unknown" for a lazy plugin (CCR-BR-114)<br>0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -197,6 +197,8 @@ interface AuditRecord {
   readonly before?: { readonly state: PluginState; readonly version?: string; readonly digest?: string; readonly revision: number }
   readonly after?:  { readonly state: PluginState; readonly version?: string; readonly digest?: string; readonly revision: number }
   readonly configChange?: ConfigChange             // BEH-BR-197
+  readonly configFrom?: ConfigMove                 // records of replace and reconfigure, and of a call that resumes one (BEH-BR-197)
+  readonly list?: { readonly realm: string; readonly scope: string }   // both records of a reconcile only (BEH-BR-201)
   readonly definition?: { readonly version?: string; readonly digest?: string }
                                                    // requested and rejected records of plugin-addressed operations only
   readonly children?: number                       // reconcile parent terminal record only
@@ -224,6 +226,8 @@ interface ConfigChange {
   readonly fingerprints?: readonly { readonly path: string; readonly fingerprint: string }[]
                                                    // only from a wired ConfigFingerprinter (22, step 4a)
 }
+type ConfigOrigin = "caller" | "source" | "none" | "unknown"
+interface ConfigMove { readonly before: ConfigOrigin; readonly after: ConfigOrigin }
 
 // SystemTransition (22 — Attributable Operations, BEH-BR-185):
 //   "system-start" | "system-stop" | "runtime-failure" | "lease-revoked"
@@ -271,7 +275,8 @@ The record answers the questions a reviewer asks of a change, each from one
 field: who (`actor`), why (`reason`), when (`timestamp`), in what order
 (`auditSeq`), to what (`target`), what kind of change (`operation`, `phase`),
 from what to what (`before`, `after`, including `version` and `digest`),
-which configuration fields (`configChange.paths`) and, with a fingerprinter
+which configuration fields (`configChange.paths`), given by whom
+(`configFrom`) and, with a fingerprinter
 wired, which values by fingerprint (`configChange.fingerprints`), with which
 definition presented (`definition`), how it ended (`error`), and as part of
 what (`correlationId`, `causationId`). `definition` is what makes the
@@ -306,7 +311,9 @@ failed to hand over, which it could not see before (URS gap G54). (7) The
 `SystemTransition` value "leak-acknowledged" (CCR-BR-041) was added in
 revision 0.20 on the same pre-release ground: `schemaVersion` stays 1. (8)
 `error.refusedBy` (CCR-BR-083) was added in revision 0.37 on the same
-pre-release ground: `schemaVersion` stays 1.
+pre-release ground: `schemaVersion` stays 1. (9) `configFrom` (CCR-BR-114)
+and `list` (CCR-BR-112) were added in revision 0.42 on the same pre-release
+ground: `schemaVersion` stays 1.
 
 ## BEH-BR-196: What each field records
 
@@ -473,8 +480,9 @@ REQUIREMENT: `configChange.fingerprints` MUST be present only when a
              `configChange.paths`, each path at most once, in the order of
              `paths`. A fingerprint MUST stand for the override value the
              change puts in place at that path; `fingerprints` MUST be
-             absent when the change removes the override (a `reconfigure`
-             without a value, or a revert to no override). The `requested`
+             absent when the change removes the override (a `reconfigure` or
+             a `replace` with `NextConfig.source`, or a revert to no
+             override). The `requested`
              and terminal records of a call MUST carry the same
              `fingerprints`, equal to those of its `OperationRequest`
              (25 — Operation Gate, BEH-BR-219).
@@ -492,8 +500,9 @@ REQUIREMENT: The `intent-ended` record of a reverted override (BEH-BR-199)
 ```
 REQUIREMENT: `configChange` MUST be present on the `requested` and terminal
              records of a call that supplies a configuration override
-             (`install` or `replace` with `config`, `reconfigure` with a value, and the
-             corresponding `reconcile` entry actions). Paths MUST be written
+             (`install` with `config`, `replace` or `reconfigure` with a
+             value, and the corresponding `reconcile` entry actions), with
+             empty `paths` when the value changes nothing. Paths MUST be written
              as dot-separated field paths with array indices as numbers
              ("db.pool.max", "hosts.0").
 ```
@@ -528,7 +537,7 @@ REQUIREMENT: `configChange` MUST also be present on the `intent-ended` record
 ```
 
 ```
-REQUIREMENT: For `reconfigure` with a value and for `replace` with `config`
+REQUIREMENT: For `reconfigure` and `replace` with a value
              (CCR-BR-076), which are decoded at the call
              (22 — Attributable Operations, BEH-BR-188 step 4), `paths` MUST
              list the fields whose decoded value differs from the
@@ -556,12 +565,31 @@ REQUIREMENT: A `Redacted` field that changed MUST be listed by path like any
 ```
 
 ```
-REQUIREMENT: A `reconfigure` without a value (clearing the override) MUST
-             carry `configChange` only when an override was stored; its
-             `paths` MUST then be the paths recorded when that override was
-             stored, and it MUST carry no `fingerprints`. It MUST NOT
-             compare against, or record anything derived from, the
-             configuration source.
+REQUIREMENT: A `reconfigure` or a `replace` with `NextConfig.source` drops
+             the override. When one is stored, the call MUST carry
+             `configChange`, whose `paths` MUST be every path recorded for
+             an override of the plugin since the source last counted, each
+             once: those of the `install` or the call that brought the
+             first, and those of every later call that changed it. They MUST
+             all be named also when the last of these calls brought the same
+             settings again and so recorded no path. It MUST carry no
+             `fingerprints`. When no override is stored, `configChange` MUST
+             be absent. Core MUST NOT compare against, or record anything
+             derived from, the configuration source (CCR-BR-110).
+```
+
+```
+REQUIREMENT: `configFrom` MUST be present on every record of a `replace` or a
+             `reconfigure`, and on the terminal record of a call that
+             resumes a parked one (BEH-BR-200), and absent on every other.
+             `before` MUST say where the configuration of the plugin came
+             from when the call was checked, and `after` where it comes from
+             with the change: "caller" when a call gave it, "source" when it
+             is left to the source, "none" when the definition takes no
+             configuration (CCR-BR-114). For a lazy definition whose code is
+             not loaded and whose manifest names no `config`, and to which no
+             call gave a configuration, it MUST be "unknown": only the code
+             can say whether it takes one.
 ```
 
 A path tells a reviewer *that* `db.password` changed and *who* changed it,
@@ -590,10 +618,20 @@ rather than an error of the call. Its top-level keys are the only paths
 available without decoding, and they still say which parts of the
 configuration the operator chose to override.
 
-A `reconfigure` without a value carries no new value: clearing an override
-records the cleared paths only. The source values that take effect instead
-are not recorded — source values are never recorded, for the same reason no
-other value is.
+A call that leaves the configuration to the source brings no new value: its
+records name the fields that go back to what the source has, and `configFrom`
+says that they do. The source values that take effect are not recorded —
+source values are never recorded, for the same reason no other value is. The
+fields are those of every call since the source last counted, because each of
+them was still in effect: after `{ pool: 5 }` and then `{ pool: 5, host: "x" }`
+the second call recorded `host` alone, yet dropping the override takes both
+back. A host that repeats the same settings at every start records no path for
+the repeat, and what is dropped later is still named in full.
+
+`configFrom` tells apart what `configChange` alone cannot: a `replace` that
+keeps an operator's value from one that drops it. "caller" twice means that the
+call brought a value in place of an earlier one; it is the same one when
+`configChange` names no path.
 
 ## BEH-BR-198: Exactly one requested and one terminal record per admitted call
 
@@ -690,7 +728,9 @@ REQUIREMENT: With a sink wired, the host MUST write one record with phase
              - `runtime-failure` when a runtime failure is confirmed, before
                the dependents are stopped;
              - `lease-revoked` for each plugin whose leases the host revoked
-               (a forced drain; a drain limit reached on a path with no
+               (a drain limit of a call with `onDrainTimeout: "revoke"`; a
+               limit reached by a stop that can no longer be undone, 08 —
+               Operation Legality, BEH-BR-080; one reached on a path with no
                caller — a runtime failure, a refused background restart (a
                refused `whenAvailable` re-run included), a cascade whose
                root is not an operator call, or a child's sub-scope close or
@@ -700,8 +740,8 @@ REQUIREMENT: With a sink wired, the host MUST write one record with phase
                shutdown);
              - `health-degraded` each time a plugin's health enters
                `degraded`; leaving `degraded` is not recorded;
-             - `intent-ended` each time a parked operator intent is ended
-               (below);
+             - `intent-ended` each time an operator intent is ended without
+               being carried out (below);
              - `lazy-triggered` each time a plugin leaves `dormant`
                (27 — Manifest and Lazy Activation, BEH-BR-248);
              - `lazy-idle` each time an idle loaded plugin returns to
@@ -755,33 +795,38 @@ REQUIREMENT: A system record's `causationId` MUST follow BEH-BR-190, and its
 ```
 
 ```
-REQUIREMENT: When a parked operator intent is ended — by a cascade that
+REQUIREMENT: When a parked operator intent is ended — by an `abort`, by a
+             cascade that
              resumes the parked stop (08 — Operation Legality, BEH-BR-080),
              by shutdown (08 — Operation Legality, BEH-BR-075;
              12 — Shutdown and Hosting, BEH-BR-105), or by the close of a
              child's sub-scope or an unmount of the child that resumes a
              stop of the child parked outside its parent's stop, before the
              parent's stop has begun (14 — Children and Groups, BEH-BR-121,
-             BEH-BR-126) —
+             BEH-BR-126) — and when a call ran out of time and its own stop
+             is undone (08 — Operation Legality, BEH-BR-074; CCR-BR-109)
+             —
              the host MUST create,
              in the revision in which the intent ends, one record with:
              - `operation` "intent-ended", `phase` `system`, actor
                `Actor.system` and no `reason`;
-             - `target` the plugin whose parked operation's intent ended;
+             - `target` the plugin whose operation's intent ended;
              - `endsIntentOf` the `recordId` of the `requested` record of
-               the call that parked that operation;
+               the call that asked for that operation;
              - `configChange` with the paths of every override change it
                reverts, and the fingerprints stored with the override put
                back in place for those paths, when it reverts any
                (BEH-BR-197), and otherwise no `configChange`;
              - `causationId` the cause that 22 — Attributable Operations,
                BEH-BR-190, gives for what ended the intent: the record of
-               the cascade root, the `requested` record of `shutdown`, the
+               the cascade root, the `requested` record of `shutdown`, of
+               the `abort` or of the call that ran out of time, the
                child's mount record for a sub-scope close, or the
                `unmount-requested` record for an unmount.
              It MUST be created when the intent ends, not when the stop
              later settles, so it precedes in the trail every record of
-             that stop's settling.
+             that stop's settling, and the `failed` (`DrainTimeout`) record
+             of a call whose own stop is undone.
 ```
 
 ```
@@ -907,7 +952,8 @@ REQUIREMENT: The two requirements above MUST NOT apply to a resumption. A
 
 ```
 REQUIREMENT: The terminal record of a call that resumed a parked operation
-             MUST carry `resumes`: the `recordId` of the `requested` record
+             MUST carry `configFrom` when that operation is a `replace` or a
+             `reconfigure`, as BEH-BR-197 states, and `resumes`: the `recordId` of the `requested` record
              of the call that parked it. When the resumed operation stores
              an override — a parked `reconfigure`, or a parked `restart`
              whose override a joining `reconfigure` set — that terminal
@@ -945,7 +991,7 @@ correlation, where its `requested` record is.
 parked it has already received its terminal record (BEH-BR-074). A call that
 joins or supersedes it therefore shares an outcome with nobody and overtakes
 nobody; it is the call that makes the stop move again, under its own `drain`
-and `force`. Recording it as `joined` or `superseded` would point the trail at
+and `onDrainTimeout`. Recording it as `joined` or `superseded` would point the trail at
 a correlation whose call ended long before, so it is recorded like any call
 that ran its own operation. What it carried out, though, is somebody else's
 request — possibly an override stored under the parked call — so its
@@ -983,6 +1029,16 @@ REQUIREMENT: A `reconcile` MUST write a parent `requested` record before any
 ```
 
 ```
+REQUIREMENT: Every record of the `reconcile` itself — its `requested` record
+             and its terminal record — MUST carry `list`: the realm and the
+             scope the list speaks for (18 — Reconciliation and Confluence,
+             BEH-BR-153), also when the call named neither. The records of
+             its entry and undo actions MUST NOT carry it: they lead to it
+             by `causationId`. No other record MAY carry `list`
+             (CCR-BR-112).
+```
+
+```
 REQUIREMENT: Each entry action that reaches step 4b MUST write its own
              records as an ordinary call does (BEH-BR-198), with the parent's
              `correlationId`, and with `causationId` set to the `recordId` of
@@ -1014,11 +1070,18 @@ REQUIREMENT: The fallback of a failed `replace` (07 — Replacement and
              the call's actor, reason and `correlationId`; `causationId` and
              `undoes` MUST both be the `recordId` of the call's `requested`
              record. They stand between the two records of the call
-             (CCR-BR-058).
+             (CCR-BR-058). Their `configFrom` MUST say where the
+             configuration comes from with the failed definition and where
+             from with the one brought back. Their `configChange.paths` MUST
+             be the paths that the call had changed, with the fingerprints
+             stored with the override brought back for those paths
+             (CCR-BR-114).
 ```
 
 The shared `correlationId` groups the batch; the `causationId` on each entry
-record points at the request that issued it. An entry rejected by validation
+record points at the request that issued it. `list` says whose plugins the batch
+was about, which the entry actions alone do not: a list that changed nothing, or
+that failed, has none. An entry rejected by validation
 or by configuration fingerprinting (`ConfigFingerprintUnavailable`, step 4a
 of BEH-BR-188) writes nothing — exactly like the same call made directly — and is counted
 only in the `ReconcileReport`.
@@ -1054,7 +1117,7 @@ REQUIREMENT: When the failure is an `AuditWriteFailed` with `permanent: true`,
              once, a stub: the record with
              `error: { _tag: "UnrepresentableRecord", message }`, the message
              being core's own, in place of its `error`, with `reason`,
-             `annotations`, `configChange` and `trigger` removed,
+             `annotations`, `configChange`, `list` and `trigger` removed,
              `sanitized` true and every other field as it was, so the numbering has no gap and the writer
              proceeds. A stub refused the same way is retried as any record.
              A sink SHOULD answer `permanent` only for a record it can never

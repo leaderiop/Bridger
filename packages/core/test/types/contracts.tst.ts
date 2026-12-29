@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of contracts.
-import { Context, Effect, Layer, Schema, type Stream } from "effect"
+import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect"
 import { expect, test } from "tstyche"
-import { Contract, ContributionRegistry, Plugin, Proposals } from "../../src/index.js"
+import { Broker, Contract, ContributionRegistry, type DuplicateContribution, Plugin, Proposals } from "../../src/index.js"
 
 interface Shape {
   readonly get: (id: string) => Effect.Effect<number, "no">
@@ -45,4 +45,23 @@ test("a registry with a contract holds its service, and proposals are typed by i
   expect(Proposals.collect(registry, "get", "x", { timeout: 1 })).type.toBe<Effect.Effect<Proposals.Collected<number>, import("../../src/index.js").ProposalsFailed>>()
   expect(Proposals.collect).type.not.toBeCallableWith(registry, "get", 1, { timeout: 1 })
   expect(Proposals.collect).type.not.toBeCallableWith(registry, "get", "x", {})
+})
+test("a contribution says what it implements by a contract, and only where the registry has one", () => {
+  const registry = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: store }))), plain = Effect.runSync(Effect.scoped(ContributionRegistry.make<Shape>()))
+  const shape: Shape = { get: () => Effect.succeed(1), all: () => Stream.empty }
+  expect(registry.add).type.toBeCallableWith("a", shape, { implements: store })
+  expect(registry.add).type.toBeCallableWith("a", shape, { implements: Contract.at(store, "1.0.0", { methods: ["get"] }), priority: 1 })
+  for (const wrong of [version, store.range("^1"), Store, { version, methods: ["get"] }] as const) expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: wrong })
+  expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: Contract.make(Context.Service<"Other", { readonly get: Shape["get"] }>("a/Other@1"), { version, methods: { get } }) })
+  expect(registry.add).type.not.toBeCallableWith("a", shape)
+  expect(plain.add).type.toBeCallableWith("a", shape)
+  expect(plain.add).type.not.toBeCallableWith("a", shape, { implements: store })
+  expect(plain).type.not.toHaveProperty("within")
+  expect(plain.add("a", shape)).type.toBe<Effect.Effect<void, DuplicateContribution, Scope.Scope>>()
+  expect(Proposals.collect).type.not.toBeCallableWith(plain, "get", "x", { timeout: 1 })
+})
+test("who answers a call of a broker is chosen by a function", () => {
+  expect(Broker.make).type.toBeCallableWith(store, { select: Broker.first })
+  expect(Broker.make).type.toBeCallableWith(store, { select: Broker.byKey(({ method }) => method) })
+  expect(Broker.make).type.not.toBeCallableWith(store, { select: "first" })
 })

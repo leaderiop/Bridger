@@ -2,14 +2,16 @@
 import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Annotations } from "./Annotations.js"
 import type { Origin } from "./Attribution.js"
-import type { ConfigChange } from "./Audit.js"
-import { CleanupError, Conflict, type OperationError } from "./Errors.js"
+import type { ConfigChange, ConfigMove } from "./Audit.js"
+import { CleanupError, Conflict, type Leased, type OperationError } from "./Errors.js"
+import type { OnDrainTimeout } from "./Handle.js"
 import type { HostLink } from "./HostLink.js"
 import type { Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { LazyTrigger } from "./internal/manifest.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { Placed } from "./Places.js"
+import { isSameKey } from "./Contract.js"
 import * as Plugin from "./Plugin.js"
 import type { Policy } from "./Policy.js"
 import type { Realm } from "./Realm.js"
@@ -19,31 +21,33 @@ import type { CleanupFailure, Health, PluginFailure, PluginId, PrincipalRef } fr
 /** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
   readonly leases: Set<Lease>
-  /** Done when the last lease ends, if somebody waits for that. */
-  drained?: Deferred.Deferred<void>
   /** Hears each time that the last lease ends. */
   freed?: () => void
 }
+/** What a lease uses of a thing, and the plugin whose that is. */
+export interface LeasedOn { readonly of: Leased; readonly plugin?: PluginId }
 /** Granted for one call or one scope, on all that it needs: such as every plugin that provides one of its services. */
 export interface Lease {
-  /** With the first service, by id, that the plugin provides to it; for a contribution its id. */
-  readonly on: Map<Held, { readonly plugin?: PluginId; readonly serviceId: string }>
+  /** With what it uses of each: of a plugin, the first service by id. */
+  readonly on: Map<Held, LeasedOn>
+  /** The run whose own code holds it, if one does: it ends with that run at the latest. */
+  readonly by: Option.Option<Owner>
   /** Ends the holder's work, finalizers included. */
   readonly interrupt: Effect.Effect<void>
-  /** Set once the host has taken the lease back: the service whose provider had to go. */
-  revoked?: string
+  /** Set once the host has taken the lease back: what had to go. */
+  revoked?: Leased
   /** Ends its measurement. */
   over?: () => void
+  /** Done when it ends, if somebody waits for that. */
+  ended?: Deferred.Deferred<void>
 }
 
 /** One operation, or the shutdown: under its limits its own stop and those of all dependents run (BEH-BR-079). */
 export interface Drive {
   /** The plugin the call named; absent for the shutdown. */
   readonly target?: Registration
-  /** Ends when a wait of this drive has lasted too long. */
+  /** Ends when a wait of this drive has lasted too long. Then the leases are taken back, unless a `Flight` says otherwise. */
   readonly expiry: Effect.Effect<void>
-  /** Then: take the leases back, or give up and park what has not stopped. */
-  readonly force: boolean
   /** For whoever waits for the end alone. How it ended is for the callers of a `Flight` to see. */
   readonly over: Deferred.Deferred<void>
   readonly origin: Origin
@@ -51,7 +55,7 @@ export interface Drive {
   settled: boolean
 }
 /** The plugin's own raw configuration, which takes the place of the source. */
-export interface Override { readonly raw: unknown; /** What a record said of it when it was stored. */ readonly change?: ConfigChange }
+export interface Override { readonly raw: unknown; /** What a record said of it when it was stored. */ readonly change?: ConfigChange; /** Every field that a record named since the source last counted: to drop this gives them all back. */ readonly fields?: ReadonlyArray<string> }
 /** None, for the source, is not the same as one that is `undefined`. */
 export const isSameConfig = (a: Override | undefined, b: Override | undefined) => a && b ? Equal.equals(a.raw, b.raw) : a === b
 /** The configuration that an operation gives the plugin for its own. Without `override` the source counts again. */
@@ -92,6 +96,7 @@ export interface Outcome<A, E> {
   readonly how?: { readonly as: "noop" } | { readonly as: "joined" | "overtaken"; readonly by: Origin }
   /** That of the parked request it carries on, when it brings none itself. */
   readonly configChange?: ConfigChange | undefined
+  readonly configFrom?: ConfigMove | undefined
   /** The record of the parked request that it carries on. */
   readonly resumes?: string | undefined
 }
@@ -101,6 +106,7 @@ export interface Flight extends Drive {
   readonly target: Registration
   /** Another one once a `reconfigure` has joined it. */
   request: Request
+  readonly onDrainTimeout: OnDrainTimeout
   /** For its callers; the one who began it adds what it carried on. */
   readonly outcome: Deferred.Deferred<Outcome<void, OperationError>>
 }
@@ -135,8 +141,8 @@ export interface Activation extends Held {
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
-  /** What it has added to registries, until that is removed. */
-  readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean }>
+  /** What it has added to registries, until that is removed. A registry shows it while the run lasts, and is told by `refresh` when that begins or ends. */
+  readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */
@@ -181,10 +187,12 @@ export interface Stopping {
   /** It provides this again if the stop is aborted. */
   readonly built: Built
   /**
-   * "draining": waits for its dependents and leases. "parked": waits for a call, a provider's stop or the shutdown to take it up
-   * again (BEH-BR-074). "closing": the scope has begun to close, so the stop can neither park nor be taken over.
+   * "draining": admits nobody, until all that stops for the same call has drained. "parked": the same, but nobody waits for that: a
+   * call, a provider's stop or the shutdown takes it up again (BEH-BR-074). In both nothing has closed, so the stop can be undone,
+   * and its drive is a `Flight`. "ending": it can not any more. It closes once its dependents have and its leases have ended. A stop
+   * that nobody could undo begins here. "closing": the scope has begun to close, so nobody can take the stop over either.
    */
-  readonly phase: "draining" | "parked" | "closing"
+  readonly phase: "draining" | "parked" | "ending" | "closing"
   /** The `seq` of the event that told of it. */
   readonly seq: number
   /** Begun because a provider left. An operation that took it up is decided only when it is over (BEH-BR-073). */
@@ -193,8 +201,6 @@ export interface Stopping {
   readonly course: Course
   /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
   readonly drive: Drive
-  /** It has removed a child, so it can no longer be taken back. */
-  childGone: boolean
   /** Of a build that was discarded: the operation that has waited for it. Any other has its stop run under itself, as its `drive`. */
   readonly awaitedBy?: Flight | undefined
 }
@@ -267,6 +273,8 @@ export type Bond =
 export interface HeldEvent {
   readonly id: string
   readonly args: ReadonlyArray<unknown>
+  /** The one that it concerns, if it says so. */
+  readonly realm: string | undefined
   readonly annotations: Annotations
   readonly correlationId: Option.Option<string>
 }
@@ -297,7 +305,7 @@ export interface Registration {
   lastBuildMs?: number
   /** Of the build or close that runs now. */
   correlation?: string | undefined
-  /** Set while a `reconfigure`, or a `replace` that brings one, reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
+  /** Set while a `reconfigure` or a `replace` reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
   configuring?: Deferred.Deferred<void>
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
   discardedFailures: number
@@ -370,6 +378,17 @@ export const isUnderway = (status: Status): status is Building | Clearing => sta
 export const isBuilding = (status: Status): status is Building => status.state === "starting" && status.phase === "building"
 /** Its stop waits for somebody to take it up again. */
 export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
+/** Nothing of it has closed, nor of what goes with it: its stop can be undone. */
+export type Returnable = Stopping & { readonly phase: "draining" | "parked" }
+export const canReturn = (status: Status): status is Returnable => {
+  switch (status.state) {
+    case "stopping": switch (status.phase) {
+      case "draining": case "parked": return true
+      case "ending": case "closing": return false
+    }
+    case "dormant": case "waiting": case "starting": case "active": case "failed": case "disabled": return false
+  }
+}
 export const isCleaning = (status: Status) => status.state === "failed" && status.phase === "cleaning"
 /** Something of it still runs that ends by itself. */
 export const isBusy = (status: Status): boolean => {
@@ -430,7 +449,7 @@ export const verdictOnClose = (status: Status): AtClose => {
     }
     case "active": return { kind: "stops", status }
     case "stopping": switch (status.phase) {
-      case "draining": return { kind: "takes over", status }
+      case "draining": case "ending": return { kind: "takes over", status }
       case "parked": return { kind: "resumes", status }
       case "closing": return { kind: "lets close", status }
     }
@@ -510,8 +529,10 @@ export const incoming = (r: Registration): Replacing | undefined => {
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */
   readonly owner: "base" | Owner & { readonly leaving: Deferred.Deferred<void> }
-  /** As its definition lists it. Absent for a base service without a contract: a `Context` keeps the identifiers of its services, not their key objects. */
-  readonly key?: Context.Key<unknown, unknown>
+  /** As its definition, or that of the base, lists it. */
+  readonly key: Context.Key<unknown, unknown>
   /** What it provides, this service among it. */
   readonly services: Context.Context<never>
 }
+/** Whether the service was declared under another key object than this one of the same id, so that its type may be another (ADR-BR-011). */
+export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => !isSameKey(key, declared)

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -128,7 +128,7 @@ REQUIREMENT: The sub-scope's finalizer MUST NOT fail and MUST NOT wait on a
              (b) once the parent's stop has begun, the child's removal MUST
                  be the parent's stop's or shutdown's, under the rules of
                  the next requirement —
-                 parked and resumed with an operator call at its root,
+                 undone, or parked and resumed, with an operator call at its root,
                  taken over by shutdown, revoked at the drain limit on a
                  path with no caller — and the finalizer MUST start no
                  removal of its own; when a held lease of the closing fiber
@@ -167,14 +167,14 @@ REQUIREMENT: When no held lease of the closing fiber is in the child's
              limits of the parent's stop or of shutdown and set none of its
              own (CCR-BR-036, CCR-BR-040): when an
              operator call is the cascade root, the finalizer MUST NOT
-             revoke a lease that call did not force — a drain that expires
-             without the call's `force: true` parks the child's stop with
-             the call (08 — Operation Legality, BEH-BR-080; 09 — Leases,
-             BEH-BR-086), the stop stays the parent's, the finalizer never
-             resumes it, and the wait continues until something that
-             resumes the parent's parked operation — a call, a cascade or
-             shutdown (08, BEH-BR-074) — resumes the child's stop and it
-             settles; under shutdown, the wait lasts until the removal
+             revoke a lease that call does not revoke: when the call runs
+             out of time the child's stop is undone or parked with the
+             parent's (08 — Operation Legality, BEH-BR-074; 09 — Leases,
+             BEH-BR-086). A parked one stays the parent's: the finalizer
+             never resumes it, and the wait continues until the parent's
+             parked stop goes on, or is undone (08, BEH-BR-074). When the
+             parent's stop is undone the child is back, and the finalizer
+             MUST begin its removal itself; under shutdown, the wait lasts until the removal
              settles, the leases being revoked only once the overall
              shutdown limit has passed (12 — Shutdown and Hosting,
              BEH-BR-107); and only when the parent's stop is itself on a
@@ -191,8 +191,15 @@ REQUIREMENT: When, before the parent's stop has begun, the child's sub-scope
              operator call addressed to the child itself, a cascade from
              another of its providers, or the child's own system stop — the
              removal MUST take that stop over (CCR-BR-039, CCR-BR-040,
-             CCR-BR-041). It MUST NOT join, supersede, redirect or cancel
-             that stop step, and it MUST wait only for that step, never for
+             CCR-BR-041). A stop that drains only because a call stops
+             another plugin MUST be taken along at once, whatever the limit
+             of that call: the child closes as soon as its dependents have
+             closed and its leases have ended, under
+             `BridgerOptions.drainTimeout`, with the leases left then
+             revoked (08 — Operation Legality, BEH-BR-079). A stop that is
+             the child's own — an operator call addressed to it, or its own
+             system stop — it MUST NOT join, supersede, redirect or cancel,
+             and it MUST wait only for that step, never for
              a build: for its drain under `BridgerOptions.drainTimeout`,
              counted from when it meets the stop, revoking the leases still
              held when that limit expires, as a cascade with no caller
@@ -243,7 +250,7 @@ REQUIREMENT: A removal that a sub-scope close or `unmount` begins itself on
 ```
 REQUIREMENT: When the child's stop was parked outside the parent's stop —
              by an operator call addressed to the child itself, such as a
-             `remove` without `force`, or by a cascade from another of its
+             `remove` with `onDrainTimeout: "park"`, or by a cascade from another of its
              providers — and, before the parent's stop has begun, its
              sub-scope closes or `ChildHandle.unmount` is called for it
              (BEH-BR-126), the removal MUST resume that stop as the parent's
@@ -312,6 +319,18 @@ REQUIREMENT: When the parent stops, the host MUST remove each child as a
              parent's cascade waits for that removal and starts none of its
              own, and only shutdown takes it over (12 — Shutdown and
              Hosting, BEH-BR-107) (CCR-BR-041).
+```
+
+```
+REQUIREMENT: While the parent's stop can still be undone (08 — Operation
+             Legality, BEH-BR-079), no child MUST be removed: one that runs
+             drains with its parent, and one that is `waiting`, `failed` or
+             `disabled` MUST stay as it is, refusing every operation but
+             `remove` (08, BEH-BR-073). When the parent's stop is undone
+             they MUST be there as before, those that ran in the same
+             activation (08, BEH-BR-074). Once that stop is final, each
+             child without an activation MUST be unregistered and the others
+             MUST close and be unregistered.
 ```
 
 ```
@@ -398,8 +417,8 @@ withdrawal of a session child
 
 **Settled here (CCR-BR-036).** A finalizer that waits for a removal the
 parent's stop already began sets no limit of its own. Revoking at its own
-`drainTimeout` would let a sub-scope close override an operator's
-`force: false`, or revoke before the overall limit under shutdown
+`drainTimeout` would let a sub-scope close interrupt work that the operator
+did not ask to interrupt, or revoke before the overall limit under shutdown
 (09 — Leases, BEH-BR-086; INV-BR-017). The wait therefore follows the
 stop it waits for; only a removal the sub-scope close or `unmount` begins
 itself is a path with no caller.
@@ -407,12 +426,12 @@ itself is a path with no caller.
 **Settled here (CCR-BR-037).** A child stop the parent's stop parked stays
 the parent's: a sub-scope close or an `unmount` never resumes it, since
 resuming it under `drainTimeout` would revoke leases the operator's
-`force: false` kept — the outcome the rule above exists to
+call kept — the outcome the rule above exists to
 prevent. Resuming with revocation is kept for a child stop parked outside
 the parent's stop, by an operator call on the child or a cascade from
 another provider, whose finalizer has no other bound to wait under. Taking
-the stop over instead was rejected: a finalizer would then override an
-operator's `force: false`.
+the stop over instead was rejected: a finalizer would then revoke what an
+operator chose not to.
 
 **Settled here (CCR-BR-038).** A scope finalizer can neither fail — nothing
 receives its error, and a defect there would be a failure of the parent —
@@ -444,8 +463,8 @@ the residual of RSK-BR-011. "The parent's stop has begun" means from the
 revision in which the parent becomes `stopping` (CCR-BR-040 adds: or
 shutdown begins; CCR-BR-041: or the parent's activation fails, whichever
 comes first), not from when that stop reaches the child: a sub-scope close in that window that began its own
-removal would revoke at `drainTimeout` and override an operator's
-`force: false`, the outcome CCR-BR-036 rejected. A stop begun outside the
+removal would revoke at `drainTimeout` what an operator chose not to
+revoke, the outcome CCR-BR-036 rejected. A stop begun outside the
 parent's stop and still draining is taken over as a cascade with no caller
 takes over a dependent's running step (BEH-BR-079), so that neither a
 draining nor a parked outside stop leaves the finalizer without a bound;
@@ -498,10 +517,12 @@ the build and in reverse order of what it acquired, before the host learns
 of the failure. A child mounted there goes when the turn of its mount comes,
 by the rule for a sub-scope: what the build acquired after the mount closes
 before the child, what it acquired before the mount closes after it. Every
-other end of an activation removes the children first. (3) An operator's
-`abort` is refused with "child-removed" also when the stop has removed a
-child of a dependent that would come back with the plugin
-(08, BEH-BR-074): it would run on without its child.
+other end of an activation removes the children first.
+
+**Settled here (CCR-BR-109).** Children used to go before their parent had
+drained, so a parent whose stop was undone would have run on without them, and
+the undoing had to be refused. Now nothing is removed before everything has
+drained, so parent and children always come back together.
 
 ## BEH-BR-122: A child is an ordinary plugin with a prefixed identity
 
@@ -634,15 +655,14 @@ REQUIREMENT: Any transition that closes the parent's activation scope —
              `reconfigure`, dependency loss, runtime failure, a failed
              activation (05 — Activation, BEH-BR-037; CCR-BR-041),
              shutdown — MUST remove its children, whatever services they hold, before its
-             activation scope begins to close. When a child's stop is
-             parked, the parent's stop MUST resume it and MUST end any
+             activation scope begins to close, and only once that transition
+             can no longer be undone (BEH-BR-121). When a child's stop is
+             parked by then, the parent's stop MUST resume it and MUST end any
              parked operator intent, with its `intent-ended` record
              (08 — Operation Legality, BEH-BR-080): the snapshot MUST show
              the child `stopping` with `next` "gone", the parked operation's
              remaining actions MUST NOT run, and the child MUST be removed
-             when its stop completes. If that resumed drain expires again,
-             the child's stop MUST become a parked system stop with `next`
-             "gone". A child whose cleanup fails during that removal is
+             when its stop completes; it does not park again. A child whose cleanup fails during that removal is
              recorded `failed` (cleanup) and then unregistered by the
              system acknowledgement (06, BEH-BR-047), or stays registered
              under shutdown, as BEH-BR-121 states (CCR-BR-041).
@@ -665,9 +685,10 @@ REQUIREMENT: A parked child stop whose `next` is "gone" MUST be resumed only
 
 ```
 REQUIREMENT: The parent's stop MUST drain each child under the rules of the
-             parent's stop: a cascading call's `drain` and `force` when an
-             operator call is the cascade root (08 — Operation Legality,
-             BEH-BR-080), and otherwise `BridgerOptions.drainTimeout`,
+             parent's stop: when an operator call is the cascade root, the
+             one limit of that call, which counts for the parent and its
+             children together, and its `onDrainTimeout` (08 — Operation
+             Legality, BEH-BR-074, BEH-BR-079), and otherwise `BridgerOptions.drainTimeout`,
              revoking on expiry and never parking (10 — Runtime Failure and
              Health, BEH-BR-095). A failed activation has no caller: its
              children drain under `drainTimeout`, are revoked on expiry
@@ -675,6 +696,15 @@ REQUIREMENT: The parent's stop MUST drain each child under the rules of the
              `drainTimeout`, is revoked only once the overall shutdown limit
              has passed, and never parks (12 — Shutdown and Hosting,
              BEH-BR-105, BEH-BR-107).
+```
+
+```
+REQUIREMENT: The scope of a build that failed after it had mounted children
+             MUST NOT begin to close until they have closed. A plugin that uses such a child and only drains
+             for some other call MUST be taken along: that call may wait for this very build
+             (08, BEH-BR-079). One that stops for a call about itself is
+             left to that call within `BridgerOptions.drainTimeout`, after
+             which the leases on it are revoked.
 ```
 
 ```
@@ -795,7 +825,8 @@ REQUIREMENT: Otherwise, a child whose removal has already begun — by its
              its sub-scope close or by an
              earlier `unmount` — MUST NOT be removed twice: the call waits
              for that removal under the limits of the removal it joins —
-             parking with an operator call that roots the parent's stop,
+             undone or parked with an operator call that roots the parent's
+             stop (undone, the call begins the child's removal itself),
              the overall limit under shutdown, revocation at `drainTimeout`
              only on a path with no caller — never resumes a child stop the
              parent's stop parked, and writes no record of its own. Before

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -552,7 +552,7 @@ A trigger *applies* to a `dormant` plugin as follows:
 | --- | --- |
 | `OnService` (implicit) | a registered plugin that is neither `dormant` nor `disabled` has, in `requires`, a key whose provider under `scopeOf` is the dormant plugin — at once when both are registered, or when the dependent later becomes neither `dormant` nor `disabled`; or `wake({ _tag: "OnService", serviceId })` names a key the dormant plugin provides in the call's realm scope |
 | `OnContribution` (implicit) | `wake` names a `{ registry, id }` listed in the plugin's `contributions`, in the call's realm |
-| `OnEvent` (declared) | an `emit`, `parallel`, `serial` or `waterfall` dispatch on `Bridger.Events` of an event whose id appears in the plugin's `activation`, in any realm, once a wired `AccessPolicy` has allowed the dispatch (16, BEH-BR-141); or `wake` names it, in the call's realm |
+| `OnEvent` (declared) | a dispatch of any mode on `Bridger.Events` of an event whose id appears in the plugin's `activation`, when a listener of the plugin would hear it (an event with the option `realm` wakes only plugins of its realm and of "default", 16, BEH-BR-140), once a wired `AccessPolicy` has allowed the dispatch (16, BEH-BR-141); or `wake` names it, in the call's realm |
 
 ```
 REQUIREMENT: When a trigger applies, the host MUST move the plugin out of
@@ -1032,7 +1032,7 @@ manifest its definition carries; one without a manifest declares nothing,
 and its absence cannot be seen. An idle return hides the plugin's
 contributions as soon as its stop begins (19, BEH-BR-167), while it is still
 loaded, so without "idling" a veto would be neither in the view nor declared
-for up to a registry's `drainTimeout` — a routine, unrecorded fail-open
+until the stop has ended — a routine, unrecorded fail-open
 (CCR-BR-029, agent review R1-03). A registration the `RefusalList` disabled
 runs no code — it was never loaded, or its code was stopped by a refused
 start or background restart (28, BEH-BR-267; CCR-BR-035) — and has no
@@ -1086,7 +1086,7 @@ REQUIREMENT: When the activation the trigger started reaches `active`, after
              (16 — Event Bus, BEH-BR-141), to the `on` listeners for that
              event id that the plugin registered in that activation's scope
              before it became `active`, in listener order, and to no other
-             listener; `around` listeners MUST NOT receive it. Each
+             listener; `around` and `observe` listeners MUST NOT receive it. Each
              listener MUST run as BEH-BR-144 states, with the held
              annotations, an empty `HeldPlugins`, no `CurrentTransition`
              and the listener owner's principal; a failure MUST be reported
@@ -1131,7 +1131,7 @@ REQUIREMENT: A held event's arguments and annotations MUST NOT appear in any
              error; only the event id and the drop reason may. The
              triggering dispatch MUST NOT be delayed and its result MUST NOT
              change: the delivery is a separate notification, never a
-             re-run of a `parallel`, `serial` or `waterfall` dispatch.
+             re-run of a `parallel`, `check`, `ask` or `waterfall` dispatch.
 ```
 
 A lazy consumer of an event exists to handle that event, and before revision
@@ -1150,7 +1150,7 @@ as for any plugin, and is lost to the plugin if it has none yet; the
 event delivery companion ([`references/durable-bus/`](../../durable-bus/README.md))
 is for consumers that must see every event. (2) The delivery uses `emit`
 semantics whatever the triggering dispatch was: the dispatcher of a
-`parallel`, `serial` or `waterfall` has already received its result, so
+`parallel`, `check`, `ask` or `waterfall` has already received its result, so
 there is nobody to return a listener's result to. (3) The hold is bounded in
 space (one event per wake) and in time (`holdTimeout`, a property of the lazy
 definition, so the plugin's author can size it to its load). A held value
@@ -1179,21 +1179,15 @@ REQUIREMENT: `idle`, when given, MUST be a positive finite duration;
 ```
 REQUIREMENT: A loaded, `active` registration of a lazy definition with
              `idle` is *idle* while all of the following hold: no lease and
-             no `use` or `useAll` callback holds a key it provides; no
+             no `use` or `useAll` callback holds a key it provides or a
+             contribution it made to a registry (a user of a contribution
+             holds the plugin that made it, 19 — Contribution Registry,
+             BEH-BR-166; CCR-BR-116), hook calls included; no
              listener of it on `Bridger.Events` is running (16 — Event Bus);
              it has no mounted child (14 — Children and Groups); and no
              registration that is neither `dormant` nor `disabled` has, in
              `requires`, a key whose provider under `scopeOf` is this
-             plugin. Holds of its contributions in a registry, and hook
-             calls on them, MUST NOT be conditions: registries and hook
-             points are helpers outside the host, and `ActivePlugin`
-             reports contributions added and withdrawn, not holds (19 —
-             Contribution Registry, BEH-BR-168). Documentation MUST state
-             that an idle return can therefore withdraw a contribution a
-             registry `use` or a hook dispatch holds; the hold drains under
-             the registry's `drainTimeout` and is then revoked (BEH-BR-167),
-             as for any stop (CCR-BR-029, host-core prototype finding
-             G-P17). Idle time MUST be measured with `Clock` from the latest
+             plugin. Idle time MUST be measured with `Clock` from the latest
              moment one of these conditions stopped holding, or from the
              revision in which the plugin became `active`.
 ```
@@ -1204,9 +1198,8 @@ REQUIREMENT: When a registration has been idle for `idle`, the host MUST
              after any operation already linearized there, and only if the
              plugin is still `active` and idle at that point: a system
              transition `active → stopping` with `next: "dormant"`, carried
-             out as a system stop (06 — Removal): its providers are hidden
-             at once, its contributions and listeners are removed under
-             their registries' `drainTimeout`, its finalizers run, and its
+             out as a system stop (06 — Removal): its providers and its
+             contributions are hidden at once, its finalizers run, and its
              principal is retired (28, BEH-BR-257). It MUST NOT be forced
              beyond what a system stop forces, and MUST NOT be gated.
 ```
@@ -1266,8 +1259,8 @@ An idle return is the reverse of a trigger: a plugin nothing needs any more
 gives back its scope, fibers and listeners, and the next need loads it
 again. The conditions are chosen so that the return disturbs no one the
 host can see: no dependent would cascade to `waiting`, no call through a
-lease or `use` callback and no listener run is in progress. A contribution
-held in a registry is outside the host's sight and drains as on any stop. A plugin reached only through `Host.use` by application code has no
+lease or `use` callback, on a service or on a contribution, and no listener run
+is in progress. A plugin reached only through `Host.use` by application code has no
 dependent to keep it awake and will idle out; its caller must `wake` it, as
 for any lazy provider (BEH-BR-245). Because the stop removes its hook
 contributions and listeners, a hook dispatch finds its declaration — as

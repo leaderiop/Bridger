@@ -1,14 +1,14 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, type AroundOptions, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, type OrderOptions, Plugin } from "../src/index.js"
+import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, type OrderOptions, Plugin } from "../src/index.js"
 import { A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const Told = Event.emit<number>("test/told")
 const Asked = Event.parallel<number, string, string>("test/asked")
 const Hasty = Event.parallel<number, string, string>("test/hasty", { failure: "fail-fast", concurrency: 2 })
-const Found = Event.serial<number, string | null | undefined, string>("test/found")
+const Found = Event.ask<number, string | null, string>("test/found")
 const Wrapped = Event.waterfall<number, string, string>("test/wrapped")
 
 /** A plugin that does `listen` while it builds. */
@@ -29,7 +29,7 @@ it.effect("BEH-BR-137: the bus is a base service that no plugin can provide", ()
   const mine: EventBus = {}
   expect(Bridger.Events.key).toBe("@bridger/core/Events")
   expect(yield* Effect.flip(host.install(Plugin.define({ id: "fake", requires: [], provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, mine) })))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
-  expect(yield* (yield* bus({ base: Context.make(Bridger.Events, mine) })).host.use(Bridger.Events, Effect.succeed)).not.toBe(mine)
+  expect(yield* (yield* bus({ base: Bridger.base({ provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, mine) }) })).host.use(Bridger.Events, Effect.succeed)).not.toBe(mine)
 }))
 
 it.effect("BEH-BR-138: an event has one mode, also for whoever goes around the types", () => Effect.gen(function* () {
@@ -38,16 +38,16 @@ it.effect("BEH-BR-138: an event has one mode, also for whoever goes around the t
   // @ts-expect-error that mode is for `around`
   expect(yield* refused(events.on(Wrapped, () => Effect.void))).toContain(`event test/wrapped is of mode "waterfall", not for \`on\``)
   // @ts-expect-error that mode is for `on`
-  expect(yield* refused(events.around(Told, () => Effect.void, { role: "observe" }))).toContain("event test/told is of mode")
-  // @ts-expect-error no role
-  expect(yield* refused(events.around(Wrapped, () => Effect.void))).toContain("event test/wrapped: `around` needs a role")
+  expect(yield* refused(events.around(Told, () => Effect.void))).toContain("event test/told is of mode")
+  // @ts-expect-error that mode is for `on`
+  expect(yield* refused(events.observe(Told, () => Effect.void))).toContain("event test/told is of mode \"emit\", not for `observe`")
   // @ts-expect-error each is of another mode
-  for (const [mode, key, wrong] of [["emit", Asked, events.emit(Asked, 1)], ["parallel", Found, events.parallel(Found, 1)], ["serial", Told, events.serial(Told, 1)], ["waterfall", Told, Effect.void.pipe(events.waterfall(Told, 1))]] as const)
+  for (const [mode, key, wrong] of [["emit", Asked, events.emit(Asked, 1)], ["parallel", Found, events.parallel(Found, 1)], ["ask", Told, events.ask(Told, 1)], ["waterfall", Told, Effect.void.pipe(events.waterfall(Told, 1))]] as const)
     expect(yield* refused(wrong)).toContain(`event ${key.id} is of mode "${key.mode}", not for \`${mode}\``)
   // Refused uses count for nothing; the first that is accepted fixes the mode.
   yield* events.emit(Told, 1)
-  expect(yield* refused(events.serial(Event.serial("test/told")))).toContain(`event test/told is of mode "emit", not for \`serial\` with a key of mode "serial"`)
-  expect(yield* refused(events.on(Event.serial("test/told"), () => Effect.void))).toContain("not for `on` with a key of mode")
+  expect(yield* refused(events.ask(Event.ask<void, string>("test/told")))).toContain(`event test/told is of mode "emit", not for \`ask\` with a key of mode "ask"`)
+  expect(yield* refused(events.on(Event.check("test/told"), () => Effect.void))).toContain("not for `on` with a key of mode")
   for (const options of [{ priority: Number.NaN }, { maxInFlight: 0 }, { maxInFlight: 1.5 }]) expect(yield* refused(events.on(Told, () => Effect.void, options))).toContain("event test/told:")
   for (const concurrency of [0, 1.5]) expect(() => Event.parallel("x/y", { concurrency })).toThrow("event x/y: concurrency must be a positive integer")
   expect(Object.isFrozen(Told)).toBe(true)
@@ -56,7 +56,7 @@ it.effect("BEH-BR-138: an event has one mode, also for whoever goes around the t
 // ---- who listens, and in which order
 it.effect("BEH-BR-139, 119: a listener lives as long as its scope, and inspect shows those of a plugin", () => Effect.gen(function* () {
   const heard: Array<string> = [], hear = (name: string) => (n: number) => Effect.sync(() => { heard.push(`${name}${n}`) })
-  const { events, host } = yield* bus({}, [listening("p", (events) => Effect.andThen(events.on(Told, hear("p"), { priority: 2 }), events.around(Wrapped, (_, next) => next, { role: "observe" })))])
+  const { events, host } = yield* bus({}, [listening("p", (events) => Effect.andThen(events.on(Told, hear("p"), { priority: 2 }), events.observe(Wrapped, () => Effect.void)))])
   yield* Effect.scoped(Effect.gen(function* () {
     yield* events.on(Told, hear("app"))
     yield* events.emit(Told, 1)
@@ -89,9 +89,9 @@ it.effect("BEH-BR-140: by priority, then by registration, prepended ones first; 
     yield* add("d", { prepend: true })
     expect(yield* events.parallel(Asked, 1)).toEqual(["early", "d", "c", "a", "b", "late"])
     const scope = yield* Effect.scope
-    yield* events.on(Found, () => Effect.as(Scope.provide(events.on(Found, () => Effect.succeed("new")), scope), undefined))
-    expect(yield* events.serial(Found, 1)).toEqual(Option.none())
-    expect(yield* events.serial(Found, 1)).toEqual(Option.some("new"))
+    yield* events.on(Found, () => Effect.as(Scope.provide(events.on(Found, () => Effect.succeedSome("new")), scope), Option.none()))
+    expect(yield* events.ask(Found, 1)).toEqual(Option.none())
+    expect(yield* events.ask(Found, 1)).toEqual(Option.some("new"))
   }))
   expect(yield* events.parallel(Asked, 1)).toEqual([])
 }))
@@ -131,7 +131,7 @@ it.effect("BEH-BR-140, 141: past the limit the listener is interrupted, which is
   const { events, host } = yield* bus({}, [listening("p", (events) => events.on(Told, () => Effect.onInterrupt(Effect.never, () => Effect.sync(() => { ends.push("interrupted") }))))])
   const seen = yield* recorder(host)
   yield* events.emit(Told, 1)
-  const removing = yield* Effect.forkChild(host.remove("p", { drain: "5 seconds", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("p", { drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   expect(ends).toEqual([])
   yield* TestClock.adjust("5 seconds")
@@ -164,9 +164,9 @@ it.effect("BEH-BR-140: a listener whose own scope closes is waited for, up to th
 it.effect("BEH-BR-140: a listener may end itself, and a build that fails does not wait for one", () => Effect.gen(function* () {
   const { events, host } = yield* bus()
   const heard: Array<number> = [], scope = yield* Scope.make()
-  yield* Scope.provide(events.on(Found, (n) => Effect.as(Effect.andThen(Effect.sync(() => { heard.push(n) }), Scope.close(scope, Exit.void)), "once")), scope)
-  expect(yield* events.serial(Found, 1)).toEqual(Option.some("once"))
-  expect(yield* events.serial(Found, 2)).toEqual(Option.none())
+  yield* Scope.provide(events.on(Found, (n) => Effect.as(Effect.andThen(Effect.sync(() => { heard.push(n) }), Scope.close(scope, Exit.void)), Option.some("once"))), scope)
+  expect(yield* events.ask(Found, 1)).toEqual(Option.some("once"))
+  expect(yield* events.ask(Found, 2)).toEqual(Option.none())
   expect(heard).toEqual([1])
   const build = yield* Deferred.make<void>()
   for (const [name, end] of [["fails", () => Effect.andThen(Deferred.await(build), Effect.fail("no"))], ["breaks", () => Effect.andThen(Deferred.await(build), Effect.flatMap(Plugin.Runtime, (runtime) => runtime.reportFailure(Cause.fail("no"))))]] as const)
@@ -193,7 +193,7 @@ it.effect("BEH-BR-140: a build that fails while its listener is already being in
   yield* settle
   yield* events.emit(Told, 1)
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("a", { drain: "5 seconds", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("a", { drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* TestClock.adjust("5 seconds")
   yield* Deferred.succeed(build, undefined)
@@ -250,7 +250,7 @@ it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it i
       const runtime = yield* Plugin.Runtime
       asked = runtime.background("asked", Effect.andThen(events.on(Later("asked"), () => Effect.void), Effect.never))
       // One that the plugin leaves behind falls silent with it.
-      yield* Scope.provide(events.on(Found, () => Effect.sync(() => { heard.push(`run ${n}`); return undefined })), outside)
+      yield* Scope.provide(events.on(Found, () => Effect.sync(() => { heard.push(`run ${n}`); return Option.none() })), outside)
     })),
     health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: Effect.flatMap(Bridger.Events, (events) => Scope.provide(events.on(Later("health"), () => Effect.void), outside)) }
   }))
@@ -265,10 +265,10 @@ it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it i
   yield* Deferred.succeed(again, undefined)
   yield* settle
   expect(yield* listed).toEqual(["later/asked", "later/health", "later/listener", "test/found", "test/told"])
-  yield* events.serial(Found, 1)
+  yield* events.ask(Found, 1)
   yield* host.restart("p")
   yield* host.awaitIdle()
-  yield* events.serial(Found, 1)
+  yield* events.ask(Found, 1)
   expect(heard).toEqual(["run 1", "run 2"])
   yield* Scope.close(outside, Exit.void)
 }))
@@ -380,7 +380,7 @@ it.effect("BEH-BR-141: a listener that cannot be interrupted does not hold up th
   yield* Fiber.join(closing)
 }))
 
-// ---- parallel and serial
+// ---- parallel, check and ask
 it.effect("BEH-BR-142: parallel gives every result in the order of the listeners, at most so many at once", () => Effect.gen(function* () {
   for (const [key, bound] of [[Asked, 3], [Hasty, 2]] as const) {
     const { events } = yield* bus({ listenerConcurrency: 3 })
@@ -422,38 +422,53 @@ it.effect("BEH-BR-142: a failure lets the others finish, or interrupts them, as 
   }
 }))
 
-it.effect("BEH-BR-142: serial stops at the first answer or failure; only undefined is no answer", () => Effect.gen(function* () {
+it.effect("BEH-BR-142: a question stops at the first answer or failure; only what says so is an answer", () => Effect.gen(function* () {
   const { events } = yield* bus()
-  const answers = [undefined, null, "never"], called: Array<number> = []
+  const answers = [Option.none(), Option.some(null), Option.some("never")], called: Array<number> = []
   yield* Effect.scoped(Effect.gen(function* () {
     for (const [i, answer] of answers.entries()) yield* events.on(Found, (n) => Effect.suspend(() => { called.push(i); return n === i ? Effect.fail("no") : Effect.succeed(answer) }))
-    expect(yield* events.serial(Found, 9)).toEqual(Option.some(null))
+    expect(yield* events.ask(Found, 9)).toEqual(Option.some(null))
     expect(called.splice(0)).toEqual([0, 1])
-    expect(yield* Effect.flip(events.serial(Found, 0))).toBe("no")
+    expect(yield* Effect.flip(events.ask(Found, 0))).toBe("no")
     expect(called).toEqual([0])
   }))
   yield* Effect.scoped(Effect.gen(function* () {
     yield* events.on(Found, () => Effect.die("broken"))
-    expect(defect(yield* Effect.exit(events.serial(Found, 9)))).toBe("broken")
+    expect(defect(yield* Effect.exit(events.ask(Found, 9)))).toBe("broken")
   }))
+}))
+
+it.effect("BEH-BR-142: a rule runs every listener up to the first that fails, whatever their effects return", () => Effect.gen(function* () {
+  const { events } = yield* bus(), seen: Array<number> = [], Rule = Event.check<number, string>("test/rule")
+  // It says `void` and returns the new length: `void` in TypeScript does not mean `undefined`.
+  const note = (n: number): Effect.Effect<void> => Effect.sync(() => seen.push(n))
+  const answers = (): Effect.Effect<void> => Effect.succeedSome("by accident")
+  yield* Effect.scoped(Effect.gen(function* () {
+    yield* events.on(Rule, note)
+    yield* events.on(Rule, answers)
+    yield* events.on(Rule, (n) => n > 1 ? Effect.fail("too much") : Effect.void)
+    yield* events.check(Rule, 1)
+    expect(yield* Effect.flip(events.check(Rule, 2))).toBe("too much")
+  }))
+  expect(seen).toEqual([1, 2])
 }))
 
 it.effect("BEH-BR-142: a listener that has to go during a dispatch is missed, not skipped", () => Effect.gen(function* () {
   const missed = (name: string) => `Error: a listener of test/${name} was removed during the dispatch`
   const { events, host } = yield* bus({}, ["busy", "next"].map((name) => listening(name, (events) => Effect.all([
-    events.on(Asked, () => name === "busy" ? Effect.never : Effect.succeed(name)), events.on(Found, () => name === "busy" ? Effect.as(Effect.sleep("1 second"), undefined) : Effect.succeed(name)), events.around(Wrapped, (_, next) => name === "busy" ? Effect.never : next, { role: "observe" })
+    events.on(Asked, () => name === "busy" ? Effect.never : Effect.succeed(name)), events.on(Found, () => name === "busy" ? Effect.as(Effect.sleep("1 second"), Option.none()) : Effect.succeedSome(name)), events.around(Wrapped, (_, next) => name === "busy" ? Effect.never : next)
   ]))))
   // Before its turn.
-  const serial = yield* Effect.forkChild(Effect.exit(events.serial(Found, 1)))
+  const asking = yield* Effect.forkChild(Effect.exit(events.ask(Found, 1)))
   yield* settle
   yield* host.disable("next")
   yield* TestClock.adjust("1 second")
-  expect(defect(yield* Fiber.join(serial))).toBe(missed("found"))
+  expect(defect(yield* Fiber.join(asking))).toBe(missed("found"))
   // Also when only its own scope closes, whoever registered it.
   for (const register of [(on: Effect.Effect<void>) => on, (on: Effect.Effect<void>) => Effect.andThen(host.install(listening("scoped", () => on)), host.awaitIdle())]) {
     const scope = yield* Scope.make()
-    yield* register(Scope.provide(events.on(Found, () => Effect.succeed("scoped"), { priority: 1 }), scope))
-    const other = yield* Effect.forkChild(Effect.exit(events.serial(Found, 1)))
+    yield* register(Scope.provide(events.on(Found, () => Effect.succeedSome("scoped"), { priority: 1 }), scope))
+    const other = yield* Effect.forkChild(Effect.exit(events.ask(Found, 1)))
     yield* settle
     yield* Scope.close(scope, Exit.void)
     yield* TestClock.adjust("1 second")
@@ -465,7 +480,7 @@ it.effect("BEH-BR-142: a listener that has to go during a dispatch is missed, no
   // While it runs.
   const parallel = yield* Effect.forkChild(Effect.exit(events.parallel(Asked, 1))), waterfall = yield* Effect.forkChild(Effect.exit(Effect.succeed("end").pipe(events.waterfall(Wrapped, 1))))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("busy", { drain: "1 second", force: true }))
+  const removing = yield* Effect.forkChild(host.remove("busy", { drain: "1 second", onDrainTimeout: "revoke" }))
   yield* settle
   yield* TestClock.adjust("1 second")
   yield* Fiber.join(removing)
@@ -488,33 +503,21 @@ it.effect("BEH-BR-142: whoever interrupts a dispatch that waits has its listener
 }))
 
 // ---- waterfall
-it.effect("BEH-BR-143: waterfall runs its listeners around the end, each with a role", () => Effect.gen(function* () {
-  const { events, host } = yield* bus()
-  const seen = yield* recorder(host), log: Array<string> = []
+it.effect("BEH-BR-143: waterfall runs its listeners around the end, the first outermost", () => Effect.gen(function* () {
+  const { events } = yield* bus(), log: Array<string> = []
   const end = Effect.sync(() => { log.push("end"); return "end" }), run = end.pipe(events.waterfall(Wrapped, 1))
-  const around = (role: AroundOptions["role"], listener: (next: Effect.Effect<string, string>) => Effect.Effect<string, string>, options?: { readonly priority?: number }) => events.around(Wrapped, (_, next) => listener(next), { role, ...options })
   expect(yield* run).toBe("end")
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* events.around(Wrapped, (n, next) => Effect.map(next, (x) => `${n}(${x})`), { role: "observe" })
-    yield* around("observe", (next) => Effect.map(next, (x) => `b(${x})`))
+    yield* events.around(Wrapped, (n, next) => Effect.map(next, (x) => `${n}(${x})`))
+    yield* events.around(Wrapped, (_, next) => Effect.map(next, (x) => `b(${x})`))
     expect(yield* run).toBe("1(b(end))")
-    // One that observes cannot answer in place of the rest.
+    // Without `next`, one answers in place of the rest.
     log.length = 0
-    yield* around("observe", () => Effect.succeed("mine"), { priority: -1 })
-    expect(yield* run).toBe("1(b(end))")
-    expect(log).toEqual(["end"])
-    yield* settle
-    expect(seen.filter((e) => e.type === "listener-failed")).toMatchObject([{ event: "test/wrapped", message: "observer skipped next" }])
-    log.length = 0
-    yield* around("decide", () => Effect.succeed("decided"), { priority: -2 })
+    yield* events.around(Wrapped, () => Effect.succeed("decided"), { priority: -2 })
     expect([yield* run, log]).toEqual(["decided", []])
-    yield* Effect.scoped(Effect.gen(function* () {
-      yield* around("observe", () => Effect.fail("no"), { priority: -3 })
-      expect([yield* Effect.flip(run), log]).toEqual(["no", []])
-    }))
+    yield* events.around(Wrapped, () => Effect.fail("no"), { priority: -3 })
+    expect([yield* Effect.flip(run), log]).toEqual(["no", []])
   }))
-  yield* settle
-  expect(seen.filter((e) => e.type === "listener-failed")).toHaveLength(1)
 }))
 
 it.effect("BEH-BR-143: next runs once, whatever the listener does with a second", () => Effect.gen(function* () {
@@ -527,17 +530,121 @@ it.effect("BEH-BR-143: next runs once, whatever the listener does with a second"
     (next: Effect.Effect<string, string>) => Effect.andThen(next, Effect.catchCause(next, () => Effect.succeed("hidden")))
   ]) yield* Effect.scoped(Effect.gen(function* () {
     ends = 0
-    yield* events.around(Wrapped, (_, next) => second(next), { role: "decide" })
+    yield* events.around(Wrapped, (_, next) => second(next))
     expect([defect(yield* Effect.exit(run)), ends]).toEqual([twice, 1])
   }))
   // One that keeps it for later.
   yield* Effect.scoped(Effect.gen(function* () {
     ends = 0
     let kept: Effect.Effect<string, string> = Effect.succeed("")
-    yield* events.around(Wrapped, (_, next) => Effect.sync(() => { kept = next; return "early" }), { role: "decide" })
+    yield* events.around(Wrapped, (_, next) => Effect.sync(() => { kept = next; return "early" }))
     expect(yield* run).toBe("early")
     expect([defect(yield* Effect.exit(kept)), ends]).toEqual([twice, 0])
   }))
+}))
+
+it.effect("BEH-BR-143: one that observes is told how the dispatch ended, and can change nothing of it", () => Effect.gen(function* () {
+  const { events, host } = yield* bus(), seen = yield* recorder(host), told: Array<unknown> = []
+  yield* Effect.scoped(Effect.gen(function* () {
+    // First in the order, and still it hears what the dispatcher gets and not what the end gave.
+    yield* events.observe(Wrapped, (n, exit) => Effect.sync(() => { told.push([n, Exit.isSuccess(exit) ? exit.value : failureOf(exit)]) }), { priority: -1 })
+    yield* events.observe(Wrapped, () => Effect.fail("log is full"))
+    yield* events.observe(Wrapped, () => { throw new Error("thrown") })
+    yield* events.around(Wrapped, (n, next) => n > 1 ? Effect.fail("over limit") : Effect.map(next, (x) => `(${x})`))
+    const run = (n: number) => Effect.succeed("end").pipe(events.waterfall(Wrapped, n))
+    expect(yield* run(1)).toBe("(end)")
+    expect(yield* Effect.flip(run(2))).toBe("over limit")
+    yield* settle
+    expect(told).toEqual([[1, "(end)"], [2, "over limit"]])
+  }))
+  expect(seen.flatMap((e) => e.type === "listener-failed" ? [e.message] : [])).toEqual(["log is full", "thrown", "log is full", "thrown"])
+}))
+
+it.effect("BEH-BR-143: an interrupted dispatch is an outcome too, and one that observes does not hold it up, nor the end of its plugin for ever", () => Effect.gen(function* () {
+  const told: Array<boolean> = [], ends: Array<string> = []
+  const { events, host } = yield* bus({}, [listening("p", (events) => events.observe(Wrapped, (_, exit) =>
+    Effect.onInterrupt(Effect.andThen(Effect.sync(() => { told.push(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) }), Effect.never), () => Effect.sync(() => { ends.push("interrupted") }))))])
+  expect(yield* Effect.succeed("end").pipe(events.waterfall(Wrapped, 1))).toBe("end")
+  const asking = yield* Effect.forkChild(Effect.never.pipe(events.waterfall(Wrapped, 1)))
+  yield* settle
+  expect(told).toEqual([false])
+  yield* Fiber.interrupt(asking)
+  yield* settle
+  expect([told, ends]).toEqual([[false, true], []])
+  const removing = yield* Effect.forkChild(host.remove("p", { drain: "5 seconds", onDrainTimeout: "revoke" }))
+  yield* settle
+  yield* TestClock.adjust("5 seconds")
+  yield* Fiber.join(removing)
+  expect(ends).toEqual(["interrupted", "interrupted"])
+}))
+
+it.effect("BEH-BR-141, 143: what observes is bounded, and in order when it asks for that, as under emit", () => Effect.gen(function* () {
+  const { events, host } = yield* bus(), seen = yield* recorder(host), told: Array<string> = []
+  yield* Effect.scoped(Effect.gen(function* () {
+    yield* events.observe(Wrapped, (n) => Effect.andThen(Effect.sleep((3 - n) * 1000), Effect.sync(() => { told.push(`${n}`) })), { serialised: true, maxInFlight: 2 })
+    for (const n of [1, 2, 3]) yield* Effect.succeed("end").pipe(events.waterfall(Wrapped, n))
+    for (let i = 0; i < 4; i++) { yield* TestClock.adjust("1 second"); yield* settle }
+  }))
+  expect(told).toEqual(["1", "2"])
+  expect(seen.filter((e) => e.type === "listener-overflow")).toMatchObject([{ dropped: 1 }, { dropped: 1, ended: true }])
+}))
+
+// ---- realms
+const ofTenant = { realm: ({ tenant }: { readonly tenant: string }) => tenant }
+interface Tenant { readonly tenant: string }
+it.effect("BEH-BR-140: an event that says which realm it concerns is heard there, by the default realm and by the application", () => Effect.gen(function* () {
+  const Emitted = Event.emit<Tenant>("realm/emitted", ofTenant), Every = Event.parallel<Tenant, string>("realm/every", ofTenant), First = Event.ask<Tenant, string>("realm/first", ofTenant)
+  const Around = Event.waterfall<Tenant, string>("realm/around", ofTenant), Shared = Event.parallel<Tenant, string>("realm/shared")
+  const heard: Array<string> = [], ear = (realm: string) => listening("ear", (events) => Effect.all([
+    events.on(Emitted, ({ tenant }) => Effect.sync(() => { heard.push(`${realm} emit ${tenant}`) })), events.on(Every, () => Effect.succeed(realm)), events.on(Shared, () => Effect.succeed(realm)),
+    // Those of the default realm and of the application pass the question on.
+    events.on(First, () => Effect.succeed(realm === "default" ? Option.none() : Option.some(realm))),
+    events.around(Around, (_, next) => Effect.map(next, (x) => `${realm}(${x})`)), events.observe(Around, ({ tenant }) => Effect.sync(() => { heard.push(`${realm} observe ${tenant}`) }))
+  ]))
+  const { events, host } = yield* bus()
+  for (const realm of ["acme", "globex"]) yield* (yield* host.defineRealm(realm, { isolate: [] })).install(ear(realm))
+  yield* host.install(ear("default"))
+  yield* host.awaitIdle()
+  yield* Effect.scoped(Effect.gen(function* () {
+    yield* events.on(Every, () => Effect.succeed("application"))
+    for (const [tenant, others] of [["acme", ["acme"]], ["globex", ["globex"]], ["default", []]] as const) {
+      expect(yield* events.parallel(Every, { tenant })).toEqual([...others, "default", "application"])
+      expect(yield* events.ask(First, { tenant })).toEqual(Option.fromUndefinedOr(others[0]))
+      expect(yield* Effect.succeed("end").pipe(events.waterfall(Around, { tenant }))).toBe(others.reduceRight((x, realm) => `${realm}(${x})`, "default(end)"))
+      yield* events.emit(Emitted, { tenant })
+      yield* settle
+      expect(heard.splice(0).sort()).toEqual([...others, "default"].flatMap((realm) => [`${realm} emit ${tenant}`, `${realm} observe ${tenant}`]).sort())
+    }
+    // One that does not say it is for every realm, as before.
+    expect(yield* events.parallel(Shared, { tenant: "acme" })).toEqual(["acme", "globex", "default"])
+  }))
+}))
+
+it.effect("BEH-BR-140: whoever dispatches, from wherever, the payload alone decides the realm", () => Effect.gen(function* () {
+  const Ruled = Event.parallel<Tenant, void, string>("realm/ruled", ofTenant), { events, host } = yield* bus(), asked: Array<string> = []
+  const ask = (from: string, by: EventBus, tenant: string) => Effect.map(Effect.exit(by.parallel(Ruled, { tenant })), (exit) => { asked.push(`${from} for ${tenant}: ${Exit.isSuccess(exit) ? "passed" : String(failureOf(exit))}`) })
+  const acme = yield* host.defineRealm("acme", { isolate: [] }), globex = yield* host.defineRealm("globex", { isolate: [] })
+  yield* acme.install(listening("rule", (events) => events.on(Ruled, () => Effect.fail("refused"))))
+  yield* host.awaitIdle()
+  const all = (from: string, by: EventBus) => Effect.andThen(ask(from, by, "acme"), ask(from, by, "globex"))
+  yield* all("application", events)
+  yield* globex.use(Bridger.Events, (events) => all("globex.use", events))
+  yield* globex.install(listening("work", (events) => Effect.gen(function* () {
+    yield* events.on(Told, () => all("listener in globex", events))
+    yield* (yield* Plugin.Runtime).background("work", Effect.andThen(all("background in globex", events), Effect.never))
+  })))
+  yield* host.awaitIdle()
+  yield* events.emit(Told, 1)
+  yield* settle
+  expect(asked.sort()).toEqual(["application", "background in globex", "globex.use", "listener in globex"].flatMap((from) => [`${from} for acme: refused`, `${from} for globex: passed`]))
+}))
+
+it.effect("BEH-BR-138, 140: a realm that does not exist, or a second key that says nothing of realms, is refused and not taken for no listener", () => Effect.gen(function* () {
+  const { events, host } = yield* bus(), Ruled = Event.check<Tenant>("realm/ruled", ofTenant)
+  expect(defect(yield* Effect.exit(events.check(Ruled, { tenant: "acmee" })))).toBe(`Error: event realm/ruled concerns realm "acmee", which is not defined`)
+  yield* host.defineRealm("acmee", { isolate: [] })
+  yield* events.check(Ruled, { tenant: "acmee" })
+  expect(defect(yield* Effect.exit(events.check(Event.check<Tenant>("realm/ruled"), { tenant: "acmee" })))).toBe("Error: event realm/ruled has two keys, and only one says which realm it concerns")
 }))
 
 // ---- the context of a listener
@@ -555,25 +662,25 @@ it.effect("BEH-BR-144: a listener runs for the dispatcher, not as the dispatcher
     return mode
   })
   const { events, host } = yield* bus({}, [service("a", A, []), listening("p", (events) => Effect.all([
-    events.on(Told, () => look("emit")), events.on(Asked, () => look("parallel")), events.on(Found, () => look("serial")), events.around(Wrapped, (_, next) => Effect.andThen(look("waterfall"), next), { role: "observe" })
+    events.on(Told, () => look("emit")), events.on(Asked, () => look("parallel")), events.on(Found, () => Effect.asSome(look("ask"))), events.around(Wrapped, (_, next) => Effect.andThen(look("waterfall"), next)), events.observe(Wrapped, () => look("observe"))
   ]))])
   const final: Array<unknown> = []
   const dispatch = Effect.gen(function* () {
     yield* events.emit(Told, 1)
     yield* events.parallel(Asked, 1)
-    yield* events.serial(Found, 1)
+    yield* events.ask(Found, 1)
     yield* Effect.gen(function* () { final.push((yield* CurrentActor).id, Option.isSome(yield* Effect.serviceOption(Mine)), HashSet.has(yield* HeldPlugins, id("p"))); return "" }).pipe(events.waterfall(Wrapped, 1))
     yield* settle
   }).pipe(Annotation.add(Label, "x"), Annotation.add(Hidden, "y"), CurrentCorrelation.with("c-1"), Effect.provideService(CurrentActor, { kind: "user", id: "ada" }), Effect.provideService(Mine, "m"), Effect.annotateLogs({ dispatcher: "yes" }), Effect.withSpan("dispatch"))
   yield* host.use(A, () => dispatch)
   const expected = { actor: "bridger:unattributed", correlation: "c-1", labels: ["test/label"], held: ["a", "p"], transition: false, mine: false, log: "yes", span: true }
-  expect(seen).toEqual({ emit: expected, parallel: expected, serial: expected, waterfall: expected })
+  expect(seen).toEqual({ emit: expected, parallel: expected, ask: expected, waterfall: expected, observe: expected })
   // The end is the dispatcher's own code.
   expect(final).toEqual(["ada", true, true])
   // During a build, whoever is waited for is part of it.
   yield* host.install(listening("q", () => Effect.provideService(dispatch, CurrentTransition, Option.some(id("q")))))
   yield* host.awaitIdle()
-  expect(seen).toMatchObject({ emit: { transition: false }, parallel: { transition: true }, serial: { transition: true }, waterfall: { transition: true } })
+  expect(seen).toMatchObject({ emit: { transition: false }, parallel: { transition: true }, ask: { transition: true }, waterfall: { transition: true }, observe: { transition: false } })
 }))
 
 it.effect("BEH-BR-144, 088: a listener cannot wait for its own plugin to stop, nor for one its dispatcher holds", () => Effect.gen(function* () {
@@ -582,10 +689,10 @@ it.effect("BEH-BR-144, 088: a listener cannot wait for its own plugin to stop, n
   yield* host.install(listening("p", (events) => events.on(Found, () => Effect.gen(function* () {
     for (const name of ["a", "p"]) refused.push((yield* Effect.flip(host.remove(name)))._tag)
     yield* host.remove("b")
-    return undefined
+    return Option.none()
   }).pipe(Effect.orDie))))
   yield* host.awaitIdle()
-  yield* host.use(A, () => events.serial(Found, 1))
+  yield* host.use(A, () => events.ask(Found, 1))
   expect(refused).toEqual(["WouldDeadlock", "WouldDeadlock"])
 }))
 
@@ -594,9 +701,9 @@ it.effect("BEH-BR-144: events that set each other off end at the cap, with the c
   const seen = yield* recorder(host)
   let told = 0
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* events.on(Found, (n) => Effect.as(events.parallel(Asked, n), undefined))
-    yield* events.on(Asked, (n) => Effect.as(events.serial(Found, n), ""))
-    expect(defect(yield* Effect.exit(events.serial(Found, 1)))).toBe("Error: events nest deeper than emitDepthCap, 3: test/found -> test/asked -> test/found -> test/asked")
+    yield* events.on(Found, (n) => Effect.as(events.parallel(Asked, n), Option.none()))
+    yield* events.on(Asked, (n) => Effect.as(events.ask(Found, n), ""))
+    expect(defect(yield* Effect.exit(events.ask(Found, 1)))).toBe("Error: events nest deeper than emitDepthCap, 3: test/found -> test/asked -> test/found -> test/asked")
     yield* events.on(Told, (n) => Effect.suspend(() => { told++; return events.emit(Told, n) }))
     yield* events.emit(Told, 1)
     yield* settle

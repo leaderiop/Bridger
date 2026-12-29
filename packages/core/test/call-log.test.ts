@@ -146,7 +146,7 @@ it.effect("BEH-BR-279: under \"refuse\" a full queue refuses a call before it be
 }))
 
 it.effect("BEH-BR-279: a method that is known to give an effect is refused when that runs, and a denied one is denied whatever room there is", () => Effect.gen(function* () {
-  const { host } = yield* recording({ onFailure: "refuse", queue: 1, record: () => Effect.never }, { members: ["of"], baseContracts: [Price], base: PriceKey.context({ of: () => Effect.succeed(1), watch: () => Stream.empty }) })
+  const { host } = yield* recording({ onFailure: "refuse", queue: 1, record: () => Effect.never }, { members: ["of"], base: Bridger.base({ provides: [Price], build: Layer.succeed(PriceKey, { of: () => Effect.succeed(1), watch: () => Stream.empty }) }) })
   yield* fork(host.use(Price, (price) => price.of("a")))
   yield* host.use(Price, (price) => Effect.gen(function* () {
     const later = price.of("b")
@@ -157,14 +157,14 @@ it.effect("BEH-BR-279: a method that is known to give an effect is refused when 
 
 it.effect("BEH-BR-275, 276: a service of the application runs its methods on itself, and its values stay what they are", () => Effect.gen(function* () {
   class Sites extends Context.Service<Sites, ReadonlyArray<() => string>>()("test/Sites") {}
-  const sites = [() => "north"], base = Context.merge(Stock.context(stock(() => Effect.fail(untyped<Empty>({ _tag: 1 })))), Sites.context(sites))
+  const sites = [() => "north"], base = Bridger.base({ provides: [Stock, Sites], build: Layer.merge(Layer.succeed(Stock, stock(() => Effect.fail(untyped<Empty>({ _tag: 1 })))), Layer.succeed(Sites, sites)) })
   const { entries, host } = yield* recording({}, { base })
   expect(yield* host.use(Sites, (given) => Effect.succeed(given === sites))).toBe(true)
   yield* Effect.exit(host.use(Stock, (service) => service.get("x")))
   yield* settle
   expect(entries).toMatchObject([{ provider: { kind: "base" }, outcome: "failure" }])
   expect(entries[0]).not.toHaveProperty("errorTag")
-  const narrow = yield* recording({}, { base: Stock.context(stock()), members: ["get"] })
+  const narrow = yield* recording({}, { base: Bridger.base({ provides: [Stock], build: Layer.succeed(Stock, stock()) }), members: ["get"] })
   expect(yield* narrow.host.use(Stock, (service) => service.get("x"))).toBe("north:x")
 }))
 
@@ -269,13 +269,13 @@ it.effect("BEH-BR-168, 276: an entry names the implementation that a broker has 
   class Pay extends Context.Service<Pay, Shape>()("test/Pay@1") {}
   const contract = Contract.make(Pay, { version: "1.0.0", methods: { pay: { payload: Schema.Finite, success: Schema.String } } })
   const broker = yield* Broker.make(contract)
-  yield* broker.registry.add("card", { pay: () => Effect.succeed("card") }, { implements: "1.0.0" })
-  const { entries, host } = yield* recording({}, { base: Pay.context(broker.service) })
+  yield* broker.registry.add("card", { pay: () => Effect.succeed("card") }, { implements: contract })
+  const { entries, host } = yield* recording({}, { base: Bridger.base({ provides: [Pay], build: Layer.succeed(Pay, broker.service) }) })
   expect(yield* host.use(Pay, (pay) => pay.pay(1))).toBe("card")
   yield* settle
   expect(entries).toMatchObject([{ member: "pay", contribution: "card" }])
   // The call that is recorded is that of `Stock`, which chose nobody.
-  const other = yield* recording({}, { base: Stock.context(stock(() => broker.service.pay(1).pipe(Effect.orDie))) })
+  const other = yield* recording({}, { base: Bridger.base({ provides: [Stock], build: Layer.succeed(Stock, stock(() => broker.service.pay(1).pipe(Effect.orDie))) }) })
   yield* other.host.use(Stock, (service) => service.get("x"))
   yield* settle
   expect(other.entries[0]).not.toHaveProperty("contribution")

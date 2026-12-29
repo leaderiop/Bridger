@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.19                                                         |
+> | Revision       | 0.20                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)<br>0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
+> | Change History | 0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)<br>0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
 
 ---
 
@@ -63,7 +63,7 @@ install(                                   // non-generic overload (01, BEH-BR-0
 ```
 
 The non-generic overload accepts every value of `Plugin.define` without a
-cast, for heterogeneous lists; `replace` has the same overload (BEH-BR-013).
+cast, for heterogeneous lists; `replace` accepts the same values (BEH-BR-013).
 A `LazyPluginDefinition` is registered as `dormant` from its manifest
 ([27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md),
 BEH-BR-244, BEH-BR-247).
@@ -298,7 +298,11 @@ REQUIREMENT: The core MUST NOT offer a mode in which `install` fails because
 Activation happens later, depends on other plugins, and can succeed after the
 call has returned, so there is no single moment at which `install` could
 report it honestly. Keeping it in state means one place to look — the snapshot
-and the handle — whatever triggered the activation. The UI adapter
+and the handle — whatever triggered the activation. A caller that has to know
+how several plugins came out, after a `reconcile` or a `replace`, asks
+`awaitSettled` ([05 — Activation](./05-activation.md), BEH-BR-040): it answers
+with their entries once none of them changes by itself any more, and a plugin
+that has failed is an answer and not an error of the call. The UI adapter
 (`docs/EFFECT-UI-API.md`) fails startup after cleanup when an initial
 plugin fails; that policy is theirs, built on `changes` and `awaitActive`.
 
@@ -319,8 +323,8 @@ interface InstallOptions<Raw = unknown> extends OperationOptions {   // Raw: the
 
 ```
 REQUIREMENT: `options.config`, when given, MUST be stored as the plugin's
-             configuration override, exactly as `reconfigure(ref, { config })`
-             would store it, and decoded at each activation
+             configuration override, exactly as `reconfigure(ref,
+             NextConfig.value(config))` would store it, and decoded at each activation
              (11 — Configuration).
 ```
 
@@ -412,10 +416,10 @@ interface PluginHandle {
   readonly changes: Stream.Stream<PluginSnapshot>                // this plugin's entries from Host.changes
   readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) =>
     Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout | WouldDeadlock>
-  readonly remove: (options?: RemoveOptions) => Effect.Effect<void,
+  readonly remove: (options?: StopOptions) => Effect.Effect<void,
     | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
-  readonly restart: (options?: RemoveOptions & HandoffCallOptions) => Effect.Effect<void,   // HandoffCallOptions: 34, BEH-BR-353
+  readonly restart: (options?: StopOptions & HandoffCallOptions) => Effect.Effect<void,   // HandoffCallOptions: 34, BEH-BR-353
     | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 }
@@ -470,8 +474,8 @@ bound passes one.
 **Settled here.**
 (1) SPEC.md typed `PluginHandle.restart` as a bare `Effect` whose error union
 lacked `DrainTimeout` and `WouldDeadlock`, although it is `Host.restart`. It is
-now a function taking `RemoveOptions` (so it can carry `drain`, `force` and an
-`OperationContext`) with exactly `Host.restart`'s union.
+now a function taking `StopOptions` (so it can carry `drain`, `onDrainTimeout`
+and an `OperationContext`; BEH-BR-013) with exactly `Host.restart`'s union.
 (2) SPEC.md did not say what a handle refers to after its plugin is removed
 and the same ID installed again. A handle is bound to its own installation: a
 stale handle must never remove or restart somebody else's plugin.

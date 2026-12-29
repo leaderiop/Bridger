@@ -10,7 +10,7 @@ import type { Subject } from "./Oversight.js"
 import { keyOf } from "./Realm.js"
 import { become, leakOf, nameOf, pendingIn, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
 import { logRefusal } from "./RefusalList.js"
-import { fateOf, isInstalled, type Registry, type Placed } from "./Resolver.js"
+import { isInstalled, type Registry, type Placed } from "./Resolver.js"
 import type { Why, Writer } from "./Revisions.js"
 import type { Failure, PluginState } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -110,6 +110,9 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     const ends = endsHold(r, from, next)
     if (ends) letGo(w, r, ends)
     if (from.state === "active") Deferred.doneUnsafe(from.leaving, Exit.void)
+    // What it contributes is out of sight from here on, or, after a stop that was undone, there again.
+    const run = from.state === "active" ? from.running : status.state === "active" ? status.running : undefined
+    for (const refresh of new Set(Array.from(run?.contributions ?? [], (x) => x.refresh))) w.after(refresh)
     follows(w, r, status)
   }
   const turnAway: Transitions["turnAway"] = (w, r, reason, origin, recordId) => {
@@ -124,11 +127,6 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     follows(w, r, r.status)
   }
   const unregister = (w: Writer, r: Registration) => {
-    // A parent that has lost a child to its own stop cannot be taken back (`abort`).
-    if (r.parent && fateOf(registry, r).kind === "parent-ends") {
-      const { status } = r.parent.registration
-      if (status.state === "stopping") status.childGone = true
-    }
     letGo(w, r, "ended")
     plugins.delete(keyOf(nameOf(r)))
     w.event({ type: "plugin-removed", ...about(r) })

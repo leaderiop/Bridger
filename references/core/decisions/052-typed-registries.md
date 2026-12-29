@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-052                                              |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-024                                 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
+> | Change History | 0.2 (2026-12-29): `implements` is a `ContractClaim`, as in `provides`; `dependent` names the registry (CCR-BR-116)<br>0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
 
 ---
 
@@ -23,14 +23,15 @@ Several implementations of one contract are expressed as one provider of the con
 ## Decision
 
 - `ContributionRegistry.make({ contract, range? })` declares the contract the registry's values implement and the range it accepts (default `^` plus the contract's version). The value type is the contract's shape.
-- On such a registry every `add` declares `implements`: a version, or a version with method names. The pair (registry as dependent, contribution as provision) must pass the three conditions of BEH-BR-228. A refusal is `IncompatibleContract` with `dependentId` `"registry:<name>"`, and registers nothing. The check runs after the `AccessPolicy` and before the id is reserved.
+- On such a registry every `add` declares `implements`: a `ContractClaim`, which is the contributor's own copy of the contract, or `Contract.at(copy, version, { methods })` for one that speaks an earlier version, as `provides` of a definition says it (CCR-BR-116). The pair (registry as dependent, contribution as provision) must pass the three conditions of BEH-BR-228. A refusal is `IncompatibleContract` with `dependent` `{ registry: name }`, and registers nothing. The check runs after the `AccessPolicy` and before the id is reserved.
 - The check reads declarations only. It never inspects, calls or decodes the value.
 - `registry.within(range)` gives a reader that treats out-of-range entries as absent, and `Selector.make(..., { range })` chooses only among them.
-- A registry without a contract is unchanged.
+- Each entry of such a registry carries the claimed `version` and `methods`; an entry of a registry without a contract has neither. `implements`, `range` and `within` exist only with a contract.
 
 ## Alternatives considered
 
 - **A registry-specific error.** Rejected: one error and one rule for "this provision does not satisfy that range" keeps diagnostics and tooling uniform.
+- **A version, or a version with method names, as `implements`.** It was the rule until CCR-BR-116. Rejected: it was a second way to say what `provides` says, with rules of its own, and a version given as text brings no copy of the contract, so the schemas of the methods could not be compared.
 - **One registry per major or per minor.** Rejected: consumers that accept different ranges would need different keys for one extension point. A per-call reader serves both from one registry.
 - **Checking the value's shape at `add`.** Rejected: core does not decode or compare schemas ([ADR-BR-040](./040-versioned-contracts-in-core.md)); a declared version, compared, is the most core can offer, and it is said to be a declaration.
 - **Leaving it to a companion.** Rejected: the registry is core's own multiplexing answer, and the check is the same function core already applies between plugins.
@@ -45,6 +46,7 @@ Several implementations of one contract are expressed as one provider of the con
 **Negative**:
 
 - `add` gains an error (`IncompatibleContract`) on contract registries, and contributors must state `implements`.
+- While `implements` could be a version, a contribution whose schemas differ from the registry's passed the check, and those who wrote it that way have to name the contract now.
 - A declared version is still trusted on the author's word ([RSK-BR-025](../gxp/03-risk-assessment.md#rsk-br-025)).
 
 **Trade-off accepted**: one more declaration per contribution, in exchange for the version guarantee that providers already have.

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.43                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -371,21 +371,28 @@ REQUIREMENT: An injected fault MUST travel the same path as the real failure
 ```
 
 ```
-REQUIREMENT: A fault MUST apply to plugins installed through the
-             `TestHost`'s own `install`, `replace` and `reconcile`, and
-             through the handles of its realms. Whatever
-             it adds to a definition MUST keep one definition object per
-             (definition, realm), so that `reconcile` still finds the same
-             definition the same (18 — Reconciliation and Confluence,
-             BEH-BR-154). Documentation MUST state that a child mounted by
-             `Plugin.Runtime.install`, and a plugin that another one
-             installs through `Bridger.Host`, are outside a fault's reach.
+REQUIREMENT: A fault MUST reach the plugin of its id and realm in this host,
+             whoever installed it: the test, a `reconcile`, a plugin through
+             `Bridger.Host`, or a parent through `Plugin.Runtime.install`,
+             whose child is named "<parent>/<child>" (CCR-BR-115). It MUST
+             NOT change the definition, so that `reconcile` still finds the
+             same definition the same (18 — Reconciliation and Confluence,
+             BEH-BR-154).
+```
+
+```
+REQUIREMENT: When no plugin of its id was in its realm at any time while a
+             fault was active, the close of its scope MUST die with a defect
+             naming the fault, the plugin and the realm: a misspelled id
+             would else make a test pass that has tested nothing. It MUST
+             NOT when the scope closes with a failure, which says more
+             (CCR-BR-115).
 ```
 
 **Settled here.** SPEC.md names the four faults without their duration.
 `buildFails`, `stopFails` and `holdLease` are conditions that last while
 their scope is open, because the checks that need them (retry after a fixed
-build, a drain that times out) depend on turning them off. `runtimeFailure`
+build, a drain that runs out of time) depend on turning them off. `runtimeFailure`
 is an event, so it fires once.
 
 ## BEH-BR-181: An in-memory AuditSink fixture, for tests only
@@ -529,9 +536,11 @@ REQUIREMENT: The core test suite MUST contain at least one test, run against
              for each of the following:
              1. Dependents stop before providers, and providers are usable
                 from dependents' finalizers.
-             2. A removal waits for leases, fails with `DrainTimeout` at the
-                limit, and succeeds with `force`, interrupting callbacks with
-                `LeaseRevoked`.
+             2. A removal waits for leases and at the limit fails with
+                `DrainTimeout`: by default all that it stopped runs on, with
+                "park" it stays parked, and nothing has closed; with
+                "revoke" it succeeds, interrupting callbacks with
+                `LeaseRevoked` (BEH-BR-074, BEH-BR-085).
              3. A callback that removes its own provider fails with
                 `WouldDeadlock`.
              4. Every cell of both tables of 08 — Operation Legality — the
@@ -581,7 +590,7 @@ REQUIREMENT: The core test suite MUST contain at least one test, run against
              12. Interrupting a caller inside `use` interrupts the child,
                  awaits its finalizers, then releases the lease; the child
                  inherits the caller's fiber references.
-             13. `reconfigure` with and without a value, `retry` and
+             13. `reconfigure` with a value and to the source, `retry` and
                  `replace` follow the source and override rules;
                  `ConfigInvalid` on `reconfigure` leaves the plugin running.
              14. A health check in flight when the plugin leaves `active` is
@@ -591,7 +600,7 @@ REQUIREMENT: The core test suite MUST contain at least one test, run against
              16. Restarting a plugin runs its layer build again (a fresh
                  memo map per activation); two layers inside one activation
                  that share a sub-layer build it once.
-             17. A `Layer` base is built before and released after every
+             17. The base's `Layer` is built before and released after every
                  plugin; a base build failure fails `Bridger.layer`.
              18. `use` and `useAll` go through the same admission, drain and
                  revocation path as `lease`.
@@ -619,8 +628,11 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
              of the following:
              21. `ContributionRegistry`: collisions, ordering by priority
                  then id, removal waiting on `use` and revoking at
-                 `drainTimeout`.
-             22. `Generation`: `drain` fails with `DrainTimeout` and succeeds
+                 `drainTimeout`; what a plugin contributed is out of sight
+                 from the moment it begins to stop and back when that is
+                 undone, and whoever uses it holds the plugin
+                 (BEH-BR-164, BEH-BR-166).
+             22. `Generation`: `drain` fails with `GenerationDrainTimeout` and succeeds
                  with `force`, revoking `acquire` and `use` holders; several
                  retired values drain independently; `changes` delivers the
                  current revision first, then each publication after its
@@ -643,8 +655,12 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  activation was given (BEH-BR-130, BEH-BR-132).
              25. Events: each dispatch mode, priority and `prepend` order,
                  listener removal with its plugin, `emit` isolating listener
-                 failures, `parallel` failing on the first typed failure, and
-                 a typed listener mismatch failing to compile.
+                 failures, `parallel` failing on the first typed failure,
+                 `check` running every rule whatever one returns, `ask`
+                 ending at the first `Option.some`, an observer told how the
+                 dispatch ended without holding it up, an event that names a
+                 realm heard there, in "default" and by the application
+                 only, and a typed listener mismatch failing to compile.
              26. Realms: an isolated key resolves only inside its realm; the
                  same definition installs in two realms; provider slots and
                  cycles are per resolution scope; a plugin in a realm that
@@ -669,9 +685,11 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
              29. `reconcile` is idempotent, prunes only plugins it owns,
                  reports per-entry rejections, and gives the same result
                  from different histories. This check also covers
-                 `Desired.overlay`: patches merge by (id, realm) in order,
-                 later wins, `config` merges deeply, and the inputs are not
-                 mutated.
+                 `Desired.overlay`: patches merge by id in order,
+                 later wins, `config` merges deeply, the inputs are not
+                 mutated, and a patch that no entry matches is told. A list
+                 changes no plugin of another realm, and an entry that names
+                 a realm is refused with `InvalidDefinition`.
              30. `inspect` returns names and counts only; a plugin `waiting`
                  past `stallWarning` yields one `plugin-stalled` event.
              31. Attribution: an unattributed or reason-less call under
@@ -737,22 +755,21 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  for its own caller, and its rebuild does not capture the
                  removed provider (BEH-BR-079).
              45. Two tests of a provider's removal that meets a dependent
-                 whose operation is parked (BEH-BR-080). (a) The removal
-                 resumes the dependent's stop under the removal's options,
-                 and the resumed drain succeeds: the dependent lands
+                 whose operation is parked (BEH-BR-080). (a) The dependent
+                 drains within the removal's limit: only then, when the
+                 removal can no longer be undone, is the dependent's stop
+                 resumed; the dependent lands
                  `waiting` (or `starting` when another provider is
                  available), the parked intent ends without its remaining
                  actions, and an `intent-ended` record caused by the
                  removal's `requested` record carries `endsIntentOf` naming
-                 the parked call's `requested` record. (b) The resumed drain
-                 expires again without `force`: the removal fails with
-                 `DrainTimeout { id, realm, target }`, `id` and `realm`
-                 naming the dependent and
-                 `target` the removed plugin; the dependent stays `stopping`
-                 as a parked system stop with `reason` "dependency-loss",
-                 `parked` true and `next` the dependency-loss destination;
-                 and the `intent-ended` record was already written when the
-                 removal resumed the stop.
+                 the parked call's `requested` record. (b) The limit passes
+                 first: the removal fails with
+                 `DrainTimeout { id, realm, target, stop }`, `id` and `realm`
+                 naming the dependent, `target` the plugin to be removed and
+                 `stop` "undone"; that plugin is `active` again; the
+                 dependent stays parked under its own operation, and no
+                 `intent-ended` record is written.
              46. Interruption records: a caller interrupted while the gate
                  decides gets the `rejected` record ("caller-interrupted")
                  and changes nothing; one interrupted after its `requested`
@@ -805,9 +822,10 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
              50. A child's lifetime edges: a mount attempted by a fiber of
                  the parent after the parent's stop began fails with
                  `Conflict` and registers nothing; a child whose drain
-                 expires under its parent's removal shows `parked` true and
+                 expires under its parent's removal comes back with its
+                 parent; with "park" it shows `parked` true and
                  `next` "gone", a `restart` of it fails with `Conflict`
-                 "remove", and a forced removal of the parent removes it
+                 "remove", and a removal of the parent with "revoke" removes it
                  (14 — Children and Groups, BEH-BR-121, BEH-BR-125).
              51. Child and group records: a mount's `system-start` record
                  carries the child's registration state — `starting`,
@@ -817,8 +835,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  the mount record; a group whose member fails its install
                  checks is `failed` with phase "build" and keeps no member
                  mounted (BEH-BR-126, BEH-BR-128).
-             52. A listener whose plugin is removed during a `serial`
-                 dispatch — while it runs, or before its turn — fails the
+             52. A listener whose plugin is removed during a `check`
+                 or `ask` dispatch — while it runs, or before its turn — fails the
                  dispatch with a defect naming the event, and one cut off
                  under `emit` is not reported as `listener-failed`; a child
                  whose install options set `intercept` receives its realm's
@@ -899,7 +917,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  range; a provider installed, replaced or enabled under a
                  registered dependent it does not satisfy; a provider
                  missing a method of a dependent's older copy; a base
-                 service with and without a `baseContracts` entry; the
+                 service whose key in `Bridger.base` is a contract, and one
+                 whose key is not; the
                  first incompatible pair named; the check order of
                  BEH-BR-228; nothing registered; an `install` with
                  `disabled: true` never fails with `IncompatibleContract`
@@ -1124,13 +1143,12 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  never "InstallError"); `reconcile` with
                  `expect` fails `PlanStale` with no record when stale at the
                  call — also when `configChange.paths`, an entry's
-                 incoming version or digest, its `consentDiff` or the prune
-                 options differ, `pruneDrain` and `pruneForce` counting only when
-                 `prune` or `atomic` is true — with a
+                 incoming version or digest, its `consentDiff` or `prune`,
+                 `drain` or `onDrainTimeout` differ — with a
                  parent `failed` record when stale at the intent, and a
-                 mismatch of `hostId`, `scope`, a prune option, `atomic` or
-                 `cold` (an absent option being `false`) carrying no `id`
-                 or `realm`, and
+                 mismatch of `hostId`, `realm`, `scope`, `prune`, `drain`,
+                 `onDrainTimeout`, `atomic` or `cold` (an absent option being
+                 its default) carrying no `id`, and
                  otherwise gates every entry (BEH-BR-317, BEH-BR-318,
                  BEH-BR-319, BEH-BR-320).
              84. A family creates a member once per key on first use through
@@ -1149,9 +1167,9 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  (33 — Realm Families,
                  BEH-BR-329, BEH-BR-330, BEH-BR-331, BEH-BR-333,
                  BEH-BR-334).
-             85. Idle eviction prunes through `reconcile` with `pruneDrain`,
-                 `pruneForce: false` and `pruneAcknowledgeLeaks: true`: a held host lease makes it time out
-                 and leaves the member parked, retried at the next check; a
+             85. Idle eviction prunes through `reconcile` with `drain`: a
+                 held host lease makes it time out, the plugin it holds runs
+                 on, and the eviction is retried at the next check; a
                  use during eviction waits and recreates; outcomes appear on
                  the family's `events` stream and not on `Host.events`;
                  `retireRealm` refuses a non-empty realm and "default",
@@ -1160,15 +1178,11 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  validation and its linearization point fails with
                  `UnknownRealm` and registers nothing; a plugin whose
                  cleanup fails during the prune of an idle eviction, a
-                 `family.evict` or a `family.reset` is unregistered by the
-                 system acknowledgement — one `leak-acknowledged` record by
-                 `Actor.system` caused by the prune `remove`'s `requested`
-                 record, its entry in `rejected` with `CleanupError`, no
-                 second `remove` issued — the eviction going on to
-                 `retireRealm`, and the member's re-creation then succeeds;
-                 the same prune without `pruneAcknowledgeLeaks` leaves the
-                 plugin registered `failed` (cleanup) (06 — Removal,
-                 BEH-BR-047)
+                 `family.evict` or a `family.reset`, its entry in `rejected`
+                 with `CleanupError`, is unregistered by a second prune,
+                 whose `remove` acknowledges the leak (06 — Removal,
+                 BEH-BR-047), the eviction going on to
+                 `retireRealm`, and the member's re-creation then succeeds
                  (18 — Reconciliation and Confluence, BEH-BR-155;
                  BEH-BR-332, BEH-BR-333, BEH-BR-335, BEH-BR-338;
                  CCR-BR-041).
@@ -1228,13 +1242,13 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `system-stop` record attributed to `Actor.system` whose
                  `target` is the child and whose `causationId` is the child's
                  mount record; a child stop parked outside its parent's
-                 stop (an unforced `remove` of the child) that the close
+                 stop (a `remove` of the child with "park") that the close
                  resumes shows `reason` "remove", `next` "gone", is revoked
                  at `drainTimeout`, and emits `stop-resumed` with `by`
                  "sub-scope" (with `unmount`, "unmount"); when the parent's
                  stop has already begun the removal, the finalizer and
                  `unmount` wait under that stop's limits — with an operator
-                 call at its root and no `force`, no lease is revoked, the
+                 call at its root and no "revoke", no lease is revoked, the
                  child stop the parent's stop parked is never resumed by the
                  close or the `unmount`, and the wait ends only when a call,
                  a cascade or shutdown resumes it, including when the
@@ -1255,12 +1269,12 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  an `unmount` with no such lease waits under the limits of
                  the removal it joins and writes no record, and writes
                  `unmount-requested` when it begins or takes over the
-                 removal; a child stop begun outside the parent's stop (an
-                 unforced `remove` of the child) still draining when the
+                 removal; a child stop begun outside the parent's stop (a
+                 `remove` of the child) still draining when the
                  sub-scope closes is taken over: the `remove` keeps its
                  operation, the leases still held are revoked at
                  `drainTimeout` from the close, and the `remove` completes;
-                 in further runs an unforced `restart` and a `replace` of the
+                 in further runs a `restart` and a `replace` of the
                  child still draining are taken over: the stop step is not
                  cancelled, the close waits for it only, under
                  `drainTimeout` (plus `handoffTimeout` for an export), in
@@ -1397,7 +1411,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  waking it, feeding a breaker or applying `onError`, and on
                  an enrich or advisory contribution is "skipped-policy"
                  (BEH-BR-312, BEH-BR-302, BEH-BR-305).
-             96. Held event: an `emit`, `parallel`, `serial` or `waterfall`
+             96. Held event: an `emit`, `parallel`, `check`, `ask` or `waterfall`
                  dispatch that wakes a plugin returns without waiting for
                  it; once the plugin is `active` its `on` listeners for the
                  event registered during that activation receive the event
@@ -1424,9 +1438,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `dormant` after `idle` under `TestClock`, through a stop
                  whose finalizers run, keeping its slots, with one
                  `lazy-idle` record (no `system-stop`) and `plugin-idled`;
-                 any of those conditions resets the idle time; a registry
-                 hold of one of its contributions does not prevent the idle
-                 return and drains under the registry's `drainTimeout`; a
+                 any of those conditions resets the idle time, a use of one
+                 of its contributions being a lease on it; a
                  trigger
                  applied during the idle stop wakes it again on arrival in
                  `dormant` and is not listed in that `wake`'s `triggered`; the next activation calls `load` again; a `wake`
@@ -1462,13 +1475,13 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  puts that override back, and when that `reconfigure` fails
                  or is skipped the step is one `notUndone` entry with
                  `action` `replace`, not in `undone`; with `prune: false` the undo of an
-                 `install` removes with `pruneDrain` and `pruneForce`; a
+                 `install` removes with the call's `drain` and `onDrainTimeout`; a
                  refused digest in the diff applies nothing, and one refused
                  at step 4b stops the apply with `OperationRejected`
                  (32 — Generic Gate and Plan, BEH-BR-317, BEH-BR-318,
                  BEH-BR-319, BEH-BR-322–326).
             100. An undo refused, failing or skipped by `ChangedSinceApply`
-                 and a parked forward `DrainTimeout` each end in
+                 and a forward stop left parked each end in
                  `PartialApply` naming what stayed applied, with a
                  `reconcile-partial` event and no retry; a latch set
                  mid-apply and shutdown do too once a forward action has
@@ -1487,11 +1500,12 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  empty or repeated id fails construction (18, BEH-BR-153,
                  BEH-BR-154).
             102. A contract registry refuses an `add` without `implements`,
-                 below its range or missing a method with
+                 below its range, or claiming too few methods, with
                  `IncompatibleContract` (`dependent` `{ registry }`)
                  and registers nothing; `within(range)` and a selector range
-                 hide out-of-range entries; `implements` on a plain registry
-                 is a defect; `MethodSpec.timeout` appears in
+                 hide out-of-range entries; a claim of another service, or an
+                 absent one, is incompatible, and one that contradicts
+                 itself, or any on a plain registry, is a defect; `MethodSpec.timeout` appears in
                  `descriptor.timeouts`, is never enforced in-process and
                  fails no check; an invalid timeout makes the contract
                  invalid (26 — Versioned Contracts, BEH-BR-233, BEH-BR-234;

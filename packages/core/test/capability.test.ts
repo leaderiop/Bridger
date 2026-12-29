@@ -1,7 +1,7 @@
 // What a consumer gets of a service, as a policy decides (BEH-BR-273, 274, 275, 281 and 282).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
-import { Actor, Annotation, Bridger, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
+import { NextConfig, Actor, Annotation, Bridger, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
 import { A, ann, B, brief, closable, entry, failureOf, fork, logged, pass, recorder, service, settle, states, the, untyped } from "./support.js"
@@ -22,7 +22,7 @@ const wanting = (given: Array<{ readonly stock: Plugin.OptionalService<StockShap
 const refused = (reason: string, consumer = "application@default") => new ResolutionRefused({ serviceId: "test/Stock", consumer, reason })
 
 it.effect("BEH-BR-273, 274: the policy is asked once for each service that anybody gets, by names and labels alone", () => Effect.gen(function* () {
-  const { host, requests } = yield* guardedBy(all, { base: PriceKey.context({ of: () => Effect.succeed(1), watch: () => Stream.empty }), baseContracts: [Price] })
+  const { host, requests } = yield* guardedBy(all, { base: Bridger.base({ provides: [Price], build: Layer.succeed(PriceKey, { of: () => Effect.succeed(1), watch: () => Stream.empty }) }) })
   const Secret = label("acme/secret", []), Site = label("acme/site", ["policy"])
   const got: Array<StockShape> = [], given: Array<{ readonly stock: Plugin.OptionalService<StockShape>; readonly runtime: Plugin.RuntimeShape }> = []
   for (const plugin of [stocked(), taker(got), wanting(given)]) yield* host.install(plugin)
@@ -74,7 +74,7 @@ it.effect("BEH-BR-274: a refused required service fails the activation, and `ret
   yield* host.install(stocked())
   const events = yield* recorder(host)
   yield* Effect.provide(Effect.andThen(host.install(taker(got)), host.awaitIdle()), layer)
-  expect(yield* entry(host, "taker")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "ResolutionRefused", message: "resolution refused: test/Stock: not\nyou" } })
+  expect(yield* entry(host, "taker")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "ResolutionRefused", message: "resolution refused: test/Stock for plugin:taker@default: not\nyou" } })
   expect(lines[0]).toBe(`Warn Bridger: plugin:taker@default does not get test/Stock: "not\\nyou"`)
   expect((yield* host.inspect("stock")).leases).toBe(0)
   expect(events.map(({ type }) => type)).not.toContain("resolution-refused")
@@ -238,7 +238,7 @@ it.effect("BEH-BR-275: with a contract a denied method gives what it always give
 it.effect("BEH-BR-275: a service that is a function, or a plain value, is granted as a whole or not at all", () => Effect.gen(function* () {
   class Twice extends Context.Service<Twice, (n: number) => number>()("test/Twice") {}
   let members: Grant["members"] = "all"
-  const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members }), { base: Context.merge(Twice.context((n) => n * 2), A.context("a")) })
+  const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members }), { base: Bridger.base({ provides: [Twice, A], build: Layer.merge(Layer.succeed(Twice, (n: number) => n * 2), Layer.succeed(A, "a")) }) })
   const both = Effect.zip(Effect.exit(host.use(Twice, (twice) => Effect.sync(() => twice(2)))), host.use(A, Effect.succeed))
   expect(yield* both).toEqual([Exit.succeed(4), "a"])
   members = []
@@ -320,7 +320,7 @@ it.effect("BEH-BR-281: what somebody has can be narrowed and restored, for calls
 
 it.effect("BEH-BR-281: a call in progress keeps the grant it began with", () => Effect.gen(function* () {
   const { change, got, host } = yield* changing("all"), gate = yield* Deferred.make<string>()
-  yield* host.replace(stocked(stock(() => Deferred.await(gate))))
+  yield* host.replace(stocked(stock(() => Deferred.await(gate))), NextConfig.source)
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   const call = yield* fork(the(got[0]).get("x"))
@@ -427,7 +427,7 @@ it.effect("BEH-BR-282: a value is no service, and stays what it is", () => Effec
 
 const viaNow = Effect.map(CurrentAnnotations, (bag) => Option.getOrElse(bag.get(Annotation.Via), () => []).map(({ id }) => id))
 it.effect("BEH-BR-282: while a method runs, `via` names its provider, and those that it calls after it", () => Effect.gen(function* () {
-  const { host } = yield* closable({ base: B.context("b") }), seen: Array<ReadonlyArray<string>> = [], got: Array<StockShape> = []
+  const { host } = yield* closable({ base: Bridger.base({ provides: [B], build: Layer.succeed(B, "b") }) }), seen: Array<ReadonlyArray<string>> = [], got: Array<StockShape> = []
   let whole: unknown
   const inside = (item: string) => Effect.gen(function* () { whole = Option.getOrUndefined((yield* CurrentAnnotations).get(Annotation.Via)); seen.push(yield* viaNow); return item })
   yield* host.install(stocked(stock(inside)))

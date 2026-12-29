@@ -4,7 +4,8 @@ import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.j
 import { Actor, CurrentActor } from "./Attribution.js"
 import { callerOf, isoOf, type CallLogWriter } from "./CallLogWriter.js"
 import { guarded, type Granted } from "./Calls.js"
-import { consumerName, ResolutionRefused, type CapabilityPolicyShape, type Grant, type ResolutionRequest, type ResolveAgain, type Route, type ServedBy } from "./Capability.js"
+import { consumerName, type CapabilityPolicyShape, type Grant, type ResolutionRequest, type ResolveAgain, type Route, type ServedBy } from "./Capability.js"
+import { ResolutionRefused } from "./Errors.js"
 import { providedBy } from "./Contract.js"
 import { detached } from "./internal/detached.js"
 import { membersOf } from "./internal/members.js"
@@ -15,7 +16,7 @@ import type { PluginId } from "./Snapshot.js"
 import type { Recipient } from "./Wrapping.js"
 
 /** What brings services to one consumer. */
-export interface Delivery {
+export interface Delivery extends Pick<Recipient, "keysFor"> {
   /** The service of `key`, as the consumer is to have it until `scope` closes. Dies with what a `wrap` throws. */
   readonly deliver: <S>(key: Context.Key<unknown, S>, from: Provider, route: Route, scope: Scope.Scope) => Effect.Effect<S, ResolutionRefused>
   /** Whether `deliver` would give an optional service now. Nothing is wrapped for that. */
@@ -104,7 +105,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
   })
 
   const deliveryTo: Captures["deliveryTo"] = (recipient) => {
-    const { consumer, wrap } = recipient
+    const { consumer, keysFor, wrap } = recipient
     const serviceIn = <S>(key: Context.Key<unknown, S>, from: Provider) => Context.getUnsafe(from.services, key)
     /** The members that the policy grants, which `service` has. */
     const granted = (policy: CapabilityPolicyShape, capture: Capture, service: () => unknown) => Effect.gen(function* () {
@@ -136,6 +137,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
       return yield* Effect.flatMap(granted(policy, capture, service), (members) => captured(key, service(), capture, members, scope)).pipe(Effect.onError(() => Effect.sync(() => { captures.delete(capture) })))
     })
     return {
+      keysFor,
       deliver: (key, from, route, scope) => policy || log ? deliver(key, from, route, scope) : Effect.sync(() => wrap(key, serviceIn(key, from))),
       wouldDeliver: (key, from) => !policy ? Effect.succeed(true) : Effect.flatMap(requestFor(recipient, key.key, from, "optional"), (request) =>
         Effect.match(granted(policy, { request, at: { state: "asking", isOutdated: false } }, () => serviceIn(key, from)), { onFailure: () => false, onSuccess: () => true }))

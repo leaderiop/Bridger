@@ -1,14 +1,18 @@
 # Bridger guides
 
-Status: **partly executable.** These guides
-describe the API specified in [references/core/](../../references/core/README.md)
-and the developer-experience companion [references/kit/](../../references/kit/README.md).
-Every snippet is marked `type-checked: yes` (compiled in CI by
-`bash references/kit/scripts/doc-typecheck.sh` against the prototype) or
-`type-checked: not yet (...)` (it follows the specified names, and no compiler
-has seen it; the count of `not yet` blocks is the guides' open work). Once the
-CLI exists, `bridger check` compiles the same snippets
-([BEH-KT-028](../../references/kit/behaviors/04-cli.md#beh-kt-028-check-finds-a-second-copy-of-effect-and-breaking-contract-changes)).
+Status: **two pages run, the others describe the prototype.**
+
+- [Bridger in 5 minutes](./bridger-in-5-minutes.md) and the
+  [plugin author guide](./plugin-author-guide.md) are about `packages/core` and
+  `packages/kit`. Their blocks are marked `ts product`.
+  [`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them, runs
+  them and compares what they print, as part of `pnpm test`.
+- The [cookbook](./cookbook/README.md) and the
+  [partner SDK guide](./partner-sdk-guide.md) are about the prototype in
+  `prototypes/host-core`. Their blocks are marked `type-checked: yes`, and
+  `bash references/kit/scripts/doc-typecheck.sh` compiles them against it.
+- [Planned](./planned.md) lists what the specification has and the packages do
+  not yet.
 
 The `docs/ERP-*` files are one example application built on Bridger, not
 library documentation.
@@ -19,6 +23,7 @@ library documentation.
 | ----- | --- | ---- |
 | [Bridger in 5 minutes](./bridger-in-5-minutes.md) | everyone | 5 minutes |
 | [Plugin author guide](./plugin-author-guide.md) | people writing in-process plugins with Effect | 30 minutes |
+| [Planned](./planned.md) | anyone who misses something | 2 minutes |
 | [Partner SDK guide](./partner-sdk-guide.md) | partners implementing a contract, without Effect | 15 minutes |
 | [Cookbook](./cookbook/README.md) | seven tasks, each a snippet from a test that runs | 5 minutes each |
 | [Error catalog](./error-catalog.md) | anyone holding an error tag | lookup |
@@ -53,3 +58,5 @@ Change log: 2026-11-08, round 2 — partner persona links the sandboxed partner 
 Change log: 2026-11-09, independent review — rule 2 and the partner persona: partner code is never evaluated in the host's runtime, and where it runs is the deployment's choice, a worker thread of the host's process included (CCR-KT-004).
 
 Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — partner persona links the sandboxed partner UI section of EFFECT-UI-PLUGINS.md.
+
+Change log: 2026-12-29 — the two starting pages are about the packages, and [planned](./planned.md) is new.

@@ -1,7 +1,7 @@
 // A plugin that is installed by its manifest: what starts it, how its code comes, and when it goes back (references/core behaviour 27).
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
-import { IdGenerator, Annotation, Bridger, Contract, Event, HeldPlugins, HostLink, Plugin, type EventBus, type HostEvent, type Manifest } from "../src/index.js"
+import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HeldPlugins, HostLink, Plugin, type EventBus, type HostEvent, type Manifest } from "../src/index.js"
 import { A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -224,12 +224,12 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
     expect(yield* at).toBe("disabled")
     yield* host.enable("a")
     expect(yield* at).toBe("dormant")
-    yield* host.replace(lazily(service("a", B, [])).plugin)
+    yield* host.replace(lazily(service("a", B, [])).plugin, NextConfig.source)
     expect([yield* at, the(yield* entry(host, "a")).provides]).toEqual(["dormant", ["test/B"]])
-    yield* host.replace(service("a", A, []))
+    yield* host.replace(service("a", A, []), NextConfig.source)
     yield* host.awaitIdle()
     expect(yield* at).toBe("active")
-    yield* host.replace(a.plugin)
+    yield* host.replace(a.plugin, NextConfig.source)
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toMatchObject({ state: "dormant", lazy: { loaded: false } })
     yield* host.remove("a")
@@ -237,7 +237,7 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
   }))
   it.effect("one that runs says that it will be dormant when it is replaced by one", () => Effect.gen(function* () {
     const slow = yield* Deferred.make<void>(), { host } = yield* installed([service("a", A, [], [], Deferred.await(slow))])
-    const replacing = yield* fork(host.replace(lazily(service("a", A, [])).plugin))
+    const replacing = yield* fork(host.replace(lazily(service("a", A, [])).plugin, NextConfig.source))
     expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", reason: "replace", next: "dormant" })
     yield* Deferred.succeed(slow, undefined)
     yield* Fiber.join(replacing)
@@ -247,14 +247,14 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
     const { records, wired } = audit(), { selected, stamped } = fingerprints(), seen: Array<unknown> = [], a = lazily(sized(seen), { manifest: { config: { schema: {} } } })
     const { host } = yield* installed([]).pipe(wired, stamped)
     yield* host.install(a.plugin)
-    yield* host.reconfigure("a", { config: { size: "many", more: 1 } })
+    yield* host.reconfigure("a", NextConfig.value({ size: "many", more: 1 }))
     expect([selected.at(-1)?.form, selected.at(-1)?.paths, records.at(-1)?.configChange?.paths]).toEqual(["raw", ["size", "more"], ["size", "more"]])
     yield* host.wake(forA)
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "ConfigInvalid" }, lazy: { loaded: true } })
     // Now that the schema is known, what does not fit is refused at once.
-    expect(yield* errorOf(host.reconfigure("a", { config: { size: "many" } }))).toMatchObject({ _tag: "ConfigInvalid" })
-    yield* host.reconfigure("a", { config: { size: "3" } })
+    expect(yield* errorOf(host.reconfigure("a", NextConfig.value({ size: "many" })))).toMatchObject({ _tag: "ConfigInvalid" })
+    yield* host.reconfigure("a", NextConfig.value({ size: "3" }))
     yield* host.awaitIdle()
     expect([seen, a.loads]).toEqual([[{ size: 3 }], 1])
   }))
@@ -271,7 +271,7 @@ describe("BEH-BR-248: reconcile, gate and records", () => {
   it.effect("the gate sees the manifests, and no record has them", () => Effect.gen(function* () {
     const { asked, guarded } = gate(), { records, wired } = audit(), { host } = yield* installed([]).pipe(guarded, wired), a = lazily(service("a", A, [])).plugin, b = lazily(service("a", A, []), { manifest: { description: "new" } }).plugin
     yield* host.install(a)
-    yield* host.replace(b)
+    yield* host.replace(b, NextConfig.source)
     yield* host.disable("a")
     expect(asked.map((x) => [x.operation, x.definition?.manifest === (x.operation === "install" ? a : b).manifest, x.previousManifest])).toEqual([["install", true, undefined], ["replace", true, a.manifest], ["disable", true, undefined]])
     expect(asked[0]).not.toHaveProperty("previousManifest")
@@ -423,11 +423,11 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
   it.effect("is dropped when what waits for a provider is removed or replaced", () => Effect.gen(function* () {
     for (const end of ["remove", "disable", "replace"] as const) {
       const heard: Array<unknown> = [], ear = Plugin.define({ ...listening(heard), requires: [Bridger.Events, A] }), { events, emit, host } = yield* hearing({ load: () => Effect.succeed(ear) })
-      yield* host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin)
+      yield* host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, NextConfig.source)
       yield* emit(1)
       yield* settle
       expect(yield* entry(host, "ear")).toMatchObject({ state: "waiting" })
-      yield* end === "remove" ? host.remove("ear") : end === "disable" ? host.disable("ear") : host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin)
+      yield* end === "remove" ? host.remove("ear") : end === "disable" ? host.disable("ear") : host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, NextConfig.source)
       expect((yield* told(events)).filter((x) => x.startsWith("dropped"))).toEqual(["dropped ear test/ping ended"])
       if (end === "replace") expect(yield* entry(host, "ear")).toMatchObject({ state: "dormant" })
     }

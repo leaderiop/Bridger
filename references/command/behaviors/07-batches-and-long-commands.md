@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-07                                            |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.9 (2026-12-27): Link to file 08 (CCR-CM-012)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — BEH-CM-049: `BatchOptions.services`, the batch's caller services; BEH-CM-050: a batch wrapper's `wrap` receives the services in force at its position and passes services to `run`, which become the items' caller services inside the batch wrappers, and a compensation is dispatched with the batch's caller services; BEH-CM-052: a task's steps 7 and 8 run with no caller services (06, BEH-CM-041) (CCR-CM-011)<br>0.7 (2026-11-11): BEH-CM-052: the `Actor.system` of the tasks a layer close cancels cites core BEH-BR-185 (SPEC-AUDIT-07 PL1) (CCR-CM-010)<br>0.6 (2026-11-11): BEH-CM-052: only a wrapper's host call under the retired dispatcher's principal ends the task `failed` "PrincipalRetired"; an admission's settlement that dies so is logged and changes no outcome (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.5 (2026-11-11): BEH-CM-052: only a wrapper's or an admission settlement's host call under the retired dispatcher's principal dies with `PrincipalRetired`; the handler runs under the contributor's principal (BEH-CM-003) and is not affected (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.4 (2026-11-10): BEH-CM-052: the task's fiber carries the dispatching fiber's plugin principal unchanged (none for application code); when that principal's activation ends while the task runs, the task keeps running, a mutating host call, access decision or `asSelf` under the retired principal dies with `PrincipalRetired` (core BEH-BR-257), and the task then ends `failed` with error tag "PrincipalRetired" after its finalizers (T3) (CCR-CM-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-07) |
+> | Change History | 0.10 (2026-12-29): a running task holds its plugin (CCR-CM-016)<br>0.9 (2026-12-27): Link to file 08 (CCR-CM-012)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — BEH-CM-049: `BatchOptions.services`, the batch's caller services; BEH-CM-050: a batch wrapper's `wrap` receives the services in force at its position and passes services to `run`, which become the items' caller services inside the batch wrappers, and a compensation is dispatched with the batch's caller services; BEH-CM-052: a task's steps 7 and 8 run with no caller services (06, BEH-CM-041) (CCR-CM-011)<br>0.7 (2026-11-11): BEH-CM-052: the `Actor.system` of the tasks a layer close cancels cites core BEH-BR-185 (SPEC-AUDIT-07 PL1) (CCR-CM-010)<br>0.6 (2026-11-11): BEH-CM-052: only a wrapper's host call under the retired dispatcher's principal ends the task `failed` "PrincipalRetired"; an admission's settlement that dies so is logged and changes no outcome (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.5 (2026-11-11): BEH-CM-052: only a wrapper's or an admission settlement's host call under the retired dispatcher's principal dies with `PrincipalRetired`; the handler runs under the contributor's principal (BEH-CM-003) and is not affected (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.4 (2026-11-10): BEH-CM-052: the task's fiber carries the dispatching fiber's plugin principal unchanged (none for application code); when that principal's activation ends while the task runs, the task keeps running, a mutating host call, access decision or `asSelf` under the retired principal dies with `PrincipalRetired` (core BEH-BR-257), and the task then ends `failed` with error tag "PrincipalRetired" after its finalizers (T3) (CCR-CM-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-07) |
 
 ---
 
@@ -538,8 +538,8 @@ same handler serves `dispatch` and `start`.
 **Settled here.** (1) `long` is a property of the definition, digested, so a
 caller and an approver know whether to expect a value or a handle, and a
 caller by string id reads it from the descriptor it dispatched against. (2) The
-lease is held by the task, so removing the plugin waits for running tasks
-and revokes them at `drainTimeout` as for any dispatch (BEH-CM-013); a
+lease is held by the task, so removing the plugin waits for running tasks,
+and at its limit is undone or revokes them, as for any dispatch (BEH-CM-013); a
 revoked task ends `failed` with `LeaseRevoked`. (3) Interrupting the caller
 after `start` returned does not cancel the task; cancellation is explicit
 (BEH-CM-053).

@@ -19,11 +19,21 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions, Install
   readonly intercept?: Interceptions
 }
 
-export interface RemoveOptions extends OperationOptions {
-  /** How long each plugin that has to stop may wait for its leases. Default: the host's `drainTimeout`. */
+/**
+ * What a call does when `drain` has passed and leases are still held. "abort" and "park" fail with `DrainTimeout`, and nobody is interrupted.
+ * By then nothing has closed: what stops for the call closes only once none of it is in use any more.
+ * "abort": the stop is undone as `Host.abort` does it, in the same step, with all that stopped for it. Only where its provider or its
+ * parent stops too the plugin is parked, and the error says why.
+ * "park": the plugin stays "stopping" and refuses new callers, so that the next call has less to wait for. "revoke": the call
+ * goes on: it interrupts whoever still holds a lease. What they did outside the program is not undone.
+ */
+export type OnDrainTimeout = "abort" | "park" | "revoke"
+
+export interface StopOptions extends OperationOptions {
+  /** How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. Default: the host's `drainTimeout`. */
   readonly drain?: Duration.Input | "forever"
-  /** After `drain`, interrupt whoever still holds a lease instead of failing. What they did outside the program is not undone. */
-  readonly force?: boolean
+  /** Default: "abort". */
+  readonly onDrainTimeout?: OnDrainTimeout
 }
 
 /** Bound to one installation: it never speaks for a later plugin with the same id. */
@@ -34,9 +44,9 @@ export interface PluginHandle {
   /** Fails at once when the plugin fails, or as soon as it can only come up after the caller is done. Without `timeout` it waits as long as the plugin waits for a provider. */
   readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout | WouldDeadlock>
   /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly remove: (options?: RemoveOptions) => Effect.Effect<void, RemoveError>
+  readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly restart: (options?: RemoveOptions) => Effect.Effect<void, StopError>
+  readonly restart: (options?: StopOptions) => Effect.Effect<void, StopError>
 }
 
 /** What a plugin gets for a child that it has mounted. */

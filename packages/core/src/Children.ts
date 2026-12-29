@@ -17,7 +17,7 @@ import type * as Plugin from "./Plugin.js"
 import { policyWithin } from "./Policy.js"
 import { conflict, isBusy, isOver, leakOf, nameOf, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
-import { checkInstall, fateOf, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
+import { checkInstall, closesAfter, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { PluginId } from "./Snapshot.js"
@@ -100,7 +100,7 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
   /** The scope that a child was mounted in has closed. */
   const unmounted = (r: Registration) => Effect.gen(function* () {
     if (!isInstalled(registry, r)) return
-    if (!waitsFor(registry, yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
+    if (!closesAfter(registry, yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
     yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(nameOf(r)))
     yield* Effect.forkDetach(onItsOwn(dismiss(r, "sub-scope")), { startImmediately: true })
   })
@@ -109,7 +109,7 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
     // While the host closes it waits like the end of a scope does.
     if (registry.life.state === "closed") return yield* new HostClosed()
     if (!isInstalled(registry, r)) return yield* new UnknownPlugin(name)
-    if (waitsFor(registry, yield* heldHere)(r)) return yield* new WouldDeadlock(name)
+    if (closesAfter(registry, yield* heldHere)(r)) return yield* new WouldDeadlock(name)
     yield* correlated(context.correlationId, nextId)(dismiss(r, "unmount", context))
     const leak = leakOf(r)
     if (leak) return yield* leak
@@ -123,7 +123,7 @@ export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecor
       switch (fateOf(registry, r).kind) {
         case "host-closes": return !isBusy(r.status)
         case "stays": return true
-        case "removed": case "parent-ends": return false
+        case "removed": case "parent-stops": case "parent-ends": return false
       }
     }
     const parent = present(r.parent, "the parent of a child"), { mounted } = parent, from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted

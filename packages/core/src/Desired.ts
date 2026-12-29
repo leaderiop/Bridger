@@ -1,34 +1,32 @@
 // The list of plugins that an application wants, and how lists are put together (references/core behaviour 18). Asks no host.
 import { emptyLike, isRecord } from "./internal/copied.js"
 import type * as Plugin from "./Plugin.js"
-import { DEFAULT, keyOf } from "./Realm.js"
-import type { PluginId } from "./Snapshot.js"
 
-interface DesiredFields {
+interface DesiredFields<Raw = unknown> {
   /** What `reconfigure` would be given. Without it the plugin has no configuration of its own, whatever it had before. */
-  readonly config?: unknown
+  readonly config?: Raw
   /** Installed, but not running. */
   readonly disabled?: boolean
   /** With what the plugin is installed: of `BridgerOptions.mandatoryCatalog`, by id, the innermost first. Default: nothing. An entry that wants something else than the plugin has is refused (`PolicyMismatch`). */
   readonly mandatoryInterceptions?: ReadonlyArray<string>
   /** As for `Host.install`, and refused like the above. */
   readonly allowChildren?: boolean
-  /** Default: "default". */
-  readonly realm?: string
+  /** A list is that of one realm: hand the entries of each to `reconcile` of its `RealmHandle`. */
+  readonly realm?: never
 }
-/** An entry has the id of its plugin. One kept elsewhere, as in a row of a table, is for the reader of that table to compare. */
-export interface DesiredPlugin extends DesiredFields {
-  readonly plugin: Plugin.Installable
+/** `Raw` is the encoded form of the plugin's configuration. An entry has the id of its plugin. One kept elsewhere, as in a row of a table, is for the reader of that table to compare. */
+export interface DesiredPlugin<Raw = unknown> extends DesiredFields<NoInfer<Raw>> {
+  readonly plugin: Plugin.Configured<Raw> | Plugin.Lazy
   readonly id?: never
 }
-/** Changes the entry of that name and realm, whatever its plugin. */
+/** Changes the entry of that name, whatever its plugin. */
 export interface DesiredChange extends DesiredFields {
   readonly id: string
   readonly plugin?: never
 }
 export type DesiredPatch = DesiredPlugin | DesiredChange
 
-export const targetOf = ({ id, plugin, realm = DEFAULT }: DesiredPatch): PluginId => ({ id: plugin === undefined ? id : plugin.id, realm })
+export const idOf = ({ id, plugin }: DesiredPatch): string => plugin === undefined ? id : plugin.id
 
 const merged = (below: unknown, above: unknown): unknown => {
   if (!isRecord(below) || !isRecord(above)) return above
@@ -41,19 +39,21 @@ const merged = (below: unknown, above: unknown): unknown => {
 
 export const Desired: {
   /**
-   * Applies the patches in order, each to the entry with its id and realm: a field that it has takes the place of the entry's,
+   * Applies the patches in order, each to the entry with its id: a field that it has takes the place of the entry's,
    * and `config` is merged object by object, where a list counts as one value. Where there is no such entry, a `DesiredPlugin`
-   * becomes one, and a `DesiredChange` is dropped. It checks nothing else: `Host.reconcile` does.
+   * becomes one, and a `DesiredChange` is `unmatched`: its name may be misspelt, or the plugin one that this list goes without.
+   * It checks nothing else: `reconcile` does.
    */
-  readonly overlay: (base: ReadonlyArray<DesiredPlugin>, patches: ReadonlyArray<DesiredPatch>) => ReadonlyArray<DesiredPlugin>
+  readonly overlay: (base: ReadonlyArray<DesiredPlugin>, patches: ReadonlyArray<DesiredPatch>) => { readonly entries: ReadonlyArray<DesiredPlugin>; readonly unmatched: ReadonlyArray<DesiredChange> }
 } = {
   overlay: (base, patches) => {
-    const result = [...base]
+    const entries = [...base], unmatched: Array<DesiredChange> = []
     for (const patch of patches) {
-      const { id: _, plugin, ...fields } = patch, name = keyOf(targetOf(patch)), isMeant = (entry: DesiredPlugin) => keyOf(targetOf(entry)) === name
-      if (result.some(isMeant)) result.forEach((entry, i) => { if (isMeant(entry)) result[i] = { ...entry, ...fields, plugin: plugin ?? entry.plugin, ...("config" in fields && { config: merged(entry.config, fields.config) }) } })
-      else if (plugin) result.push({ ...fields, plugin })
+      const { id: _, plugin, ...fields } = patch, name = idOf(patch), isMeant = (entry: DesiredPlugin) => idOf(entry) === name
+      if (entries.some(isMeant)) entries.forEach((entry, i) => { if (isMeant(entry)) entries[i] = { ...entry, ...fields, plugin: plugin ?? entry.plugin, ...("config" in fields && { config: merged(entry.config, fields.config) }) } })
+      else if (patch.plugin) entries.push({ ...fields, plugin: patch.plugin })
+      else unmatched.push(patch)
     }
-    return result
+    return { entries, unmatched }
   }
 }

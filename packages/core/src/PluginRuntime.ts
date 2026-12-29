@@ -2,8 +2,7 @@
 import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedule, Stream } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
-import { ResolutionRefused } from "./Capability.js"
-import { ServiceUnavailable } from "./Errors.js"
+import { ResolutionRefused, ServiceUnavailable } from "./Errors.js"
 import { optionalServicesOf } from "./internal/servicesOf.js"
 import { leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -70,14 +69,13 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   let registered = 0
 
   const runtime: Plugin.RuntimeShape = {
-    install, principal: running.principal, asSelf: actingAs({ registration, running }),
+    plugin: nameOf(registration), install, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
-    background: (name, effect, { onFailure = "fail-plugin" } = {}) => {
-      const policy = typeof onFailure === "string" ? onFailure : "restart", restart = typeof onFailure === "string" ? RESTARTS : onFailure.restart
+    background: (name, effect, { onFailure: policy = "fail-plugin", schedule = RESTARTS } = {}) => {
       const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
       // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
       const supervise = Effect.gen(function* () {
-        const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(restart), () => work.restarts)
+        const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(schedule), () => work.restarts)
         while (true) {
           const fiber = yield* Effect.forkChild(Effect.scoped(effect))
           work.state = "running"
@@ -98,7 +96,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       // One of another plugin or of an earlier run: this plugin would use what its definition does not say.
       const foreign = services.find((service) => !optionals.includes(service))
       if (foreign) return yield* Effect.die(new Error(`plugin ${def.id}: whenAvailable was given ${foreign.key.key} of another activation`))
-      const work = { name: name ?? `whenAvailable#${++registered}`, keys: keys.map(({ key }) => key), running: false }, what = `whenAvailable ${work.name}`
+      const work = { name: name ?? `whenAvailable#${++registered}`, keys: services.map(({ key }) => key.key), running: false }, what = `whenAvailable ${work.name}`
       running.reactive = [...running.reactive, work]
       yield* Effect.addFinalizer(() => Effect.sync(() => { running.reactive = running.reactive.filter((x) => x !== work) }))
       /** What failed as a run was made to end. */
@@ -118,8 +116,14 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
           if (exit === undefined) yield* end
           return isRefused ? REFUSED : exit && Exit.isFailure(exit) ? { state: "failed" as const, cause: exit.cause } : LEFT
         })).pipe(Effect.ensuring(Effect.sync(() => { work.running = false })))).pipe(
-          // Never granted, or taken back at the limit of a stop: the service has left.
-          Effect.catch(() => Effect.succeed(LEFT)))
+          Effect.catchTags({
+            // It is there, and what the plugin wants to do with it cannot be done: as when `run` fails.
+            KeyMismatch: (error) => Effect.succeed<RunEnd>({ state: "failed", cause: Cause.fail(error) }),
+            // Never granted, or taken back at the limit of a stop: the service has left.
+            ServiceUnavailable: () => Effect.succeed(LEFT), LeaseRevoked: () => Effect.succeed(LEFT),
+            // Never: no timeout is given, and a refusal ends the run above.
+            LeaseTimeout: () => Effect.succeed(LEFT), ResolutionRefused: () => Effect.succeed(REFUSED)
+          }))
         return { end, left }
       })
       yield* beside(Effect.gen(function* () {
@@ -162,7 +166,7 @@ export const watchHealth = (r: Registration, { check, every, failureThreshold, t
     return Effect.andThen(Effect.logWarning(`Bridger: plugin ${r.def.id}: health check failed: ${message}`, exit.cause), host.show("degraded"))
   })
   const once = leasing(() => Deferred.isDoneUnsafe(leaving) ? Effect.void : {
-    on: new Map([[running, { plugin: nameOf(r), serviceId: "" }]]),
+    on: new Map([[running, { plugin: nameOf(r), of: { kind: "plugin" as const, id: r.def.id } }]]),
     use: (runLeased) => Effect.asVoid(runLeased(probe, (fiber) => Effect.gen(function* () {
       const end = yield* Effect.timeoutOption(Fiber.await(fiber), timeout)
       // Counted before it has ended: a check that cannot be interrupted would otherwise never fail.

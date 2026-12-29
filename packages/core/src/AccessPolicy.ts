@@ -1,6 +1,7 @@
 // Which plugin may listen, emit, contribute and mount, as the application decides (references/core behaviour 28, BEH-BR-264, 268 and 269; ADR-BR-043).
 import { Context, Effect, Option, Predicate } from "effect"
 import { AccessDenied } from "./Errors.js"
+import type { EventMode } from "./internal/eventMode.js"
 import { only } from "./internal/only.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import { acting, callingOwner, ownerOf, refOf } from "./Principal.js"
@@ -24,8 +25,8 @@ interface Asks {
 }
 export type AccessRequest =
   /** `origin` says where an event of a companion's bus comes from, in the words of that companion. "delivery": before one event goes to one who subscribed. */
-  | Asks & { readonly kind: "listen"; readonly event: string; readonly style: "on" | "around" | "subscribe" | "delivery"; readonly origin?: string }
-  | Asks & { readonly kind: "emit"; readonly event: string; readonly mode: "emit" | "parallel" | "serial" | "waterfall" | "publish" }
+  | Asks & { readonly kind: "listen"; readonly event: string; readonly style: "on" | "around" | "observe" | "subscribe" | "delivery"; readonly origin?: string }
+  | Asks & { readonly kind: "emit"; readonly event: string; readonly mode: EventMode | "publish" }
   | Asks & { readonly kind: "contribute"; readonly registry: string; readonly id: string }
   /** `principal` is the parent, whoever calls `install`. */
   | Asks & { readonly kind: "child"; readonly principal: PrincipalRef; readonly childId: string; readonly childRealm: string; readonly definition: { readonly version?: string; readonly digest?: string } }

@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm"
 import { expect } from "@effect/vitest"
 import { Arbitrary, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect"
 import { Generation, Plugin } from "../src/index.js"
-import { A, closable, errorOf, failureOf, fork, id, installed, logged, matching, pass, settle, states } from "./support.js"
+import { A, closable, errorOf, failureOf, fork, id, installed, logged, matching, pass, settle, states, based } from "./support.js"
 import { it } from "./watched.js"
 
 type Gen<X = string> = Generation.Generation<X>
@@ -82,13 +82,13 @@ it.effect("BEH-BR-173: a drain waits so long and says how many are left, and can
   const { generation } = yield* made({ name: "model", drainTimeout: "5 seconds" }), open = yield* Deferred.make<void>(), user = yield* using(generation, open)
   const current = yield* fork(generation.awaitDrained({ timeout: "1 second" }))
   yield* pass("1 second")
-  expect(failureOf(yield* Fiber.join(current))).toMatchObject({ _tag: "DrainTimeout", id: "model", leases: 1 })
+  expect(failureOf(yield* Fiber.join(current))).toMatchObject({ _tag: "GenerationDrainTimeout", name: "model", leases: 1 })
   expect(yield* generation.current).toEqual({ revision: 0, open: true })
   const retired = yield* generation.publish("two"), first = yield* fork(retired.drain())
   yield* pass("4 seconds")
   expect(first.pollUnsafe()).toBeUndefined()
   yield* pass("1 second")
-  expect(failureOf(yield* Fiber.join(first))).toMatchObject({ _tag: "DrainTimeout", leases: 1 })
+  expect(failureOf(yield* Fiber.join(first))).toMatchObject({ _tag: "GenerationDrainTimeout", leases: 1 })
   expect(failureOf(yield* Fiber.join(first))).not.toHaveProperty("realm", expect.any(String))
   const second = yield* fork(retired.drain({ timeout: "1 hour" }))
   yield* Deferred.succeed(open, undefined)
@@ -136,7 +136,7 @@ it.effect("BEH-BR-174: forced, it interrupts callbacks and the fibers that acqui
     yield* pass("1 second")
     expect(yield* Fiber.join(draining)).toEqual(Exit.void)
     expect(log).toEqual(["one interrupted", "holder ended"])
-    expect(failureOf(yield* Fiber.join(user))).toMatchObject({ _tag: "LeaseRevoked", id: "model" })
+    expect(failureOf(yield* Fiber.join(user))).toMatchObject({ _tag: "LeaseRevoked", of: { kind: "generation", id: "model" } })
     expect(Exit.hasInterrupts(yield* Fiber.await(holder))).toBe(true)
     expect(notices.seen).toEqual([{ generation: "model", revision: 0, leases: 2, stuck: 0, at: "1970-01-01T00:00:06.000Z", seq: 1 }])
     // Only that value: who has the new one goes on.
@@ -162,7 +162,7 @@ it.effect("BEH-BR-173, 174: a forced drain that finalizers hold up fails at `rev
   for (let i = 0; i < 2; i++) {
     const draining = yield* fork(retired.drain({ timeout: 0, force: true }))
     yield* pass("2 seconds")
-    expect(failureOf(yield* Fiber.join(draining))).toMatchObject({ _tag: "DrainTimeout", id: "model", leases: 1 })
+    expect(failureOf(yield* Fiber.join(draining))).toMatchObject({ _tag: "GenerationDrainTimeout", name: "model", leases: 1 })
   }
   expect(notices.seen).toMatchObject([{ leases: 1, stuck: 1 }])
   yield* Deferred.succeed(open, undefined)
@@ -249,7 +249,7 @@ it.effect("BEH-BR-169, 174: only the plugin that made it changes it, or the appl
 }))
 
 it.effect("BEH-BR-169: a plugin may change its own, and nobody but the application one that the application made", () => Effect.gen(function* () {
-  const { generation } = yield* made(), { host } = yield* closable({ base: Context.make(Model, generation) }), log: Array<string> = []
+  const { generation } = yield* made(), { host } = yield* closable({ base: based(Model, generation) }), log: Array<string> = []
   yield* host.install(Plugin.define({ id: "own", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const mine = yield* Generation.make("one")
     yield* mine.closeAdmission
@@ -300,7 +300,7 @@ it.effect.prop("BEH-BR-170, 173, 175: every holder keeps the value that it got, 
         const old = retired[at]
         if (!old) break
         const count = held.filter((x) => x.revision === at).length, exit = yield* Fiber.join(yield* fork(old.drain({ timeout: 0, force: op === "force" })))
-        if (op === "drain" && count > 0) { expect(failureOf(exit)).toMatchObject({ _tag: "DrainTimeout", leases: count }); break }
+        if (op === "drain" && count > 0) { expect(failureOf(exit)).toMatchObject({ _tag: "GenerationDrainTimeout", leases: count }); break }
         expect(exit).toEqual(Exit.void)
         for (const one of held.filter((x) => x.revision === at)) { yield* Fiber.await(one.fiber); held.splice(held.indexOf(one), 1) }
       }

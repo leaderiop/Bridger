@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Arbitrary, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import * as core from "../src/index.js"
-import { AuditSink, Bridger, Plugin, type AuditRecord, type BridgerOptions } from "../src/index.js"
+import { NextConfig, AuditSink, Bridger, Plugin, type AuditRecord, type BridgerOptions } from "../src/index.js"
 import { Fault, TestHost, type PendingStep } from "../src/testing/TestHost.js"
 import { A, B, C, D, because, broken, by, chain, containing, diamond, entry, errorOf, failureOf, fork, holding, id, pass, service, settle, states, the } from "./support.js"
 import { closeAfter, it } from "./watched.js"
@@ -136,7 +136,7 @@ it.effect("BEH-BR-080, 178: a parked stop is listed, and no step advances it", (
   const log: Array<string> = [], host = yield* running([service("a", A, [], log)]), gate = yield* Deferred.make<void>()
   yield* holding(host, A, gate)
   yield* settle
-  const removing = yield* fork(host.remove("a", { drain: "1 second", ...by("first") }))
+  const removing = yield* fork(host.remove("a", { drain: "1 second", onDrainTimeout: "park", ...by("first") }))
   expect(yield* host.runUntilIdle).toMatchObject({ plugins: [{ state: "stopping", parked: false }] })
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout" })
@@ -181,7 +181,7 @@ it.effect("BEH-BR-072, 178: a call that meets a stop of the host decides again o
 
 it.effect("BEH-BR-049, 178: the fallback of a replace waits as an item for what becomes of the new definition", () => Effect.gen(function* () {
   const host = yield* running([service("a", A, [])])
-  const replacing = yield* fork(host.replace(broken("a"), { onFailure: { rollback: service("a", A, []) }, ...by("swap") }))
+  const replacing = yield* fork(host.replace(broken("a"), NextConfig.source, { rollback: service("a", A, []), ...by("swap") }))
   yield* host.step
   expect((yield* host.pending).map((x) => [named(x), x.owner, x.correlationId])).toEqual([["a waits for a", "replace", "swap"], ["build a", "replace", "swap"]])
   yield* host.step
@@ -257,7 +257,7 @@ const leaving = (log: Array<string>) => Effect.gen(function* () {
   yield* host.runUntilIdle
   yield* holding(host, A, yield* Deferred.make<void>(), log)
   yield* settle
-  const restarting = yield* fork(host.restart("app/kid", { drain: "1 second" }))
+  const restarting = yield* fork(host.restart("app/kid", { drain: "1 second", onDrainTimeout: "park" }))
   yield* host.runUntilIdle
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(restarting))).toMatchObject({ _tag: "DrainTimeout" })
@@ -332,7 +332,7 @@ it.effect("BEH-BR-180: a build fails for as long as the fault lasts, also after 
     yield* host.install(a)
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
-    yield* host.replace(service("a", A, []))
+    yield* host.replace(service("a", A, []), NextConfig.source)
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
     yield* host.reconcile([{ plugin: service("b", B, []) }])
@@ -346,8 +346,8 @@ it.effect("BEH-BR-180: two faults of one kind end each with its own scope", () =
   const host = yield* stepped(), first = yield* Scope.make(), fault = Fault.buildFails("a")
   yield* Scope.provide(host.inject(fault), first)
   yield* host.inject(fault)
-  yield* Scope.close(first, Exit.void)
   yield* host.install(service("a", A, []))
+  yield* Scope.close(first, Exit.void)
   expect(states(yield* host.runUntilIdle)).toEqual({ a: "failed" })
 }))
 
@@ -360,7 +360,7 @@ it.effect("BEH-BR-180: one definition stays one to a reconcile and to a rollback
   const configured = Plugin.define({ id: "b", requires: [], provides: [], config: Schema.Struct({ n: Schema.Finite }), build: Layer.empty })
   yield* host.install(configured, { config: { n: 1 } })
   yield* host.runUntilIdle
-  yield* fork(host.replace(broken("b"), { onFailure: { rollback: configured } }))
+  yield* fork(host.replace(broken("b"), NextConfig.source, { rollback: configured }))
   expect(states(yield* host.runUntilIdle)).toEqual({ a: "active", b: "active" })
 }))
 
@@ -370,7 +370,7 @@ it.effect("BEH-BR-180: it holds a lease whenever the plugin is active, until tha
     yield* host.inject(Fault.holdLease("a"))
     yield* host.pending
     expect(yield* leases).toBe(1)
-    const restarting = yield* fork(host.restart("a", { drain: "1 second", force: true }))
+    const restarting = yield* fork(host.restart("a", { drain: "1 second", onDrainTimeout: "revoke" }))
     yield* host.runUntilIdle
     expect(states(yield* host.snapshot)).toEqual({ a: "stopping" })
     yield* pass("1 second")
@@ -402,12 +402,41 @@ it.effect("BEH-BR-180: it reaches what is installed through a realm, and only th
   yield* tenant.install(a)
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins.map(({ realm, state }) => `${realm} ${state}`)).toEqual(["default active", "tenant failed"])
-  yield* (yield* host.realm("tenant")).replace(service("a", A, []), { onFailure: { rollback: a } }).pipe(fork)
+  yield* (yield* host.realm("tenant")).replace(service("a", A, []), NextConfig.source, { rollback: a }).pipe(fork)
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins[1]?.state).toBe("failed")
 }))
 
-it.effect("BEH-BR-179: the next load of a lazy plugin fails, and only that one; its code is reached like that of any other", () => Effect.gen(function* () {
+it.effect("BEH-BR-180: it reaches what a plugin installs, as its child or through the host, and each fault is its own", () => Effect.gen(function* () {
+  const host = yield* stepped({ drainTimeout: "1 second" }), mounting = Layer.effectDiscard(Effect.gen(function* () {
+    const { install } = yield* Plugin.Runtime
+    yield* install(service("a", A, []))
+    yield* install(service("a", A, []), { realm: "tenant" })
+    yield* Effect.asVoid((yield* Bridger.Host).install(service("beside", B, [])))
+  }))
+  yield* host.defineRealm("tenant", { isolate: [A] })
+  yield* host.inject(Fault.holdLease({ id: "app/a", realm: "tenant" }))
+  yield* host.inject(Fault.buildFails("app/a"))
+  yield* host.inject(Fault.runtimeFailure("beside"))
+  yield* host.install(Plugin.define({ id: "app", requires: [Bridger.Host], provides: [], build: mounting }))
+  yield* host.runUntilIdle
+  expect((yield* host.snapshot).plugins.map((x) => `${x.realm} ${x.id} ${x.state}`)).toEqual(["default app active", "default app/a failed", "tenant app/a active", "default beside failed"])
+  expect([yield* message(host, "beside"), (yield* host.inspect({ id: "app/a", realm: "tenant" })).leases]).toEqual(["runtime: injected fault: runtimeFailure", 1])
+}))
+
+it.effect("BEH-BR-180: a fault dies at its end if its plugin was never there, unless the test has failed already", () => Effect.gen(function* () {
+  const host = yield* running([service("a", A, [])]), during = <X, E>(fault: Fault, then: Effect.Effect<X, E>) => Effect.exit(Effect.scoped(Effect.andThen(host.inject(fault), then)))
+  for (const kind of ["buildFails", "stopFails", "holdLease", "runtimeFailure"] as const)
+    expect(failureOf(yield* during(Fault[kind]("b"), Effect.void))).toMatchObject({ message: `Fault.${kind}: no plugin "b" was in realm "default" while the fault lasted` })
+  // The name counts with its realm.
+  expect(failureOf(yield* during(Fault.stopFails({ id: "a", realm: "tenant" }), Effect.void))).toMatchObject({ message: containing(`no plugin "a" was in realm "tenant"`) })
+  expect(yield* during(Fault.buildFails("b"), Effect.fail("its own"))).toEqual(Exit.fail("its own"))
+  // Whether the fault had anything to do does not matter: it was there before, or came and went, or never built.
+  expect(yield* during(Fault.buildFails("a"), Effect.void)).toEqual(Exit.void)
+  expect(yield* during(Fault.buildFails("b"), Effect.andThen(host.install(service("b", B, [C])), host.remove("b")))).toEqual(Exit.void)
+}))
+
+it.effect("BEH-BR-180: the next load of a lazy plugin fails, and only that one; its code is reached like that of any other", () => Effect.gen(function* () {
   let loads = 0
   const a = service("a", A, []), code = { ...a, meta: { version: "1.0.0", digest: "sha" } }
   const lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "a", version: "1.0.0", provides: [{ serviceId: "test/A" }], requires: [] }, digest: "sha", load: Effect.sync(() => { loads++; return code }) }), host = yield* stepped()

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-10                                            |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.3 (2026-11-11): BEH-GX-074 `renderBinding` shows a bound `cold` (core CCR-BR-038 coupling) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.2 (2026-11-10): BEH-GX-074 the rendered text shows every field binding version 2 locks in: `onBehalfOf`, `undo`, the manifest digest, `allowChildren` and `mandatoryInterceptions` (M1) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): BEH-GX-074 `renderBinding` shows where the configuration comes from (CCR-GX-085)<br>0.3 (2026-11-11): BEH-GX-074 `renderBinding` shows a bound `cold` (core CCR-BR-038 coupling) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.2 (2026-11-10): BEH-GX-074 the rendered text shows every field binding version 2 locks in: `onBehalfOf`, `undo`, the manifest digest, `allowChildren` and `mandatoryInterceptions` (M1) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 
@@ -110,7 +110,10 @@ REQUIREMENT: `rendered.text` MUST be produced by the companion's
              deterministically, and MUST show for each binding: the operation;
              the target id and realm; the definition version and digest when
              bound; each configuration path, with "fingerprinted" against the
-             paths whose value is bound by a fingerprint; the requester's id;
+             paths whose value is bound by a fingerprint; when bound, where the
+             configuration comes from before and after the change, in words
+             that tell a value that is kept from one that is dropped; the
+             requester's id;
              when bound, the `onBehalfOf` plugin's id, realm, version and
              digest, "undo action" for `undo`, "cold start, no state
              handoff" for `cold`, and the `requestOnly`

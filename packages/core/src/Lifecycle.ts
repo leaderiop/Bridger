@@ -3,6 +3,9 @@ import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Option, Predicate
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { readConfig, type ConfigSource } from "./Configuration.js"
+import { KeyMismatch } from "./Errors.js"
+import type { Injection } from "./Injection.js"
+import { without } from "./internal/copied.js"
 import { checkLoaded } from "./internal/definition.js"
 import { detached } from "./internal/detached.js"
 import { limitOf } from "./internal/duration.js"
@@ -10,8 +13,8 @@ import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { isSameKey } from "./Contract.js"
-import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
+import { codeOf, isUnderOtherKey, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
+import { accepts } from "./Resolver.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
 import type { Delivery } from "./Captures.js"
@@ -84,8 +87,8 @@ const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Ef
 })
 
 /** The code of a lazy plugin, once it is what the manifest says (BEH-BR-246). What `load` failed with is for the log alone: it may quote anything. */
-const loadedOf = (def: Plugin.Lazy, limit: Duration.Duration, fail: (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => Effect.Effect<never, BuildFailure>) => Effect.gen(function* () {
-  const inTime = yield* Effect.timeoutOption(detached(() => def.load), limit)
+const loadedOf = (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.Duration, fail: (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => Effect.Effect<never, BuildFailure>) => Effect.gen(function* () {
+  const inTime = yield* Effect.timeoutOption(detached(() => load), limit)
   if (Option.isNone(inTime)) return yield* fail("LoadFailed", `the load took longer than ${Duration.toMillis(limit)} ms`)
   if (Exit.isFailure(inTime.value)) {
     const { cause } = inTime.value
@@ -98,7 +101,7 @@ const loadedOf = (def: Plugin.Lazy, limit: Duration.Duration, fail: (code: Plugi
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly deliver: Delivery["deliver"] }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -107,14 +110,16 @@ export const build = (
   /** Before anything of the plugin has run. */
   const unbegun = (phase: "load" | "activation") => (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase, code, message }, (clear) => Effect.as(clear, []), cause)
   const activation = unbegun("activation"), there = codeOf(registration)
-  const def = there ?? (yield* Plugin.isLazy(installed) ? loadedOf(installed, options.buildTimeout, unbegun("load")) : Effect.die(new Error("Bridger: a definition without code")))
+  const def = there ?? (yield* Plugin.isLazy(installed) ? loadedOf(installed, options.injection.loadOf(nameOf(registration), installed), options.buildTimeout, unbegun("load")) : Effect.die(new Error("Bridger: a definition without code")))
   if (!there) yield* options.keep(def)
   const wrapped: Array<Context.Context<unknown>> = []
   for (const key of def.requires) {
     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
-    if (provider.key !== undefined && !isSameKey(key, provider.key))
-      return yield* activation("KeyMismatch", `${key.key} is a different key object in the plugin and in its provider; is a package bundled twice?`)
-    const given = yield* Effect.exit(Effect.map(options.deliver(key, provider, "required", scope), (service) => Context.make(key, service)))
+    const keys = options.delivery.keysFor(key)
+    if (keys.some((used) => isUnderOtherKey(provider, used))) return yield* activation("KeyMismatch", new KeyMismatch({ serviceId: key.key }).message)
+    // That of the plugin itself was compared before it was installed.
+    if (!keys.every((used) => accepts(used, provider))) return yield* activation("InterceptionFailed", `an interception of ${key.key} is for another version than its provider has`)
+    const given = yield* Effect.exit(Effect.map(options.delivery.deliver(key, provider, "required", scope), (service) => Context.make(key, service)))
     const refusal = Option.getOrUndefined(Exit.findErrorOption(given))
     if (refusal) return yield* activation("ResolutionRefused", refusal.message)
     if (Exit.isFailure(given)) return yield* activation("InterceptionFailed", `an interception of ${key.key} failed: ${messageOf(Cause.squash(given.cause))}`, given.cause)
@@ -124,9 +129,9 @@ export const build = (
   const config = yield* Effect.catch(readConfig({ def, override: registration.override }, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = building.config = yield* SubscriptionRef.make(config)
   const captured = required.pipe(Context.merge(runtime),
-    Context.add(Plugin.Config<unknown>(), { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
+    Context.add(Plugin.Config<unknown>(), { value: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
-  const fiber = yield* Layer.buildWithMemoMap(def.build, finalizers.memoMap, scope).pipe(
+  const fiber = yield* Layer.buildWithMemoMap(options.injection.layerOf(nameOf(registration), def), finalizers.memoMap, scope).pipe(
     Effect.updateContext((inherited: Context.Context<never>) => Context.merge(inherited, captured)),
     Effect.forkDetach)
   const inTime = yield* awaitWithin(fiber, options.buildTimeout)

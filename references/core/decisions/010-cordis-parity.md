@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-010                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-032                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-10): Status names ADR-BR-032, which amends this ADR, pairing its "amends" (Low) (CCR-BR-035)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.3 (2026-12-29): `check` and `ask` for the `serial` of Cordis; what the drain limit does (CCR-BR-109, CCR-BR-111)<br>0.2 (2026-11-10): Status names ADR-BR-032, which amends this ADR, pairing its "amends" (Low) (CCR-BR-035)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -33,7 +33,7 @@ Bridger covers each Cordis capability with an Effect-native form (SPEC.md "API d
 | fiber handle (`dispose`, `restart`, `await`) | `PluginHandle` with `awaitActive` failing fast |
 | child plugins, groups | `Plugin.Runtime.install`, `Plugin.group` ([ADR-BR-021](../decisions/021-children-and-groups.md)) |
 | `ctx.get`, `ctx.inject` | `optional`, `Plugin.Optional`, `whenAvailable` ([ADR-BR-022](../decisions/022-optional-and-reactive-dependencies.md)) |
-| events (`on`, `emit`, `parallel`, `serial`, `waterfall`) | `Bridger.Events` with typed `EventKey`s ([ADR-BR-020](../decisions/020-typed-event-bus.md)) |
+| events (`on`, `emit`, `parallel`, `serial`, `waterfall`) | `Bridger.Events` with `emit`, `parallel`, `check`, `ask`, `waterfall` and typed `EventKey`s ([ADR-BR-020](../decisions/020-typed-event-bus.md)) |
 | `ctx.isolate`, `ctx.intercept` | realms and `Interception` ([ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md)) |
 | loader `disabled`, update, reload | `disable`, `enable`, `restart`, `reconfigure` |
 | config schema, `.volatile()` | `config` Schema, `volatile` ([ADR-BR-018](../decisions/018-configuration-decoded-before-build.md)) |
@@ -44,11 +44,11 @@ Bridger covers each Cordis capability with an Effect-native form (SPEC.md "API d
 **Not adopted:**
 
 - `ctx.mixin`, `ctx.accessor`, `Service.invoke`, `ctx.extend`: Effect services are reached through typed keys, and scoping is `Context`/`Scope`. Grafting properties onto a shared context object would bypass both.
-- `bail`: Effect has no synchronous dispatch mode, and `serial` covers the decision pattern.
+- `bail`: Effect has no synchronous dispatch mode, and `check` and `ask` cover the decision pattern.
 - Veto-style hooks over host operations (Cordis's `internal/update` waterfall): configuration is checked by its schema and by `reconfigure` before anything restarts. [ADR-BR-032](../decisions/032-operation-gate.md) later amends this for host lifecycle operations only, through a single `OperationGate` port; application events keep no veto.
 - Session log, profiles and bundles: application layer. Loader file formats and fetching: the loader adapter. Automatic private-state migration on hot reload: not provided (as in Cordis).
 
-**Beyond Cordis**, the Effect form adds typed requirements and errors, bounded leases with drain, force and re-entrancy detection, a specified operation-race table, supervised background work and health checks, atomic `Generation` publication, schema-checked and redacted configuration, and a deterministic test host.
+**Beyond Cordis**, the Effect form adds typed requirements and errors, bounded leases with a drain limit, a stop that is undone when it passes, revocation, and re-entrancy detection, a specified operation-race table, supervised background work and health checks, atomic `Generation` publication, schema-checked and redacted configuration, and a deterministic test host.
 
 ## Alternatives considered
 
@@ -67,6 +67,7 @@ Bridger covers each Cordis capability with an Effect-native form (SPEC.md "API d
 
 - The core surface is larger than a minimal host, with more behaviour to specify, test and keep consistent.
 - Authors porting Cordis plugins that use `mixin` or `accessor` must restructure them around service keys.
+- A `serial` listener of Cordis has no single counterpart: its author decides whether the event is a rule (`check`) or a question (`ask`). An earlier `serial` mode of the bus kept that choice hidden, and a rule that returned a value ended the chain (CCR-BR-111).
 
 **Trade-off accepted**: a larger core, in exchange for parity features that are correct with respect to removal order and leases, and no dynamic features that would undercut static typing.
 

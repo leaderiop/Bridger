@@ -1,8 +1,8 @@
 // What becomes of an operation on an installed plugin (references/core behaviour 08): by the operation in flight on it (BEH-BR-072), else by what it does (BEH-BR-071, 073, 074). Reads the registry; the host carries out what this says.
 import type { Conflict } from "./Errors.js"
 import { configOf, isParked, isQueued, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Status, type Stopping, type TurnedOff } from "./Registration.js"
-import { isBereft, isParkedForGood, leavingProvider, returnsWith, type Registry } from "./Resolver.js"
-import type { Operation } from "./Snapshot.js"
+import { isBoundToGo, isParkedForGood, lossOf, returnsWith, type Registry } from "./Resolver.js"
+import type { Operation, StopLeft } from "./Snapshot.js"
 
 /** They start a plugin that holds nothing, and stop none. */
 export type Start = "enable" | "retry"
@@ -30,7 +30,7 @@ export interface Met { readonly kind: "joins" | "overtakes"; readonly flight: Fl
 /** Each brings what the host needs to carry it out; `request` is what the plugin then stops for. */
 export type Verdict =
   | AtRest
-  /** Its parked stop can only go on (BEH-BR-125). A conflict with "remove" that comes before what is wrong with the call itself. */
+  /** It goes with its parent, unless the stop of that is undone (BEH-BR-125). A conflict with "remove" that comes before what is wrong with the call itself. */
   | { readonly kind: "going" }
   /** That is not redirected: the call is decided when it has ended (BEH-BR-073). */
   | { readonly kind: "waits"; readonly status: Stopping | Extract<Status, { readonly phase: "cleaning" }> }
@@ -105,7 +105,7 @@ const verdictInFlight = (status: Status, flight: Flight, asked: Asked): Verdict 
 
 export const verdictOn = (registry: Registry, r: Registration, asked: Asked): Verdict => {
   const { status } = r, pending = pendingOf(r)
-  if (asked.operation !== "remove" && isParkedForGood(registry, r)) return { kind: "going" }
+  if (asked.operation !== "remove" && isBoundToGo(registry, r)) return { kind: "going" }
   if (pending) return verdictInFlight(status, pending, asked)
   switch (status.state) {
     // What starts a dormant one is a need for it, and no operation.
@@ -155,16 +155,22 @@ export const verdictAfter = (request: Request, status: Status): AtRest => {
   }
 }
 
-/** Whether `abort` can take a parked stop back, and which others come back with it (BEH-BR-074). */
-export const verdictOnAbort = (registry: Registry, r: Registration): Refused | { readonly kind: "returns"; readonly back: ReadonlyMap<Registration, Stopping> } => {
+export interface Returns { readonly kind: "returns"; readonly back: ReadonlyMap<Registration, Stopping> }
+/** What becomes of a parked stop that is to be taken back: which others come back with it, or why it stays. */
+export const verdictOnReturn = (registry: Registry, r: Registration, status: Stopping): Returns | { readonly kind: "stays"; readonly because: Exclude<Extract<StopLeft, { readonly state: "parked" }>["because"], "asked"> } => {
+  if (isParkedForGood(registry, r)) return { kind: "stays", because: "remove" }
+  if (lossOf(r, status.running).kind !== "none") return { kind: "stays", because: "provider-stopping" }
+  return { kind: "returns", back: returnsWith(registry, r, status) }
+}
+/** Whether `abort` can take a parked stop back (BEH-BR-074). */
+export const verdictOnAbort = (registry: Registry, r: Registration): Refused | Returns => {
   const { status } = r, pending = pendingOf(r)
   if (isParkedForGood(registry, r)) return refused("remove")
   if (pending && !isParked(status)) return refused(pending.request.operation)
   if (status.state !== "stopping") return refused("not-parked")
   if (!pending) return refused("dependency-loss")
-  if (leavingProvider(r, status.running)) return refused("provider-stopping")
-  const back = returnsWith(registry, r, status)
-  return Array.from(back).some(([x, stopped]) => isBereft(registry, x, stopped)) ? refused("child-removed") : { kind: "returns", back }
+  const verdict = verdictOnReturn(registry, r, status)
+  return verdict.kind === "stays" ? refused(verdict.because) : verdict
 }
 
 /** It is on its way out: nothing but another removal is accepted any more. */

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-06                                            |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-11-22): BEH-FD-042: the gate must allow `disable` and `remove` from `revocationActor`, and a kill pending past `killPendingMaxAge` is reported `kill-overdue` (improvement report 06, follow-up review)<br>0.12 (2026-11-22): BEH-FD-041 a kill frame revokes a resident digest through the loader's revocation source, so `KillSwitch.status.restartRequired` and the `restartGate` apply to it (loader BEH-LD-031) (improvement report 06, R5)<br>0.11 (2026-11-22): compatibility includes per-method schema digests (core BEH-BR-228 clause 3b; improvement report 02, R1)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-048: a refusal at a re-apply while `stale` or `offline-capped` also disables each owned plugin the stored record lists in `requiresFresh`, a refused stale→fresh re-apply enables nothing (H2); a boot with a marker stored whose last applied manifest fails re-verification uses neither the boot bundle nor the highest manifest (F1); `putLastApplied` takes `requiresFresh` and, for a manifest stored without `acceptedAt`, the `at` of the verification that accepted it (PL5) (CCR-FD-012)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-048: a last applied manifest that fails re-verification at a re-apply (freshness, retry, clock-skew, kill-only or boot while a re-bootstrap is pending) is not reconciled: `store-invalid` reported, what runs kept, each owned plugin matching a pending kill disabled under the federation actor, and the BEH-FD-042 `disable`s still run (F1); `lastApplied` reads `acceptedAt` as optional (PL9) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-06) |
+> | Change History | 0.14 (2026-12-29): BEH-FD-042: the disable parks at its limit; the kill-only apply is one call per realm (CCR-FD-015)<br>0.13 (2026-11-22): BEH-FD-042: the gate must allow `disable` and `remove` from `revocationActor`, and a kill pending past `killPendingMaxAge` is reported `kill-overdue` (improvement report 06, follow-up review)<br>0.12 (2026-11-22): BEH-FD-041 a kill frame revokes a resident digest through the loader's revocation source, so `KillSwitch.status.restartRequired` and the `restartGate` apply to it (loader BEH-LD-031) (improvement report 06, R5)<br>0.11 (2026-11-22): compatibility includes per-method schema digests (core BEH-BR-228 clause 3b; improvement report 02, R1)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-048: a refusal at a re-apply while `stale` or `offline-capped` also disables each owned plugin the stored record lists in `requiresFresh`, a refused stale→fresh re-apply enables nothing (H2); a boot with a marker stored whose last applied manifest fails re-verification uses neither the boot bundle nor the highest manifest (F1); `putLastApplied` takes `requiresFresh` and, for a manifest stored without `acceptedAt`, the `at` of the verification that accepted it (PL5) (CCR-FD-012)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-048: a last applied manifest that fails re-verification at a re-apply (freshness, retry, clock-skew, kill-only or boot while a re-bootstrap is pending) is not reconciled: `store-invalid` reported, what runs kept, each owned plugin matching a pending kill disabled under the federation actor, and the BEH-FD-042 `disable`s still run (F1); `lastApplied` reads `acceptedAt` as optional (PL9) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-06) |
 
 ---
 
@@ -147,7 +147,8 @@ REQUIREMENT: Each time `RevocationSource.changes` yields a set with a
              by signer or statement digest (loader BEH-LD-028, BEH-LD-030)
              — an import proxy, whose digest is pinned (01, BEH-FD-007), by
              digest only —
-             call `host.disable(ref, { context })` with `context.actor` the
+             call `host.disable(ref, { onDrainTimeout: "park", context })` with
+             `context.actor` the
              `revocationActor`, `context.reason` naming the set's revision
              and the digest, and `context.correlationId` derived from
              (authority, host, set revision). Each refusal or transient
@@ -214,7 +215,7 @@ REQUIREMENT: The newest released set MUST be applied before step 1 of
 REQUIREMENT: While a re-bootstrap is required but has not completed — the
              persisted marker of BEH-FD-048 is present — and a newer
              verified manifest has been received, the plugin MUST run a
-             kill-only apply: one `reconcile` of the last applied manifest
+             kill-only apply: the reconcile (01, BEH-FD-008) of the last applied manifest
              (kept in the `ManifestStore`, BEH-FD-048) minus the pending
              kills (by digest, or by id and realm), with `context.actor` the
              federation actor and `context.reason` naming the newer
@@ -226,7 +227,9 @@ REQUIREMENT: While a re-bootstrap is required but has not completed — the
 ```
 
 **Settled here.** (1) `disable`, not `remove`: it acts at once through one
-attributed, gated core call per plugin, drains leases first, keeps the
+attributed, gated core call per plugin, drains leases first and, when they
+outlast the limit, stays closed to new callers until a retry completes it
+("park": core would undo it by default), keeps the
 configuration for the investigation, and needs no desired list, so it
 cannot carry along changes nobody reviewed. Removal follows at the next
 apply. (2) The `RefusalList` closes the gap a `disable` leaves: core

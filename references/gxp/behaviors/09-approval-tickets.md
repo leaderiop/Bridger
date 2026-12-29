@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-BEH-09                                            |
-> | Revision       | 0.11                                                          |
+> | Revision       | 0.12                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-12-29): `config` on the binding of a `replace` (CCR-GX-047)<br>0.10 (2026-11-22): S71: ticket events are chained and an authentication event is used once (improvement report 06)<br>0.9 (2026-11-22): `Binding.reversibility`, bound exactly when the request carries it (core BEH-BR-327) (improvement report 06, R4)<br>0.8 (2026-11-11): The `Binding.cold` comment names the actions of a cold `reconcile`, as `ProposedRequest.cold` does (PL15) (SPEC-AUDIT-09) (CCR-GX-012)<br>0.7 (2026-11-11): BEH-GX-072 each reconcile binding built as BEH-GX-069 builds it, `undo` and `cold` included (PL6) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.6 (2026-11-11): BEH-GX-069 `ProposedRequest.cold` comment names `restart` and the actions of a cold `reconcile` (PL18) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.5 (2026-11-11): Binding `config.form` is a label of the operation; a reconfigure of a registration not yet loaded carries fingerprints of form "raw" under "decoded" (PL6); binding and `ProposedRequest` carry `cold`, absent unless the call passes `cold: true` (core CCR-BR-038 coupling); BEH-GX-065 `cold` exactly when the request will carry it (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-10): BEH-GX-065 a field the request carries is bound as carried, an empty array or object included (`mandatoryInterceptions: []`, `definition: {}`), "absent" only for fields it does not carry, `requestOnly` present exactly when one of its fields is; binding version 2 is unreleased, so `v` stays 2 (H7); BEH-GX-066 fifth vector, a version 2 binding with `definition: {}` and `mandatoryInterceptions: []` (H7); BEH-GX-072 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-09) |
+> | Change History | 0.12 (2026-12-29): `Binding.configFrom`, bound when the request carries it (CCR-GX-085)<br>0.11 (2026-12-29): `config` on the binding of a `replace` (CCR-GX-047)<br>0.10 (2026-11-22): S71: ticket events are chained and an authentication event is used once (improvement report 06)<br>0.9 (2026-11-22): `Binding.reversibility`, bound exactly when the request carries it (core BEH-BR-327) (improvement report 06, R4)<br>0.8 (2026-11-11): The `Binding.cold` comment names the actions of a cold `reconcile`, as `ProposedRequest.cold` does (PL15) (SPEC-AUDIT-09) (CCR-GX-012)<br>0.7 (2026-11-11): BEH-GX-072 each reconcile binding built as BEH-GX-069 builds it, `undo` and `cold` included (PL6) (SPEC-AUDIT-08) (CCR-GX-011)<br>0.6 (2026-11-11): BEH-GX-069 `ProposedRequest.cold` comment names `restart` and the actions of a cold `reconcile` (PL18) (SPEC-AUDIT-07) (CCR-GX-010)<br>0.5 (2026-11-11): Binding `config.form` is a label of the operation; a reconfigure of a registration not yet loaded carries fingerprints of form "raw" under "decoded" (PL6); binding and `ProposedRequest` carry `cold`, absent unless the call passes `cold: true` (core CCR-BR-038 coupling); BEH-GX-065 `cold` exactly when the request will carry it (SPEC-AUDIT-06) (CCR-GX-009)<br>0.4 (2026-11-10): BEH-GX-065 a field the request carries is bound as carried, an empty array or object included (`mandatoryInterceptions: []`, `definition: {}`), "absent" only for fields it does not carry, `requestOnly` present exactly when one of its fields is; binding version 2 is unreleased, so `v` stays 2 (H7); BEH-GX-066 fifth vector, a version 2 binding with `definition: {}` and `mandatoryInterceptions: []` (H7); BEH-GX-072 rationale states what an atomic reconcile does on a refused entry (audit round 3, Low) (CCR-GX-006)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-beh-09) |
 
 ---
 
@@ -58,6 +58,7 @@ interface Binding {
     readonly paths: readonly string[]
     readonly fingerprints?: readonly { readonly path: string; readonly fingerprint: string }[]
   }
+  readonly configFrom?: { readonly before: ConfigOrigin; readonly after: ConfigOrigin }   // replace and reconfigure: where the configuration comes from (core BEH-BR-197, CCR-BR-114)
   readonly requester: { readonly id: string; readonly kind: "user" | "service" }
   readonly onBehalfOf?: {                                 // the plugin principal of a call from plugin code (BEH-BR-259)
     readonly id: string; readonly realm: string; readonly version?: string; readonly digest?: string   // never `revision`
@@ -95,7 +96,7 @@ REQUIREMENT: A binding MUST contain exactly the fields that apply to the
              request will carry one, with the same present fields; `config`
              whenever the request will carry `configChange`, with `paths` and,
              when the request will carry them, `fingerprints` in the same
-             order; `requester` the `id` and `kind` of the actor (never
+             order; `configFrom` exactly when the request will carry it; `requester` the `id` and `kind` of the actor (never
              `display`); `onBehalfOf` whenever the request will carry it,
              with its `id`, `realm`, `version` and `digest` as present and
              never its `revision`; `undo` exactly when the request will carry
@@ -168,7 +169,9 @@ from plugin code as an undo action, with a bound manifest digest, children
 refused and one mandatory interception, and a version 2 `restart` of a
 plugin whose definition declares no version or digest, with children allowed
 and no mandatory interception, bound as the request carries them
-(`definition: {}`, `mandatoryInterceptions: []`). Each block is one JSON
+(`definition: {}`, `mandatoryInterceptions: []`). They check the canonical form
+alone: the bindings of a `replace` or `reconfigure` here were made before core put
+`configFrom` on such a request, and match none that core sends now. Each block is one JSON
 object; `canonical` is the exact canonical text and `sha256` the hexadecimal
 digest without the "sha256:" prefix.
 
@@ -349,6 +352,7 @@ interface ProposedRequest {                     // an OperationRequest without c
   readonly reason?: string
   readonly definition?: { readonly version?: string; readonly digest?: string; readonly manifest?: PluginManifest }   // BEH-BR-248
   readonly configChange?: { readonly paths: readonly string[]; readonly fingerprints?: readonly { readonly path: string; readonly fingerprint: string }[] }
+  readonly configFrom?: { readonly before: ConfigOrigin; readonly after: ConfigOrigin }   // replace and reconfigure (BEH-BR-197)
   readonly onBehalfOf?: PrincipalRef                                           // calls from plugin code (BEH-BR-259)
   readonly undo?: true                                                         // an undo action of an atomic reconcile (BEH-BR-325)
   readonly cold?: true                                                         // a replace, restart or reconfigure passing cold: true, and each replace and restarting reconfigure a cold reconcile issues (BEH-BR-219, BEH-BR-353)

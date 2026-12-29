@@ -1,12 +1,14 @@
 // What a host shows of itself (references/core behaviours 04 and 13): identifiers, states and messages, never a value, a
 // key or a cause. Everything here is a Schema, so that a tool can decode what another process printed.
-import { Option, Schema } from "effect"
+import { Option, Schema, Tuple } from "effect"
 import { wellFormed } from "./internal/wellFormed.js"
 import { LazyTrigger, PluginManifest } from "./internal/manifest.js"
 
 const Strings = Schema.Array(Schema.String)
 const Id = { id: Schema.String, realm: Schema.String }
 
+/** The realm of the application's own services, and of whatever names no other. */
+export const DEFAULT = "default"
 /** Names a plugin, everywhere. Compares by value with `Equal`. */
 export const PluginId = Schema.Struct(Id)
 export type PluginId = typeof PluginId.Type
@@ -66,7 +68,7 @@ const Common = {
   ...Id,
   /** Of a child: the plugin that mounted it, and with whose activation it goes. */
   parentId: Schema.optionalKey(PluginId),
-  /** The `scope` of the `Host.reconcile` that installed it: only that one changes or removes it by its list. */
+  /** The `scope` of the `reconcile` that installed it: only a list of that scope in its realm changes or removes it. */
   scope: Schema.optionalKey(Schema.String),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,
@@ -83,6 +85,17 @@ const Running = { activation: Schema.Natural, providerIds: Schema.Array(Provider
 /** The operations that stop a plugin which runs. */
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
+/**
+ * Where a call that ran out of time has left the stop it had begun. "undone": taken back; the plugin goes on in the same activation, as if
+ * nobody had asked. "parked": the plugin is still "stopping" and refuses new callers until another call, or the stop of its provider or
+ * parent, takes that up. `because`: "asked", the call said so; else why it could not be undone, in the words of `Host.abort`:
+ * "provider-stopping" and "remove" (its provider, or its parent, stops, and it with that).
+ */
+export const StopLeft = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("undone") }),
+  Schema.Struct({ state: Schema.Literal("parked"), because: Schema.Literals(["asked", "provider-stopping", "remove"]) })
+])
+export type StopLeft = typeof StopLeft.Type
 /** Everything a caller can ask the host to change. */
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
@@ -119,6 +132,10 @@ export const PluginSnapshot = Schema.Union([
   Schema.Struct({ ...Common, state: Schema.Literal("disabled"), reason: Schema.optionalKey(Schema.Literal("refused-digest")) })
 ])
 export type PluginSnapshot = typeof PluginSnapshot.Type
+/** What `awaitSettled` tells of a plugin: how the snapshot shows it, or that none of that name is installed. */
+export type SettledPlugin = PluginSnapshot | PluginId & { readonly state: "uninstalled" }
+/** It is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
+export const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
 export const HostSnapshot = Schema.Struct({
   hostId: Schema.String,
@@ -178,15 +195,13 @@ export const ContractDescriptor = Schema.Struct({
 })
 export type ContractDescriptor = typeof ContractDescriptor.Type
 
-/** One plugin's own view; the counts of what it holds arrive with the behaviours that create them. */
-export const PluginInspection = Schema.Struct({
-  ...Id,
+/** One plugin's own view: its entry in the snapshot, so also why it does not run, and what it holds now. */
+export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.fieldsAssign({
   /** Of the snapshot this describes: compare it to know whether two reads show one moment. */
   revision: Schema.Natural,
-  state: PluginState,
-  ...Declared,
   /** Calls and scopes that hold one of its services now. */
   leases: Schema.Natural,
+  /** As in the snapshot, and false in every other state. */
   parked: Schema.Boolean,
   /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Natural, running: Schema.Boolean })),
@@ -212,5 +227,5 @@ export const PluginInspection = Schema.Struct({
   pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
   /** How long its latest finished build took, successful or not. */
   lastBuildMs: Schema.optionalKey(Schema.Natural)
-})
+})))
 export type PluginInspection = typeof PluginInspection.Type

@@ -5,20 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
 Applications often keep the plugin set as data — a configuration file, a
 database row set, an ERP module registry. `reconcile` makes the host match
-such a list: a keyed diff, owned by a named scope, applied as ordinary host
+such a list: a keyed diff over one realm, owned by a named scope, applied as ordinary host
 operations, each of them attributed, gated and audited. This file converts
 SPEC.md "Desired-state reconciliation" and "Confluence", plus the `reconcile`
 signature in "Host interface". This file owns BEH-BR-153–160 and uses all
@@ -49,12 +49,12 @@ interface DesiredPlugin {
   readonly id?: never                    // the entry has the id of its plugin
   readonly config?: unknown              // the override the plugin should hold; absent = no override
   readonly disabled?: boolean            // default false
-  readonly realm?: string                // default "default"
+  readonly realm?: never                 // a list is that of the realm it is given to
   readonly mandatoryInterceptions?: readonly string[]  // ids in BridgerOptions.mandatoryCatalog, in order; default []
   readonly allowChildren?: boolean       // default true (28, BEH-BR-263)
 }
 
-// Changes the entry of that id and realm, whatever its plugin.
+// Changes the entry of that id, whatever its plugin.
 interface DesiredChange extends Omit<DesiredPlugin, "plugin" | "id"> {
   readonly id: string
   readonly plugin?: never
@@ -73,11 +73,9 @@ class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatc
   fields: Schema.Array(Schema.Literal("mandatoryInterceptions", "allowChildren"))   // the fields that differ
 }) {}
 
-interface ReconcileOptions {
+interface ReconcileOptions extends StopOptions {   // `drain`, `onDrainTimeout`: for each plugin the list stops, whatever for (09, BEH-BR-085)
   readonly scope?: string                // ownership scope, default "default"
   readonly prune?: boolean               // default true
-  readonly pruneDrain?: Duration.Input | "forever"   // drain of each prune remove; default BridgerOptions.drainTimeout
-  readonly pruneForce?: boolean          // force of each prune remove; default false
   readonly pruneAcknowledgeLeaks?: boolean   // a prune remove whose own target's cleanup fails ends in the
                                          // system acknowledgement (06, BEH-BR-047); default false
   readonly expect?: ReconcilePlan        // apply this plan or nothing (32, BEH-BR-319)
@@ -109,7 +107,8 @@ interface ReconcileReport {
 }
 
 interface Host {
-  reconcile(desired: readonly DesiredPlugin[], options?: ReconcileOptions & OperationOptions):
+  // also on a RealmHandle, whose union adds UnknownRealm (17, BEH-BR-147)
+  reconcile(desired: readonly DesiredPlugin[], options?: ReconcileOptions):
     Effect.Effect<ReconcileReport,
       | Unattributed | ReasonRequired | AuditUnavailable | HostClosed | PlanStale
       | ApplyRolledBack | PartialApply>   // the last two only with atomic: true (32, BEH-BR-324)
@@ -119,13 +118,20 @@ declare const Desired: {
   overlay(
     base: readonly DesiredPlugin[],
     patch: readonly DesiredPatch[]
-  ): readonly DesiredPlugin[]
+  ): { readonly entries: readonly DesiredPlugin[]; readonly unmatched: readonly DesiredChange[] }
 }
 ```
 
 ```
-REQUIREMENT: An entry is addressed by the pair (`plugin.id`, realm ??
-             "default"), written (id, realm) below. It MUST NOT take an `id`
+REQUIREMENT: A list is that of one realm, the one `reconcile` is called on:
+             the default realm for `Host`, its own for a `RealmHandle` (17 —
+             Realms and Interception, BEH-BR-147). An entry is addressed by
+             `plugin.id` in that realm, written (id, realm) below. An entry
+             that names a realm MUST NOT compile and, when a list comes with
+             one all the same, as from a file, MUST be rejected with
+             `InvalidDefinition`, also when it names the very realm of the
+             call; the plugin of that id in the realm of the call MUST be
+             left untouched and MUST NOT be pruned. It MUST NOT take an `id`
              of its own: one that has one MUST NOT compile, so that a name
              kept elsewhere, as in a row or a manifest, is not taken for
              that of the plugin. Whoever turns such a row into an entry MUST
@@ -133,9 +139,9 @@ REQUIREMENT: An entry is addressed by the pair (`plugin.id`, realm ??
 ```
 
 ```
-REQUIREMENT: When two or more entries share one (id, realm), every one of
+REQUIREMENT: When two or more entries share one id, every one of
              them MUST be rejected with `InvalidDefinition`, and the plugin
-             of that (id, realm), if installed, MUST be left untouched and
+             of that id in the realm, if installed, MUST be left untouched and
              MUST NOT be pruned.
 ```
 
@@ -176,25 +182,28 @@ REQUIREMENT: `Desired.overlay(base, patch)` MUST be a pure function: it MUST
              perform no I/O, read no host, clock or identifier service, and
              MUST NOT mutate `base` or `patch`. It MUST apply the patches in
              array order, each to the entry of `base` with the same
-             (id, realm ?? "default"), where the id of a `DesiredPlugin` is
+             id, where the id of a `DesiredPlugin` is
              that of its plugin; when several patches address one
              entry, the later wins field by field. `config` MUST be merged
              deeply: plain-object values are merged key by key, recursively,
              and every other value (an array, a primitive) in a later patch
              replaces the earlier one. Every other field present in a patch
-             MUST replace the entry's field. The result MUST keep the order
-             of `base`; a patch whose (id, realm) addresses no entry of
-             `base` MUST be appended, in patch order, when it is a
-             `DesiredPlugin`, and MUST be dropped when it is a
-             `DesiredChange`.
+             MUST replace the entry's field. `entries` of the result MUST
+             keep the order of `base`; a patch whose id addresses no entry
+             MUST be appended to it, in patch order, when it is a
+             `DesiredPlugin`, and MUST be returned in `unmatched` when it is
+             a `DesiredChange`.
 ```
 
 `Desired.overlay` is the building block for profiles, bundles and local
 overrides: a shipped list, a site profile and an operator's patch are
-combined before the result is handed to `reconcile`. Keeping it pure means
+combined before its `entries` are handed to `reconcile`. A change in
+`unmatched` has a misspelt name, or is about a plugin that this list goes
+without; only the application can tell, so the overlay reports it and fails
+nothing. Keeping it pure means
 the list `reconcile` receives depends only on its inputs, so convergence
 (BEH-BR-159) holds for overlaid lists as for hand-written ones. It validates
-nothing: two entries that share a key are rejected by `reconcile` (above),
+nothing: two entries that share an id are rejected by `reconcile` (above),
 not by the overlay.
 
 `config` in an entry means "the override this plugin should hold". An entry
@@ -225,10 +234,10 @@ from an entry's `replace` is reported in `rejected` as its `cause` (an
 `InstallError`), keeping `reason` within the declared union. (3) SPEC.md
 described `Desired.overlay` in prose only ("merges patches by `id` in order,
 later wins, `config` merged deeply"). It is specified above: patches are
-matched by (id, realm), not by `id` alone, consistent with how entries are
-addressed; a patch that addresses no entry becomes a new entry only if it
-is a `DesiredPlugin`, since a `DesiredChange` has nothing to install and the
-overlay has no error channel to report it through. (4) A desired list is
+matched by id, as a list is that of one realm; a patch that addresses no entry
+becomes a new entry only if it
+is a `DesiredPlugin`, since a `DesiredChange` has nothing to install, and is
+handed back otherwise (CCR-BR-112). (4) A desired list is
 data — read from a file, a database or a federation authority, shown in a
 plan, compared with `expect` — so an entry names its mandatory interceptions
 by catalog id and never carries the `wrap` function itself. The functions
@@ -238,6 +247,12 @@ bring a policy function of its own into the host. This closes the
 desired-state half of gap G40; the gate request half is in
 [25 — Operation Gate](./25-operation-gate.md) and
 [28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md).
+
+**Settled here (CCR-BR-112).** Entries used to name their realm, so one list
+could speak for several. Then the one that a caller forgot to name ran in the
+default realm, for everybody, and a list for one tenant could prune the
+plugins of another. A list now speaks for the realm it is given to, and an
+entry that says otherwise is refused rather than taken for one of this realm.
 
 ## BEH-BR-154: The keyed diff and the action sequence of one entry
 
@@ -249,11 +264,14 @@ desired-state half of gap G40; the gate request half is in
 REQUIREMENT: For each valid entry, `reconcile` MUST compare the entry with
              the plugin of the same (id, realm) and derive the actions:
              - not installed            → `install` with the entry's
-                                          `config`, `disabled` and `realm`;
-             - different definition     → `replace` with the entry's
-                                          `config`, or with none;
-             - only the override differs → `reconfigure` (with the entry's
-                                          `config`, or with none to clear);
+                                          `config` and `disabled`, in the
+                                          realm of the list;
+             - different definition     → `replace`, and
+             - only the override differs → `reconfigure`, each with the
+                                          entry's `config` as
+                                          `NextConfig.value`, or with
+                                          `NextConfig.source` when it has
+                                          none (11, BEH-BR-101);
              - `disabled` differs       → `disable` or `enable`;
              - none of the above        → no action (`unchanged`).
              What an operation in flight on the plugin will still change
@@ -357,8 +375,9 @@ G40.
 
 ```
 REQUIREMENT: A plugin installed by `reconcile` MUST be recorded as owned by
-             `options.scope` (default "default") for as long as it stays
-             installed. Ownership MUST end when the plugin is removed by any
+             `options.scope` (default "default") in the realm of the list for
+             as long as it stays installed. A scope of the same name in
+             another realm is another scope. Ownership MUST end when the plugin is removed by any
              means. The snapshot entry of an owned plugin MUST carry the
              owning scope in `scope`, set in the revision that registers the
              plugin and gone with the entry (04 — States and Snapshots,
@@ -367,28 +386,35 @@ REQUIREMENT: A plugin installed by `reconcile` MUST be recorded as owned by
 
 ```
 REQUIREMENT: With `prune` (default true), every plugin owned by the scope
-             and absent from `desired` MUST be removed. Without `prune`, such
+             in the realm of the list and absent from `desired` MUST be removed. Without `prune`, such
              plugins MUST be left untouched.
 ```
 
 ```
-REQUIREMENT: Each prune `remove` MUST use `options.pruneDrain` as its
-             `RemoveOptions.drain` and `options.pruneForce` as its `force`
-             (06 — Removal), with the defaults of a direct `remove` when
-             they are absent; it is gated and recorded exactly as a direct
-             `remove` with those options. `pruneDrain` and `pruneForce`
-             MUST be ignored when `prune` is false, except by the undo
-             removals of an atomic apply, which use them whatever `prune`
-             is ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md),
-             BEH-BR-326). A prune `remove` that
-             fails with `DrainTimeout` is reported in `rejected` like any
-             other operational failure (BEH-BR-157).
+REQUIREMENT: Each operation of the list that stops a plugin — a prune
+             `remove`, a `disable`, a `replace` or a `reconfigure` — MUST
+             use `options.drain` and `options.onDrainTimeout`, with the
+             defaults of a direct call when they are absent (09 — Leases,
+             BEH-BR-085). The limit counts anew for each operation, once for
+             all that has to stop with its plugin. Each is gated and
+             recorded exactly as a direct call with those options.
+```
+
+```
+REQUIREMENT: An operation that runs out of time MUST be reported in
+             `rejected` with its `DrainTimeout` like any other operational
+             failure (BEH-BR-157). Under "abort", the default, everything
+             that stopped for it is undone (08 — Operation Legality,
+             BEH-BR-074); what earlier operations of the list have done MUST
+             stay done and be reported. The next run of the list MUST ask
+             for the same again.
 ```
 
 ```
 REQUIREMENT: With `pruneAcknowledgeLeaks: true`, a prune `remove` — or an
-             undo removal of an atomic apply, which uses the prune options
-             as above — whose own target's cleanup fails MUST end in the
+             undo removal of an atomic apply
+             ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md),
+             BEH-BR-326) — whose own target's cleanup fails MUST end in the
              system acknowledgement of 06 — Removal, BEH-BR-047, made within
              that `remove`'s turn: the plugin is unregistered without its
              cleanup being run again, the leak logged at warning level as
@@ -429,6 +455,14 @@ than silently adopted. Adoption would let a list take over a plugin an
 operator installed deliberately, which is the conflict ownership exists to
 prevent.
 
+**Settled here (CCR-BR-112).** The limits were those of prune removals only,
+so a `replace` of the same list stopped its plugin under others. A plugin
+drains for the same reason whatever stops it, so one pair of options serves
+all. The list as a whole is not undone when one step runs out of time: its
+steps are independent operations, and only `atomic` undoes one for another
+(32 — Generic Gate and Plan). Since undoing leaves the plugin at work, a list
+that has changed its mind by the next run finds nothing in its way.
+
 ## BEH-BR-156: Execution order, serialization and completion
 
 > **See:** [ADR-BR-023](../decisions/023-desired-state-reconcile.md), [ADR-BR-012](../decisions/012-intent-and-linearization.md)
@@ -443,7 +477,7 @@ REQUIREMENT: `reconcile` MUST compute its diff against the host state at the
                 dependents first: an action on a plugin P MUST come after
                 every action of this phase on a plugin that depends on P in
                 the current state. Ties MUST be broken with prune removals
-                before entries, prune removals by (realm, id) in code-unit
+                before entries, prune removals by id in code-unit
                 order, and entries in list order.
              2. Change phase — every other entry that has actions, with
                 providers first: an entry D MUST come after an entry P when,
@@ -488,9 +522,10 @@ REQUIREMENT: "Depends on" and "requires" in the order above MUST be read
 ```
 
 ```
-REQUIREMENT: Calls to `reconcile` on one host MUST be serialized in call
-             order: a reconcile's intent is recorded only after the previous
-             reconcile has completed. Other host operations are not blocked
+REQUIREMENT: Calls to `reconcile` in one realm MUST be serialized in call
+             order, whatever their scopes: a reconcile's intent is recorded
+             only after the previous one in that realm has completed. Lists
+             of different realms MUST NOT wait for each other. Other host operations are not blocked
              and interleave under the per-plugin linearization of
              08 — Operation Legality.
 ```
@@ -558,8 +593,10 @@ alternative [ADR-BR-051](../decisions/051-atomic-bundle-apply.md) rejects.
 
 **Settled here.** SPEC.md does not order the actions or say whether two
 reconciles may overlap. Overlapping reconciles would each diff against a
-state the other is changing; serializing them per host removes that race
-without touching ordinary operations.
+state the other is changing; serializing them removes that race
+without touching ordinary operations. It is per realm, since a list reads and
+changes one realm only: a tenant whose list waits for an approval or a drain
+does not hold up the others (CCR-BR-112).
 
 **Settled here.** A `reconcile` has no linearization point of its own: it is
 not addressed to one plugin, and each entry action meets the linearization
@@ -716,7 +753,9 @@ REQUIREMENT: When the intent is recorded, the diff is recomputed
 ```
 REQUIREMENT: When an `AuditSink` is wired, `reconcile` MUST write a parent
              `requested` record before any entry action and a parent
-             terminal record after the last, or when the call stops.
+             terminal record after the last, or when the call stops. Both
+             MUST name the list by `list` `{ realm, scope }`
+             (23 — Audit Sink and Record).
 ```
 
 ```

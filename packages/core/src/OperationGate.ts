@@ -2,7 +2,7 @@
 import { Context, Effect, Exit, Option, Schema, type Duration } from "effect"
 import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.js"
 import type { Actor } from "./Attribution.js"
-import type { ConfigChange } from "./Audit.js"
+import type { ConfigChange, ConfigMove } from "./Audit.js"
 import type { Refused } from "./Errors.js"
 import type { PluginManifest } from "./internal/manifest.js"
 import { detached } from "./internal/detached.js"
@@ -30,6 +30,8 @@ export interface OperationRequest {
   readonly previousManifest?: PluginManifest
   /** The fields of the configuration that would change, with the fingerprints that a `ConfigFingerprinter` gave. */
   readonly configChange?: ConfigChange
+  /** Of a `replace` and a `reconfigure`: where the configuration comes from now, and where it would. */
+  readonly configFrom?: ConfigMove
   /** The labels of the call whose key declares "gate". `authorize` runs with these alone. */
   readonly annotations: Annotations
   /** The host asks for this one, to take back a change that it asked about before: the fallback of a `replace` that failed. */
@@ -37,7 +39,9 @@ export interface OperationRequest {
 }
 
 /** The answer of a gate that does not approve. `reason` is for the caller and the audit trail. */
-export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused", { reason: Schema.String }) {}
+export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused", { reason: Schema.String }) {
+  override get message() { return `the gate refused: ${this.reason}` }
+}
 
 /**
  * Approves or refuses every operation that changes something, except a `shutdown` by the application, each time and before anything is changed.

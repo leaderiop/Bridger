@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-LD-OVW                                               |
-> | Revision       | 0.11                                                          |
+> | Revision       | 0.12                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.11 (2026-12-27): `Updates` (CCR-LD-013)<br>0.10 (2026-11-11): `AcceptedDigests` row: the catalog activation withdraws its acceptances when it ends (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.9 (2026-11-11): `AcceptedDigests` row: withdrawn catalog acceptances, load-only `markNotCurrent`, loader pins kept on stop, principal and `Loader.layer` sources; kill-switch row: run ids unique across restarts (L1, L2, L3, L4, PL13) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.8 (2026-11-11): `AcceptedDigests.pinnedFrom` and per-plugin federation sources; `LoaderGate` admits import proxies' digests; the example passes `maxDroppedPerRun` (H2, PL7, L2) (SPEC-AUDIT-07); follow-up: per-loader pinned sources, cleared on stop, the example exempting the default loader id "@bridger/loader"; the kill switch removes only its scope's plugins and reports the others (SPEC-AUDIT-07 residual); second follow-up: acceptances carry their loader's source and `markNotCurrent(source)` marks only that source's; sources keyed by `JSON.stringify([realm, id])` (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.7 (2026-11-11): `AcceptedDigests` row names `setPinned` (keyed by source) and `pinned` (their union) (L2); the example passes the gate's `maxAge` (L4); kill switch row: revocation removals through `Host.remove` (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.6 (2026-11-11): `RevokedDigests` row says agreement on the same inputs, not one view read by every consumer (PL16); `Loader.pinnedDigests`; `AcceptedDigests` operations; `DataPacks.layer` and `DataPacksOptions` (PL22); errors list adds `RevocationStoreFailed` and `SignatureInvalid` (PL21) (SPEC-AUDIT-05) (CCR-LD-008)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ld-ovw) |
+> | Change History | 0.12 (2026-12-29): `Bridger.base` (CCR-LD-015)<br>0.11 (2026-12-27): `Updates` (CCR-LD-013)<br>0.10 (2026-11-11): `AcceptedDigests` row: the catalog activation withdraws its acceptances when it ends (L1) (SPEC-AUDIT-09) (CCR-LD-012)<br>0.9 (2026-11-11): `AcceptedDigests` row: withdrawn catalog acceptances, load-only `markNotCurrent`, loader pins kept on stop, principal and `Loader.layer` sources; kill-switch row: run ids unique across restarts (L1, L2, L3, L4, PL13) (SPEC-AUDIT-08) (CCR-LD-011)<br>0.8 (2026-11-11): `AcceptedDigests.pinnedFrom` and per-plugin federation sources; `LoaderGate` admits import proxies' digests; the example passes `maxDroppedPerRun` (H2, PL7, L2) (SPEC-AUDIT-07); follow-up: per-loader pinned sources, cleared on stop, the example exempting the default loader id "@bridger/loader"; the kill switch removes only its scope's plugins and reports the others (SPEC-AUDIT-07 residual); second follow-up: acceptances carry their loader's source and `markNotCurrent(source)` marks only that source's; sources keyed by `JSON.stringify([realm, id])` (SPEC-AUDIT-07 residual) (CCR-LD-010)<br>0.7 (2026-11-11): `AcceptedDigests` row names `setPinned` (keyed by source) and `pinned` (their union) (L2); the example passes the gate's `maxAge` (L4); kill switch row: revocation removals through `Host.remove` (H6) (SPEC-AUDIT-06) (CCR-LD-009)<br>0.6 (2026-11-11): `RevokedDigests` row says agreement on the same inputs, not one view read by every consumer (PL16); `Loader.pinnedDigests`; `AcceptedDigests` operations; `DataPacks.layer` and `DataPacksOptions` (PL22); errors list adds `RevocationStoreFailed` and `SignatureInvalid` (PL21) (SPEC-AUDIT-05) (CCR-LD-008)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ld-ovw) |
 
 ---
 
@@ -109,7 +109,8 @@ const main = Effect.gen(function* () {
   const signature = yield* LoaderGate.piece({ exempt: { ids: ["@bridger/loader", "catalog"] }, maxAge: "7 days", timeout: "2 seconds" })
     .pipe(Effect.provide(shared))
   const gate = OperationGate.fromGate(Gate.all([signature, approvalPiece]))
-  const HostLive = Bridger.layer({ base: shared /* , ... */ }).pipe(Layer.provide(Layer.succeed(OperationGate, gate)))
+  const base = Bridger.base({ provides: [AcceptedDigests, RevocationSource], build: Layer.succeedContext(shared) })
+  const HostLive = Bridger.layer({ base /* , ... */ }).pipe(Layer.provide(Layer.succeed(OperationGate, gate)))
   yield* program.pipe(Effect.provide(HostLive))
 })
 

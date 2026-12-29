@@ -1,7 +1,7 @@
 // The run-time rules of a definition (BEH-BR-003 a to h, j and k). They repeat what the compiler checks because an untyped loader
 // can hand over anything. Rule (i) comes with handoffs (34). A lazy definition is checked by what its manifest says (27).
-import { Context, Predicate, SchemaAST, type Schema } from "effect"
-import { isRange, providedBy, referenceProblem, requiredBy, satisfies } from "../Contract.js"
+import { Context, Predicate, SchemaAST, Struct, type Schema } from "effect"
+import { isRange, providedBy, referenceProblem, requiredBy, satisfies, type Position } from "../Contract.js"
 import { IncompatibleEngine, InvalidDefinition } from "../Errors.js"
 import * as Plugin from "../Plugin.js"
 import { byCodeUnit } from "./byCodeUnit.js"
@@ -20,21 +20,28 @@ const fieldsOf = (config: Schema.Codec<unknown, unknown>): ReadonlyArray<Propert
 /** `Plugin.Runtime`, `Plugin.Config()` and every `Plugin.Optional(…)`: the host makes them for each activation, so no plugin can provide or wait for one. */
 const isGiven = (id: string) => id.startsWith("@bridger/core/Plugin.")
 
-const isName = (id: unknown) => typeof id === "string" && id !== "" && id.trim() === id
-const keysProblem = (def: Plugin.Declared): string | undefined => {
-  const ids = { requires: new Set<string>(), provides: new Set<string>(), optional: new Set<string>() }
-  for (const list of ["requires", "provides", "optional"] as const) {
-    const keys: unknown = list === "optional" ? def.optional ?? [] : def[list]
-    if (!Array.isArray(keys)) return `${list} is not a list`
-    for (const key of keys) {
-      if (!Context.isKey(key) || typeof key.key !== "string") return `${list} holds something that is not a service key`
-      if (isGiven(key.key)) return `${list} lists ${key.key}, which the host itself gives to every build that asks for it`
-      if (ids[list].has(key.key)) return `${list} lists ${key.key} twice`
-      const broken = referenceProblem(key, list)
-      if (broken !== undefined) return broken
-      ids[list].add(key.key)
-    }
+/** The rule that a list of keys breaks by itself. */
+export const keysProblem = (list: Position, keys: unknown): string | undefined => {
+  if (!Array.isArray(keys)) return `${list} is not a list`
+  const ids = new Set<string>()
+  for (const key of keys) {
+    if (!Context.isKey(key) || typeof key.key !== "string") return `${list} holds something that is not a service key`
+    if (isGiven(key.key)) return `${list} lists ${key.key}, which the host itself gives to every build that asks for it`
+    if (ids.has(key.key)) return `${list} lists ${key.key} twice`
+    const broken = referenceProblem(key, list)
+    if (broken !== undefined) return broken
+    ids.add(key.key)
   }
+  return undefined
+}
+const isName = (id: unknown) => typeof id === "string" && id !== "" && id.trim() === id
+const listsProblem = (def: Plugin.Declared): string | undefined => {
+  const lists = { requires: def.requires, provides: def.provides, optional: def.optional ?? [] }
+  for (const list of Struct.keys(lists)) {
+    const broken = keysProblem(list, lists[list])
+    if (broken !== undefined) return broken
+  }
+  const idsOf = (keys: Plugin.Keys) => new Set(keys.map(({ key }) => key)), ids = { requires: idsOf(lists.requires), provides: idsOf(lists.provides), optional: idsOf(lists.optional) }
   for (const [a, b] of [["requires", "provides"], ["requires", "optional"], ["provides", "optional"]] as const)
     for (const id of ids[a]) if (ids[b].has(id)) return `${id} is in both ${a} and ${b}`
   return undefined
@@ -83,7 +90,7 @@ const problem = (def: Plugin.Installable, parentId: string | undefined): string 
   if (!isName(def.id)) return "id is empty, not a string, or has surrounding whitespace"
   const { manifest } = def, broken = manifest === undefined ? undefined : manifestProblem(manifest)
   if (broken !== undefined) return broken
-  const wrong = keysProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
+  const wrong = listsProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
   if (wrong !== undefined || !manifest) return wrong
   const field = Plugin.isLazy(def) ? undefined : disagreementOf(def, ownId(def.id, parentId, manifest.id), manifest, "of the manifest"), range = engineOf(manifest)
   if (field !== undefined) return `manifest: ${field} is not that of the definition`
@@ -98,7 +105,7 @@ export const checkDefinition = (def: Plugin.Installable, parentId?: string): Inv
 /** What is wrong with the code that a lazy definition has loaded, if it is a definition at all. */
 export const checkLoaded = (code: Plugin.Any, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
   if (Plugin.isLazy(code)) return { differsIn: "lazy" }
-  const breaks = isName(code.id) ? keysProblem(code) ?? codeProblem(code) : "id is empty, not a string, or has surrounding whitespace"
+  const breaks = isName(code.id) ? listsProblem(code) ?? codeProblem(code) : "id is empty, not a string, or has surrounding whitespace"
   if (breaks !== undefined) return { breaks }
   const differsIn = disagreementOf(code, code.id, manifest, { is: meta.digest })
   return differsIn === undefined ? undefined : { differsIn }

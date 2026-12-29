@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-01                                            |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-29): BEH-FD-005: a definition with another id than its entry is dropped; `toDesired` takes `DesiredPatch` (CCR-FD-013)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
+> | Change History | 0.14 (2026-12-29): BEH-FD-007: a kill entry disables and parks before the reconcile that removes the plugin (CCR-FD-016)<br>0.13 (2026-12-29): one desired list and one reconcile per realm: BEH-FD-005, 006, 008; what an undone removal means for a kill: BEH-FD-007 (CCR-FD-015)<br>0.12 (2026-12-29): BEH-FD-005: a definition with another id than its entry is dropped; `toDesired` takes `DesiredPatch` (CCR-FD-013)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
 
 ---
 
@@ -342,14 +342,15 @@ declare const Manifest: {
   toDesired(
     manifest: HostManifest,
     resolved: ReadonlyMap<string, PluginDefinition<any, any, any, any>>,  // digest -> definition
-    local: readonly DesiredPatch[],                                       // core BEH-BR-153
+    local: readonly { readonly realm?: string; readonly patch: DesiredPatch }[],   // core BEH-BR-153; realm default "default"
     options: {
       readonly fresh: boolean
       readonly deliveryImports: readonly string[]   // FederationOptions.deliveryImports (02, BEH-FD-014)
       readonly placement: PlacementPolicy           // FederationOptions.placement, resolved; default PlacementPolicy.exact (06, BEH-FD-045)
       readonly hostResidency: readonly string[]     // FederationOptions.hostResidency, default [] (06, BEH-FD-045)
     }
-  ): { readonly desired: readonly DesiredPlugin[]; readonly dropped: readonly { id: string; reason: string }[] }
+  ): { readonly desired: ReadonlyMap<string, readonly DesiredPlugin[]>   // realm -> its list (core BEH-BR-153)
+       readonly dropped: readonly { id: string; reason: string }[] }
 }
 ```
 
@@ -462,10 +463,10 @@ manifest evaluates no plugin code.
 > **Satisfies:** [URS-BR-016](../../core/urs.md#urs-br-016-drive-the-plugin-set-from-a-declarative-list)
 
 ```
-REQUIREMENT: The desired list MUST be built as
+REQUIREMENT: The desired list of each realm MUST be the `entries` of
              `Desired.overlay(base, allowedLocal)`, where `base` is the
-             projection of the manifest's plugins and imports, and
-             `allowedLocal` keeps from the local patches only the fields
+             projection of the manifest's plugins and imports in that realm, and
+             `allowedLocal` keeps from the local patches for it only the fields
              that `manifest.overridable` lists for that (id, realm). Every
              other field of a local patch, and every patch addressing an
              entry not in `overridable`, MUST be dropped and reported as
@@ -505,6 +506,18 @@ REQUIREMENT: After the overlay, every entry matching a kill entry — by
              the desired list, so that core reconcile prunes the plugin if
              the federation scope owns it. Kill entries MUST be applied last
              and MUST NOT be overridable.
+```
+
+```
+REQUIREMENT: Before that reconcile, each plugin of the federation scope
+             that a kill entry matches and that is not `disabled` MUST be
+             given to `host.disable(ref, { onDrainTimeout: "park",
+             context })`, with the `context` of the apply (BEH-FD-008), so
+             that a plugin whose callers outlast the limit stays closed to
+             new ones. One that does not finish MUST be reported as
+             `kill-pending` and given to `disable` again at every retry; the
+             reconcile that prunes it follows once it is `disabled`. The
+             other entries of the manifest MUST NOT wait for it.
 ```
 
 ```
@@ -599,14 +612,17 @@ manifest, before a re-bootstrap and past the offline cap
 ([06 — Kill path, placement and skew](./06-kill-path-placement-and-skew.md),
 BEH-FD-041, BEH-FD-042). An urgent kill is therefore issued as a revocation
 list by digest; an entry here names what the next desired state excludes.
-Removal goes through core `remove`, so a plugin in use drains under its
-leases first ([09 — Leases](../../core/behaviors/09-leases.md)).
+A plugin in use drains under its leases first
+([09 — Leases](../../core/behaviors/09-leases.md)). A removal that runs out of
+time is undone by default: the plugin would take calls again until the next
+retry. So a kill disables first and parks at the limit, as the revocation path
+does (BEH-FD-042): from the first attempt on nobody new reaches the plugin, and
+the removal then finds nothing that is still in use. Core's test "what a parked
+disable keeps closed, a later list that leaves it out removes" runs this order.
 
-**Open.** A kill that must interrupt calls in flight would need a forced
-removal. Core's `pruneDrain` and `pruneForce` (core BEH-BR-155) apply to
-every prune of one reconcile, not to one entry; whether a kill entry may
-carry `force`, served by a separate forced reconcile, is left open, since a
-forced drain interrupts writes ([RSK-BR-015](../../core/gxp/03-risk-assessment.md#rsk-br-015)).
+**Open.** A kill that must interrupt calls in flight would give
+`onDrainTimeout: "revoke"` to its `disable`. Whether a kill entry may ask for
+that is left open, since a revocation interrupts writes ([RSK-BR-015](../../core/gxp/03-risk-assessment.md#rsk-br-015)).
 
 ## BEH-FD-008: A manifest is applied through one attributed reconcile
 
@@ -616,9 +632,15 @@ forced drain interrupts writes ([RSK-BR-015](../../core/gxp/03-risk-assessment.m
 > **Regulatory:** supports 21 CFR 11.10(e), Annex 11 §9 (through core attribution and audit)
 
 ```
-REQUIREMENT: Applying a manifest MUST be exactly one call to
-             `host.reconcile(desired, { scope: "federation:" + authority,
-             prune: true, context })`, where `context.actor` is
+REQUIREMENT: Applying a manifest MUST be one call of
+             `reconcile(desired, { scope: "federation:" + authority,
+             prune: true, context })` for each realm that the manifest has an
+             entry in, and for each other realm in which `Host.snapshot` shows
+             a plugin of that scope, there with an empty list: a list is that
+             of one realm (core BEH-BR-153). The realms that hold imports MUST
+             come first and the default realm last, so that a plugin finds its
+             imports. "The reconcile" of an apply is all of these calls. In
+             each, `context.actor` MUST be
              `{ kind: "service", id: "federation:" + authority }` and
              `context.reason` names the revision (and, when local patches
              were used, the patch author), and `context.correlationId` is
@@ -635,14 +657,15 @@ REQUIREMENT: A manifest MUST NOT list the federation plugin itself, nor any
 ```
 REQUIREMENT: The revision, with the manifest's signed bytes, MUST be
              recorded in the `ManifestStore` as the last applied manifest
-             (BEH-FD-048) only when `reconcile` of a full apply returned a
-             report.
+             (BEH-FD-048) only when every `reconcile` of a full apply returned
+             a report.
              Rejected entries in the report MUST NOT prevent that record;
              they MUST be reported on `Federation.Status` and to the
              `StatusReporter`. When `reconcile` fails (`AuditUnavailable`,
-             `HostClosed`, `Unattributed`, `ReasonRequired`), the last
-             applied revision MUST stay unchanged and the apply MUST be
-             retried at the next sync.
+             `HostClosed`, `Unattributed`, `ReasonRequired`), the apply
+             MUST make none of the calls still to come, the last
+             applied revision MUST stay unchanged and the whole apply MUST
+             be retried at the next sync.
 ```
 
 ```
@@ -670,7 +693,8 @@ REQUIREMENT: An entry rejected for a transient reason — `Conflict`,
 ```
 REQUIREMENT: The apply MUST NOT set `ReconcileOptions.atomic` unless
              `FederationOptions.atomic` is true (core default false,
-             BEH-BR-153). With it set, an `ApplyRolledBack` MUST leave the
+             BEH-BR-153). With it set, each realm's list is atomic for itself: an
+             `ApplyRolledBack` MUST end the apply, MUST leave the
              last applied revision unchanged and be retried at the next
              sync; a `PartialApply` MUST be reported as `apply-partial` with
              its `notUndone` entries on `Federation.Status.changes` and to
@@ -698,9 +722,9 @@ actor. A regulated consumer that must approve manifest changes wires a gate
 that recognises the federation actor; the gate sees each entry's target,
 version and digest as for any operator call. A verified manifest can be
 previewed without applying it through core's read-only `Host.plan`
-([BEH-BR-317](../../core/behaviors/32-generic-gate-and-plan.md)) over the
-manifest's desired list, and an approved preview applied with
-`reconcile(desired, { expect: plan })` (BEH-BR-319), which fails with
+([BEH-BR-317](../../core/behaviors/32-generic-gate-and-plan.md)) over each of the
+manifest's desired lists, and an approved preview applied with
+`reconcile(desired, { expect: plan })` for each (BEH-BR-319), which fails with
 `PlanStale` and applies nothing if the host changed in between.
 
 **Settled here.** (1) Excluding the federation plugin and its providers from
@@ -715,7 +739,7 @@ that ran out, a gate that timed out, a gate holding no fresh revocation set
 still what the authority wants and a kill must not wait for an unrelated
 new revision. Re-running the same reconcile is safe: unchanged entries are
 left alone (core [INV-BR-021](../../core/invariants.md#inv-br-021-reconcile-is-idempotent)).
-(3) Core orders a reconcile — removals dependents first, other changes
+(3) Core orders the reconcile of one realm — removals dependents first, other changes
 providers first (core BEH-BR-156) — so a manifest's list order carries no
 meaning. Replacing a provider with one that offers less while a listed
 dependent still needs it takes two applies (core gap G65); the authority

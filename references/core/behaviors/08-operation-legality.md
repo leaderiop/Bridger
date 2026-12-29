@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)<br>0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -47,27 +47,35 @@ runtime failure, a dependency-loss stop, a refused background restart (a
 refused `whenAvailable` re-run included), or shutdown; the close of a child's
 sub-scope and `ChildHandle.unmount` remove a child without a cascade
 (14 — Children and Groups, BEH-BR-121), and are the root, with no caller, of
-the cascades that stop the child's own dependents. A stop is *parked* when
-its drain expired without `force`, or when the failing call that drove it
-left it unsettled, and it waits for a call, a cascade or shutdown to resume
-it — or, for a child whose stop was parked outside its parent's stop, before
-the parent's stop has begun (from the revision in which the parent becomes
-`stopping`, its activation fails or shutdown begins), the close of its sub-scope or its `unmount`
-(BEH-BR-121): a *parked operation*
-is an operator operation's stop, a *parked system
-stop* a dependency-loss stop (BEH-BR-074). Only stops driven by an operator
-call — its own stop, or a cascade whose root is an operator call — park.
+the cascades that stop the child's own dependents.
+
+A stop that an operator call drives goes in two phases. First everything that
+has to stop for the call *drains*: it is hidden and admits nobody new, and
+nothing closes. Until that has ended the stop can still be undone. Then each
+plugin closes after what depends on it, and nothing can be undone any more. A
+stop with no caller at its root begins in the second phase. A stop is *parked*
+when the call that drove it has given up on it without undoing it (BEH-BR-074):
+it stays in the first phase, with nobody waiting, until a call, a cascade or
+shutdown resumes it — or, for a child whose stop was parked outside its
+parent's stop, before the parent's stop has begun (from the revision in which
+the parent becomes `stopping`, its activation fails or shutdown begins), the
+close of its sub-scope or its `unmount` (BEH-BR-121). A *parked operation* is an
+operator operation's stop, a *parked system stop* a dependency-loss stop. Only
+stops driven by an operator call — its own stop, or a cascade whose root is an
+operator call — park.
 
 Source: `packages/core/src/Legality.ts` holds both tables and decides every call
 (BEH-BR-071 to 074, 077), and `packages/core/src/Operations.ts` carries it out, for
 `remove`, `replace`, `reconfigure`, `restart`, `disable`, `enable`, `retry`,
 `abort` and `retryCleanup`; `packages/core/src/Host.ts` does for `install` and shutdown: their rows and columns of both tables, and
-BEH-BR-073, 074, 079 and 080. `packages/core/src/Stops.ts` parks a stop, takes it
-up again, hands it to the operation that overtakes it, and takes it back.
+BEH-BR-073, 074, 079 and 080. `packages/core/src/Stops.ts` has a stop drain and close, parks
+it, takes it up again, hands it to the operation that overtakes it, and undoes it;
+`packages/core/src/Resolver.ts` says what holds it up and what comes back with it.
 `packages/core/src/internal/keepFinalizers.ts` keeps the finalizers that
 `retryCleanup` runs again. `packages/core/test/legality.test.ts` checks each cell
 as it is decided, and `packages/core/test/operations.test.ts` as a host carries it
-out, against [`transitions.yaml`](../transitions.yaml).
+out, against [`transitions.yaml`](../transitions.yaml);
+`packages/core/test/drain.test.ts` checks both phases.
 
 ## BEH-BR-065: Operations on one plugin are linearized in call order
 
@@ -95,8 +103,9 @@ REQUIREMENT: A plugin MUST run at most one transition step at any time,
 ```
 
 ```
-REQUIREMENT: While a `reconfigure`, or a `replace` with `config`, reads and
-             decodes its configuration, a later
+REQUIREMENT: While a `reconfigure`, or a `replace` whose configuration is
+             checked (07 — Replacement and Reactivation, BEH-BR-050), reads
+             and decodes its configuration, a later
              call on the plugin MUST wait for it to reach its linearization
              point or to be interrupted, except `abort`, which waits for
              nothing, and shutdown. The wait is bounded, as the read is, by
@@ -153,7 +162,8 @@ points in arrival order.
 REQUIREMENT: A call MUST pass, in order: the `HostClosed` check;
              attribution; the audit latch; `UnknownPlugin` and definition
              checks (`InstallError`, `ReplaceError`, and `ConfigInvalid` for
-             a value supplied to `replace`, or to `reconfigure` of a
+             the configuration that a `replace` or a `reconfigure` names, as
+             07, BEH-BR-050, and 11, BEH-BR-101, state, of a
              registration already loaded — a value for one not yet loaded is stored undecoded,
              27 — Manifest and Lazy Activation, BEH-BR-247); the
              configuration fingerprints (step 4a); the refusal list (step
@@ -367,11 +377,14 @@ completes as its owner (CCR-BR-008).
 
 ```ts
 // illustrative — not type-checked
-class Conflict   extends Schema.TaggedError<Conflict>()("Conflict", { id: Schema.String, pending: Schema.String, reason: Schema.optional(Schema.Literal("cold-mismatch")) }) {}
-class Superseded extends Schema.TaggedError<Superseded>()("Superseded", { id: Schema.String }) {}
+class Conflict   extends Schema.TaggedError<Conflict>()("Conflict", { id: Schema.String, realm: Schema.String, pending: Pending, reason: Schema.optional(Schema.Literal("cold-mismatch")) }) {}
+class Superseded extends Schema.TaggedError<Superseded>()("Superseded", { id: Schema.String, realm: Schema.String }) {}
 // pending: the operation in flight ("remove", "replace", "restart", "reconfigure", "disable"),
 //          or "disabled", or "cleanup-failure",
-//          or "dependency-loss" (a parked system stop; BEH-BR-073)
+//          or "dependency-loss" (a parked system stop; BEH-BR-073),
+//          or, of `abort` alone, "not-parked" or "provider-stopping" (BEH-BR-074),
+//          or, of `retryCleanup` alone, "not-cleanup-failed" (BEH-BR-074),
+//          or, of `Plugin.Runtime.install`, why the parent stops, or "activation-over" (14, BEH-BR-121)
 // reason: "cold-mismatch" only when the call would join with a different `cold` (BEH-BR-072); absent otherwise
 ```
 
@@ -524,9 +537,12 @@ importing that value it is committed to publication or failure, so the
 BEH-BR-072 while an operator operation is in flight (parked or not, and
 including a call that resumed a parked system stop), by
 BEH-BR-073 while a system stop runs or is parked, and by BEH-BR-074 and
-BEH-BR-080 for how a parked stop resumes and what a cascade does to it. A
-`reconfigure` or a `replace` with a value is decoded before anything else (`ConfigInvalid`
-leaves everything untouched, [11 — Configuration](./11-configuration.md));
+BEH-BR-080 for how a parked stop resumes and what a cascade does to it. The
+configuration of a `reconfigure`, and of a `replace` that brings a value or would
+cost the plugin a run, is decoded before anything else (`ConfigInvalid`
+leaves everything untouched, [11 — Configuration](./11-configuration.md)).
+A child at rest whose parent stops refuses everything but `remove`, whatever its
+row says (BEH-BR-073);
 `reconfigure` of a `starting` plugin always rebuilds, because the build in
 flight read the old value.
 
@@ -602,23 +618,24 @@ REQUIREMENT: An incoming `reconfigure` that joins or supersedes MUST have
 REQUIREMENT: An override change MUST take effect with the operation in flight
              that carries it, in the revision in which the plugin lands, as
              a `replace`'s definition does. When that operation is
-             superseded, aborted or fails with `CleanupError`, or its intent
-             ends, the plugin MUST keep the override it had. A joining
+             superseded, aborted, undone at its limit or fails with
+             `CleanupError`, or its intent ends, the plugin MUST keep the override it had. A joining
              `restart` MUST keep the value it finds (CCR-BR-052).
 ```
 
 ```
-REQUIREMENT: A joining call MUST NOT change the `drain` or `force` options of
-             a stop in progress, except to resume a stop parked by a
-             `DrainTimeout` (BEH-BR-074).
+REQUIREMENT: A joining call MUST NOT change the `drain` or `onDrainTimeout`
+             of a stop in progress, except to resume a parked stop
+             (BEH-BR-074). It MUST end as the call it joined does, also
+             with that one's `DrainTimeout`.
 ```
 
 ```
 REQUIREMENT: From the revision in which a call supersedes an operation whose
              stop still drains, that stop and every dependency-loss stop the
              superseded operation drove MUST go on under the superseding
-             call's own `drain` and `force`, the limit counted from then. A
-             scope that has begun to close MUST NOT be closed again
+             call's own `drain` and `onDrainTimeout`, the limit counted from
+             then. A scope that has begun to close MUST NOT be closed again
              (CCR-BR-050).
 ```
 
@@ -669,7 +686,7 @@ operation and records its own outcome.
 **Settled here (CCR-BR-050).** The text said that a joining call keeps the
 limits of the stop in progress and was silent on a superseding one. Kept
 limits would fail a `remove` with the `DrainTimeout` of a `restart` it had
-overtaken, or leave a `remove` with `force` waiting behind a
+overtaken, or leave a `remove` that takes leases back waiting behind a
 `drain: "forever"` it never asked for. A call that supersedes owns the
 outcome, so BEH-BR-085 holds for it as for any other: it waits for at most
 its own `drain`.
@@ -694,9 +711,10 @@ REQUIREMENT: When an operator call reaches its linearization point while the
              included (14 — Children and Groups, BEH-BR-121, BEH-BR-126);
              not parked — with no
              operator operation in flight, the call MUST wait,
-             before its intent is recorded, until that stop has settled, and
-             MUST then be decided by BEH-BR-071 against the state the plugin
-             landed in. The wait is before the intent: interrupting the
+             before its intent is recorded, until that stop has settled, was
+             undone or parked, and MUST then be decided by BEH-BR-071
+             against the state the plugin is in — `active` after a stop that
+             was undone, so that the call then stops the plugin itself. The wait is before the intent: interrupting the
              caller during it ends the call as BEH-BR-067 says, with the
              host unchanged.
 ```
@@ -736,6 +754,15 @@ REQUIREMENT: When an operator call reaches its linearization point while the
              - `install` MUST fail with `DuplicatePlugin`.
 ```
 
+```
+REQUIREMENT: While the parent of a child stops, or the child is being
+             removed, a child that is `waiting`, `failed` or `disabled`
+             MUST refuse every operation but `remove`, as one that is
+             parked does: with `Conflict { id, pending: "remove" }`. It
+             goes with its parent, unless that stop is undone
+             (14 — Children and Groups, BEH-BR-125).
+```
+
 A system stop has no caller to receive `Superseded` and a destination that is
 a fact about the world — the provider is gone, the plugin did fail, the
 plugin was idle — not a request. Letting it finish and then applying the operator's call to the
@@ -764,9 +791,9 @@ requirement above, a `remove` completing and any other operation failing with `U
 once the child is gone (14, BEH-BR-121; CCR-BR-041). While the stop step
 runs, a call meeting the owning operation is decided by the in-flight table
 (BEH-BR-072). A dependency-loss stop whose cascade root is an operator call
-drains under that call's `drain` and `force`; when that call fails with
-`DrainTimeout` — its drain expired without `force` — the stop does not
-settle but parks (BEH-BR-074, BEH-BR-079). A call waiting for it is then
+drains under that call's limit. When the call fails with `DrainTimeout`, the
+stop is undone with the call's own, or parks (BEH-BR-074). A call waiting for it
+then finds the plugin at work and is decided by the row for `active`, or is
 decided by the third requirement, as if it had just arrived, instead of
 waiting for a stop that will never settle by itself. Once shutdown has
 begun, no stop parks and a call still waiting completes with `HostClosed`
@@ -781,9 +808,9 @@ the plugin landed.
 **Settled here.** CCR-BR-006 stated that every system stop settles by itself
 because it revokes on expiry. That holds only where no caller exists to be
 told `DrainTimeout`. A dependency-loss stop under an operator's cascade
-drains under the operator's options, and revoking there would apply a
-`force` the operator never passed (BEH-BR-086), so it parks instead
-(CCR-BR-008). An idle return has no caller either: it drains under
+drains under the operator's options, and revoking there would interrupt work
+that the operator never gave up (BEH-BR-086), so it is undone with the
+operator's own stop or parks (CCR-BR-008, CCR-BR-109). An idle return has no caller either: it drains under
 `BridgerOptions.drainTimeout` and revokes on expiry, so it never parks and
 always settles by itself; until CCR-BR-032 it was named only in file 27, and
 this behaviour, which covered dependency-loss and runtime-failure stops,
@@ -798,31 +825,86 @@ they conflict with every operation in flight (BEH-BR-072), and the caller can
 repeat them once the plugin is `waiting`. A call that resumes a parked
 system stop owns it, so later calls meet it in the in-flight table; but it
 stores nothing until the stop has settled and it is decided, so if its own
-drain expires again and a cascade later ends its intent, there is nothing of
+limit passes too, or a cascade later ends its intent, there is nothing of
 it to revert.
 
-## BEH-BR-074: A drain timeout parks the operation in flight
+## BEH-BR-074: A drain timeout undoes the stop, or parks it
 
 > **Invariant:** [INV-BR-017](../invariants.md#inv-br-017-every-drain-is-bounded-unless-declared-forever), [INV-BR-010](../invariants.md#inv-br-010-intent-survives-caller-interruption)
 > **See:** [ADR-BR-015](../decisions/015-leases-one-primitive.md), [ADR-BR-038](../decisions/038-cross-plugin-stop-ordering.md)
 > **Satisfies:** [URS-BR-010](../urs.md#urs-br-010-detect-a-plugin-that-waits-forever)
 > **Risk:** [RSK-BR-004](../gxp/03-risk-assessment.md#rsk-br-004)
 
+`StopOptions.onDrainTimeout` says what a call does when its `drain` has passed
+and something that stops for it is still in use (09 — Leases, BEH-BR-085).
+Nothing has closed by then (06 — Removal, BEH-BR-043), so each row holds for
+the whole set: the plugin the call named and everything that stopped for it.
+
+| `onDrainTimeout` | When | What becomes of the stops | How the call goes on |
+| --- | --- | --- | --- |
+| "abort" (default) | no provider of the plugin stops, nor its parent, or all of them are `active` again | all undone, in one revision: each runs on in the same activation | fails with `DrainTimeout`, `stop` `{ state: "undone" }` |
+| "abort" | a provider of the plugin stops or is parked | all parked | fails with `DrainTimeout`, `stop` `{ state: "parked", because: "provider-stopping" }` |
+| "abort" | the plugin is a child, and its parent stops or removes it | all parked | fails with `DrainTimeout`, `stop` `{ state: "parked", because: "remove" }` |
+| "park" | always | all parked | fails with `DrainTimeout`, `stop` `{ state: "parked", because: "asked" }` |
+| "revoke" | always | they go on: the leases that hold them up are taken back (09, BEH-BR-086) | goes on, and never fails with `DrainTimeout` |
+
 ```
-REQUIREMENT: When a call fails with `DrainTimeout`, every stop it drives
-             that has not settled — its own stop and every dependency-loss
-             stop it started, at any depth, including a parked stop it had
-             resumed (BEH-BR-080) — MUST park in the same revision. Each
-             parked stop MUST stay `stopping` and hidden from new consumers.
-             The call's own stop is a parked operation: its intent MUST
-             remain recorded and pending, and BEH-BR-072 MUST continue to
-             apply with that operation as the one in flight. A parked
+REQUIREMENT: When the limit of a call passes before everything that stops for
+             it has drained (BEH-BR-079), the call MUST do what its row of
+             this table says. Which row it is, and whether anything still
+             holds the stop up, MUST be decided in the revision that
+             carries it out: when all has drained by then, the call MUST go
+             on as if the limit had not passed. The caller MUST be told
+             only after that revision is published. Every plugin of the set
+             MUST stay as the row leaves it, whichever of them did not
+             drain, and none of them may have closed.
+```
+
+```
+REQUIREMENT: Undoing a stop — by "abort" at the limit, or by the operation
+             `abort` — MUST return to `active`, in one revision, the plugin
+             and every plugin whose stop is parked by then, at any depth,
+             that depends on it, a child included, when each of its
+             providers and its parent is `active` or returns in the same
+             revision. These MUST NOT return:
+             - one whose stop still drains for another call: it is left to
+               that call;
+             - one with a parked operation of its own whose call said "park"
+               or "revoke": it stays parked, as that call wanted. One whose
+               call said "abort", and that was parked only because a
+               provider stopped, MUST return;
+             - a child that its sub-scope close or `unmount` removes.
+             Each MUST return to the activation it had, with its leases, its
+             definition, its override and its children: no build runs and no
+             lease is revoked.
+```
+
+```
+REQUIREMENT: Undoing MUST emit `stop-aborted` for each plugin that returns,
+             with `endsIntent` naming its operation when it had one of its
+             own, and MUST write for each such operation an `intent-ended`
+             record whose `causationId` is the `requested` record of the
+             call that undoes: the `abort`, or the call that ran out of
+             time, whose own intent ends so before its `failed` record. A
+             `whenAvailable` run that ended when the stop began runs again as
+             BEH-BR-134 states. A runtime failure signalled during the stop
+             MUST be handled then (10, BEH-BR-091), and health checks of
+             every returning plugin MUST resume (10, BEH-BR-092). A
+             plugin that waits, because it was queued for a build when its
+             provider was hidden, MUST start by the normal rule
+             (BEH-BR-057).
+```
+
+```
+REQUIREMENT: Each parked stop MUST stay `stopping` and hidden from new
+             consumers, and keep the leases it has. A parked stop of the
+             plugin that the call named is a parked operation: its intent
+             MUST remain recorded and pending, and BEH-BR-072 MUST continue
+             to apply with that operation as the one in flight. A parked
              dependency-loss stop is a parked system stop (BEH-BR-073,
-             BEH-BR-079, BEH-BR-080). Only the call under whose options the
-             drain ran fails; a stop it does not drive is not parked by its
-             failure. A stop whose activation scope has begun to close MUST
-             NOT park: it settles by itself, within `closeTimeout`
-             (06 — Removal, BEH-BR-046; CCR-BR-049).
+             BEH-BR-079, BEH-BR-080). A stop that the call does not drive is
+             not parked by its failure, and one that can no longer be undone
+             MUST NOT park: it settles by itself.
 ```
 
 ```
@@ -833,11 +915,12 @@ REQUIREMENT: While a stop is parked, the plugin's snapshot entry MUST show
              `correlationId` and, when an `AuditSink` is wired, the
              `recordId` of its owner's `requested` record as
              `requestedRecordId` (13 — Observability and Diagnostics).
-             Parking MUST emit, for each stop that parks, a `stop-parked`
+             A call that runs out of time MUST emit, in this order and in
+             one revision, its `drain-timeout` event with the `stop` of its
+             error, for each stop that stays parked a `stop-parked`
              event `{ plugin, leases, target? }`, `target` naming
              the plugin the failing call named as `{ id, realm }` when it
-             differs from `plugin`, in
-             addition to the call's `drain-timeout` event; every
+             differs from `plugin`, and the `stop-aborted` events; every
              resumption MUST emit a `stop-resumed` event
              `{ plugin, by, endsIntent? }`, with `by` "operator",
              "cascade", "shutdown", "sub-scope" or "unmount" (13 —
@@ -851,8 +934,8 @@ REQUIREMENT: A parked stop MUST NOT complete by itself, even when its leases
              - `remove`, `replace`, `restart`, `disable` or `reconfigure`
                arrives on a plugin whose system stop is parked (BEH-BR-073;
                on a child whose stop removes it, only `remove`);
-             - a stop of one of its providers, or of its parent, needs it
-               stopped (BEH-BR-080) — except a child stop owned by a removal
+             - a stop of one of its providers, or of its parent, can no
+               longer be undone (BEH-BR-080) — except a child stop owned by a removal
                or take-over that its sub-scope close or `unmount` began
                before the parent's stop began, which the parent's cascade
                waits for and does not resume (BEH-BR-079; CCR-BR-041);
@@ -863,12 +946,14 @@ REQUIREMENT: A parked stop MUST NOT complete by itself, even when its leases
                sub-scope it was mounted under closes, or
                `ChildHandle.unmount` is called for it (14 — Children and
                Groups, BEH-BR-121, BEH-BR-126).
-             A call MUST resume it under that call's `drain` and `force`
-             options (or the host default); a cascade and shutdown MUST
-             resume it under the limits BEH-BR-080 and 12 — Shutdown and
-             Hosting give them; a sub-scope close or an `unmount` MUST
-             resume it under `BridgerOptions.drainTimeout`, revoking on
-             expiry and never parking again (BEH-BR-121; CCR-BR-036). A
+             A call MUST resume it under that call's `drain` and
+             `onDrainTimeout` (or the defaults): it drains again, and can
+             still be undone. A cascade, shutdown, a sub-scope close and an
+             `unmount` MUST resume it for good: it closes as soon as its
+             dependents have closed and its leases have ended, and is
+             neither undone nor parked again; what still holds it is taken
+             back at the limits BEH-BR-080, 12 — Shutdown and Hosting and
+             14, BEH-BR-121, give them. A
              child stop that its parent's stop parked stays with that stop:
              a sub-scope close or an `unmount` never resumes it — it waits
              for it, or, when the closing or calling fiber holds a lease in
@@ -921,9 +1006,10 @@ REQUIREMENT: When the resumed system stop settles, the call MUST be decided by
 ```
 
 ```
-REQUIREMENT: When the drain of a stop resumed by a call expires again
-             without `force`, that call MUST fail with `DrainTimeout`, and
-             the stop MUST park again as that call's parked operation. A
+REQUIREMENT: When the limit of a call that resumed a parked stop passes too,
+             that call's `onDrainTimeout` MUST decide by the table above:
+             by default the plugin returns to `active`, whoever parked it;
+             otherwise the stop parks again as that call's operation. A
              call that had resumed a parked system stop has stored nothing
              yet, so ending its intent (BEH-BR-080) reverts nothing.
 ```
@@ -949,22 +1035,26 @@ REQUIREMENT: The call that parked an operation has already received its
 
 After `DrainTimeout` the caller has been told the change did not complete; a
 later, unattended completion would make the plugin set change with no call
-that completed it, and no completed record that attributes it. Parking keeps
-every completion tied to a call an operator made — the repeated `remove` with
-a longer `drain`, or with `force` — and audited as such. For `reconfigure`,
-which takes no `drain` option, the joining `restart` is the way to resume with
-a longer drain or `force` ([11 — Configuration](./11-configuration.md)).
+that completed it, and no completed record that attributes it. A caller that
+ran out of time has, in most cases, no plan for what then hangs half stopped,
+so the default leaves the host as if nobody had asked: nothing has closed, and
+undoing costs nobody anything. `onDrainTimeout: "park"` is for the operator who
+means to come back: the plugin admits nobody meanwhile, so the repeated call
+has only the old callers to wait for. That call completes the operation, and is
+audited as such: the repeated `remove` with a longer `drain`, or with
+`onDrainTimeout: "revoke"`. A parked `reconfigure` is carried on by a
+`reconfigure` with an equal value or by a `restart`, which joins it
+([11 — Configuration](./11-configuration.md)).
 
-A system stop parks in the same way when the cascading call that drives it
-fails with `DrainTimeout`: every stop that call drives and that has not
-settled parks with it, whichever plugin's drain expired, so no stop is left
-draining under the options of a call that has already returned (BEH-BR-079,
-BEH-BR-080). An operator call of the five listed above that arrives on such
-a plugin resumes the stop under its own options and is then decided against
+The set is decided as a whole, whichever plugin's drain held it up, so no stop
+is left draining under the options of a call that has already returned
+(BEH-BR-079, BEH-BR-080). A plugin cannot run on without a provider or a
+parent, so where one of those stops for another reason even "abort" parks, and
+`because` says why; the plugin comes back with that provider, or goes on with
+it. An operator call of the five listed above that arrives on a parked
+system stop resumes it under its own options and is then decided against
 the state the plugin lands in, as BEH-BR-073 requires; otherwise it would
-wait for a stop that never settles by itself. A stop resumed by a call that
-then expires again parks as that call's operation, because the call's intent
-is recorded: from then on it is a parked operation like any other.
+wait for a stop that never settles by itself.
 
 A parked stop looks, by `state`, `reason` and `next`, exactly like a stop
 still draining; only the second needs no operator. The `parked` flag, the
@@ -974,19 +1064,27 @@ not wait for a stop that waits for an operator.
 
 **Settled here.** SPEC.md says only that after `DrainTimeout` "the plugin stays
 `stopping` … and the operation can be repeated with a longer `drain`, or with
-`force: true`". This specification makes the pending intent explicit, decides
+`force: true`". That is `onDrainTimeout: "park"` here. This specification makes
+the pending intent explicit, decides
 that the stop does not complete on its own, and decides that repeating the
 operation (or a superseding one) is what resumes it. CCR-BR-008 decides who
 owns a resumed stop: the call that resumes it, which records its own outcome,
 since the parked call was already answered; a call that resumes a parked
 system stop records its intent at that moment, since until then it only
 waited. It also makes parking visible in the snapshot, the inspection and the
-event feed, and lists shutdown among what resumes a parked stop. A failing
-call parks every unsettled stop it drives, not only its own: a
-dependency-loss stop it started would otherwise go on under the options of a
-call that has already returned, owned by nobody. A resumer's terminal record
+event feed, and lists shutdown among what resumes a parked stop. A resumer's terminal record
 links back to the parked call through `resumes`, so the trail joins the two
 calls without a `joined` record.
+
+**Settled here (CCR-BR-109).** Parking was the only outcome, and dependents
+closed while their provider still drained. A call that merely ran out of time
+then left the plugin out of service until somebody noticed, and its dependents
+stopped for nothing; a stop that had removed a child could not be aborted at
+all. Draining everything before closing anything removes both: until the
+last lease has ended the stop has no effect that cannot be taken back, so
+undoing it is always possible and is what a call that does not say otherwise
+gets. The price is that a dependent nobody uses waits, hidden, for one that is
+in use, instead of closing early.
 
 ```ts
 // illustrative — not type-checked
@@ -996,50 +1094,34 @@ abort(ref: PluginRef, options?: OperationOptions):
 
 ```
 REQUIREMENT: `abort` (report 01, L5, R5) MUST be legal only on a plugin whose own operator
-             operation is parked (BEH-BR-074) and whose activation scope has
-             not begun to close. It MUST return that plugin from `stopping`
-             to `active`, republished to new consumers, together with every
-             parked dependency-loss stop of its transitive dependents, in
-             one revision. It MUST end the parked intent with an
-             `intent-ended` record and a `stop-aborted` event naming
-             `endsIntent`. The activation is unchanged and no lease is revoked by the
-             abort: leases still held when the stop parked stay held. A
-             `whenAvailable` run that ended when the stop began runs again as
-             BEH-BR-134 states. A runtime-failure signal swallowed during the
-             park is replayed (10, BEH-BR-091). Dependents that had already
-             stopped to `waiting` MUST restart by the normal rule
-             (BEH-BR-057). A parked dependent returns to `active` only if every
-             provider it requires is `active` or returns in the same revision;
-             otherwise it stays a parked system stop owned by the other root.
-             Each returning dependent MUST emit `stop-aborted` without
-             `endsIntent`, so its `stop-parked` has a closing event. Health
-             checks of every returning plugin resume (10, BEH-BR-092). The
-             `intent-ended` record's `causationId` is the `abort` call's
-             `requested` record.
+             operation is parked, while each of its providers and its
+             parent is `active`. It MUST undo that stop as stated above, in
+             one revision, in which it also decides: it waits for nothing.
 ```
 
 ```
 REQUIREMENT: `abort` on any other plugin MUST fail with
-             `Conflict { pending }`: "not-parked" for a plugin that is not
-             `stopping`, the operation in flight while its drain is still
-             running, "dependency-loss" for a system stop, running or parked (abort
-             the operation that began the cascade instead; a running one is
-             not waited for as BEH-BR-073 says, since `abort` waits for
-             nothing and could not succeed after it, CCR-BR-051), and the operation
-             for a child removal, which stays bound to its parent
-             (BEH-BR-125), "child-removed" for a plugin whose stop already
-             removed a child, or a child of a dependent that would come
-             back with it (CCR-BR-063), because a child's lifetime is its parent's
-             activation (BEH-BR-121, BEH-BR-122, BEH-BR-128), and
-             "provider-stopping" for a plugin one of whose providers is not
-             `active`. It MUST NOT change the plugin. `abort` on an
-             unknown plugin MUST fail with `UnknownPlugin`.
+             `Conflict { pending }` and MUST NOT change it, `pending` being
+             the first of these that holds:
+             - "remove" for a child whose stop is parked while its parent
+               stops or removes it: it stays bound to its parent
+               (BEH-BR-125);
+             - the operation in flight, while the plugin is not parked;
+             - "not-parked" for a plugin that is not `stopping`;
+             - "dependency-loss" for a system stop, running or parked (abort
+               the operation that began the cascade instead; a running one is
+               not waited for as BEH-BR-073 says, since `abort` waits for
+               nothing and could not succeed after it, CCR-BR-051);
+             - "provider-stopping" for a parked operation of a plugin one of
+               whose providers is not `active`.
+             `abort` on an unknown plugin MUST fail with `UnknownPlugin`.
 ```
 
 The abort is safe only because the stop has not begun to close: the export of
 a handoff runs after the drain and before the scope closes (34 — State
 Handoff, BEH-BR-347) and so has not run, and no finalizer of the scope has run
-either. After a parked stop resumes and its drain completes, the edge is gone
+either. The children are still there too: they are removed only once the stop
+can no longer be undone (14, BEH-BR-125). Once everything has drained the edge is gone
 (improvement report 01, L5, R5). The call is an operator operation with its
 own `requested` and terminal records; it never retries a failed plugin.
 
@@ -1146,8 +1228,8 @@ REQUIREMENT: A stop that shutdown takes over or resumes, and every stop it
 ```
 
 ```
-REQUIREMENT: Once shutdown has begun, a drain expiry MUST NOT park any stop,
-             whoever began it: shutdown MUST take the stop over under its own
+REQUIREMENT: Once shutdown has begun, a drain expiry MUST NOT park or undo any
+             stop, whoever began it: shutdown MUST take the stop over under its own
              limits, and a call still waiting on it MUST complete with
              `HostClosed`. Shutdown MUST drain under
              `BridgerOptions.drainTimeout` and revoke only once the overall
@@ -1329,22 +1411,71 @@ child's.
 > **Risk:** [RSK-BR-023](../gxp/03-risk-assessment.md#rsk-br-023), [RSK-BR-019](../gxp/03-risk-assessment.md#rsk-br-019)
 
 ```
-REQUIREMENT: When stopping P needs a dependent D stopped (06 — Removal,
-             BEH-BR-043), no transition step is running on D and D's stop
-             is not parked, the host MUST start a stop of D with `reason`
-             "dependency-loss".
+REQUIREMENT: In the revision in which the stop of P begins, the host MUST
+             begin a stop, with `reason` "dependency-loss", of every
+             `active` plugin that depends on P, at any depth, its children
+             included (06 — Removal, BEH-BR-042, BEH-BR-043). It MUST NOT
+             touch one that is building, or whose stop has begun or is
+             parked: that is waited for, as below.
 ```
 
 ```
-REQUIREMENT: When the cascade root is an operator call, that stop MUST drain
-             under the cascading call's `drain` and `force` options (or the
-             host default). On expiry without `force` the cascading call
-             MUST fail with `DrainTimeout { id, realm?, leases, target? }` —
-             `id` and `realm` naming D, `target` the plugin the call named
-             as `{ id, realm }` — and every stop
-             it drives that has not settled MUST park in the same revision
-             (BEH-BR-074), D's as a parked system stop with `reason`
-             "dependency-loss". Its system records MUST carry the cascading
+REQUIREMENT: When the cascade root is an operator call, the call MUST wait
+             until neither P nor any plugin that has to close before it is
+             in use, under one limit: its own `drain` (or the host
+             default), counted once, from when it begins or resumes the
+             stop. These hold the stop up:
+             - a lease on any of these plugins, whoever drives the stop of
+               that plugin. One held by the activation of another of them,
+               which closes first and so ends the lease itself, MUST NOT
+               count;
+             - a dependent D that is building: the call MUST wait for the
+               build to settle. D then MUST come up and stop with P at once
+               while the stop of P can still be undone, and is discarded
+               otherwise (05 — Activation, BEH-BR-039);
+             - a dependent that is already closing, or that ends a failed
+               build: the call MUST wait until it has closed.
+             When the limit passes first, the call's `onDrainTimeout` MUST
+             decide as BEH-BR-074 states. Its
+             `DrainTimeout { id, realm, leases, target?, stop }` MUST name
+             in `id` and `realm` the plugin that held it up, with the number
+             of leases that did, 0 for a build, and in `target` the plugin
+             the call named, when it is another one.
+```
+
+```
+REQUIREMENT: Two calls whose stops have plugins in common MUST NOT wait for
+             each other: whose stop it is that a plugin drains for MUST NOT
+             count. A call that runs out of time MUST take back or park only
+             the stops that it drives. A dependent it had stopped, and that
+             the stop of another provider needs stopped as well, then stays
+             parked for that one (BEH-BR-074, BEH-BR-080).
+```
+
+```
+REQUIREMENT: When all of it has drained, the host MUST, in one step, make the
+             stop of P and of every plugin that goes with it final: none of
+             them can be undone or parked from then on, and P's children
+             that hold no activation are unregistered. A stop among them
+             that another call drives for its own plugin, which goes as
+             well, MUST stay that call's, whose operation is carried out
+             once the plugin has closed; its limit no longer counts. Every
+             other one, a parked one included (BEH-BR-080), MUST go on for
+             this call.
+```
+
+```
+REQUIREMENT: From then on each plugin MUST close as soon as every plugin that
+             depends on it has closed and its own leases have ended. The
+             call MUST NOT fail with `DrainTimeout` any more. Whatever still
+             holds a plugin up, such as a lease taken by code that outlives
+             the plugin that started it, MUST be taken back once
+             `BridgerOptions.drainTimeout` has passed again (09 — Leases,
+             BEH-BR-086).
+```
+
+```
+REQUIREMENT: The system records of these stops MUST carry the cascading
              call's `requested` record as `causationId`, the cascade root's
              record (22 — Attributable Operations, BEH-BR-190).
 ```
@@ -1356,41 +1487,23 @@ REQUIREMENT: When the cascade has no caller at its root — a runtime failure,
              Mandatory Policy, BEH-BR-267), shutdown, or a child's removal
              by its sub-scope close or `ChildHandle.unmount` (for the
              stops of the child's own dependents; 14 — Children and Groups,
-             BEH-BR-121, BEH-BR-126) — the stop MUST
-             drain under `BridgerOptions.drainTimeout`, MUST NOT park, and MUST revoke
+             BEH-BR-121, BEH-BR-126) — nobody could undo it, so the stops
+             MUST be final from the revision in which they begin: each
+             plugin closes as soon as its own dependents have closed and
+             its leases have ended, also while another one is still in use.
+             Such a stop MUST NOT park. It MUST wait for each of its
+             plugins under `BridgerOptions.drainTimeout` and revoke
              the remaining leases on expiry (09 — Leases, BEH-BR-086;
              10 — Runtime Failure and Health, BEH-BR-095) — under
              shutdown, only once the overall shutdown limit has passed
-             (12 — Shutdown and Hosting, BEH-BR-105, BEH-BR-107). Its system
+             (12 — Shutdown and Hosting, BEH-BR-105, BEH-BR-107). A
+             dependent that is parked, or that drains for a call about
+             another plugin, MUST be taken along at once, whatever the limit
+             of that call; one that drains for a call about itself is left to
+             that call, within the limit just named. A build is waited for
+             under `buildTimeout`. The system
              records MUST carry the `causationId` that 22 — Attributable
              Operations, BEH-BR-190, gives for the cascade's root.
-```
-
-```
-REQUIREMENT: When a transition step is running on D — a build or a stop,
-             owned by an operator operation, a system transition or another
-             cascade — the cascade MUST wait for that step to settle, and
-             MUST then stop D only if D still holds a service of P (or, when
-             D is a child of P, remove D as required below).
-```
-
-```
-REQUIREMENT: While a cascade waits for a running transition step of D — a
-             stop or a build — the cascading call's own drain limit MUST
-             run. On expiry without `force` the cascading call MUST fail
-             with `DrainTimeout` (`id` and `realm` naming D, `leases` D's
-             remaining leases, or 0 when D's step is a build, `target` the
-             plugin the call named), and every stop it drives that has not
-             settled — its own stop and every dependency-loss stop it
-             started — MUST park in the same revision (BEH-BR-074); D's
-             step continues
-             under its owner's options. With `force`, D's remaining leases
-             MUST be revoked (09 — Leases, BEH-BR-086); a build has none,
-             and the wait for it continues, bounded by `buildTimeout`. A
-             cascade with no caller at its root waits under
-             `BridgerOptions.drainTimeout` and revokes on expiry; when the
-             step it waits for is a build, an expiry continues the wait
-             under `buildTimeout`.
 ```
 
 ```
@@ -1408,9 +1521,8 @@ REQUIREMENT: When D is a child of P, P's stop MUST remove D — stop it, then
              Operations, BEH-BR-190, gives for the cascade root: when P was
              stopped directly by an operator call, that call's `requested`
              record. A parked operation on D MUST end as BEH-BR-080
-             requires, and D MUST be removed when its stop completes; if
-             the resumed drain expires again, D's stop MUST become a parked
-             system stop with `next` "gone".
+             requires, and D MUST be removed when its stop completes. When
+             P's stop is undone, D MUST be as it was, whatever its state.
 ```
 
 ```
@@ -1430,12 +1542,10 @@ REQUIREMENT: When the running transition step on D is a build whose result
 
 ```
 REQUIREMENT: Two cascades that need the same dependent stopped MUST share
-             its one stop: the later MUST wait for the transition step the
-             earlier started, and MUST NOT start a second stop of D. When
-             that stop parks because the call under whose options it drained
-             failed with `DrainTimeout`, only that call fails; the later
-             cascade MUST then find the stop parked and resume it under its
-             own options (BEH-BR-080).
+             its one stop: the later MUST NOT start a second stop of D. When
+             the call that drives that stop fails with `DrainTimeout`, only
+             that call fails, with those that joined it; the other goes on,
+             D staying parked until that other cascade is final or undone.
 ```
 
 Waiting for the transition step rather than the operation keeps a provider's
@@ -1449,11 +1559,13 @@ BEH-BR-057). A child is the exception: it lives only for its parent's
 activation, so the parent's stop removes it whatever it holds, once its
 running step has settled, and before the parent's own scope begins to close.
 
-A cascading call's total wait is bounded: at most its own drain limit for the
-plugin it named and for each plugin on the dependency path below it, plus
-`buildTimeout` for each build step it waits for, plus at most `closeTimeout`
-for each scope it closes ([06 — Removal](./06-removal.md), BEH-BR-046; with
-`closeTimeout: "forever"` the bound assumes finalizers that return). The drain limit runs while the
+A cascading call's total wait is bounded: its own drain limit, once, however
+many plugins stop for it, then at most `closeTimeout`
+for each scope on the longest path it closes ([06 — Removal](./06-removal.md), BEH-BR-046; with
+`closeTimeout: "forever"` the bound assumes finalizers that return), and
+`drainTimeout` for a plugin whose lease outlives the code it was given to. With
+`onDrainTimeout: "revoke"` come `buildTimeout` for a build that still runs at the
+limit, and the finalizers of the callbacks that are interrupted. The drain limit runs while the
 cascade waits for another owner's transition step, build or stop, so a
 dependent's `restart` under `drain: "forever"` cannot hold a provider's
 removal for longer than the removal's own limit. Only a drain declared
@@ -1468,12 +1580,10 @@ runs the cascading call's own limit during that wait and fails the call with
 `DrainTimeout` when it expires; `target` tells the caller that the plugin
 that did not drain is not the one it named. CCR-BR-006 also left unsaid how
 a dependency-loss stop drains: under the operator's options when an operator
-call is the cascade root — parking on expiry, since the operator did not pass
-`force` — and under the host's limit, revoking, when no caller exists. The
-call's limit runs while it waits for a build step too, with `leases` 0 when
-it expires, and the failing call parks every unsettled stop it drives, while
-another cascade sharing one of those stops is not failed for a limit it did
-not set. A child is removed rather than stopped because 14 binds its
+call is the cascade root, and under the host's limit, revoking, when no caller
+exists. Until CCR-BR-109 the limit counted again for each plugin on the path,
+since each closed before the next one drained; as all drain together now, a
+caller that writes "10 seconds" waits for 10 seconds. A child is removed rather than stopped because 14 binds its
 lifetime to the parent's activation, and it is removed as a dependent,
 before the parent's scope begins to close, so that it never outlives a
 service of its parent. Where a stale build is stale for two reasons, the
@@ -1489,17 +1599,18 @@ specific destination.
 
 ```
 REQUIREMENT: When a cascade needs D stopped and D's stop is parked
-             (BEH-BR-074) — a parked operation or a parked system stop — the
-             cascade MUST resume that stop: under the cascading call's
-             `drain` and `force` options (or the host default) when the
-             cascade root is an operator call; otherwise under
-             `BridgerOptions.drainTimeout`, never parking and revoking the
-             remaining leases on expiry — under shutdown, only once the
-             overall shutdown limit has passed (BEH-BR-075, BEH-BR-079). The
+             (BEH-BR-074) — a parked operation or a parked system stop — D
+             MUST stay parked, with its operation, for as long as the stop
+             that needs it can still be undone; its leases hold that stop up
+             as BEH-BR-079 states. In the step in which that stop becomes
+             final — for a cascade with no caller, as soon as it meets D —
+             the cascade MUST resume D's, which is final from then on. The
              resumption MUST emit a `stop-resumed` event with `by` "cascade"
              (or "shutdown") and, when it ends a parked operator intent,
              `endsIntent` naming that operation — the one BEH-BR-072's row
-             names for the parked operation. A cascade from a child's
+             names for the parked operation. When the stop that needs D is
+             undone instead, D MUST stay parked with its operation or return
+             with that stop, as BEH-BR-074 states. A cascade from a child's
              parent never resumes a child stop owned by a removal or
              take-over that the child's sub-scope close or `unmount` began
              before the parent's stop began: it waits for that removal
@@ -1575,24 +1686,12 @@ REQUIREMENT: When D's stop settles, it MUST be recorded as an ordinary
 ```
 
 ```
-REQUIREMENT: When a drain resumed under a cascading call's options expires
-             again without `force`, that call — the one under whose options
-             the drain ran — MUST fail with
-             `DrainTimeout { id, realm?, leases, target? }`, `id` and
-             `realm` naming D and `target` the plugin the call named, and
-             every stop it drives
-             that has not settled MUST park in the same revision
-             (BEH-BR-074). The parked operator intent, if any, has already
-             ended, its `intent-ended` record written and its remaining
-             actions never run, and D's stop MUST become a parked system
-             stop: `reason` "dependency-loss", `parked` true, and `next` the
-             destination of the dependency-loss stop — "waiting" or
-             "starting", "gone" for a child — kept current while it stays
-             parked (04 — States and Snapshots, BEH-BR-027). From then on
-             BEH-BR-073 and BEH-BR-074 apply to D, not BEH-BR-072. Another
-             cascade waiting on that stop MUST NOT fail because that call
-             did: it MUST find the stop parked and resume it under its own
-             options, as the first requirement says.
+REQUIREMENT: A stop that a cascade has resumed MUST NOT park again and MUST
+             NOT fail the cascading call: a lease that still holds D up MUST
+             be taken back at the limit BEH-BR-079 gives for a stop that is
+             final. Until D is resumed, no `intent-ended` record is written
+             and D's snapshot MUST keep the `reason` and `next` of its own
+             operation.
 ```
 
 The parked call has already returned `DrainTimeout`, and its own terminal
@@ -1606,26 +1705,26 @@ once and a `disable` applies at once (BEH-BR-071). The `intent-ended` record,
 whose `endsIntentOf` names the parked call's `requested` record, and the
 `stop-resumed` event's `endsIntent` let the trail and the event feed show
 that the intent ended, not merely that a stop ran. The record is written
-when the intent ends, before the stop settles, so the trail shows the ended
-change even if the resumed drain expires again; the `system-stop` written
+when the intent ends, before the stop settles; the `system-stop` written
 when the stop settles stays an ordinary record of the stop.
 
-**Settled here.** CCR-BR-006 left a re-expired resumed stop "owned by the
-cascading call", which made a system stop an operator operation that the
-in-flight table would then govern, and said nothing of what an ended
-`replace` or `reconfigure` leaves behind. CCR-BR-008 makes it a parked system
-stop, which the operator calls of BEH-BR-073 can resume, and requires an
+**Settled here.** CCR-BR-006 said nothing of what an ended
+`replace` or `reconfigure` leaves behind. CCR-BR-008 requires an
 ended intent to take back everything it had already changed: a `replace`
 releases its reservations, and every override change made under the intent,
 by whichever call, reverts to the last completed configuration in the same
 revision. An `intent-ended` record of its own names the call whose intent
 ended and the reverted paths, so the configuration history stays complete
-and no `system-stop` has to carry an operator's outcome. Only the call under
-whose options a resumed drain expired is told `DrainTimeout`; another
-cascade sharing the stop resumes it under its own limit rather than failing
-for one it did not set. A cascade with no caller — a runtime failure, a
+and no `system-stop` has to carry an operator's outcome. A cascade with no
+caller — a runtime failure, a
 dependency-loss stop with no operator at its root, shutdown — has nobody to
 tell `DrainTimeout`, so it revokes and never parks.
+
+**Settled here (CCR-BR-109).** A cascade used to resume a parked dependent as
+soon as it met it, and so ended an operator's intent for a removal that could
+itself still run out of time. The intent now ends only when the provider
+certainly goes: a removal that comes to nothing changes nothing for a
+dependent that somebody else had parked.
 
 ---
 

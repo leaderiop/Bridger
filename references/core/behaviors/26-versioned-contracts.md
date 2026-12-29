@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.18                                                         |
+> | Revision       | 0.19                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)<br>0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -414,13 +414,13 @@ REQUIREMENT: `Contract.at(contract, version, { methods })` MUST be accepted
 ```
 
 ```
-REQUIREMENT: Base services that implement contracts MUST be declared in
-             `BridgerOptions.baseContracts: readonly (Contract |
-             ContractProvision)[]` (default empty). Construction MUST fail
-             with a defect naming `baseContracts` when an entry is invalid
-             (BEH-BR-225) or names a `ServiceId` the base does not provide,
-             as for any other option outside its domain (02 — Host
-             Construction, BEH-BR-011).
+REQUIREMENT: A base service that implements a contract MUST be declared in
+             `provides` of `Bridger.base({ provides, build })` as a plugin
+             declares its own: by the `Contract`, or by `Contract.at` when
+             it implements less. Construction MUST fail with a defect naming
+             `BridgerOptions.base` when an entry is invalid (BEH-BR-225), or
+             names a `ServiceId` that `build` does not make (02 — Host
+             Construction, BEH-BR-011; CCR-BR-113).
 ```
 
 A bare contract in `requires` asks for the version the dependent was compiled
@@ -433,6 +433,8 @@ what 2.1 offered; core cannot see calls, so it cannot hold the author to it
 `Contract.at` is the hook for a provider that implements less than the copy
 of the contract it was compiled against: a proxy whose remote side speaks 2.1
 ([`references/remote/`](../../remote/README.md)), or an adapter. It may claim less, never more.
+A contribution to a registry says what it implements in the same way
+(BEH-BR-233).
 
 ## BEH-BR-228: Compatibility is checked when a pair is registered
 
@@ -462,8 +464,8 @@ holds a contract reference for `ServiceId` S, and the provider P of S in D's
 resolution scope under `scopeOf` — a registered, non-`disabled` plugin, or the
 base. The pair is *compatible* when:
 
-1. P declares a provision for S (a contract reference in `provides`, or an
-   entry of `baseContracts`), and
+1. P declares a provision for S (a contract reference in `provides`, its own
+   or that of the base), and
 2. the provision's version satisfies D's range (BEH-BR-226), and
 3. when the provision's version is not below the version of D's contract
    object, every method name of D's contract object appears in the
@@ -812,9 +814,9 @@ const Ordering = Contract.make(OrderingKey, { version: "2.3.0", methods: { place
 // The registry is the one provider of its key (31, BEH-BR-307); it now states what it accepts.
 const wholesalers = yield* ContributionRegistry.make({ name: "wholesalers", contract: Ordering, range: "^2.1" })
 
-yield* wholesalers.add("acme", acmeApi, { implements: "2.3.0" })                     // all methods of 2.3.0
-yield* wholesalers.add("beta", betaApi, { implements: { version: "2.1.4", methods: ["placeOrder", "status"] } })
-yield* wholesalers.add("gamma", gammaApi)                       // fails: IncompatibleContract, `provided` absent
+yield* wholesalers.add("acme", acmeApi, { implements: Ordering })                    // all methods of 2.3.0
+yield* wholesalers.add("beta", betaApi, { implements: Contract.at(Ordering, "2.1.4", { methods: ["placeOrder", "status"] }) })
+yield* wholesalers.add("gamma", gammaApi, { implements: Shipping })   // does not compile; untyped: IncompatibleContract, `provided` absent
 
 const pick = Selector.make(wholesalers, choosePerBranch, { range: "^2.3" })   // only "acme" can be chosen
 ```
@@ -828,23 +830,25 @@ REQUIREMENT: `ContributionRegistry.make` MUST accept an optional `contract`
              invalid (BEH-BR-225) or `range` breaks BEH-BR-226 or leaves the
              contract's major. A `range` without a `contract` MUST be such a
              defect too. `within(range)` MUST return an `Effect` and report
-             a `range` that breaks BEH-BR-226 or leaves the contract's major,
-             or a call on a registry without a `contract`, as the same kind
-             of defect, never as a synchronous throw.
+             a `range` that breaks BEH-BR-226 or leaves the contract's major
+             as the same kind of defect, never as a synchronous throw. A
+             registry without a `contract` MUST NOT have it.
 ```
 
 ```
 REQUIREMENT: On a registry made with a `contract`, every `add` MUST declare
-             what its value implements: `implements: v` (a version, read as a
-             provision of `v` with all the method names of the registry's
-             contract) or `implements: { version, methods }`, or a `Contract.at` provision, whose
-             contract copy then takes part in clause 3b of BEH-BR-228 method
-             by method. The pair formed
+             what its value implements, with `implements`: a
+             `ContractClaim`, which is what `provides` of a definition
+             takes. That is the contributor's own copy of the contract, or
+             `Contract.at(copy, version, { methods })` for one that speaks
+             an earlier version. Its copy takes part in clause 3b of
+             BEH-BR-228 method by method. The pair formed
              by the registry — as the dependent, with its `range` and its
              contract object — and the contribution — as the provision — MUST
-             be compatible by the conditions of BEH-BR-228. A
-             contribution without `implements` MUST be incompatible, as a
-             plain-key provider is (BEH-BR-228, Settled 3).
+             be compatible by the conditions of BEH-BR-228. A contribution
+             without `implements`, or with a claim of another `ServiceId`,
+             which only untyped code can make, MUST be incompatible, as a
+             plain-key provider is (BEH-BR-228, Settled 3) (CCR-BR-116).
 ```
 
 ```
@@ -853,7 +857,8 @@ REQUIREMENT: An incompatible `add` MUST fail with `IncompatibleContract`,
              `{ registry: name }`, `provider` the contributing plugin (from
              `@bridger/core/ActivePlugin`), or `"application"` when no
              plugin is active, `required` the registry's `range`, `provided`
-             the declared version (absent without `implements`) and
+             the claimed version (absent without a claim of this
+             `ServiceId`) and
              `missingMethods` as BEH-BR-228 defines it, and MUST register
              nothing. The check MUST run after a wired `AccessPolicy` allows
              the contribution and before the id is reserved
@@ -861,9 +866,10 @@ REQUIREMENT: An incompatible `add` MUST fail with `IncompatibleContract`,
 ```
 
 ```
-REQUIREMENT: `implements` on a registry made without a `contract`, or with
-             an empty `methods` list, MUST be rejected at `add` as a defect
-             and MUST register nothing.
+REQUIREMENT: `implements` on a registry made without a `contract`, or one that
+             contradicts itself — a version above that of its copy, or a
+             method that the copy does not have (BEH-BR-227) — MUST be
+             rejected at `add` as a defect and MUST register nothing.
 ```
 
 ```
@@ -876,7 +882,8 @@ REQUIREMENT: The check MUST read declarations only: the registry's contract
 
 ```
 REQUIREMENT: On a contract registry, `within(range)` MUST return a reader
-             whose `get`, `view`, `changes`, `use` and `useAll` treat every
+             whose `get`, `view`, `changes`, `use`, `useAll` and `acquire`
+             treat every
              entry whose declared version does not satisfy `range` as
              absent: `get` returns `None`, views omit it, `use` fails with
              `ContributionUnavailable`; the reader holds and drains exactly
@@ -884,9 +891,8 @@ REQUIREMENT: On a contract registry, `within(range)` MUST return a reader
              BEH-BR-167). `Selector.make(registry, choose, { range })`
              (31 — Hook Points, BEH-BR-307) MUST pass `choose` the view of
              `within(range)` and MUST accept only ids in it. A `range` that
-             breaks BEH-BR-226 or leaves the registry contract's major, or
-             `within` on a registry without a contract, MUST be a defect at
-             the call.
+             breaks BEH-BR-226 or leaves the registry contract's major MUST
+             be a defect at the call.
 ```
 
 Before this behaviour, the one place where several implementations of one
@@ -901,7 +907,9 @@ on the `add` that would create the mismatch, naming both sides.
 **Settled here.** (1) The check reuses `IncompatibleContract` and the three
 conditions of BEH-BR-228 rather than a registry-specific error, so that a
 tool that explains one explains both. `dependent` is `{ registry }` there
-because a registry is not a plugin. (2) Range filters
+because a registry is not a plugin. `implements` takes the same reference as
+`provides` for the same reason: a contributor that names a version as text has
+nothing whose schemas could be compared (CCR-BR-116). (2) Range filters
 are per call: one registry can serve a consumer that needs 2.3 and another
 that is content with 2.1, without two registries. (3) A hook point is not
 a contract registry: it makes its own registry, named after its id, and its
@@ -981,7 +989,7 @@ const OrderReview = Contract.proposal(OrderReviewKey, {
 
 const reviews = yield* ContributionRegistry.make({ name: "order-reviews", contract: OrderReview, withheld: [Database] })
 // in a plugin that declares neither Database nor a local contract:
-yield* (yield* OrderReviews).add("transport", { review: (order) => Effect.succeed([addLine("transport", 900)]) }, { implements: "1.0.0" })
+yield* (yield* OrderReviews).add("transport", { review: (order) => Effect.succeed([addLine("transport", 900)]) }, { implements: OrderReview })
 ```
 
 ```
@@ -1155,7 +1163,7 @@ scenario once code exists; none has run.
 
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
-| REQ-BR-102 | A contract registry refuses an `add` without `implements`, below its range, or missing a method of its contract copy with `IncompatibleContract` naming `registry:<name>` and registers nothing; a compatible `add` registers with its version in the view; `within(range)` and `Selector.make` with a range hide out-of-range entries; `implements` on a plain registry is a defect; a method `timeout` appears in `descriptor.timeouts`, is never enforced in-process and never fails a check, and an invalid one makes the contract invalid | BEH-BR-163, BEH-BR-165, BEH-BR-225, BEH-BR-233, BEH-BR-234 |
+| REQ-BR-102 | A contract registry refuses an `add` that claims nothing of its contract, a version below its range or too few methods with `IncompatibleContract` naming `{ registry }`, and registers nothing; a compatible `add` registers with its version in the view; `within(range)` and `Selector.make` with a range hide out-of-range entries; `implements` on a plain registry is a defect; a method `timeout` appears in `descriptor.timeouts`, is never enforced in-process and never fails a check, and an invalid one makes the contract invalid | BEH-BR-163, BEH-BR-165, BEH-BR-225, BEH-BR-233, BEH-BR-234 |
 | REQ-BR-118 | A proposal contract with a stream, a missing schema or a method needing its caller's environment is invalid or does not compile; a plugin declaring a local contract or a withheld key, itself, through a parent or in a lazily loaded definition, is refused with `AccessDenied` and registers nothing; collection returns every proposal in view order from copies, or fails with `ProposalsFailed` naming each participant that is absent, unsupported, failed, defective, late, withdrawn or invalid, so that nothing is written; no service of the caller reaches a participant | BEH-BR-235, BEH-BR-236 |
 
 _Previous: [25 — Operation Gate](./25-operation-gate.md)_ · _Next: [27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md)_

@@ -1,6 +1,6 @@
 // One value that changes for everybody at once, while whoever has the old one can finish with it (references/core behaviour 20).
 import { Duration, Effect, Equal, Fiber, Option, type Scope, type Stream } from "effect"
-import { AdmissionClosed, DrainTimeout, LeaseRevoked } from "./Errors.js"
+import { AdmissionClosed, GenerationDrainTimeout, LeaseRevoked } from "./Errors.js"
 import { checkLimits, limitOf } from "./internal/duration.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { endWithin, leased, leasing, noLeases, takeBack, type Leasing } from "./Lease.js"
@@ -27,7 +27,7 @@ export interface Retired<A> {
   /** Done when nobody holds the value. It has no limit of its own. */
   readonly drained: Effect.Effect<void>
   /** `drained` within a limit. It can be called again, also with `force`. */
-  readonly drain: (options?: DrainOptions) => Effect.Effect<void, DrainTimeout>
+  readonly drain: (options?: DrainOptions) => Effect.Effect<void, GenerationDrainTimeout>
   /** How many hold it now. */
   readonly holders: Effect.Effect<number>
 }
@@ -66,7 +66,7 @@ export interface Generation<A> extends GenerationView<A> {
   readonly closeAdmission: Effect.Effect<void>
   readonly reopenAdmission: Effect.Effect<void>
   /** Waits until nobody holds the value that is current at the call. It does not close the admission: without that, others may come while it waits. */
-  readonly awaitDrained: (options?: DrainOptions) => Effect.Effect<void, DrainTimeout>
+  readonly awaitDrained: (options?: DrainOptions) => Effect.Effect<void, GenerationDrainTimeout>
   readonly view: GenerationView<A>
   /** From now on, for whoever keeps up: a gap in `seq` shows what was lost. No audit trail. Ends with the generation. */
   readonly revocations: Stream.Stream<GenerationRevoked>
@@ -98,13 +98,13 @@ export const make = <A>(initial: A, { drainTimeout = "30 seconds", name = "gener
   const drain = (slot: Slot<A>, { force = false, timeout = drainTimeout }: { readonly force?: boolean; readonly timeout?: Duration.Input | "forever" } = {}) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
     const { leases, revision } = slot
     if (yield* restore(endWithin(slot, limitOf(timeout)))) return
-    if (!force) return yield* new DrainTimeout({ id: name, leases: leases.size })
+    if (!force) return yield* new GenerationDrainTimeout({ name, leases: leases.size })
     const { left, revoked, stuck } = yield* takeBack(slot, limitOf(revokeTimeout))
     if (revoked > 0) {
       yield* Effect.logWarning(`Bridger: generation ${name}: revision ${revision} was taken back from ${revoked} that held it${stuck > 0 ? `, of which ${stuck} still run` : ""}`)
       yield* notices.tell({ generation: name, ...(owner && { owner }), revision, leases: revoked, stuck })
     }
-    if (left > 0) return yield* new DrainTimeout({ id: name, leases: left })
+    if (left > 0) return yield* new GenerationDrainTimeout({ name, leases: left })
   }))
   const drainAsAsked = (slot: Slot<A>, options: DrainOptions = {}) => Effect.suspend(() => {
     if (options.timeout !== undefined && !Duration.isFinite(limitOf(options.timeout))) throw new Error(`generation ${name}: a drain needs a finite timeout; \`drained\` has none`)
@@ -122,7 +122,7 @@ export const make = <A>(initial: A, { drainTimeout = "30 seconds", name = "gener
   /** Admits one caller to the current value. */
   const admit = () => {
     const slot = current
-    return { slot, on: new Map([[slot, { serviceId: name }]]), over: () => { if (slot.leases.size === 0) retired.delete(slot) } }
+    return { slot, on: new Map([[slot, { of: { kind: "generation" as const, id: name } }]]), over: () => { if (slot.leases.size === 0) retired.delete(slot) } }
   }
   const closed = Effect.suspend(() => Effect.fail(new AdmissionClosed({ name })))
   const view: GenerationView<A> = {
@@ -134,7 +134,7 @@ export const make = <A>(initial: A, { drainTimeout = "30 seconds", name = "gener
     use: <B, E, R>(run: (value: A) => Effect.Effect<B, E, R>) => leasing((): Leasing<B, E | AdmissionClosed | LeaseRevoked, R> | typeof closed => {
       if (admission !== "open") return closed
       const { on, over, slot } = admit()
-      return { on, over, use: (runLeased) => Effect.flatMap(runLeased(Effect.suspend(() => run(slot.value)), Fiber.await), ({ end }): Effect.Effect<B, E | LeaseRevoked> => end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ id: name }))) }
+      return { on, over, use: (runLeased) => Effect.flatMap(runLeased(Effect.suspend(() => run(slot.value)), Fiber.await), ({ end }): Effect.Effect<B, E | LeaseRevoked> => end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ of: { kind: "generation", id: name } }))) }
     }),
     current: Effect.sync(() => ({ revision: current.revision, open: admission === "open" })),
     changes: states.changes

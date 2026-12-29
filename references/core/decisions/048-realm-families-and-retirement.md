@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-048                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-019 and ADR-BR-029                  |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-10): Status names the ADRs this one amends (ADR-BR-019 and ADR-BR-029), pairing their "amended by" (C22) (CCR-BR-034)<br>0.2 (2026-11-08): eviction through `reconcile` with `pruneDrain`/`pruneForce`; per-realm turn for retirement; family events on the family's own stream (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-019) |
+> | Change History | 0.4 (2026-12-29): Eviction uses `drain` and `onDrainTimeout` of `reconcile` (CCR-BR-112)<br>0.3 (2026-11-10): Status names the ADRs this one amends (ADR-BR-019 and ADR-BR-029), pairing their "amended by" (C22) (CCR-BR-034)<br>0.2 (2026-11-08): eviction through `reconcile` with `pruneDrain`/`pruneForce`; per-realm turn for retirement; family events on the family's own stream (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-019) |
 
 ---
 
@@ -30,7 +30,7 @@ The review warned that core must never offer a "tenant" option that would read a
 ## Decision
 
 - **`Realm.family(host, { id, realm, plugins, context, idleEvict })`**, a helper outside `Host`. On first use of a key it calls `defineRealm(${id}/${key})` and `reconcile(plugins(key), { scope: family:${id}/${key} })` under the family's `OperationContext`, so every change is attributed, gated and audited. Creation is lazy and serialized per key.
-- **Idle eviction only through lease drain.** An idle member is evicted by `reconcile([], { scope, pruneDrain, pruneForce: false })` — a bounded drain, never forced (BEH-BR-155). Retirement and registrations into a realm are serialised on a per-realm turn (BEH-BR-335). Eviction outcomes go on the family's own `events` stream, never on `Host.events`. A `DrainTimeout` abandons the eviction, which is re-issued later. The family's scope close is the one path that forces at the limit, as a generation's scope close does.
+- **Idle eviction only through lease drain.** An idle member is evicted by `reconcile([], { scope, drain, onDrainTimeout: "abort" })` of the member's realm — a bounded drain, never forced (BEH-BR-155). Retirement and registrations into a realm are serialised on a per-realm turn (BEH-BR-335). Eviction outcomes go on the family's own `events` stream, never on `Host.events`. A `DrainTimeout` abandons the eviction, which is re-issued later. The family's scope close is the one path that forces at the limit, as a generation's scope close does.
 - **A failed member is not recreated by itself.** Recreating it would re-run its build without an operator ([ADR-BR-005](./005-failure-is-sticky.md)); `family.reset(key, { context })` is the explicit path.
 - **`Host.retireRealm(id)`**, a new mutating operation (`Operation` gains `"retireRealm"`). It retires a realm only when no plugin in any state is installed in it, never `"default"`, and never stops, removes or revokes anything. A retired id may be defined again. This amends ADR-BR-019's "realms live as long as the host" for empty realms only.
 - **`Realm.ephemeral(host, { realm, plugins, context })`**, bound to a scope. It defines, installs and activates; at scope close it prunes (drain, then force at the limit, reported) and retires.

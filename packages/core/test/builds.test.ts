@@ -9,6 +9,7 @@ import { HostLink } from "../src/HostLink.js"
 import type { Fail } from "../src/PluginRuntime.js"
 import { UNBOUND } from "../src/Policy.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
+import { nothingInjected } from "../src/Injection.js"
 import { awaitBuild, isUnderway, nameOf, OFF, type Registration } from "../src/Registration.js"
 import { atOnce } from "../src/Scheduler.js"
 import { A, B, C, service, settle, the } from "./support.js"
@@ -31,11 +32,11 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   const { deliveryTo } = makeCaptures({ policy: undefined, log: undefined, resolutionTimeout: Duration.seconds(5), nextId: Effect.succeed("id"), tell: () => Effect.void })
   const builds: Builds = makeBuilds({
     deliveryTo: (owner) => deliveryTo(toPlugin(registry, owner)),
-    registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
+    registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined, injection: nothingInjected,
     staleFailureLimit: 5, stallWarning: "never", refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration, running }, _cause, { fail }) => {
       failOf.set(registration.def.id, fail)
-      return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })
+      return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {

@@ -1,6 +1,7 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
 import type { ChildNotAllowed, Conflict, HostClosed, InstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
+import type { PluginId } from "./Snapshot.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
 import { declaredIn } from "./internal/declared.js"
@@ -14,15 +15,15 @@ export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 /** Distributive, so that an empty tuple yields `never` (BEH-BR-002). */
 export type IdentifiersOf<K extends Keys> = K[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? I : never) : never
 
-export interface BackgroundOptions {
-  /**
-   * After a failure, a defect, or an interruption because the host took back a lease the work held. "fail-plugin", the
-   * default: the plugin stops and is `failed`. "restart": the work runs again, up to five times, after 1, 2, 4, 8 and 16 seconds.
-   * `restart`: as this schedule says. Either way one schedule counts for the whole activation, and once it gives up the plugin fails.
-   * "ignore": it is logged.
-   */
-  readonly onFailure?: "fail-plugin" | "restart" | { readonly restart: Schedule.Schedule<unknown, unknown> } | "ignore"
-}
+/**
+ * What becomes of the plugin after a failure, a defect, or an interruption because the host took back a lease the work held.
+ * "fail-plugin", the default: it stops and is `failed`. "ignore": it goes on, and the failure is logged. "restart": the work runs again
+ * as `schedule` says, by default up to five times, after 1, 2, 4, 8 and 16 seconds. One schedule counts for the whole activation, and
+ * once it gives up the plugin fails.
+ */
+export type BackgroundOptions =
+  | { readonly onFailure?: "fail-plugin" | "ignore"; readonly schedule?: never }
+  | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown> }
 export interface WhenAvailableOptions {
   /** What `inspect` calls it. Default: "whenAvailable#1", and so on. */
   readonly name?: string
@@ -36,6 +37,8 @@ export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "
 }
 /** The host's services for one activation; the members of behaviour 28 arrive with it. */
 export interface RuntimeShape {
+  /** The plugin itself, by the name that the host knows it by: for a child that is "<parent>/<child>", and the realm is the one it was installed into. */
+  readonly plugin: PluginId
   /**
    * Runs `effect` beside the plugin until it ends, or the scope it was started in or the plugin does, which interrupts it
    * before the plugin's resources close. Each run has a scope of its own. Use this rather than `Effect.forkScoped`, whose failures nobody sees.
@@ -47,7 +50,8 @@ export interface RuntimeShape {
   /**
    * Runs `run` with `services`, each got from `Plugin.Optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
-   * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`.
+   * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`. A service that is there under
+   * another key object of the same id (`KeyMismatch`) counts as a failure of `run`.
    */
   readonly whenAvailable: <const K extends NamedOptionals, A, E>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
@@ -70,18 +74,29 @@ export interface RuntimeShape {
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()("@bridger/core/Plugin.Runtime") {}
 
 declare const ConfigTypeId: unique symbol
-/** The identifier of a plugin's decoded configuration, by its type. */
-export interface Config<in out C> { readonly [ConfigTypeId]: (_: C) => C }
-export interface ConfigShape<C> {
-  /** Decoded at the start of the activation; never changes during it (BEH-BR-100). */
-  readonly value: C
-  /** The latest decoded value; differs from `value` only in volatile fields. */
+/** The identifier of a plugin's decoded configuration, by its type and the names of its volatile fields. */
+export interface Config<in out C, in out Volatile extends string = never> { readonly [ConfigTypeId]: (_: [C, Volatile]) => [C, Volatile] }
+/** Whether `K` is the key of an index signature, such as `string`, and not the name of one field. */
+type IsIndex<K extends PropertyKey> = Record<never, never> extends Record<K, 1> ? true : false
+/** The fields that `volatile` may list. None that an index signature covers: `value.name` would have the type of that signature, though the field is not there. */
+export type FieldOf<C> = Exclude<keyof { readonly [K in keyof C as IsIndex<K> extends true ? never : K]: 1 }, keyof { readonly [K in keyof C as IsIndex<K> extends true ? K : never]: 1 }> extends infer Name extends string ? Name : never
+/** Stands in `value` for a volatile field that is optional, and is never there. Without it `value` would pass for the whole configuration, with that field not set. */
+export interface ReadFromCurrent { readonly [ConfigTypeId]: "it may change without a restart: read it from `current`" }
+type OptionalAmong<C, Names extends string> = { readonly [K in keyof C & Names & FieldOf<C>]: Record<never, never> extends Pick<C, K> ? K : never }[keyof C & Names & FieldOf<C>]
+type Without<C, Names extends string> = [OptionalAmong<C, Names>] extends [never] ? Omit<C, Names> : Omit<C, Names> & { readonly [K in OptionalAmong<C, Names>]?: ReadFromCurrent }
+/** Distributive, so that each of several forms loses its own fields. */
+type Fixed<C, Volatile extends string> = [Volatile] extends [never] ? C : C extends unknown ? Without<C, Volatile> : never
+export interface ConfigShape<C, Volatile extends string = never> {
+  /** Decoded at the start of the activation; never changes during it (BEH-BR-100). It lacks the volatile fields, so that nothing shows one that is out of date: read those from `current` whenever they are used. */
+  readonly value: Fixed<C, Volatile>
+  /** The latest decoded value, with its volatile fields. */
   readonly current: Effect.Effect<C>
   /** The current value first, then every change, latest-wins. */
   readonly changes: Stream.Stream<C>
 }
-/** `yield* Plugin.Config<C>()` in a build. `define` refuses a `C` that is not the decoded type of `config`. */
-export const Config = <C>(): Context.Key<Config<C>, ConfigShape<C>> => Context.Service<Config<C>, ConfigShape<C>>("@bridger/core/Plugin.Config")
+/** `yield* Plugin.Config<C>()` in a build, or `Plugin.Config<C, "rate" | "level">()` with every field that `volatile` lists. `define` refuses any other `C` than the decoded type of `config`, and any other list. */
+export const Config = <C, Volatile extends FieldOf<C> = never>(): Context.Key<Config<C, Volatile>, ConfigShape<C, Volatile>> =>
+  Context.Service<Config<C, Volatile>, ConfigShape<C, Volatile>>("@bridger/core/Plugin.Config")
 
 declare const OptionalTypeId: unique symbol
 /** The identifier of a plugin's way to the optional service `I`. */
@@ -113,14 +128,14 @@ export interface HealthCheck<R> {
 }
 
 /** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
-export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly []> {
+export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> {
   readonly id: string
   readonly requires: Requires
   readonly provides: Provides
   /** Decoded before each build (behaviour 11). */
   readonly config?: Schema.Codec<C, Raw>
-  /** Top-level `config` fields that may change without a restart. */
-  readonly volatile?: ReadonlyArray<keyof NoInfer<C> & string>
+  /** Top-level `config` fields that may change without a restart. The build names them too, in `Plugin.Config<C, Volatile>()`. */
+  readonly volatile?: ReadonlyArray<Volatile & FieldOf<NoInfer<C>>>
   /** Used when present, through `Plugin.Optional`; never holds back activation (behaviour 15). */
   readonly optional?: Optionals
   readonly meta?: Meta
@@ -134,14 +149,14 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
    * A service that only a returned method reaches, at call time, is invisible to this type and must still be listed in
    * `requires`: otherwise the plugin may start without it and fail inside a caller's operation.
    */
-  readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>> | OptionalsOf<Optionals>>
+  readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<Optionals>>
 }
 
 interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
 const defined = Brand.nominal<Defined>()({})
 
 /** A definition that went through `define`. The brand exists in the types only. */
-export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optionals extends Keys = readonly []> = PluginDefinition<Requires, Provides, E, C, Raw, Optionals> & Defined
+export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> = PluginDefinition<Requires, Provides, E, C, Raw, Optionals, Volatile> & Defined
 
 /** What is known of a plugin before its code runs, or is even loaded. */
 export interface Declared {
@@ -171,9 +186,9 @@ export interface Configured<Raw> extends Any { readonly config?: Schema.Codec<un
  * returns the definition unchanged: nothing is built, registered or allocated. A module that exports a plugin must do
  * nothing else when it is imported; its runtime work belongs in `build`, the only part a host can undo.
  */
-export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optionals extends Keys = readonly []>(
-  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optionals>
-): Plugin<Requires, Provides, E, NoInfer<C>, Raw, Optionals> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
+export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optionals extends Keys = readonly [], const Volatile extends string = never>(
+  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optionals, Volatile>
+): Plugin<Requires, Provides, E, NoInfer<C>, Raw, Optionals, NoInfer<Volatile>> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone, and Volatile from `volatile`
 
 /** A plugin whose code is loaded when something needs it. The host knows it by its manifest, and by `meta` whether it is another one. */
 export interface Lazy extends Declared {

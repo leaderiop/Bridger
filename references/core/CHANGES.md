@@ -121,6 +121,12 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)
+- 0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
+- 0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)
+- 0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)
+- 0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)
+- 0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)
 - 0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)
 - 0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)
 - 0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)
@@ -166,6 +172,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.14 (2026-11-10): `HeldPlugins` and `CurrentTransition` export rows: plugins named by the canonical key `JSON.stringify([realm, id])` (C1) (CCR-BR-036)
+- 0.13 (2026-11-10): Generation export row names `Generation.revocations` and `GenerationRevoked` (audit round 3, Low); `CurrentTransition` export row (H1) (CCR-BR-035)
 - 0.12 (2026-11-10): `@bridger/gxp` row: specified as a Draft (C20); `@bridger/audit-chain` row cites CCR-AC-001–004 (audit round 2, Low); errors section names the record-only handoff loss tags and `DigestRefused`, and agrees with ADR-BR-008's now complete table (C23) (CCR-BR-034)
 - 0.11 (2026-11-09): `Contract.local` and `LocalMember` (local contracts, never across a host); `InvalidDefinition` among the load causes (U-05) (CCR-BR-033)
 - 0.10 (2026-11-09): `InvalidRealm` in the operation errors (C-02) (CCR-BR-032)
@@ -251,6 +259,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/urs.md`
 
+- 0.20 (2026-11-08): URS-BR-056–059 (event-sourced streams, per-host number series, subject key removal, erasable event payloads); gap G56 closed; gaps G66–G68 opened and closed with core seams (call-log kind "dispatch", registry entry owner, `HoldRevoked` feed); gap G69 (no read-only marker on contract methods); G43 and G49 rows updated (CCR-BR-027)
 - 0.19 (2026-11-08): URS-BR-049–050; gaps G37, G39 and G62 closed; gap G64 (a loaded but inactive veto plugin still fails open) (CCR-BR-024); URS-BR-051–052; gaps G36, G40, G44 and G48 closed; gap G65 (a narrowing provider replace needs two runs) (CCR-BR-025); URS-BR-053–055; gaps G38, G41–G43, G54, G55 (core side), G57–G61 and G63 closed (CCR-BR-026)
 - 0.18 (2026-11-08): Gaps G61–G63 from the open questions of the loader and entitlement companions (CCR-BR-023)
 - 0.17 (2026-11-08): URS-BR-032 reads "on behalf of which plugin" (CCR-BR-022)
@@ -328,6 +337,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.14 (2026-11-11): `WouldDeadlock` row: `Plugin.Runtime.unmount` raises it whenever the caller holds a lease in the child's removal set (H1, C1) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): The `WouldDeadlock` row names `Plugin.Runtime.unmount` and states that a sub-scope finalizer never raises it (C3); the `ChildNotAllowed` row names parent and child as `{ id, realm }` (C5); the `drain-timeout` event carries `realm` and `target` as a record (CL2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.12 (2026-11-11): The `DuplicateProvider`, `DependencyCycle`, `CleanupError`, `DrainTimeout` and `IncompatibleContract` rows name plugins with their realm (C2) (SPEC-AUDIT-05); `HookRegistrationRefused` row lists every cause of 31 (CL17); `NoImplementation` row names the chosen id leaving the view before the hold (CL18); `InvalidRealm` row: `Realm.ephemeral` itself, before any host call (C7) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.11 (2026-11-10): The `WouldDeadlock` row carries `realm` beside `id` (C1); the `FamilyEvictionError` row carries the outcome, the step and the error of the step that stopped the eviction, not only `DrainTimeout` or a reconcile rejection (CL5); the `FamilyMemberUnavailable` and `HostClosed` rows name `Realm.ephemeral` (CL4) (CCR-BR-036)
@@ -356,6 +366,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)
 - 0.7 (2026-11-10): BEH-BR-003 rule (h) also rejects a `health.every` or `health.timeout` that is not a positive finite duration, rule (j) names the contract causes of 26, and the Settled note no longer claims a complete set, pointing to the manifest and `idle` causes of 27 (audit round 2, Low) (CCR-BR-034)
 - 0.6 (2026-11-08): BEH-BR-001 Settled: `Plugin.Any` re-checked against effect 4.0.0; host-core prototype finding G-P15 not adopted, with reason (CCR-BR-029)
 - 0.5 (2026-11-08): BEH-BR-007 Settled: the distribution-layer reference points to behaviours 26 and 27 and the loader companion instead of docs/ERP-DISTRIBUTION.md (CCR-BR-027)
@@ -368,6 +379,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.20 (2026-12-28): `retry`, `abort` and `retryCleanup` exist (CCR-BR-051)
+- 0.19 (2026-12-28): `replace`, `restart`, `disable` and `enable` exist (CCR-BR-050)
+- 0.18 (2026-12-28): `remove`, `use`, `useAll`, `lease` and three options exist (CCR-BR-049)
+- 0.17 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)
 - 0.16 (2026-12-28): `snapshot` is a value; fiber references hold `PluginId` records; an error that names a plugin carries its realm; `Host` names key and type; events and `inspect` exist (CCR-BR-047)
 - 0.15 (2026-12-27): `Host.ts` exists; a function source may fail (CCR-BR-046)
 - 0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)
@@ -392,6 +407,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/04-states-and-snapshots.md`
 
+- 0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)
+- 0.20 (2026-11-22): `waiting` carries `flapping` once `staleFailureLimit` stale failures were discarded (improvement report 01, R1)
 - 0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)
 - 0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)
 - 0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)
@@ -416,6 +433,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.14 (2026-11-21): BEH-BR-040 `awaitSettled` (improvement report 01, R6)
+- 0.13 (2026-11-21): BEH-BR-039 a stale build's outcome is always discarded and reported as `build-finished` with `stale: true` and `discardedFailures`; provider-loss no longer records `failed` (improvement report 01, L1/L8)
 - 0.12 (2026-11-11): BEH-BR-037 children a failed build mounted are removed before the activation scope closes, as the parent's stop, with no caller (C6) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.11 (2026-11-10): BEH-BR-040 the carried references name plugins by canonical key (09, BEH-BR-088) (C1) (CCR-BR-036)
 - 0.10 (2026-11-10): BEH-BR-040 `awaitIdle` fails `WouldDeadlock` from a fiber carrying a plugin in `HeldPlugins` or `CurrentTransition`, `load` included (H1) (CCR-BR-035)
@@ -446,6 +465,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.12 (2026-11-22): BEH-BR-055 `CleanupError.causes` (improvement report 03, R2)
+- 0.11 (2026-11-21): BEH-BR-049 `ReplaceOptions.onFailure` and `ReplaceRolledBack` (improvement report 01, L4, R4)
 - 0.10 (2026-11-11): BEH-BR-050 a child's sub-scope close or unmount ends a parked `replace`'s intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.9 (2026-11-11): BEH-BR-050 a parked `replace`'s intent is also ended by a child's sub-scope close or unmount of a stop parked outside its parent's stop (CL2); BEH-BR-055 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05); BEH-BR-049 `ReplaceOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-049 `replace` completes on entering `dormant` or `disabled` ("refused-digest") as BEH-BR-068 states; BEH-BR-054, BEH-BR-056, BEH-BR-058 and BEH-BR-062 by-state lists gain `dormant`, phase "load" and the "refused-digest" landings and cases (C1); BEH-BR-060 `disable` split by reason: on "refused-digest" it proceeds without a stop and clears the reason, recorded as a change (C2) (CCR-BR-035)
@@ -461,6 +482,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/08-operation-legality.md`
 
+- 0.28 (2026-11-22): BEH-BR-074 states the hand-made scope case the retry cannot detect, and what a plugin MUST do (improvement report 03, R8)
+- 0.27 (2026-11-22): BEH-BR-074 `retryCleanup` re-runs every failed layer finalizer, bare ones included, found through a recording `Layer.MemoMap` (improvement report 03, R8)
 - 0.26 (2026-11-22): `retryCleanup`, the tenth operation, and its column in the BEH-BR-071 and BEH-BR-072 tables (improvement report 03, T10, R8)
 - 0.25 (2026-11-22): cascade bounds include `closeTimeout` per scope closed (improvement report 03, R1)
 - 0.24 (2026-11-22): BEH-BR-074 `abort` refusals `child-removed`/`provider-stopping`, dependents return only with their providers, `stop-aborted` per revived dependent (improvement report 01 audit)
@@ -492,6 +515,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)
+- 0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)
+- 0.17 (2026-11-22): BEH-BR-085/088 name `abort` (improvement report 01 audit)
+- 0.16 (2026-11-11): BEH-BR-088 `background` and `whenAvailable` fibers carry the leases they hold, a scoped `lease(keys)` admitted to the forking fiber before the fork included (C8) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.15 (2026-11-11): BEH-BR-083 admitting a scoped `lease(keys)` adds the provider's canonical key to the acquiring fiber's `HeldPlugins` for the lease's scope, restored when that scope closes, inherited by fibers forked afterwards (C5); BEH-BR-086 the wait of a sub-scope close or `unmount` follows the parent's stop or shutdown from the parent becoming `stopping` or shutdown beginning (C2); BEH-BR-086 and BEH-BR-088 `unmount` also refuses on `CurrentTransition` (CL5) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): BEH-BR-086 the sub-scope finalizer's lease check and `unmount`'s `WouldDeadlock` cover the child's removal set (the child and its dependents, transitively) and a held lease is one in `HeldPlugins`, own or inherited ("or a fiber it awaits" removed); `unmount` fails whenever it holds such a lease; the parent's stop has begun from the revision in which the parent becomes `stopping`; the no-caller list names the take-over of a stop begun outside the parent's stop, draining or parked; BEH-BR-088 lists `unmount` (H1, C1, C3, C4, CL7) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): BEH-BR-086 a sub-scope finalizer never fails or waits on a lease of its closing fiber, and `unmount` fails with `WouldDeadlock` before any wait while the parent's operator-rooted stop removes the child (H1, H2, C1); the no-caller list names the stops of a child's own dependents during its sub-scope close or unmount (CL3); BEH-BR-085 the `drain-timeout` and `stop-parked` events carry `realm` (CL6) (SPEC-AUDIT-06) (CCR-BR-038)
@@ -512,6 +539,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/10-runtime-failure-and-health.md`
 
+- 0.14 (2026-11-11): BEH-BR-090 the host supervises each background fiber from outside, classifies a revocation exit and re-forks under the "restart" schedule; why a revocation is a failure here and not for a `whenAvailable` run (C7, CL6) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.13 (2026-11-11): BEH-BR-090 a background fiber interrupted by the revocation of a scoped lease it holds is a failure under its policy ("fail-plugin" reports a runtime failure, "restart" restarts it, "ignore" logs it), shown in `inspect` (C4); BEH-BR-089 `Plugin.Runtime.unmount` may fail with `CleanupError` (C3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.12 (2026-11-11): BEH-BR-095 the cascades with no caller include the stops of a child's own dependents during its sub-scope close or unmount (CL3) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.11 (2026-11-11): BEH-BR-089 `ChildHandle.unmount` may fail with `WouldDeadlock` (H1) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -530,6 +558,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)
 - 0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)
 - 0.7 (2026-11-09): BEH-BR-101 the `reconfigure` union adds `ConfigFingerprintUnavailable`, as BEH-BR-013 (C-01) (CCR-BR-032)
 - 0.6 (2026-11-08): BEH-BR-101 `reconfigure` takes `HandoffCallOptions`; handoff on a restarting reconfigure when declared (34, BEH-BR-353) (CCR-BR-025)
@@ -543,6 +572,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)
+- 0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)
 - 0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.14 (2026-11-11): BEH-BR-108 a terminal, `rejected` or system record unwritten at the close flush's end sets the latch (`CloseTail.auditDegraded`) whether numbered or not; the error log alone covers a never-numbered `requested` record only (C2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.13 (2026-11-11): BEH-BR-106 `CloseReport.stopped`, `failed` and `forced` name each plugin by `id` and `realm` (C2) (SPEC-AUDIT-05); BEH-BR-106 the final audit position read from `Host.controls().closed`; BEH-BR-108 a close-flush loss signalled by the error log and `CloseTail`, the lost reconcile record logged under BEH-BR-192's fourth exception and latched without a snapshot or event, Settled note; BEH-BR-109 a latch set after the final snapshot publishes nothing; BEH-BR-110 the shutdown's terminal-record loss signalled by `CloseTail` (C3, C4, C5) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -563,6 +594,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.17 (2026-12-28): The events of leases and parked stops exist (CCR-BR-049)
+- 0.16 (2026-12-28): `controls` is a value (CCR-BR-048)
 - 0.15 (2026-12-28): Events name their plugin by `plugin`, replay to a late subscriber and say why a plugin failed; `plugin-installed` carries the first state; `PluginInspection.revision`; source exists in part (CCR-BR-047)
 - 0.22 (2026-11-22): `PluginInspection.listeners` carries `dropped`, the cumulative invocations a listener dropped at its bound (16, BEH-BR-141) (improvement report 04, R4)
 - 0.21 (2026-11-22): `listener-failed` carries `listenerId` and the owning `pluginId`; a registered listener has an `id` that `inspect` lists under `listeners` (16, BEH-BR-141) (improvement report 04, R6)
@@ -612,6 +645,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)
+- 0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)
 - 0.17 (2026-11-22): BEH-BR-141 each listener has an in-flight bound (`listenerConcurrency`, `maxInFlight`): overflow drops the invocation and reports `listener-overflow`; completion order is unspecified and cross-emit order holds only for `serialised` listeners; BEH-BR-142 `parallel` runs at a bounded concurrency and settles by default, `fail-fast` is an option of the key; BEH-BR-144 a listener-dispatch depth cap `emitDepthCap` fails with a defect naming the chain (improvement report 04, R4)
 - 0.16 (2026-11-22): BEH-BR-143 an `around` listener declares a role, `observe` or `decide`; an observer that returns without running `next` does not veto: the bus runs the tail and reports `listener-failed` ("observer skipped next"); `next` is once-only, a second call is a defect; BEH-BR-142 states why `serial` is the decision pattern and that it is first-answer-wins, not audited (improvement report 04, R3)
 - 0.15 (2026-11-22): BEH-BR-138 an event key carries its dispatch mode (`Event.make(id, { mode })`); BEH-BR-139 `on` serves `emit`, `parallel` and `serial` keys and `around` serves `waterfall` keys only; BEH-BR-141 to 143 each dispatcher accepts only its own mode; a mismatch is a compile error, and for an untyped caller a defect naming the event (improvement report 04, R1)
@@ -634,6 +669,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)
+- 0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)
 - 0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)
 - 0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -647,6 +684,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)
 - 0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins with `remove`, never reconciling or disabling (CL12) ; BEH-BR-155 the owning scope is visible as `PluginSnapshot.scope` (L4) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.13 (2026-11-11): BEH-BR-153 every `ReconcileReport` list names a plugin as `{ id, realm }`, and `rejected` entries carry `realm` (C2) (SPEC-AUDIT-05); BEH-BR-153 `ReconcileOptions.cold` (H9) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -667,6 +705,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.8 (2026-11-11): BEH-BR-162 `Options.report` (default true); BEH-BR-163 a registry made with `report: false` reports nothing (CL4); BEH-BR-168 excepts such registries (C4); BEH-BR-163 `ActivePlugin` also gives an `IncompatibleContract` its `providerRealm` (CL7) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.7 (2026-11-11): BEH-BR-163 a registry the event bus keeps a listener list in reports nothing (CL9); `ActivePlugin` may also give an `IncompatibleContract` its `providerId` (CL10) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.6 (2026-11-10): BEH-BR-163 and BEH-BR-168 a registry reports a contribution by calling `ActivePlugin.report` in the scope of `add` and reaches the host only through that value (C12) (CCR-BR-036)
 - 0.5 (2026-11-10): BEH-BR-167 `HoldRevoked.seq`, gap-free per registry, so lost notices show (audit round 2, Low) (CCR-BR-034)
@@ -679,6 +718,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)
+- 0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)
 - 0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.26 (2026-11-11): check 88 a superseding `restart` or `reconfigure` keeps the held value only without `cold: true`; check 103 the `cold` mismatch `Conflict` carries `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (C6, CL1); `step` advances a stop parked outside the parent's stop on a sub-scope close or `unmount` only before the parent's stop has begun (C1); check 89 adds take-overs of an unforced `restart`, a `replace` and a runtime-failure stop of the child (waiting for the build, bound `drainTimeout` + `buildTimeout`), shutdown begun while the parent builds, `unmount` refused on `CurrentTransition`, a child cleanup failure (`failed` (cleanup), `CleanupError`, `DuplicatePlugin` on re-mount) and `HostClosed` after close (H1, C2, C3, CL5, CL11); check 49 leaves `scope` out of the snapshot comparison (CL10) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.25 (2026-11-11): check 89 covers a lease on a dependent of the child and an inherited lease, `unmount` refused with the parent active, its stop draining, parked or rooted in a runtime failure, no record on a refused or joining `unmount`, the window after the parent becomes `stopping`, and the take-over of a draining outside stop (H1, C1, C3, C4, C5, CL7); check 57 `CloseTail.auditDegraded` for a terminal, `rejected` or system record or the shutdown's `requested` record unwritten at the flush's end, numbered or not (CL10, CL1); check 83 `expect` compares `cold` (C8); check 103 the `cold` join and supersede outcomes and no host event for a skip (C7, CL5) (SPEC-AUDIT-07) (CCR-BR-039)
@@ -711,6 +752,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)
+- 0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)
 - 0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)
 - 0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)
 - 0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)
@@ -735,6 +778,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)
 - 0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)
 - 0.25 (2026-12-28): `controls` is a value (CCR-BR-048)
 - 0.24 (2026-11-22): BEH-BR-202 `AuditWriteFailed.permanent` and the unrepresentable-record stub; BEH-BR-185 the whole record at any depth (improvement report 06, S15)
@@ -781,6 +825,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/25-operation-gate.md`
 
+- 0.9 (2026-11-10): BEH-BR-222 a refused entry stops an atomic `reconcile` (C1); BEH-BR-217 unwired equivalence covers files 02–21 and 26–34 (audit round 2, Low); the GxP companion is cited as a Draft (C20) (CCR-BR-034)
 - 0.8 (2026-11-08): BEH-BR-223 lists every `SystemTransition`, `lazy-idle` and `unmount-requested` included (agent review R1-15) (CCR-BR-029)
 - 0.7 (2026-11-08): BEH-BR-219 `allowChildren` and `mandatoryInterceptions` on the request of plugin-addressed operations (G41), revocation paragraph points to the `RefusalList`; BEH-BR-218 and BEH-BR-220 the refusal list at step 4b, before the gate; BEH-BR-223 "start-refused" among system transitions, and the list consulted on system starts without gating them (CCR-BR-026); `OperationRequest.undo` (CCR-BR-025)
 - 0.6 (2026-11-08): BEH-BR-219: what a gate can and cannot do with the installed digest (revocation) (CCR-BR-022)
@@ -794,6 +839,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-11): `IncompatibleContract` gains `dependentRealm` and `providerRealm`, absent for a registry, "base" and "application", so both sides are named by id and realm (BEH-BR-147; round-5 residual of C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-232 a proxy's accepted range is `"^" + V`, inside the `ContractRange` grammar and, for major 0, within one minor (C9) (CCR-BR-036)
 - 0.7 (2026-11-09): BEH-BR-225 a *local* contract, `Contract.local(Key, { version, members })`: members without codecs, `local` and `descriptor.local` true, every other rule of this file unchanged, never served, proxied or derived across a host boundary, locality fixed per major; BEH-BR-231 and BEH-BR-234 do not apply to it; BEH-BR-232 a companion refuses a local contract at a boundary (requested by event-store CCR-ES-003 and sequence CCR-SQ-003); the signature of `Contract.local` rejects a `members` list that omits an own key (`MissingMembers`), the example is a self-contained shape, and `Contract.local` is pure like `Contract.make` (CCR-BR-033)
@@ -824,6 +870,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.11 (2026-11-11): BEH-BR-263 `ChildNotAllowed.parentId`/`childId` and `child-refused.childId` are `{ id, realm }` records, the `child` access request gains `childRealm` (C5); BEH-BR-267 step 4b keys its cell on an operator operation in flight (BEH-BR-072, whatever the state), then a system stop (BEH-BR-073), then the state (BEH-BR-071) (C6) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.10 (2026-11-11): BEH-BR-267 step 4b submits exactly the calls able to start, decided by the cell of BEH-BR-071 or, for `stopping`, BEH-BR-072 or BEH-BR-073, so `Conflict` cells of BEH-BR-072 and joins are not submitted; check 104 aligned (C9) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.9 (2026-11-10): BEH-BR-267 step 4b skips `Conflict` cells as well as no-op cells, `enable` of `failed` listed as not submitted; check 104 aligned (C6, C7); a `whenAvailable` re-run under "restart" is a consult point and counts as a background restart (C11) (CCR-BR-036)
 - 0.8 (2026-11-10): BEH-BR-267 one step-4b criterion: the listed operations except where the BEH-BR-071 cell is a no-op, a `reconfigure` of a `dormant` plugin never submitted; check 104 aligned (C8); BEH-BR-263 mount-check order includes the `InstallError` checks (audit round 3, Low) (CCR-BR-035)
@@ -839,6 +886,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/29-capability-grants-and-call-log.md`
 
+- 0.4 (2026-11-08): BEH-BR-280 `CrossingInfo.epoch` and `RevocationInfo.epoch` are opaque strings; entry kind "dispatch" with `DispatchInfo` for companion dispatches that ran or replayed a stored outcome (G66 closed); BEH-BR-276 `CallEntry.kind` and `dispatch` field; BEH-BR-281 cites `Entitlement.capabilityPolicy`; check 112 (CCR-BR-027)
 - 0.3 (2026-11-08): BEH-BR-279 call-log failure policy (`onFailure` "drop" or "refuse", bounded hand-off queue, `CallLogUnavailable`); BEH-BR-280 entry kinds ("call", "crossing", "refusal", "revocation"), `Host.offerCallEntry` and `PrincipalRef.encode`/`decode`; BEH-BR-281 `CapabilityPolicy.changes` re-resolves live captures (narrowing on entitlement lapse); BEH-BR-276 `CallEntry` gains `kind`, `correlationId` and `sanitized`, Open closed; BEH-BR-275 a grant layer is kept when the policy declares `changes`; checks 107, 110 and 111 (CCR-BR-026)
 - 0.2 (2026-11-08): `ResolutionRequest.contract` is `{ name, version }` of the bound provision; one member set for narrowing and the malformed-grant check; the port never receives an actor, stated with the route for companions that admit by actor (CCR-BR-022)
 - 0.1 (2026-11-08): Initial draft (CCR-BR-018)
@@ -847,6 +895,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/31-hook-points.md`
 
+- 0.8 (2026-11-08): BEH-BR-305 and BEH-BR-309 a link without `hostId` counts as `HostLink.none` and is recorded "none" (host-core prototype finding G-P20); BEH-BR-309 a "waking" declaration is skipped only after a wait that ran to the end of a non-empty wake window (G-P21); check REQ-BR-092 amended (CCR-BR-030)
 - 0.7 (2026-11-08): BEH-BR-302 `policy` consulted once per contribution or declaration per dispatch, a woken contribution reuses its pre-wake decision; no `settle` for a declaration answered `Run` and never called, recorded as URS gap G70 (agent review R3-17) (CCR-BR-029)
 - 0.6 (2026-11-08): BEH-BR-297 option `allowNoLink`; BEH-BR-305 record field `link`; BEH-BR-309 declarations matched by id, owner and role, "idling" and "refused" statuses, `HostLink.none` and failed or late reads deny on a veto point, enrich allowance in the wake window, a long "waking" declaration not waited for again, Settled (5)–(7); BEH-BR-312 G63 closed by `settle` (agent review R1-03–R1-06, R1-08–R1-10, R1-13) (CCR-BR-029)
 - 0.5 (2026-11-08): BEH-BR-297 `timeout` equal to `deadline` refused when a veto may be woken (host-core prototype finding G-P3); BEH-BR-309 an empty wake window wakes and records "wake-timeout" without waiting (G-P3), a woken contribution takes part while its plugin is `starting` (G-P4); BEH-BR-302 `settle` outcomes for timeout, deadline, interruption and revocation (G-P11) (CCR-BR-028)
@@ -900,6 +949,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.44 (2026-12-28): `Audit.ts` and `AuditWriter.ts` implement 23 and part of 24 (CCR-BR-057)
+- 0.43 (2026-12-28): `Attribution.ts` implements part of 22 (CCR-BR-056)
+- 0.42 (2026-12-28): `Telemetry.ts` implements part of 13 (CCR-BR-055)
 - 0.41 (2026-12-28): `Host.ts` implements 12 (CCR-BR-054)
 - 0.40 (2026-12-28): `PluginRuntime.ts` and `Host.ts` implement 10 (CCR-BR-053)
 - 0.39 (2026-12-28): `Lifecycle.ts` and `Host.ts` implement 11 (CCR-BR-052)
@@ -957,6 +1009,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/016-reentrancy-detection.md`
 
+- 0.3 (2026-11-10): Builds, `load` and finalizers carry their plugin in `@bridger/core/CurrentTransition`, `HeldPlugins` keeps leases, and both references are exported for companion hand-offs; every other call reads both, `shutdown` reads `CurrentTransition` only, before its `requested` record; two alternatives added (H1) (CCR-BR-035)
 - 0.2 (2026-10-02): The carried reference extended to builds and activation-scope finalizers; check run before any wait and again at the intent; second pass: which forked fibers carry a build's or finalizer's plugin, `retry` and `enable` covered (CCR-BR-008)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)
 

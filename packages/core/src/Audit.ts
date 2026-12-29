@@ -21,6 +21,17 @@ export const ConfigChange = Schema.Struct({
   fingerprints: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String })))
 })
 export type ConfigChange = typeof ConfigChange.Type
+/** Where the configuration of a plugin comes from: a call gave it, the host's source has it, or its definition takes none. "unknown": it takes one only if its code says so, which is not loaded, and its manifest names none. */
+const ConfigOrigin = Schema.Literals(["caller", "source", "none", "unknown"])
+/**
+ * Where it came from before a `replace` or a `reconfigure`, and where it comes from with it. What a call had given is dropped
+ * either way: "caller" twice is another value, unless `configChange` names no field.
+ */
+export const ConfigMove = Schema.Struct({ before: ConfigOrigin, after: ConfigOrigin })
+export type ConfigMove = typeof ConfigMove.Type
+/** Whose plugins a `reconcile` speaks for: those that lists of this scope have installed in this realm. */
+export const ListScope = Schema.Struct({ realm: Schema.String, scope: Schema.String })
+export type ListScope = typeof ListScope.Type
 /**
  * One fact about one change. A call writes "requested" before it changes anything and exactly one of "completed", "failed",
  * "superseded" and "joined" after; one that the gate refused writes "rejected" and nothing else. What follows is "system". A field that does not apply is absent.
@@ -52,7 +63,12 @@ export const AuditRecord = Schema.Struct({
   /** Absent when the plugin was not installed. */
   before: Schema.optionalKey(Described),
   after: Schema.optionalKey(Described),
+  /** Of a call that brings a configuration, or drops one that an earlier call had given. */
   configChange: Schema.optionalKey(ConfigChange),
+  /** Of every `replace` and `reconfigure`, and of the call that carries on a parked one. */
+  configFrom: Schema.optionalKey(ConfigMove),
+  /** Of every `reconcile`; its changes follow from it by `causationId`. */
+  list: Schema.optionalKey(ListScope),
   /** Of a call: its labels whose key declares "audit", by id. */
   annotations: Schema.optionalKey(Schema.Array(AnnotationEntry)),
   /** The ids of those left out: they have no JSON form, hold a `Redacted`, or found no room among 16 labels and 4096 bytes. */

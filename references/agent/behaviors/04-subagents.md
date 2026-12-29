@@ -91,7 +91,7 @@ type SubagentError =
   | SubagentToolNotInParent | SubagentParentUnattributed
   | InvalidRealm | DuplicateRealm | FamilyMemberUnavailable          // core Realm.ephemeral (BEH-BR-336)
   | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected | HostClosed
-  | ServiceUnavailable | UnknownRealm | LeaseRevoked | LeaseTimeout   // core EphemeralRealm.use (BEH-BR-336)
+  | ServiceUnavailable | KeyMismatch | UnknownRealm | LeaseRevoked | LeaseTimeout   // core EphemeralRealm.use (BEH-BR-336)
   | ResolutionRefused | AgentStartError                               // the subagent loop's start (01, BEH-AG-003)
   | BudgetExhausted | BudgetUnavailable                               // entitlement companion
 

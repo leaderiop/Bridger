@@ -15,8 +15,9 @@ import { watchHealth, type Watch } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
 import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, OFF, pendingOf, type Activation, type Active, type Building, type Built, type Course, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { find, isClosing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
+import { find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
+import type { Injection } from "./Injection.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { Health, PluginFailure } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
@@ -47,15 +48,16 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, deliveryTo, nextId, nextRecordId, refusalList, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, letGo, move, note, turnAway } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, deliveryTo, injection, nextId, nextRecordId, refusalList, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn, joinStop }, transitions: { failed, letGo, move, note, turnAway } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
   readonly stops: Stops
   readonly scheduler: Scheduler
   /** What the build of a run gets of the host. `cause` is what the build follows from, `watch` what its own work is reported to. */
-  readonly deliveryTo: (owner: Owner) => Delivery
   readonly runtimeOf: (owner: Owner, cause: Origin, watch: Watch) => Context.Context<Plugin.Runtime>
+  readonly deliveryTo: (owner: Owner) => Delivery
+  readonly injection: Injection
   /** The scope of each run is one of these. */
   readonly activationScopes: Scope.Scope
   readonly config: ConfigSource
@@ -136,7 +138,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   const land: Builds["land"] = (w, r, trigger) => {
     // A build that failed and was discarded ends its start; what follows is another one.
     if (isUnderway(r.status)) move(w, r, { state: "waiting" }, { trigger })
-    if (missing(registry, r.realm, r.def).length > 0) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
+    if (!isReady(registry, r)) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
     else if (r.status.state !== "starting" && !turnsAway(w, r, w.origin())) move(w, r, queued(), { trigger })
   }
   const enter: Builds["enter"] = (w, r, trigger) => {
@@ -154,7 +156,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       const provider = draft.type === "state-changed" && draft.to === "active" ? find(registry, draft.plugin) : undefined
       return provider !== undefined && isRequiredBy(provider, r)
     })
-    for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.realm, r.def).length === 0 && !turnsAway(w, r, r.status.since ?? w.origin()))
+    for (const r of plugins.values()) if (r.status.state === "waiting" && isReady(registry, r) && !turnsAway(w, r, r.status.since ?? w.origin()))
       move(w, r, queued(r.status.since && (yield* contextAfter(r.status.since))), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
     const here = yield* Effect.context<never>()
     const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, status: r.status }] : [])
@@ -175,22 +177,31 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
 
   const driveFor = ({ under }: Unwanted): Drive => under.kind === "removal" ? under.drive : alone(under.origin)
 
-  /** It is active with what it has built, or stops at once: then under the drive that this yields. */
-  const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broke" | "active" | Drive> => {
+  /** It is active with what it has built, as far as anybody can still tell, or it is discarded: then it closes at once, under the drive that this yields. */
+  const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broke" | "built" | Drive> => {
     const verdict = verdictOnBuild(registry, r, running, mine)
     switch (verdict.kind) {
       case "broke": return Effect.succeed("broke")
       case "discarded": return commit((w) => Effect.sync(() => {
         const { system, why } = verdict.unwanted, drive = driveFor(verdict.unwanted)
         buildFinished(w, r, "success", durationMs, true)
-        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, childGone: false, course: { kind: "asked" }, awaitedBy: pendingOf(r) }, why)
+        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, course: { kind: "asked" }, awaitedBy: pendingOf(r) }, why)
         return drive
       }))
       case "goes up": return commit((w) => Effect.sync(() => {
         buildFinished(w, r, "success", durationMs, false)
         note(w, "system-start", r, mine)
         move(w, r, up(running, built), { trigger: "system" })
-        return "active"
+        return "built"
+      }))
+      // Discarded, a child would be lost to a parent that comes back.
+      case "joins the stop": return commit((w) => Effect.sync(() => {
+        const active = up(running, built)
+        buildFinished(w, r, "success", durationMs, false)
+        note(w, "system-start", r, mine)
+        move(w, r, active, { trigger: "system" })
+        joinStop(w, r, active, verdict.loss)
+        return "built"
       }))
     }
   })
@@ -218,11 +229,11 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, buildTimeout, closeTimeout, deliver: deliveryTo(owner).deliver, keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, injection, buildTimeout, closeTimeout, delivery: deliveryTo(owner), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
-    if (outcome === "active") return
+    if (outcome === "built") return
     yield* outcome === "broke" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine) : endUnborn(r, running, { kind: "built", drive: outcome })
   })
   const activate = (r: Registration, building: Building): Effect.Effect<void> => rescued(buildOnce(r, building), Effect.suspend(() => {

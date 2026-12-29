@@ -40,7 +40,7 @@ it.effect("BEH-BR-198: the outcome record says how the change ended, whichever w
   const cases: ReadonlyArray<readonly [Outcome<string, unknown>, object]> = [
     [{ ...done("x"), how: { as: "noop" } }, { phase: "completed", noop: true }],
     [{ ...done("x"), resumes: "r-parked", configChange: { paths: ["port"] } }, { phase: "completed", resumes: "r-parked", configChange: { paths: ["port"] } }],
-    [{ exit: Exit.fail(conflict), resumes: "r-parked" }, { phase: "failed", resumes: "r-parked", error: { _tag: "Conflict", message: "pending: remove" } }],
+    [{ exit: Exit.fail(conflict), resumes: "r-parked" }, { phase: "failed", resumes: "r-parked", error: { _tag: "Conflict", message: conflict.message } }],
     [{ ...done("x"), how: { as: "joined", by: other } }, { phase: "joined", correlationId: "other", causationId: "c-1" }],
     [{ exit: superseded, how: { as: "joined", by: other } }, { phase: "joined", correlationId: "other", error: { _tag: "Superseded" } }],
     [{ exit: superseded, how: { as: "overtaken", by: other } }, { phase: "superseded", correlationId: "c-1", causationId: "r-other", error: { _tag: "Superseded" } }]
@@ -116,9 +116,16 @@ it.effect("BEH-BR-049, 221: the host's own undo is asked about and names what it
   expect(records).toMatchObject([{ phase: "requested" }, { phase: "rejected", undoes: the(records[0]).recordId, causationId: the(records[0]).recordId }, { phase: "failed" }])
 }))
 
+it.effect("BEH-BR-201: a list that fails is on record with whose plugins it was about too", () => Effect.gen(function* () {
+  const { oversight, records } = yield* make(), list = { realm: "t", scope: "billing" }
+  yield* Effect.exit(oversight.byList(by("c-1"), list, () => [], () => Effect.fail(conflict)))
+  yield* settle
+  expect(records).toMatchObject([{ phase: "requested", list }, { phase: "failed", list }])
+}))
+
 it.effect("BEH-BR-201: each change of a reconcile follows from it and is counted; one without any is a noop", () => Effect.gen(function* () {
   const { change, oversight, records, steps } = yield* make({ authorize: ({ operation }) => operation === "remove" ? Effect.fail(new GateRefused({ reason: "no" })) : Effect.void })
-  yield* oversight.byList(by("c-1"), () => [], ({ ask }) => Effect.gen(function* () {
+  yield* oversight.byList(by("c-1"), { realm: "default", scope: "default" }, () => [], ({ ask }) => Effect.gen(function* () {
     yield* ask("restart", { target: id("a") }, change())
     yield* Effect.exit(ask("remove", { target: id("b") }, change()))
     // Refused before it has a record, so it does not count.
@@ -131,14 +138,14 @@ it.effect("BEH-BR-201: each change of a reconcile follows from it and is counted
   expect(records.slice(1, -1).every(({ causationId, correlationId }) => causationId === the(list).recordId && correlationId === "c-1")).toBe(true)
   expect(records.at(-1)).toMatchObject({ operation: "reconcile", phase: "completed", children: 2 })
   expect(records.at(-1)).not.toHaveProperty("noop")
-  yield* oversight.byList(by("c-2"), () => [], () => Effect.succeed(done("list")))
+  yield* oversight.byList(by("c-2"), { realm: "default", scope: "default" }, () => [], () => Effect.succeed(done("list")))
   yield* settle
   expect(records.at(-1)).toMatchObject({ correlationId: "c-2", phase: "completed", children: 0, noop: true })
 }))
 
 it.effect("BEH-BR-108: a reconcile that outlives the close loses its outcome, and may change nothing more", () => Effect.gen(function* () {
   const { audit, close, oversight, records } = yield* make(), gate = yield* Deferred.make<void>()
-  const listing = yield* fork(oversight.byList(by("c-1"), () => [], ({ mayGoOn }) => Effect.andThen(Deferred.await(gate), Effect.as(mayGoOn, done("list")))))
+  const listing = yield* fork(oversight.byList(by("c-1"), { realm: "default", scope: "default" }, () => [], ({ mayGoOn }) => Effect.andThen(Deferred.await(gate), Effect.as(mayGoOn, done("list")))))
   yield* close
   const ending = yield* fork(oversight.endLists(Duration.seconds(5)))
   yield* pass("4 seconds")
