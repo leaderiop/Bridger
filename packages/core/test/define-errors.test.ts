@@ -35,6 +35,10 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
     `{ id: "mail", config: Settings, volatile: ["retries"] }, () => Effect.asVoid(Plugin.Config<typeof Settings.Type>())`,
     says(`"mail: make uses a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"`)
   ],
+  "a service that requires does not list, in one that always fails": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.andThen(Cache, Effect.fail("no"))`,
+    says(`"mail: make uses app/Cache, which requires does not list"`)
+  ],
   "a missing member": [
     `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send } })`,
     says(`"mail: make does not return app/Mailer as mailer: sent is missing"`)

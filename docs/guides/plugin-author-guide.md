@@ -310,6 +310,53 @@ over the limit of 250
 out and a rule that is not running lets everything pass:** `check` succeeds
 when nobody objects. For rules that may or may not be installed that is right.
 
+### One list for several tenants
+
+A `ContributionRegistry` is a list that plugins add to, such as a menu. The
+application makes one, and each tenant sees its own entries with the shared ones:
+
+```ts product
+// menu.ts
+import { Bridger, ContributionRegistry, Plugin } from "@bridger/core"
+import { Context, Effect, Layer, References } from "effect"
+
+class Menu extends Context.Service<Menu, ContributionRegistry.Registry<string>>()("example/Menu") {}
+
+const page = (id: string, title: string) => Plugin.define({ id, requires: [Menu] }, () =>
+  Effect.flatMap(Menu, (menu) => menu.add("settings", title)))
+const titles = (menu: ContributionRegistry.RegistryReader<string>) =>
+  Effect.map(menu.view, ({ entries }) => entries.map(({ value }) => value))
+
+const program = Effect.scoped(Effect.gen(function* () {
+  const menu = yield* ContributionRegistry.make<string>({ name: "menu" })
+  const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.succeed(Menu, menu) }) })
+  const acme = yield* host.defineRealm("acme", { isolate: [] })
+  const globex = yield* host.defineRealm("globex", { isolate: [] })
+  yield* menu.add("home", "Home")
+  const { installed } = yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }])
+  yield* acme.requireActive(installed)
+  yield* globex.install(page("example/page", "Settings of Globex"))
+  yield* host.awaitIdle()
+
+  console.log(String(yield* acme.use(Menu, titles)))
+  console.log(String(yield* titles(menu.forRealm("globex"))))
+  console.log(String(yield* titles(menu)))
+}))
+await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of menu.ts
+Home,Settings of Acme
+Home,Settings of Globex
+Home
+```
+
+A plugin sees what is there for its own realm, and code in `realm.use` what is
+there for that realm. Everywhere else, such as in a web server that serves all
+tenants, say it with `forRealm`. An id that the application or a plugin of the
+default realm has is taken in every tenant. This keeps lists apart; it does not
+protect one tenant from the code of another.
+
 ### Wrapping a service for every plugin
 
 An interception gives each plugin its own view of a service. Give it to the

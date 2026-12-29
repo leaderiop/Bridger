@@ -2,11 +2,12 @@
 import { Cause, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
 import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
-import type { ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
+import type { ContractReader, ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
-import { contributors } from "./internal/contributors.js"
+import { contributors, readers } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
+import { callingRealm } from "./Principal.js"
 
 type PayloadOf<F> = F extends (payload: infer P) => Effect.Effect<unknown, unknown> | Stream.Stream<unknown, unknown> ? P : never
 type SuccessOf<F> = F extends (payload: never) => Effect.Effect<infer A, unknown> ? A : never
@@ -66,20 +67,22 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
 })
 
 /**
- * Asks every contribution of a registry with a proposal contract, each for `timeout` at most, and never twice. Each gets a copy of
+ * Asks every contribution that a registry with a proposal contract has for the realm of the call, or for that of `forRealm`, each for `timeout` at most, and never twice. Each gets a copy of
  * `payload` and gives one of its answer; it sees no service of the caller, thus no transaction that is open. It takes a second longer
  * at most when somebody does not let itself be interrupted.
  *
  * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the
  * proposals went by is still so.
  */
-export const collect = <A, K extends keyof A & string>(registry: ContractRegistry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
+export const collect = <A, K extends keyof A & string>(from: ContractReader<A> | ContractRegistry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
+  // Of one realm from here on: each participant is asked in a fiber that runs for that one.
+  const registry = "forRealm" in from ? from.forRealm(yield* callingRealm) : from, asked = readers.get(registry)
   const { contract, name } = registry, spec = contract.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
   if (!gives<SuccessOf<A[K]>>(spec)) throw new Error(`proposals: registry ${name} has no proposal contract with a method ${method}`)
   if (!isPositiveFinite(timeout)) throw new Error("proposals: timeout must be a positive finite duration")
   if (!isCount(concurrency)) throw new Error("proposals: concurrency must be a positive integer")
   const collecting = yield* Collecting
-  if (collecting.has(registry)) throw new Error(`proposals: registry ${name} is asked by one that it is asking`)
+  if (collecting.has(asked)) throw new Error(`proposals: registry ${name} is asked by one that it is asking`)
   // Its own mistake, and no failure of anybody. The message quotes nothing of it.
   const given = yield* Effect.catchCause(sent(spec.payload, payload), () => Effect.die(new Error(`proposals: the payload of ${method} in registry ${name} does not fit its schema`)))
 
@@ -100,7 +103,7 @@ export const collect = <A, K extends keyof A & string>(registry: ContractRegistr
   const ask = (entry: ImplementationEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
     const asking = registry.use(entry.id, (value) => Effect.flatMap(isStill(entry), (isSame) => isSame ? answerOf(value) : Effect.succeed(failed("withdrawn"))), { timeout })
     // A fiber of its own, which was never given what the caller has.
-    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: contributors.get(entry) })(Effect.provideService(asking, Collecting, new Set([...collecting, registry]))))
+    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: contributors.get(entry) })(Effect.provideService(asking, Collecting, new Set([...collecting, asked]))))
     const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.fromInputUnsafe(timeout), GRACE))).pipe(
       Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.timeoutOption(Fiber.await(fiber), GRACE))))
     if (Option.isNone(end)) return failed("timeout")

@@ -1,6 +1,7 @@
 // On whose behalf code runs, as only the host can say (references/core behaviour 28, BEH-BR-257 to 259; ADR-BR-043).
 import { Brand, Effect, Option, Predicate } from "effect"
 import { NoPluginPrincipal, PrincipalForged, PrincipalRetired } from "./Errors.js"
+import { CalledIn } from "./internal/calledIn.js"
 import { only } from "./internal/only.js"
 import { Carried, type PluginPrincipal } from "./internal/principal.js"
 import { mayAct, nameOf, type Owner, type Registration } from "./Registration.js"
@@ -35,6 +36,8 @@ export const callingOwner: Effect.Effect<Owner | undefined> = Effect.flatMap(Car
   const claimed = claimedBy(carried)
   return claimed === undefined ? Effect.undefined : ownerOf(claimed)
 })
+/** The realm that a call is about: that of the plugin on whose behalf the fiber runs, or the one that the application took the service from. */
+export const callingRealm: Effect.Effect<string> = Effect.flatMap(callingOwner, (owner) => owner ? Effect.succeed(owner.registration.realm.id) : CalledIn)
 /** Nobody acts for a run that is over. */
 export const acting = (owner: Owner): Effect.Effect<Owner> => mayAct(owner) ? Effect.succeed(owner) : Effect.die(new PrincipalRetired({ id: owner.running.principal.id }))
 /** The same as `callingOwner`, for what is done and not only read. */
