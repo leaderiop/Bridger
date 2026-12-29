@@ -195,6 +195,8 @@ export const CloseReport = Schema.Struct({
 })
 export type CloseReport = typeof CloseReport.Type
 
+/** A JSON Schema of what goes over the wire, without titles, descriptions and examples. */
+const Shape = Schema.Struct({ schema: Schema.Json, definitions: Schema.JsonObject })
 /** What a contract says of its service, as plain data. */
 export const ContractDescriptor = Schema.Struct({
   serviceId: Schema.String,
@@ -205,8 +207,13 @@ export const ContractDescriptor = Schema.Struct({
   methods: Schema.Array(Schema.String),
   /** Of the methods that declare one, for whoever serves the contract to another host. */
   timeouts: Schema.Array(Schema.Struct({ method: Schema.String, millis: Schema.Finite })),
-  /** A stable hash of what each method takes and gives, once encoded. A method that has none is not compared. */
-  schemas: Schema.Array(Schema.Struct({ method: Schema.String, digest: Schema.String })),
+  /**
+   * What each method takes and gives, once encoded, and a stable hash of that. Where two hashes differ, the shapes tell whether the
+   * later version only added to the earlier. A method that is missing here is not compared; one without shapes gave its own hash.
+   */
+  schemas: Schema.Array(Schema.Struct({ method: Schema.String, digest: Schema.String, shapes: Schema.optionalKey(Schema.Struct({ payload: Shape, success: Shape, error: Schema.optionalKey(Shape), stream: Schema.Boolean })) })),
+  /** The version of the copy that `schemas` are from: above `version` for what `Contract.at` gives. */
+  schemaVersion: Schema.String,
   /** It must not be served to another host, nor provided from one. */
   local: Schema.Boolean,
   /** Of `Contract.proposal` alone. */

@@ -56,6 +56,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `federation/traceability.md`
 
+- 0.6 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03) — REQ-FD-046; REQ-FD-036, 038 and 043 restated; INV-FD-011 row extended (CCR-FD-006)
 - 0.5 (2026-11-09): REQ-FD-044; REQ-FD-045 (core CCR-BR-033) (CCR-FD-004)
 - 0.4 (2026-11-08): Round-2 agent review — BEH-FD-048; REQ-FD-040–043; REQ-FD-016, 032–036, 038 restated; INV-FD-003, 010, 011 rows extended (CCR-FD-003)
 - 0.3 (2026-11-08): round 2: recheck items 18–20 and 22 — BEH-FD-041–047, INV-FD-010–012, ADR-FD-009, REQ-FD-032–039 (CCR-FD-003)

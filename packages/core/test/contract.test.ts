@@ -24,7 +24,7 @@ it.effect("BEH-BR-225: a contract is the key it was made for, with what it says 
   expect([contract.key, contract.name, contract.version, contract.local]).toEqual(["test/Audit@2", "test/Audit", "2.3.0", false])
   expect(contract.serviceKey).toBe(Audit)
   expect(contract.invalid).toBeUndefined()
-  expect(contract.descriptor).toEqual({ serviceId: "test/Audit@2", name: "test/Audit", version: "2.3.0", methods: ["append"], timeouts: [{ method: "append", millis: 2000 }], schemas: [{ method: "append", digest: matching(/^[0-9a-f]{16}$/) }], local: false })
+  expect(contract.descriptor).toEqual({ serviceId: "test/Audit@2", name: "test/Audit", version: "2.3.0", methods: ["append"], timeouts: [{ method: "append", millis: 2000 }], schemaVersion: "2.3.0", local: false, schemas: [{ method: "append", digest: matching(/^[0-9a-f]{16}$/), shapes: { payload: { schema: { type: "string" }, definitions: {} }, success: Contract.make(Audit, { version: "2.0.0", methods: { append: text } }).descriptor.schemas[0]?.shapes?.success, stream: false } }] })
   expect(JSON.parse(JSON.stringify(contract.descriptor))).toEqual(contract.descriptor)
   for (const key of [contract, contract.range("^2.1"), Contract.at(contract, "2.1.0", { methods: ["append"] })]) {
     expect([key.key, Context.isKey(key)]).toEqual(["test/Audit@2", true])
@@ -108,6 +108,68 @@ it("BEH-BR-228: a provider fits when its version is in range, no method is missi
   expect(fit(mine, Audit)).toEqual([undefined, [], []])
   expect([requiredBy(Audit), requiredBy(Contract.at(mine, "2.0.0", { methods: ["read"] })), providedBy(mine.range("^2"))]).toEqual([undefined, undefined, undefined])
 })
+
+// The table of BEH-BR-230. Each says what 2.3 has and what 2.4 has instead.
+it("BEH-BR-228, 230: a later version may add an optional field to a payload and any field to a success, and nothing else", () => {
+  const S = Schema.String, N = Schema.Number, O = Schema.optionalKey, a = Schema.Struct({ a: S }), more = Schema.Struct({ a: S, b: O(N) }), most = Schema.Struct({ a: S, b: N })
+  class Refused extends Schema.TaggedError<Refused>()("Refused", { why: S }) {}
+  class Wider extends Schema.TaggedError<Wider>()("Refused", { why: S, at: O(S) }) {}
+  interface Tree { readonly name: string; readonly nodes: ReadonlyArray<Tree> }
+  interface Bigger { readonly name: string; readonly nodes: ReadonlyArray<Bigger>; readonly size?: number }
+  const tree: Schema.Codec<Tree> = Schema.Struct({ name: S, nodes: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => tree)) }).annotate({ identifier: "Tree" })
+  const bigger: Schema.Codec<Bigger> = Schema.Struct({ name: S, nodes: Schema.Array(Schema.suspend((): Schema.Codec<Bigger> => bigger)), size: O(N) }).annotate({ identifier: "Bigger" })
+  const forest: Schema.Codec<unknown> = Schema.Struct({ name: N, nodes: Schema.Array(Schema.suspend((): Schema.Codec<unknown> => forest)) }).annotate({ identifier: "Forest" })
+  type Spec = Partial<Contract.MethodSpec>
+  const allowed: Record<string, readonly [Spec, Spec]> = {
+    "an optional field of a payload": [{ payload: a }, { payload: more }],
+    "the first field of an empty payload": [{ payload: Schema.Struct({}) }, { payload: Schema.Struct({ b: O(N) }) }],
+    "an optional field of a success": [{ success: a }, { success: more }], "a field of a success": [{ success: a }, { success: most }],
+    "within a list": [{ payload: Schema.Array(a), success: Schema.Array(a) }, { payload: Schema.Array(more), success: Schema.Array(most) }],
+    "within a field": [{ payload: Schema.Struct({ x: a }) }, { payload: Schema.Struct({ x: more }) }],
+    "within a record": [{ payload: Schema.Record(S, a) }, { payload: Schema.Record(S, more) }],
+    "within one of several": [{ success: Schema.NullOr(a) }, { success: Schema.NullOr(most) }],
+    "within what has a name": [{ payload: a.annotate({ identifier: "Old" }) }, { payload: more.annotate({ identifier: "New" }) }],
+    "that a schema has a name": [{ payload: a }, { payload: more.annotate({ identifier: "a/b~c" }) }],
+    "within what contains itself": [{ payload: tree, success: tree }, { payload: bigger, success: bigger }],
+    "beside an error that stays": [{ payload: a, error: Refused }, { payload: more, error: Refused }]
+  }
+  const refusedOnes: Record<string, readonly [Spec, Spec]> = {
+    "a required field of a payload": [{ payload: a }, { payload: most }], "a field less": [{ payload: more }, { payload: a }], "a field less in a success": [{ success: most }, { success: a }],
+    "a field that becomes required": [{ payload: more }, { payload: most }], "a field that becomes optional": [{ success: most }, { success: more }],
+    "a field of another type": [{ payload: a }, { payload: Schema.Struct({ a: N, b: O(N) }) }], "another type": [{ success: S }, { success: N }], "no payload before": [{ payload: Schema.Void }, { payload: Schema.Struct({ b: O(N) }) }],
+    "a literal more": [{ success: Schema.Literals(["x"]) }, { success: Schema.Literals(["x", "y"]) }], "a literal less": [{ payload: Schema.Literals(["x", "y"]) }, { payload: Schema.Literals(["x"]) }],
+    "one more of several": [{ success: Schema.Union([S, N]) }, { success: Schema.Union([S, N, Schema.Boolean]) }],
+    // The older side reads "b" as one of its numbers.
+    "a field where any other name had a meaning": [{ success: Schema.StructWithRest(a, [Schema.Record(S, Schema.Union([S, N]))]) }, { success: Schema.StructWithRest(most, [Schema.Record(S, Schema.Union([S, N]))]) }],
+    "an error": [{}, { error: Refused }], "no error": [{ error: Refused }, {}], "a field of an error": [{ error: Refused }, { error: Wider }],
+    "a stream": [{ payload: a }, { payload: more, stream: true }], "what contains itself, with another field": [{ payload: tree }, { payload: forest }],
+    "a digest of one's own": [{ payload: a, digest: "1" }, { payload: more, digest: "2" }], "a digest of one side": [{ payload: a }, { payload: more, digest: "2" }]
+  }
+  const fits = (mine: Contract.Contract<Audit, AuditShape>, theirs: Offer) => mismatchOf(the(requiredBy(mine.range("^2.1"))), providedBy(theirs)) === undefined
+  const at = (version: string, spec: Spec) => audit(version, ["x"], { ...text, ...spec })
+  for (const [cases, fit] of [[allowed, true], [refusedOnes, false]] as const) for (const [name, [was, is]] of Object.entries(cases)) {
+    // Either side may be the one that is ahead.
+    expect([name, fits(at("2.3.0", was), at("2.4.0", is)), fits(at("2.4.0", is), at("2.3.0", was))]).toEqual([name, fit, fit])
+    // The direction counts, and one version means one thing.
+    if (fit) expect([name, fits(at("2.4.0", was), at("2.3.0", is)), fits(at("2.3.0", was), at("2.3.0", is)), fits(at("2.3.0", is), at("2.3.0", was))]).toEqual([name, false, false, false])
+  }
+  // What speaks an earlier version has the schemas of its own, later copy.
+  const later = Contract.at(at("2.4.0", { payload: more }), "2.1.0", { methods: ["append", "x"] })
+  expect([fits(at("2.3.0", { payload: a }), later), fits(at("2.3.0", { payload: most }), later)]).toEqual([true, false])
+})
+
+it.effect("BEH-BR-230: a provider can move to a minor version with a new optional field while its consumer runs", () => Effect.gen(function* () {
+  const { host } = yield* closable(), asks = (payload: Contract.MethodSpec["payload"], version: string) => Contract.makeUnchecked(Audit, { version, methods: { append: { ...text, payload } } })
+  const old = asks(Schema.Struct({ line: Schema.String }), "2.3.0"), added = asks(Schema.Struct({ line: Schema.String, level: Schema.optionalKey(Schema.String) }), "2.4.0")
+  yield* host.install(provider(old))
+  yield* host.install(consumer(old))
+  yield* host.replace(provider(added))
+  yield* host.awaitIdle()
+  expect((yield* entry(host, "consumer"))?.state).toBe("active")
+  expect(yield* refused(host.replace(provider(asks(Schema.Struct({ line: Schema.String, level: Schema.String }), "2.4.0"))))).toMatchObject({ cause: { _tag: "IncompatibleContract", provided: "2.4.0", mismatchedMethods: ["append"] } })
+  // It is plain data all the way, as a companion sends it.
+  expect(JSON.parse(JSON.stringify((yield* host.inspect("provider")).contracts))).toEqual({ requires: [], provides: [added.descriptor] })
+}))
 
 it.effect("INV-BR-031, BEH-BR-228: whoever comes second is refused, by install, replace and enable, and nothing changes", () => Effect.gen(function* () {
   const { host } = yield* closable()

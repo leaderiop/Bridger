@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -99,7 +99,7 @@ interface MethodSpec {
   readonly error?: Schema.Codec<any, any>              // absent = never
   readonly stream?: boolean                            // true: the method returns a Stream of `success`
   readonly timeout?: Duration.Input                    // default bound of one remote call (BEH-BR-234); never enforced by core
-  readonly digest?: string                             // overrides the computed schema digest (BEH-BR-228 clause 3b)
+  readonly digest?: string                             // in place of the computed schema digest; compared for equality alone (BEH-BR-228 clause 3b)
 }
 
 interface Contract<Self, Shape, M extends Record<string, MethodSpec> | Record<string, LocalMember>>
@@ -122,11 +122,19 @@ interface ContractDescriptor {                         // plain data; JSON-seria
   readonly methods: readonly string[]                  // method (or member) names, sorted by code unit
   readonly timeouts: readonly { readonly method: string; readonly millis: number }[]
                                                        // declared method timeouts, sorted by method (BEH-BR-234); [] when local
-  readonly schemas: readonly { readonly method: string; readonly digest: string }[]
-                                                       // per method, a stable hash of its encoded-side JSON Schema (BEH-BR-228 clause 3b); a method without one is absent; [] when local
+  readonly schemas: readonly { readonly method: string; readonly digest: string; readonly shapes?: MethodShapes }[]
+                                                       // per method, its encoded-side JSON Schemas and a stable hash of them (BEH-BR-228 clause 3b); a method without a digest is absent; `shapes` is absent when the method gave its own digest; [] when local
+  readonly schemaVersion: ContractVersion              // the version of the copy that `schemas` are from; above `version` for a `Contract.at`
   readonly local: boolean                              // the contract's `local`
   readonly proposal?: true                             // `Contract.proposal` alone (BEH-BR-235)
 }
+
+interface MethodShapes {                               // JSON Schemas without titles, descriptions and examples
+  readonly payload: Shape; readonly success: Shape
+  readonly error?: Shape                               // absent = never
+  readonly stream: boolean
+}
+interface Shape { readonly schema: Json; readonly definitions: JsonObject }
 
 declare const Contract: {
   make<Self, Shape, M extends Record<string, MethodSpec>>(key: Context.Key<Self, Shape>,
@@ -452,7 +460,7 @@ class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("I
   required: Schema.String,                        // the dependent's range
   provided: Schema.optional(Schema.String),       // the provision's version; absent when the provider declares no contract
   missingMethods: Schema.Array(Schema.String),    // sorted; empty unless only method names failed
-  mismatchedMethods: Schema.Array(Schema.String)  // sorted; methods both sides name whose schema digests differ (clause 3b)
+  mismatchedMethods: Schema.Array(Schema.String)  // sorted; methods both sides name whose schemas do not fit (clause 3b)
 }) {}
 
 type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition | UnknownRealm
@@ -471,9 +479,9 @@ base. The pair is *compatible* when:
    object, every method name of D's contract object appears in the
    provision's methods, and
 3b. every method named by both D's contract object and the provision, and
-   fingerprinted on both sides, has the same schema digest in both. An
-   add-only evolution (BEH-BR-230) never changes a method the older side
-   knows, so this holds across every compatible minor and patch.
+   fingerprinted on both sides, *fits*: it has the same schema digest in
+   both, or the copy with the higher `schemaVersion` only added to the
+   other's schemas what BEH-BR-230 lets a later version add.
 
 ```
 REQUIREMENT: `install`, `replace` and `enable` MUST fail with
@@ -506,9 +514,24 @@ REQUIREMENT: `Contract.make` MUST give every method a *schema digest*: a
              `MethodSpec.digest` when given and otherwise carry no digest,
              and a method without a digest on either side MUST NOT be
              compared. `descriptor.schemas` MUST list the digests, sorted by
-             method. A pair failing 3b MUST fail with `IncompatibleContract`,
+             method, with the JSON Schemas they were computed from. A pair failing 3b MUST fail with `IncompatibleContract`,
              `provided` the provision's version, `missingMethods` empty and
              `mismatchedMethods` the differing methods, sorted.
+```
+
+```
+REQUIREMENT: Two digests that differ MUST NOT fit when both sides have one
+             `schemaVersion`, or when either method has no `shapes`. Else the
+             schema of the later copy MUST be that of the earlier, but for:
+             - in `payload`, a property more that is not required;
+             - in `success`, a property more, required or not;
+             each only in an object that allows any other property, and also
+             within the items of a list, the values of a record, a property,
+             or the members of a union, which MUST stay as many and in their
+             order. `error` and `stream` MUST be the same. A schema that is
+             given by reference MUST be compared as what it refers to, also
+             where it contains itself, so that its name does not count.
+             Whatever else differs MUST NOT fit (CCR-BR-135).
 ```
 
 ```
@@ -558,6 +581,14 @@ newer — it declared a lower range — its copy lists methods the provider is
 allowed not to have. (3) A plain-key provider of a `ServiceId` a dependent
 requires through a contract is incompatible (`provided` absent): an
 unversioned provision cannot satisfy a range.
+
+**Settled here (CCR-BR-135).** (1) It does not matter which side is ahead. A
+consumer with the later copy says by its range that it does without what came
+later, as it does for methods. (2) The version that decides is that of the copy
+and not the one that is claimed: a provider that speaks 2.1 with
+`Contract.at` still has the schemas of its own 2.4. (3) A field is refused as an
+addition where every other name had a meaning already, as in a struct with a
+record beside its fields: the older side would read it as one of those.
 
 **Settled (CCR-BR-025).** Earlier revisions left open that `reconcile`
 acted on entries in list order, so a list that upgrades a provider and
@@ -639,17 +670,19 @@ minor):
 
 ```
 REQUIREMENT: Documentation MUST state these rules, and MUST state that core
-             checks only two of their consequences: the method-name check of
-             BEH-BR-228 and the major in the `ServiceId` (BEH-BR-225).
+             checks three of their consequences, when a pair is registered:
+             the method names and the schemas of BEH-BR-228, and the major in
+             the `ServiceId` (BEH-BR-225). It cannot check a unit, the meaning
+             of a value, or that a provider accepts the absence of a field.
 ```
 
 ```
-REQUIREMENT: The core MUST compare schemas only as the opaque per-method
-             digests of BEH-BR-228 clause 3b. It MUST NOT interpret a
-             schema, decide whether a schema change is additive, or reject a
-             contract for a schema change. A schema diff and the
-             classification of a change belong to a companion (`@bridger/kit`'s
-             contract check, `references/kit/`).
+REQUIREMENT: The core MUST compare schemas only as BEH-BR-228 says, for a
+             registered pair, and MUST NOT reject a contract by itself for a
+             schema change. A schema diff of a release against the one
+             before it, and whether its version was raised as it must be,
+             belong to a companion (`@bridger/kit`'s contract check,
+             `references/kit/`) (CCR-BR-135).
 ```
 
 ```
@@ -659,12 +692,12 @@ REQUIREMENT: Documentation MUST state that a dependent declaring a range
              cannot detect a call outside it.
 ```
 
-The method-name check catches the commonest add-only violation — a method
-removed in a minor — at the call that would expose it. Everything else needs
-the schemas compared, which is a codec concern: comparing two
-`Schema.Codec`s for "additive" requires walking their ASTs with rules about
-optionality, defaults and transformations, and those rules are exactly what
-a companion should own and be free to refine. Adding an error member is a
+The check catches what breaks a rule of this table on the wire at the call that
+would expose it: a method removed, a field that became required, a type that
+changed. It compares the JSON Schemas of the encoded side, so it needs no rules
+about defaults and transformations, which are not on the wire. Until CCR-BR-135
+core compared digests alone, and so refused the additions that this table allows.
+Adding an error member is a
 breaking change because an exhaustive `catchTags` in a dependent compiled
 against the earlier error union would not handle it.
 

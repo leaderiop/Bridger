@@ -2,6 +2,7 @@
 import { Context, Duration, Option, Predicate, Schema, type Effect, type Stream } from "effect"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isPositiveFinite } from "./internal/duration.js"
+import { onlyAdds, type Shape } from "./internal/onlyAdds.js"
 import type { ContractDescriptor } from "./Snapshot.js"
 
 /** "MAJOR.MINOR.PATCH", without a suffix. */
@@ -19,7 +20,7 @@ export interface MethodSpec {
   readonly stream?: boolean
   /** How long one call may take where it crosses to another host. The host itself never enforces it. */
   readonly timeout?: Duration.Input
-  /** In place of the digest that is computed from the schemas, for those that have no JSON Schema. */
+  /** In place of the digest that is computed from the schemas, for those that have no JSON Schema. Two that differ never fit, whatever the versions. */
   readonly digest?: string
 }
 /** A member that runs only in the process of its caller. */
@@ -113,16 +114,21 @@ export const rangeProblem = ({ key, version }: Contract<unknown, unknown>, range
 // ---- digests
 /** Under these, the names are those of fields or definitions, and not words of JSON Schema: a field may be called "title". */
 const NAMED = new Set(["properties", "patternProperties", "definitions", "$defs"])
-/** Text that is the same for schemas that mean the same on the wire, in whatever order they were written, and whatever is said about them. */
-const canonical = (value: unknown, holds: "schema" | "names"): string => {
-  if (Array.isArray(value)) return `[${value.map((x) => canonical(x, holds)).join()}]`
-  if (typeof value !== "object" || value === null) return String(JSON.stringify(value))
-  const fields = Object.entries(value).filter(([name]) => holds !== "schema" || (name !== "title" && name !== "description" && name !== "examples"))
-  return `{${fields.sort(([a], [b]) => byCodeUnit(a, b)).map(([name, x]) => {
+/** The same for schemas that mean the same on the wire, in whatever order they were written, and whatever is said about them. */
+const canonical = (value: unknown, holds: "schema" | "names"): Schema.Json => {
+  if (Array.isArray(value)) return value.map((x) => canonical(x, holds))
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value
+  if (typeof value !== "object" || value === null) return null
+  const fields = Object.entries(value).filter(([name, x]) => x !== undefined && (holds !== "schema" || (name !== "title" && name !== "description" && name !== "examples")))
+  return Object.fromEntries(fields.sort(([a], [b]) => byCodeUnit(a, b)).map(([name, x]) => {
     const inside = holds === "schema" && NAMED.has(name) ? "names" : "schema"
     // The order of `required` is that of the fields.
-    return `${JSON.stringify(name)}:${canonical(holds === "schema" && name === "required" && Array.isArray(x) ? x.map(String).sort(byCodeUnit) : x, inside)}`
-  }).join()}}`
+    return [name, canonical(holds === "schema" && name === "required" && Array.isArray(x) ? x.map(String).sort(byCodeUnit) : x, inside)]
+  }))
+}
+const shapeOf = (schema: Schema.Codec<unknown, unknown>): Shape => {
+  const document = Schema.toJsonSchemaDocument(schema)
+  return { schema: canonical(document.schema, "schema"), definitions: Object.fromEntries(Object.entries(document.definitions).map(([name, x]) => [name, canonical(x, "schema")])) }
 }
 /** FNV-1a, 64 bits, by code unit. It tells two versions of a schema apart; it protects against nobody. */
 const hashOf = (text: string): string => {
@@ -130,11 +136,12 @@ const hashOf = (text: string): string => {
   for (let i = 0; i < text.length; i++) hash = BigInt.asUintN(64, (hash ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n)
   return hash.toString(16).padStart(16, "0")
 }
-const digestOf = ({ digest, error, payload, stream = false, success }: MethodSpec): string | undefined => {
-  if (digest !== undefined) return digest
+type MethodSchemas = ContractDescriptor["schemas"][number]
+const schemasOf = (method: string, { digest, error, payload, stream = false, success }: MethodSpec): MethodSchemas | undefined => {
+  if (digest !== undefined) return { method, digest }
   try {
-    const [takes, gives, fails] = [payload, success, error].map((schema) => schema === undefined ? "null" : canonical(Schema.toJsonSchemaDocument(schema), "schema"))
-    return hashOf(JSON.stringify([takes, gives, fails, stream]))
+    const shapes = { payload: shapeOf(payload), success: shapeOf(success), ...(error && { error: shapeOf(error) }), stream }
+    return { method, digest: hashOf(JSON.stringify([shapes.payload, shapes.success, shapes.error ?? null, stream])), shapes }
   } catch {
     // It has no JSON Schema, so there is nothing to compare.
     return undefined
@@ -178,11 +185,11 @@ const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Sel
   const twice = listed.find((member, i) => listed.indexOf(member) < i)
   const invalid = problemOf(serviceId, version, methods, kind) ?? (twice === undefined ? undefined : `it lists ${twice} twice`)
   const descriptor: ContractDescriptor = {
-    serviceId, name, version, methods: specs.map(([method]) => method), local: kind === "local", ...(kind === "proposal" && { proposal: true }),
+    serviceId, name, version, schemaVersion: version, methods: specs.map(([method]) => method), local: kind === "local", ...(kind === "proposal" && { proposal: true }),
     timeouts: remote.flatMap(({ method, spec: { timeout } }) => timeout !== undefined && isPositiveFinite(timeout) ? [{ method, millis: Duration.toMillis(Duration.fromInputUnsafe(timeout)) }] : []),
     schemas: remote.flatMap(({ method, spec }) => {
-      const digest = digestOf(spec)
-      return digest === undefined ? [] : [{ method, digest }]
+      const schemas = schemasOf(method, spec)
+      return schemas ? [schemas] : []
     })
   }
   const contract: Contract<Self, Shape, M> = keyed(serviceKey, {
@@ -206,9 +213,9 @@ type Exhaustive<Shape, N extends ReadonlyArray<string>> = [Exclude<keyof Shape &
 /** Keeps the types of its schemas. */
 export const method = <const M extends MethodSpec>(spec: M): M => spec
 /**
- * The contract of a service whose key ends with "@" and its major version. Within that major, methods and optional fields may be
- * added and nothing else changed: only that no method disappears, and that none changes its schemas, is checked, when a plugin is
- * installed. It never throws; what is wrong with it is told then too.
+ * The contract of a service whose key ends with "@" and its major version. Within that major a later version may add methods,
+ * optional fields to a payload and fields to a success, and change nothing else. When a plugin is installed, the schemas of both
+ * sides are compared by that rule; what a value means, nobody can check. It never throws; what is wrong with it is told then too.
  */
 export const make = <Self, Shape, const M extends Methods>(key: Context.Key<Self, Shape>, { methods, version }: { readonly version: ContractVersion; readonly methods: M & Describes<Shape, NoInfer<M>> }): Contract<Self, Shape, M> =>
   build<Self, Shape, M>(key, version, methods, "remote")
@@ -292,6 +299,15 @@ export const isSameKey = (required: Context.Key<unknown, unknown>, provided: Con
   return a === b
 }
 
+/** Whether both can speak of one method: their schemas are the same, or the later version only added to them what a minor version may. */
+const speakTheSame = (mine: MethodSchemas, theirs: MethodSchemas, versions: { readonly mine: string; readonly theirs: string }): boolean => {
+  if (mine.digest === theirs.digest) return true
+  if (!mine.shapes || !theirs.shapes || versions.mine === versions.theirs) return false
+  const [older, newer] = isEarlier(versions.mine, versions.theirs) ? [mine.shapes, theirs.shapes] : [theirs.shapes, mine.shapes]
+  return older.stream === newer.stream && onlyAdds(older.payload, newer.payload, "payload") && onlyAdds(older.success, newer.success, "success")
+    && (older.error && newer.error ? onlyAdds(older.error, newer.error, "elsewhere") : older.error === newer.error)
+}
+
 export interface Mismatch { readonly provided?: ContractVersion; readonly missingMethods: ReadonlyArray<string>; readonly mismatchedMethods: ReadonlyArray<string> }
 /** Whoever provides it says nothing of the contract. */
 export const undeclared: Mismatch = { missingMethods: [], mismatchedMethods: [] }
@@ -303,7 +319,10 @@ export const mismatchOf = ({ contract, range }: Required, provided: ContractDesc
   // A copy that is newer than the provider knows methods that the provider need not have.
   const missingMethods = isEarlier(version, contract.version) ? [] : contract.methods.filter((name) => !provided.methods.includes(name))
   if (missingMethods.length > 0) return { ...undeclared, provided: version, missingMethods }
-  const theirs = new Map(provided.schemas.map(({ digest, method }) => [method, digest]))
-  const mismatchedMethods = contract.schemas.flatMap(({ digest, method }) => (theirs.get(method) ?? digest) === digest ? [] : [method])
+  const versions = { mine: contract.schemaVersion, theirs: provided.schemaVersion }
+  const mismatchedMethods = contract.schemas.flatMap((mine) => {
+    const theirs = provided.schemas.find(({ method }) => method === mine.method)
+    return theirs && !speakTheSame(mine, theirs, versions) ? [mine.method] : []
+  })
   return mismatchedMethods.length > 0 ? { ...undeclared, provided: version, mismatchedMethods } : undefined
 }
