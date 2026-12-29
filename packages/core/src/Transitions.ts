@@ -5,6 +5,7 @@ import type { AuditRecord, SystemTransition } from "./Audit.js"
 import { versionOf, type RecordDraft } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
 import { reasonOf } from "./Observation.js"
+import type { Subject } from "./Oversight.js"
 import { keyOf } from "./Realm.js"
 import { become, leakOf, nameOf, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
 import { fateOf, isInstalled, type Registry } from "./Resolver.js"
@@ -19,8 +20,8 @@ export const about = (r: Registration, activation = activationOf(r.status)) => (
 export const up = (running: Activation, built: Built): Active => ({ state: "active", running, built, leaving: Deferred.makeUnsafe() })
 
 export interface Transitions {
-  /** What a record shows of a plugin that is installed. */
-  readonly shown: (r: Registration) => RecordDraft["before"]
+  /** What a call names, for the gate and the records. */
+  readonly installedAs: (find: () => Registration | undefined) => NonNullable<Subject<never>["installed"]>
   /** Puts a consequence on record, before the change that it tells of. The origin is what the change follows from; a `recordId` is given when others follow from this one. */
   readonly note: (w: Writer, operation: SystemTransition, r: Registration, origin: Origin, more?: Pick<RecordDraft, "error" | "endsIntentOf" | "configChange" | "requestedBy">, recordId?: string) => void
   /** What a record says of a failure. */
@@ -47,7 +48,12 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
   /** Sets going what a plugin needs in the state it has just come to. */
   readonly follows: (w: Writer, r: Registration, status: Status) => void
 }): Transitions => {
+  /** What a record shows of a plugin that is installed. */
   const shown = (r: Registration): RecordDraft["before"] => isInstalled(registry, r) ? { state: r.status.state, ...versionOf(r.def), revision: revision() } : undefined
+  const installedAs: Transitions["installedAs"] = (find) => () => {
+    const r = find()
+    return r && { def: r.def, shown: shown(r) }
+  }
   const note: Transitions["note"] = (w, operation, r, origin, more = {}, recordId) => {
     const before = only("before", shown(r))
     w.record(() => ({
@@ -92,5 +98,5 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && redacted("CleanupError", leak.message)))
     forget(w, r)
   }
-  return { shown, note, failed, move, unregister, forget, drop }
+  return { installedAs, note, failed, move, unregister, forget, drop }
 }

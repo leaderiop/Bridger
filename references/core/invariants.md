@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.51                                                         |
+> | Revision       | 0.52                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -40,8 +40,8 @@ In every resolution scope, each `ServiceId` is held at every revision by at
 most one provider: the base services, or one installed plugin that is not
 `disabled`.
 
-**Source**: `packages/core/src/Host.ts` — `install`, `replace` and
-`enable` decide `DuplicateProvider` against a provider-slot table keyed by
+**Source**: `packages/core/src/Host.ts` — `install`, and
+`packages/core/src/Operations.ts` — `replace` and `enable`, decide `DuplicateProvider` against a provider-slot table keyed by
 (resolution scope, `ServiceId`), re-checked at the linearization point.
 `packages/core/src/Realm.ts` — `scopeOf(R, K)` chooses the slot:
 realm R's own when R isolates K, the default realm's otherwise. A slot is
@@ -91,8 +91,8 @@ on the parent that mounted it, so a child that requires its parent's services
 is legal and a parent that requires a service of its own child is a cycle —
 run by `install`,
 `replace` (whose `requires` are evaluated afresh) and `enable` in
-`packages/core/src/Host.ts`, and by `Plugin.Runtime.install` of a
-child, all in that file, before any state
+`packages/core/src/Operations.ts`, and by `install` and `Plugin.Runtime.install` of a
+child in `packages/core/src/Host.ts`, before any state
 changes. A child install that would close a cycle fails with
 `DependencyCycle { path }`, the path beginning with the child, and registers
 nothing; whether that fails the parent's build is the parent author's choice
@@ -412,7 +412,7 @@ stop parked stays the parent's, and a sub-scope close or `unmount` never
 resumes it (BEH-BR-074, BEH-BR-080, BEH-BR-105, BEH-BR-121; CCR-BR-036,
 CCR-BR-037, CCR-BR-038, CCR-BR-040).
 
-**Source**: `packages/core/src/Host.ts` — a per-plugin operation
+**Source**: `packages/core/src/Operations.ts` — a per-plugin operation
 order keyed by (realm, ID), owned by the reconciler, through which every route
 passes: `Host` methods, `PluginHandle`, group operations as one unit, and each
 `reconcile` entry action. `packages/core/src/Lifecycle.ts` starts
@@ -522,8 +522,8 @@ error — and every route to an operation uses the same tables.
 
 **Source**: `packages/core/src/Legality.ts` — the state ×
 operation table and the in-flight table as total maps, typed so that a
-missing cell is a compile error. `packages/core/src/Host.ts`,
-`PluginHandle` and the actions of a `reconcile` decide every
+missing cell is a compile error. `packages/core/src/Operations.ts`, for
+the host, `PluginHandle` and the actions of a `reconcile` decide every
 call through those maps only, at the linearization point.
 
 **Implication**: no combination of state and request falls into behaviour
@@ -563,7 +563,8 @@ definition re-validation failure at intent is recorded `failed`, because a
 
 **Source**: `packages/core/src/internal/definition.ts` — definition rules
 checked as a pure function of the definition.
-`packages/core/src/Host.ts` — the realm, definition, duplicate,
+`packages/core/src/Host.ts` (`install`) and
+`packages/core/src/Operations.ts` (`replace`, `enable`) — the realm, definition, duplicate,
 provider and cycle checks run before the gate and before any record or state
 update, and again at the linearization point; a failure returns before the
 single state update, so there is nothing to undo. `replace` checks the new
@@ -773,7 +774,7 @@ false positive (BEH-BR-088; CCR-BR-037). `packages/core/src/EventBus.ts`
 dispatches `serial`, `parallel` and `waterfall` listeners in the dispatcher's
 fiber context, so both references follow the call; `emit` listeners, which the
 dispatcher does not await, inherit `HeldPlugins` but carry no plugin in
-`CurrentTransition` (BEH-BR-144). `packages/core/src/Host.ts` checks both
+`CurrentTransition` (BEH-BR-144). `packages/core/src/Operations.ts` checks both
 references for `remove`, `replace`, `restart`, `disable`, `reconfigure` of P
 or of a provider whose stopping would first stop P, and for `retry` and
 `enable` of P while a system stop of P is running, at step 7 of the call
@@ -1483,7 +1484,7 @@ A fingerprint is not a configuration value, and core computes no fingerprint
 or hash itself (CCR-BR-014,
 [ADR-BR-039](decisions/039-config-fingerprint-port.md)).
 
-**Source**: `packages/core/src/Host.ts` — for `reconfigure`,
+**Source**: `packages/core/src/Configuration.ts` — for `reconfigure`,
 whose value is decoded at the call, computes the paths of the decoded fields
 that differ from the configuration in effect; for `install`, whose
 `options.config` is not decoded at the call (an override that does not decode

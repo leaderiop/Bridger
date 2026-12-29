@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.58 (2026-12-28): CCR-BR-063 registered; what `packages/core` implements (CCR-BR-063)
+- 0.57 (2026-12-28): CCR-BR-062 registered; what `packages/core` implements (CCR-BR-062)
 - 0.56 (2026-12-28): CCR-BR-061 registered; what `packages/core` implements (CCR-BR-061)
 - 0.55 (2026-12-28): CCR-BR-060 registered; what `packages/core` implements (CCR-BR-060)
 - 0.54 (2026-12-28): CCR-BR-059 registered; what `packages/core` implements (CCR-BR-059)
@@ -106,6 +108,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)
+- 0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)
+- 0.29 (2026-12-28): `controls` is a value (CCR-BR-048)
 - 0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)
 - 0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)
 - 0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)

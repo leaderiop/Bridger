@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
-import { CleanupError, type OperationError } from "./Errors.js"
+import { CleanupError, Conflict, type OperationError } from "./Errors.js"
 import type { Interception, Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
 import type { Placed } from "./Places.js"
@@ -405,6 +405,7 @@ export const leakOf = (r: Registration): CleanupError | undefined => {
   }
 }
 export const cleanupError = (r: Registration, { causes, message }: CleanupFailure) => new CleanupError({ ...nameOf(r), message, causes })
+export const conflict = (r: Registration, pending: Conflict["pending"]) => new Conflict({ ...nameOf(r), pending })
 /** The `replace` that will put its definition in place, unless it waits for a stop that is not its own (BEH-BR-074). */
 export const incoming = (r: Registration): Replacing | undefined => {
   const request = pendingOf(r)?.request
