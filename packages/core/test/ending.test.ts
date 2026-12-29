@@ -4,7 +4,7 @@ import { Effect, Exit, Struct, SubscriptionRef } from "effect"
 import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
 import { leakedWith, remainsOf, verdictOnConfig } from "../src/Lifecycle.js"
 import { become, driveOf, runOf, verdictOnClose, type AtClose, type Request } from "../src/Registration.js"
-import type { Fate } from "../src/Resolver.js"
+import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
 import { drive, flight, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
 
@@ -213,5 +213,22 @@ describe("BEH-BR-102: a configuration that fits", () => {
   })
   it("needs a fresh start of whatever does not run", () => {
     for (const standing of Struct.keys(PUT)) if (standing !== "active") expect(verdictOnConfig(given(standing, "stays").kid, { override: { raw: before } }, before)).toEqual({ kind: "restarts" })
+  })
+})
+
+describe("BEH-BR-091: a run that reports itself broken", () => {
+  const EXPECTED: Readonly<Record<Standing, AfterSignal["kind"]>> = {
+    waiting: "ignored", queued: "ignored", building: "fails the build", clearing: "fails the build", active: "breaks down", draining: "is kept", parked: "is kept", closing: "is kept",
+    broken: "ignored", leaked: "ignored", cleaning: "ignored", disabled: "ignored"
+  }
+  for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} when the plugin is ${standing}, and never for another run, a second time or once it is gone`, () => {
+    const { kid, registry } = given("active", "stays"), running = the(runOf(kid)), kind = () => verdictOnSignal(registry, { registration: kid, running }).kind
+    const other = the(runOf(given("active", "stays").kid))
+    become(unlocked, kid, PUT[standing](kid))
+    expect(kind()).toBe(EXPECTED[standing])
+    expect(verdictOnSignal(registry, { registration: kid, running: other }).kind).toBe("ignored")
+    expect(verdictOnSignal(world().registry, { registration: kid, running }).kind).toBe("ignored")
+    running.signal = { message: "no route" }
+    expect(kind()).toBe("ignored")
   })
 })

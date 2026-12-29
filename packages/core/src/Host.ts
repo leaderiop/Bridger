@@ -32,7 +32,7 @@ import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
 import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
-import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Life, type Registry } from "./Resolver.js"
+import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, waitsFor, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type UnderLock, type Why, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CloseReport, Failure, Health, HostSnapshot, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
@@ -686,11 +686,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     identified(nameOf(r))(Effect.logError(`Bridger: plugin ${r.def.id} failed: ${message}`, cause)),
     // Part of the request that found out, if one did (BEH-BR-199).
     correlated(undefined, options.nextId)(revisions.locked((under) => {
-      const { status } = r
-      if (running.signal || !isInstalled(registry, r) || runOf(r) !== running) return Effect.void
-      if (status.state === "starting") return Effect.sync(() => { running.signal = { message } })
       const signalled = (w: Writer) => running.signal = { message, seq: w.event({ type: "runtime-failure", ...about(r), message }) }
-      return status.state === "active" ? breakDown(under, r, running, signalled) : under.report(signalled)
+      switch (verdictOnSignal(registry, { registration: r, running }).kind) {
+        case "ignored": return Effect.void
+        case "fails the build": return Effect.sync(() => { running.signal = { message } })
+        case "breaks down": return breakDown(under, r, running, signalled)
+        case "is kept": return under.report(signalled)
+      }
     })))
 
   /** Unregisters a plugin that holds nothing. One whose cleanup had failed leaves a leak behind, which the log keeps (BEH-BR-047). */
