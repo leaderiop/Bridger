@@ -8,7 +8,7 @@ import { makeReconcile, type Hosting } from "../src/Reconcile.js"
 import { become, incoming, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
 import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
-import { drive, flight, origin, stop, unlocked, world } from "./world.js"
+import { ask, drive, origin, stop, unlocked, world } from "./world.js"
 
 const ours = { scope: "default" }
 const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
@@ -44,7 +44,7 @@ it("BEH-BR-154: what an operation in flight will still make of a plugin counts, 
   ]
   for (const system of [false, true]) for (const [request, expected] of cases) {
     stop(a, of, { system })
-    a.pending = flight(a, request, of)
+    ask(a, request, of)
     // What it brings is reserved only by a stop of its own (BEH-BR-074).
     expect(incoming(a) !== undefined).toBe(request.operation === "replace" && !system)
     expect(planned(registry, [listing(a.def, { config: 1 })]), `${request.operation}, system: ${system}`).toEqual(expected)

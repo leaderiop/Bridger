@@ -31,7 +31,7 @@ import type * as Plugin from "./Plugin.js"
 import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { makeReconcile, type ReconcileError, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
-import { ActivePlugin, become, buildOf, cleanupError, configOf, configuredOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
+import { ActivePlugin, awaitBuild, become, buildOf, cleanupError, configOf, configuredOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isFlight, isOver, isParked, isQueued, isUnderway, isUp, leakOf, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
 import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, waitsFor, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Revisions, type UnderLock, type Why, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
@@ -374,7 +374,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       case "discarded": return commit((w) => Effect.sync(() => {
         const { system, why } = verdict.unwanted, drive = driveFor(verdict.unwanted)
         buildFinished(w, r, "success", durationMs, true)
-        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, childGone: false }, why)
+        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, childGone: false, awaitedBy: pendingOf(r) }, why)
         return drive
       }))
       case "goes up": return commit((w) => Effect.sync(() => {
@@ -400,7 +400,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     yield* revisions.report((w) => {
       unwanted = unwantedOf(registry, r, running, mine)
       if (unwanted) drive = driveFor(unwanted)
-      become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, config, drive })
+      become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, config, drive, awaitedBy: pendingOf(r) })
       if (failure.code === "ConfigInvalid") w.event({ type: "config-rejected", ...about(r), message: failure.message })
       buildFinished(w, r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, unwanted !== undefined)
     })
@@ -469,7 +469,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const { origin: from, record, next } = verdictOnEnd(registry, r, remains)
       const change = commit((w) => Effect.sync(() => {
         if (record) note(w, record.operation, r, from, failed(record.failure), recordId)
-        delete r.pending
         endedAs(w, r, next, why)
       }))
       if (next.kind !== "leaks, then goes") return following(from)(change)
@@ -494,11 +493,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     })))
     // Whatever is broken still is: nothing more can be published, but whoever waits is told.
     return Effect.ensuring(onItsOwn(orderly), revisions.locked((lock) => Effect.sync(() => {
-      const { pending } = r
+      const pending = pendingOf(r)
       if (unfinished()) {
         const leaked = remains()
         become(lock, r, leaked)
-        delete r.pending
         if (pending) Deferred.doneUnsafe(pending.outcome, Exit.succeed({ exit: Exit.fail(cleanupError(r, leaked.failure)) }))
       }
       Deferred.doneUnsafe(running.ended, Exit.void)
@@ -510,7 +508,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const settle = (w: Writer, drive: Drive | Flight, exit: Exit.Exit<void, OperationError>, how?: Outcome<void, OperationError>["how"]) => {
     if (drive.settled) return
     drive.settled = true
-    if ("outcome" in drive) w.after(Deferred.succeed(drive.outcome, { exit, ...only("how", how) }))
+    if (isFlight(drive)) w.after(Deferred.succeed(drive.outcome, { exit, ...only("how", how) }))
     w.after(Deferred.succeed(drive.over, undefined))
   }
   /** Begins the stop of all that goes before `r` does. A child that holds nothing is gone at once; one that is being cleaned up again goes after that. */
@@ -540,16 +538,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Takes a parked stop up again. Only a call for this very plugin, its `flight`, keeps an operation alive (BEH-BR-080). */
   const resume = (w: Writer, r: Registration, status: Stopping, by: { readonly asked: "operator"; readonly flight: Flight } | { readonly asked: "cascade" | "shutdown"; readonly drive: Drive }) => {
     const flight = by.asked === "operator" ? by.flight : undefined, drive = by.asked === "operator" ? by.flight : by.drive
-    const fate = fateOf(registry, r), who = fate.kind === "removed" && fate.drive === drive ? fate.by : by.asked
-    if (!flight && r.pending) note(w, "intent-ended", r, drive.origin, endOf(r.pending))
-    w.event({ type: "stop-resumed", ...about(r), by: who, ...(!flight && r.pending && { endsIntent: r.pending.request.operation }) })
-    if (flight) r.pending = flight
-    else delete r.pending
+    const pending = flight ? undefined : pendingOf(r), fate = fateOf(registry, r), who = fate.kind === "removed" && fate.drive === drive ? fate.by : by.asked
+    if (pending) note(w, "intent-ended", r, drive.origin, endOf(pending))
+    w.event({ type: "stop-resumed", ...about(r), by: who, ...(pending && { endsIntent: pending.request.operation }) })
     become(w, r, { ...status, phase: "draining", system: status.system || !flight, drive })
     w.after(stop(r, status.running, drive))
   }
   /** Every stop that runs for `from` goes on for the operation that overtook it, under that one's limits. */
   const takeOver = (w: Writer, from: Flight, to: Flight) => {
+    const { status } = to.target
+    if ("awaitedBy" in status && status.awaitedBy === from) awaitBuild(w, status, to)
     for (const r of plugins.values()) if (r.status.state === "stopping" && r.status.drive === from) {
       const { phase, running } = r.status
       become(w, r, { ...r.status, drive: to })
@@ -970,20 +968,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const byVerdict = (under: UnderLock, asking: Asking, r: Registration, verdict: Exclude<Verdict, { readonly kind: "going" | "waits" }>): Decided => {
     const { by, outcome } = asking, ends = Deferred.await(outcome)
     switch (verdict.kind) {
-      case "stops": return carriedOut(under, asking, r, (w) => {
-        const flight = r.pending = flightOf(asking, r, verdict.request)
-        beginStop(w, r, verdict.status, flight, false, { trigger: "operator" })
-      }, ends)
-      case "awaits build": return Effect.suspend(() => { r.pending = flightOf(asking, r, verdict.request); return accepted(asking, r, ends) })
+      case "stops": return carriedOut(under, asking, r, (w) => beginStop(w, r, verdict.status, flightOf(asking, r, verdict.request), false, { trigger: "operator" }), ends)
+      case "awaits build": return Effect.suspend(() => { awaitBuild(under, verdict.status, flightOf(asking, r, verdict.request)); return accepted(asking, r, ends) })
       case "joins": return Effect.sync(() => {
         const { flight } = verdict
         flight.request = verdict.request
         return Effect.map(Deferred.await(flight.outcome), ({ exit }) => ({ exit, how: { as: "joined", by: flight.origin } }))
       })
-      case "overtakes": return carriedOut(under, asking, r, (w) => {
-        const flight = r.pending = flightOf(asking, r, verdict.request)
-        takeOver(w, verdict.flight, flight)
-      }, ends)
+      case "overtakes": return carriedOut(under, asking, r, (w) => takeOver(w, verdict.flight, flightOf(asking, r, verdict.request)), ends)
       case "resumes": {
         const { met, request, status } = verdict
         return carriedOut(under, asking, r, (w) => resume(w, r, status, { asked: "operator", flight: flightOf(asking, r, request) }),
@@ -1122,9 +1114,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const verdict = verdictOnAbort(registry, r)
     if (verdict.kind === "refused") return Effect.fail(conflict(r, verdict.pending))
     for (const [x, stopped] of verdict.back) {
-      if (x.pending) note(w, "intent-ended", x, call.origin, endOf(x.pending))
-      w.event({ type: "stop-aborted", ...about(x), ...(x.pending && { endsIntent: x.pending.request.operation }) })
-      delete x.pending
+      const pending = pendingOf(x)
+      if (pending) note(w, "intent-ended", x, call.origin, endOf(pending))
+      w.event({ type: "stop-aborted", ...about(x), ...(pending && { endsIntent: pending.request.operation }) })
       move(w, x, up(stopped.running, stopped.built), { trigger: "operator" })
     }
     return Effect.void
@@ -1139,7 +1131,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       Deferred.doneUnsafe(closeBegun, Exit.void)
       const live: Array<Effect.Effect<void>> = []
       for (const r of Array.from(plugins.values())) {
-        const { pending } = r, verdict = verdictOnClose(r.status)
+        const pending = pendingOf(r), verdict = verdictOnClose(r.status)
         live.push(untilAtRest(r))
         // Ends what still waits under a stop that has begun, and with that its limit.
         const release = ({ drive }: Stopping) => settle(w, drive, Exit.fail(new HostClosed()))
@@ -1167,7 +1159,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
           case "lets end": case "keeps": break
         }
         if (pending) settle(w, pending, Exit.fail(new HostClosed()))
-        delete r.pending
       }
       return Effect.succeed(live)
     })

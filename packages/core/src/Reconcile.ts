@@ -12,7 +12,7 @@ import { isLeaving, type Asked } from "./Legality.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, type Realm } from "./Realm.js"
-import { configOf, isSameConfig, nameOf, type Override, type Registration } from "./Registration.js"
+import { configOf, isSameConfig, nameOf, pendingOf, type Override, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
@@ -69,7 +69,8 @@ const isSame = (a: Plugin.Any, b: Plugin.Any) => a === b
 /** What an entry gives the plugin for its own; without a value the source counts. */
 const overrideOf = (config: unknown): Override | undefined => config === undefined ? undefined : { raw: config }
 /** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
-const changeFor = ({ def, override, pending }: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
+const changeFor = (r: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
+  const { def, override } = r, pending = pendingOf(r)
   // One in flight refuses a `reconfigure`, and may wait for good: only another `replace` completes it or puts it right.
   // So also while a stop of the host's own delays it, when `incoming` does not count it: that asks what is reserved, this what is still to come.
   if (!isSame(def, plugin) || pending?.request.operation === "replace") return { do: "replace", def: plugin, config }
@@ -81,7 +82,7 @@ const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action
   const change = changeFor(r, entry), changes = change ? [change] : [], isOff = r.status.state === "disabled"
   // Off first and on last, so that nothing is built that would stop again at once.
   if (entry.disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
-  return isOff || r.pending?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
+  return isOff || pendingOf(r)?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
 }
 
 /** By what the definitions declare: the ones that provide what `x` requires, as it means it in its realm. */

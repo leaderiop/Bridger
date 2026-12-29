@@ -3,7 +3,7 @@ import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
 import { keeping } from "../src/Lifecycle.js"
 import { DEFAULT, defaultRealm, keyOf, type Realm } from "../src/Realm.js"
-import { become, type Activation, type Drive, type Flight, type Registration, type Request, type Status, type Stopping } from "../src/Registration.js"
+import { awaitBuild, become, isUnderway, type Activation, type Drive, type Flight, type Registration, type Request, type Status, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
 import type { Locked } from "../src/Revisions.js"
 import { service, the } from "./support.js"
@@ -33,6 +33,14 @@ export const world = () => {
 }
 /** Without a host there is no lock to hold. */
 export const unlocked: Locked = { assertLocked: () => {} }
+/** Has an operation in flight on a plugin that builds or stops: one that builds goes on, and one that stops does so for the operation. */
+export const ask = (r: Registration, request: Request, of: Drive = drive()): Flight => {
+  const { status } = r, own = flight(r, request, of)
+  if (isUnderway(status)) awaitBuild(unlocked, status, own)
+  else if (status.state === "stopping") become(unlocked, r, { ...status, drive: own })
+  else throw new Error(`${r.def.id} neither builds nor stops`)
+  return own
+}
 /** Its stop has begun, whatever it did before. */
 export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
   if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)

@@ -6,7 +6,7 @@ import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Ve
 import { become, type Request } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service, the } from "./support.js"
-import { drive, everywhere, flight, PUT, stop, unlocked, world, type Standing } from "./world.js"
+import { ask, drive, everywhere, PUT, stop, unlocked, world, type Standing } from "./world.js"
 
 const ledger = readFileSync(new URL("../../../references/core/transitions.yaml", import.meta.url), "utf8")
 const rows = (part: "rows" | "in-flight") => the(ledger.slice(ledger.indexOf(`\n${part}:\n`) + part.length + 3).split(/\n(?=\S)/)[0]).trim().split("\n").map((line) => {
@@ -31,7 +31,7 @@ const requestOf = (operation: Request["operation"], value?: unknown): Request =>
 const given = (standing: Standing, inFlight?: Request["operation"], value?: unknown) => {
   const { add, registry } = world(), r = add("a", A)
   become(unlocked, r, PUT[standing](r))
-  if (inFlight) r.pending = flight(r, requestOf(inFlight, value), drive())
+  if (inFlight) ask(r, requestOf(inFlight, value))
   return { registry, r }
 }
 
@@ -112,7 +112,7 @@ it("BEH-BR-125: of a child that goes with its parent, only a removal takes up th
   const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent })
   stop(parent, drive())
   stop(child, drive(), { phase: "parked", system: true })
-  child.pending = flight(child, { operation: "restart" }, drive())
+  ask(child, { operation: "restart" })
   for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "resumes" : "going")
   expect(verdictOnAbort(registry, child)).toEqual({ kind: "refused", pending: "remove" })
   expect(isLeaving(registry, child)).toBe(true)
@@ -121,13 +121,13 @@ it("BEH-BR-125: of a child that goes with its parent, only a removal takes up th
 it("BEH-BR-074: abort names the provider that stops before the child that is gone, and else says who comes back", () => {
   const { add, registry } = world(), a = add("a", A), b = add("b", B, [A])
   stop(b, drive(), { phase: "parked", childGone: true })
-  b.pending = flight(b, { operation: "restart" }, drive())
+  const own = ask(b, { operation: "restart" })
   const provider = a.status
   stop(a, drive())
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "provider-stopping" })
   become(unlocked, a, provider)
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "child-removed" })
-  const parked = stop(b, drive(), { phase: "parked" })
+  const parked = stop(b, own, { phase: "parked" })
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "returns", back: new Map([[b, parked]]) })
 })
 

@@ -168,6 +168,8 @@ export interface Stopping {
   readonly drive: Drive
   /** It has removed a child, so it can no longer be taken back. */
   childGone: boolean
+  /** Of a build that was discarded: the operation that has waited for it. Any other has its stop run under itself, as its `drive`. */
+  readonly awaitedBy?: Flight | undefined
 }
 
 /** `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
@@ -179,6 +181,8 @@ export interface Building extends Placed {
   readonly running: Activation
   /** Nothing until the build has read it. */
   config: RunConfig | undefined
+  /** The operation that stops the plugin once the build has ended. */
+  readonly awaitedBy?: Flight | undefined
 }
 /** The build has failed. Its children stop under `drive`, then its scope closes. */
 export interface Clearing {
@@ -189,6 +193,8 @@ export interface Clearing {
   /** Nothing when the build failed before it had read it. */
   readonly config: RunConfig | undefined
   readonly drive: Drive
+  /** As in `Building`. */
+  readonly awaitedBy?: Flight | undefined
 }
 
 export interface Active {
@@ -240,8 +246,6 @@ export interface Registration {
   lastBuildMs?: number
   /** Of the build or close that runs now. */
   correlation?: string | undefined
-  /** The operation in flight on this plugin, also while it is parked. */
-  pending?: Flight
   /** Set while a `reconfigure`, or a `replace` that brings one, reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */
   configuring?: Deferred.Deferred<void>
   /** Failed builds in a row that were discarded because a provider left or an operation came (BEH-BR-039). */
@@ -255,6 +259,12 @@ export interface Registration {
 export const become = (lock: Locked, r: { status: Status }, status: Status) => {
   lock.assertLocked()
   r.status = status
+}
+
+/** Lets an operation wait for a build that goes on. In place, as the build itself holds on to its status. */
+export const awaitBuild = (lock: Locked, build: { awaitedBy?: Flight | undefined }, flight: Flight) => {
+  lock.assertLocked()
+  build.awaitedBy = flight
 }
 
 /** One run of one plugin. */
@@ -281,7 +291,7 @@ export const buildOf = ({ registration: { status }, running }: Owner): Building 
 }
 export const isQueued = (status: Status): status is Queued => status.state === "starting" && status.phase === "queued"
 /** A build of it has begun and not ended, one that has failed and is being cleared included. */
-export const isUnderway = (status: Status) => status.state === "starting" && status.phase !== "queued"
+export const isUnderway = (status: Status): status is Building | Clearing => status.state === "starting" && status.phase !== "queued"
 export const isBuilding = (status: Status): status is Building => status.state === "starting" && status.phase === "building"
 /** Its stop waits for somebody to take it up again. */
 export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
@@ -303,6 +313,17 @@ export const driveOf = ({ status }: Registration): Drive | undefined => {
     case "waiting": case "active": case "failed": case "disabled": return undefined
   }
 }
+export const isFlight = (drive: Drive): drive is Flight => "outcome" in drive
+/** The operation in flight on `r`, also while it is parked, if this is what `r` does. */
+export const pendingIn = (r: Registration, status: Status | Omit<Stopping, "seq">): Flight | undefined => {
+  switch (status.state) {
+    case "starting": return status.phase === "queued" ? undefined : status.awaitedBy
+    // Else it stops for another plugin, or for the host.
+    case "stopping": return status.awaitedBy ?? (isFlight(status.drive) && status.drive.target === r ? status.drive : undefined)
+    case "waiting": case "active": case "failed": case "disabled": return undefined
+  }
+}
+export const pendingOf = (r: Registration) => pendingIn(r, r.status)
 /** It has no scope, and no code of it runs: it can be forgotten in one step. */
 export const isAtRest = (status: Status): boolean => {
   switch (status.state) {
@@ -394,8 +415,10 @@ export const leakOf = (r: Registration): CleanupError | undefined => {
 }
 export const cleanupError = (r: Registration, { causes, message }: CleanupFailure) => new CleanupError({ ...nameOf(r), message, causes })
 /** The `replace` that will put its definition in place, unless it waits for a stop that is not its own (BEH-BR-074). */
-export const incoming = (r: Registration): Replacing | undefined =>
-  r.pending?.request.operation !== "replace" || isHostStop(r) ? undefined : r.pending.request
+export const incoming = (r: Registration): Replacing | undefined => {
+  const request = pendingOf(r)?.request
+  return request?.operation !== "replace" || isHostStop(r) ? undefined : request
+}
 
 /** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
 export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [

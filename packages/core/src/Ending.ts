@@ -5,7 +5,7 @@ import { HostClosed, type CleanupError } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
 import type { Remains } from "./Lifecycle.js"
-import { driveOf, isHostStop, leakOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration } from "./Registration.js"
+import { driveOf, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration } from "./Registration.js"
 import { fateOf, isClosing, leavingProvider, type Fate, type Registry } from "./Resolver.js"
 import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
@@ -32,7 +32,8 @@ export const unwantedOf = (registry: Registry, r: Registration, running: Activat
     // What was asked of the child itself comes before what follows from its parent, which `leavingProvider` finds.
     case "parent-ends": case "stays": break
   }
-  if (r.pending) return { why: { trigger: "operator" }, system: false, under: { kind: "own", origin: r.pending.origin } }
+  const pending = pendingOf(r)
+  if (pending) return { why: { trigger: "operator" }, system: false, under: { kind: "own", origin: pending.origin } }
   const lost = leavingProvider(r, running)
   // A provider that is at rest already left nothing to name.
   return lost && { why: lostTo(lost), system: true, under: { kind: "own", origin: driveOf(lost)?.origin ?? mine } }
@@ -98,11 +99,11 @@ const recordOf = (r: Registration, remains: Remains, fate: Fate): EndOfRun["reco
   const failure = remains.state === "failed" ? remains.failure : undefined, leak = hasLeaked(remains) ? remains.failure : undefined
   // A close reports leaks, not what a plugin had failed with before.
   if (stopOf(r)) return { operation: "system-stop", failure: fate.kind === "host-closes" ? leak : failure }
-  return leak || (failure && !r.pending && fate.kind === "stays") ? { operation: "system-start", failure } : undefined
+  return leak || (failure && !pendingOf(r) && fate.kind === "stays") ? { operation: "system-start", failure } : undefined
 }
 /** For one that stays installed: as what the activation has left, or as the operation wants it that waited for this. */
 const staysAs = (r: Registration, remains: Remains): AfterRun => {
-  const { pending: flight, status } = r, isOwn = !isHostStop(r)
+  const { status } = r, flight = pendingOf(r), isOwn = !isHostStop(r)
   if (hasLeaked(remains)) {
     if (!flight) return { kind: "leaks", left: remains }
     return isOwn ? { kind: "fails the operation", left: remains, flight } : { kind: "meets", left: remains, flight, verdict: verdictAfter(flight.request, remains) }
@@ -112,7 +113,7 @@ const staysAs = (r: Registration, remains: Remains): AfterRun => {
   return isOwn ? { kind: "carries out", flight, verdict: verdictAfter(flight.request, status) } : { kind: "meets", left, flight, verdict: verdictAfter(flight.request, left) }
 }
 const goesAs = (r: Registration, remains: Remains, drive: Drive): AfterRun => {
-  const flight = r.pending, stop = stopOf(r)
+  const flight = pendingOf(r), stop = stopOf(r)
   if (hasLeaked(remains)) return { kind: "leaks, then goes", left: remains, flight }
   const onRecord = stop !== undefined && (stop.drive.origin === drive.origin || flight?.request.operation === "remove")
   return { kind: "goes", onRecord, drive, flight }
