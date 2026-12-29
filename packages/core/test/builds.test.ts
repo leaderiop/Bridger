@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Option } from "effect"
 import { Plugin } from "../src/index.js"
-import { CurrentCorrelation } from "../src/Attribution.js"
+import { CurrentCorrelation, CurrentOrigin } from "../src/Attribution.js"
 import { makeBuilds, type Builds } from "../src/Builds.js"
 import type { Fail } from "../src/PluginRuntime.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
@@ -13,9 +13,9 @@ import { limits, wired } from "./wired.js"
 import { drive, flight } from "./world.js"
 
 const made = (concurrency = Infinity) => Effect.gen(function* () {
-  const failOf = new Map<string, Fail>()
+  const failOf = new Map<string, Fail>(), causes: Array<string | undefined> = []
   const { log, plugins, registry, revisions, stops, transitions }: Effect.Success<ReturnType<typeof wired>> = yield* wired({
-    complete: (w) => builds.startReady(w), follows: (w, r, status) => { builds.follows(w, r, status) },
+    complete: (w) => Effect.andThen(Effect.map(CurrentOrigin, (cause) => { causes.push(cause) }), builds.startReady(w)), follows: (w, r, status) => { builds.follows(w, r, status) },
     fulfil: ({ move }, log, w, r, { kind }) => {
       log.push(`${r.def.id} ${kind}`)
       if (kind === "disables") move(w, r, { state: "disabled" }, { trigger: "operator" })
@@ -25,7 +25,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   })
   const builds: Builds = makeBuilds({
     registry, revisions, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
-    staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.undefined, isRecorded: false,
+    staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"), isRecorded: false,
     runtimeOf: ({ registration }, _cause, fail) => {
       failOf.set(registration.def.id, fail)
       return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
@@ -46,7 +46,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   })
   /** The code of its latest run reports it broken. */
   const report = (name: string, message: string) => Effect.andThen(Effect.suspend(() => the(failOf.get(name))(message, Cause.empty)), settle)
-  return { add, ask, log, report }
+  return { add, ask, /** The record that each change followed from. */ causes, log, report }
 })
 /** Provides `A`, once `gate` opens. */
 const slow = (name: string, gate: Deferred.Deferred<void>): Plugin.Any =>
@@ -96,6 +96,15 @@ it.effect("BEH-BR-091, 094: a plugin that reports itself broken fails its build,
   expect(c.status).toMatchObject({ state: "failed", failure: { phase: "runtime", code: "RuntimeFailed", message: "lost" } })
   expect(b.status.state).toBe("waiting")
   expect(log.filter((x) => x.includes("stopping>"))).toEqual([expect.stringMatching(/^stopping>waiting b/), expect.stringMatching(/^stopping>failed c/)])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-199: what completes the change that stops a broken plugin follows from the record of its failure", () => Effect.gen(function* () {
+  const { add, causes, report } = yield* made()
+  yield* add(service("a", A, []))
+  causes.length = 0
+  yield* report("a", "lost")
+  // It begins to stop, and has stopped.
+  expect(causes).toEqual(["record", "record"])
 }).pipe(Effect.scoped))
 
 it.effect("BEH-BR-039: a build that fails after its provider has left is discarded, and does not fail its plugin", () => Effect.gen(function* () {

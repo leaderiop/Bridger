@@ -2,6 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, identity, Scope } from "effect"
 import type { PluginHandle } from "../src/index.js"
+import { CurrentOrigin } from "../src/Attribution.js"
 import { makeChildren } from "../src/Children.js"
 import { leasing } from "../src/Lease.js"
 import { keyOf } from "../src/Realm.js"
@@ -13,9 +14,11 @@ import { wired } from "./wired.js"
 import { drive, flight, origin, world } from "./world.js"
 
 const made = Effect.gen(function* () {
-  const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired()
+  /** The record that each change followed from. */
+  const causes: Array<string | undefined> = []
+  const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired({ complete: () => Effect.map(CurrentOrigin, (cause) => { causes.push(cause) }) })
   const { mount } = makeChildren({
-    registry, revisions, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.undefined,
+    registry, revisions, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
     register: (_w, r): PluginHandle => {
@@ -24,7 +27,7 @@ const made = Effect.gen(function* () {
     }
   })
   const parent = add("app", A), scope = yield* Scope.make(), install = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
-  return { install, kidOf: ({ plugin }: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
+  return { causes, install, kidOf: ({ plugin }: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
 })
 
 it.effect("BEH-BR-121: an unmount that finds its parent stopping waits, and begins again once that stop is taken back", () => Effect.gen(function* () {
@@ -54,6 +57,14 @@ it.effect("BEH-BR-121: an unmount that finds its parent stopping waits, and begi
     "stop-aborted app ends disable", "stopping>active app operator", "stop-aborted app/kid", "stopping>active app/kid operator",
     "active>stopping app/kid system", "plugin-removed app/kid"
   ])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-199: what completes the change that an unmount makes follows from the record of that", () => Effect.gen(function* () {
+  const { causes, install } = yield* made, handle = yield* install
+  causes.length = 0
+  yield* handle.unmount({ context: { actor: ann } })
+  // It begins to stop, and has gone.
+  expect(causes).toEqual(["record", "record"])
 }).pipe(Effect.scoped))
 
 it.effect("BEH-BR-121: the end of the scope that a child was mounted in removes it, and its parent goes on", () => Effect.gen(function* () {
