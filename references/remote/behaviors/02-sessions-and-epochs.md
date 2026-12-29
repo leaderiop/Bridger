@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-BEH-02                                            |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-29): `unmount` belongs to the handle of a child (CCR-RM-016)<br>0.15 (2026-11-22): S65: the served actor id comes from the accepted record (improvement report 06)<br>0.14 (2026-11-22): S53: the peer is bound to an accepted digest (improvement report 06)<br>0.13 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-RM-014: a `CleanupError` keeps an `unmount-requested` record only when the unmount began or took over the removal, none when it joined; outside shutdown core unregisters the child at once with its leak logged as acknowledged, so the id is free and the link goes on as after any revocation (core R1, PL3, F3); second pass: cites core's one system acknowledgement (06, BEH-BR-047) instead of restating it (CCR-RM-012)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-RM-014: a revocation unmount that fails with `CleanupError` has written its `unmount-requested` record and leaves the child in `failed(cleanup)` until an operator `remove` (core C3, CCR-BR-040) (CCR-RM-011)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-RM-014: a failed revocation unmount is settled by cause: `WouldDeadlock` by the removal already under way (the parent's stop or another) or, with none, by the session's sub-scope close; `HostClosed` by shutdown; `UnknownPlugin` leaves nothing to remove; a call that meets a begun removal joins it and records `unmount-requested` only when core says it takes it over (PL8; core R1, CCR-BR-039) (CCR-RM-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-02) |
+> | Change History | 0.17 (2026-12-29): BEH-RM-009: the schemas fit (CCR-RM-019)<br>0.16 (2026-12-29): `unmount` belongs to the handle of a child (CCR-RM-016)<br>0.15 (2026-11-22): S65: the served actor id comes from the accepted record (improvement report 06)<br>0.14 (2026-11-22): S53: the peer is bound to an accepted digest (improvement report 06)<br>0.13 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-RM-014: a `CleanupError` keeps an `unmount-requested` record only when the unmount began or took over the removal, none when it joined; outside shutdown core unregisters the child at once with its leak logged as acknowledged, so the id is free and the link goes on as after any revocation (core R1, PL3, F3); second pass: cites core's one system acknowledgement (06, BEH-BR-047) instead of restating it (CCR-RM-012)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-RM-014: a revocation unmount that fails with `CleanupError` has written its `unmount-requested` record and leaves the child in `failed(cleanup)` until an operator `remove` (core C3, CCR-BR-040) (CCR-RM-011)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-RM-014: a failed revocation unmount is settled by cause: `WouldDeadlock` by the removal already under way (the parent's stop or another) or, with none, by the session's sub-scope close; `HostClosed` by shutdown; `UnknownPlugin` leaves nothing to remove; a call that meets a begun removal joins it and records `unmount-requested` only when core says it takes it over (PL8; core R1, CCR-BR-039) (CCR-RM-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-02) |
 
 ---
 
@@ -35,11 +35,11 @@ Planned source: `packages/remote/src/Session.ts`, `packages/remote/src/Handshake
 REQUIREMENT: On each new connection the link MUST send `hello` naming the
              wire versions it speaks, the session's epoch (BEH-RM-010), the contract's
              identifier, the accepted range and a descriptor of each grant
-             (contract identifier, version range, methods, and per method the schema
-             digest from `descriptor.schemas`). The guest MUST
+             (contract identifier, version range, methods, and the `schemas` and
+             `schemaVersion` of the descriptor). The guest MUST
              answer `welcome` with the same epoch, the agreed wire version,
              the contract version it serves, the served contract's per-method
-             schema digests (`schemas`, core BEH-BR-228 clause 3b) and the in-flight limit it
+             `schemas` with their `schemaVersion` (core BEH-BR-228 clause 3b) and the in-flight limit it
              applies, or `refuse` with a reason.
 ```
 
@@ -58,8 +58,8 @@ REQUIREMENT: The link MUST accept a `welcome` only when the served version
              behaviour 26 (BEH-BR-226) and `welcome.epoch` equals the epoch
              sent in `hello`. Otherwise it MUST treat the answer as a refusal
              — reason "incompatible-contract" for a version outside the
-             range or a method both ends name whose schema digest differs
-             (`IncompatibleContract.mismatchedMethods`; a method without a digest
+             range or a method both ends name whose schemas do not fit (core
+             BEH-BR-228 clause 3b) (`IncompatibleContract.mismatchedMethods`; a method without a digest
              on either side is not compared), reason "wire" for a mismatched epoch — report a version
              refusal with an `IncompatibleContract` cause (core behaviour 26)
              in `RemoteStatus` and the log, and open no session. The link

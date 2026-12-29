@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-03                                            |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-12-29): the reconcile of an apply is one call per realm (CCR-FD-015)<br>0.13 (2026-11-22): `LinkConnection.authenticatedPeer`; BEH-FD-023 an offer naming a host the transport did not authenticate is refused `PeerMismatch` (improvement report 06, S12)<br>0.12 (2026-11-22): BEH-FD-018, BEH-FD-020: an offered export carries the per-method schema digests of its contract (`schemas`), and the importing end refuses an import whose contract names a method with a different digest, as core BEH-BR-228 clause 3b does for a local pair (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-FD-018, BEH-FD-021: the redial-while-suspended rule (kill frame first, no offer) is scoped to the re-bootstrapping host's own outgoing links; on an incoming connection a peer dials meanwhile, that host reads the peer's offer only for its `host` and `authority`, to identify the peer and run the listing check, and ignores the rest until step 4 (F3) (CCR-FD-010)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-FD-021: a link that drops while `suspended` or `delivery-only` keeps that state, is redialled, and sends its `kill` frame and no offer (the delivery-only offer while `delivery-only`); BEH-FD-018: the offer rule names that exception (F3); `LinkAgreement.refused` loses "placement-refused", since a placement-refused import is dropped in the projection (F1) (CCR-FD-009)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-FD-017: `PeerLinkStatus` state `delivery-only`, its only use in step 1 of a re-bootstrap attempt that starts with links suspended (H4); BEH-FD-018: the step-1 exception to the suspended control endpoint, with an offer listing only the delivery imports and no export (F1) (CCR-FD-008)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-03) |
+> | Change History | 0.15 (2026-12-29): BEH-FD-020: an offer carries the schemas; a later version may add (CCR-FD-017)<br>0.14 (2026-12-29): the reconcile of an apply is one call per realm (CCR-FD-015)<br>0.13 (2026-11-22): `LinkConnection.authenticatedPeer`; BEH-FD-023 an offer naming a host the transport did not authenticate is refused `PeerMismatch` (improvement report 06, S12)<br>0.12 (2026-11-22): BEH-FD-018, BEH-FD-020: an offered export carries the per-method schema digests of its contract (`schemas`), and the importing end refuses an import whose contract names a method with a different digest, as core BEH-BR-228 clause 3b does for a local pair (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-FD-018, BEH-FD-021: the redial-while-suspended rule (kill frame first, no offer) is scoped to the re-bootstrapping host's own outgoing links; on an incoming connection a peer dials meanwhile, that host reads the peer's offer only for its `host` and `authority`, to identify the peer and run the listing check, and ignores the rest until step 4 (F3) (CCR-FD-010)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-FD-021: a link that drops while `suspended` or `delivery-only` keeps that state, is redialled, and sends its `kill` frame and no offer (the delivery-only offer while `delivery-only`); BEH-FD-018: the offer rule names that exception (F3); `LinkAgreement.refused` loses "placement-refused", since a placement-refused import is dropped in the projection (F1) (CCR-FD-009)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-FD-017: `PeerLinkStatus` state `delivery-only`, its only use in step 1 of a re-bootstrap attempt that starts with links suspended (H4); BEH-FD-018: the step-1 exception to the suspended control endpoint, with an offer listing only the delivery imports and no export (F1) (CCR-FD-008)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-03) |
 
 ---
 
@@ -145,7 +145,8 @@ interface PeerOffer {
     readonly major: number
     readonly version?: string                     // the local provision's version; absent = unavailable now
     readonly digest?: string                      // meta.digest of the serving plugin, a claim (BEH-FD-027)
-    readonly schemas?: readonly { readonly method: string; readonly digest: string }[]   // the contract descriptor's schema digests (core BEH-BR-228 clause 3b); absent = not compared
+    readonly schemas?: ContractDescriptor["schemas"]   // the contract descriptor's (core BEH-BR-228 clause 3b); absent = not compared
+    readonly schemaVersion?: string               // the contract descriptor's, with `schemas`
     readonly fence?: ExportFence
   }[]
   readonly imports: readonly {                    // what this host imports from the receiver
@@ -287,13 +288,11 @@ REQUIREMENT: The importing end MUST also refuse an import, with reason
              "incompatible-contract" and an `IncompatibleContract` cause
              whose `mismatchedMethods` lists them, when a method named by
              both the import's contract object and the offered export's
-             `schemas` has a different digest in the two (core BEH-BR-228
-             clause 3b, which holds across every compatible minor and
-             patch). A method that either side gives no digest is not
+             `schemas` does not fit by the rule of core BEH-BR-228 clause
+             3b. A method that either side gives no digest is not
              compared, and an offer without `schemas` is judged by version
-             alone. The digests are the opaque strings of core BEH-BR-231:
-             the federation plugin compares them for equality and
-             interprets none of them.
+             alone. The federation plugin MUST apply core's comparison and
+             MUST NOT have one of its own.
 ```
 
 ```

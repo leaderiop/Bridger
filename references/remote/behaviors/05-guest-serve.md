@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-BEH-05                                            |
-> | Revision       | 0.11                                                          |
+> | Revision       | 0.12                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-12-29): a served call goes through the `RealmHandle` (CCR-RM-017)<br>0.10 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-RM-035: the `DedupeStore` claim runs after the four checks and the placement check of BEH-RM-069 (PL10) (CCR-RM-008)<br>0.8 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — BEH-RM-039: `Remote.serve` checks the resolved provision against `"^" + contract.version` (C9) (CCR-RM-007)<br>0.7 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03, M15 follow-up of the independent review) — BEH-RM-036: a `Refused` exit tagged "CallLogUnavailable" reaches the handler as `CallbackDenied { reason: "call-log-unavailable" }`, never as `CallLogUnavailable` (CCR-RM-006)<br>0.6 (2026-11-09): Specification audit of 2026-11-09 (F-07): `GuestContext.claims` carries identity claims only when the link discloses them; `Remote.serve` accepts calls without them; `Guest.serve` and `Remote.serve` fail with `LocalContractRefused` for a local contract (BEH-RM-007, core CCR-BR-033) (CCR-RM-004)<br>0.5 (2026-11-08): Round-2 agent review (R4 F20) — a duplicate of a running call is answered `InProgress` instead of dropped; a `DedupeStore` claim runs after the epoch, duplicate, in-flight and deadline checks (CCR-RM-003)<br>0.4 (2026-11-08): round 2: recheck items 20 and 23, CORE-DECISIONS-2 — per-call duplicate check across invocations through a `DedupeStore`; served calls set `CurrentCorrelation` and `HostLink.reference`; residency refusal before any lease (CCR-RM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-05) |
+> | Change History | 0.12 (2026-12-29): BEH-RM-033: the schemas fit (CCR-RM-019)<br>0.11 (2026-12-29): a served call goes through the `RealmHandle` (CCR-RM-017)<br>0.10 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-RM-035: the `DedupeStore` claim runs after the four checks and the placement check of BEH-RM-069 (PL10) (CCR-RM-008)<br>0.8 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — BEH-RM-039: `Remote.serve` checks the resolved provision against `"^" + contract.version` (C9) (CCR-RM-007)<br>0.7 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-03, M15 follow-up of the independent review) — BEH-RM-036: a `Refused` exit tagged "CallLogUnavailable" reaches the handler as `CallbackDenied { reason: "call-log-unavailable" }`, never as `CallLogUnavailable` (CCR-RM-006)<br>0.6 (2026-11-09): Specification audit of 2026-11-09 (F-07): `GuestContext.claims` carries identity claims only when the link discloses them; `Remote.serve` accepts calls without them; `Guest.serve` and `Remote.serve` fail with `LocalContractRefused` for a local contract (BEH-RM-007, core CCR-BR-033) (CCR-RM-004)<br>0.5 (2026-11-08): Round-2 agent review (R4 F20) — a duplicate of a running call is answered `InProgress` instead of dropped; a `DedupeStore` claim runs after the epoch, duplicate, in-flight and deadline checks (CCR-RM-003)<br>0.4 (2026-11-08): round 2: recheck items 20 and 23, CORE-DECISIONS-2 — per-call duplicate check across invocations through a `DedupeStore`; served calls set `CurrentCorrelation` and `HostLink.reference`; residency refusal before any lease (CCR-RM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-05) |
 
 ---
 
@@ -66,7 +66,7 @@ REQUIREMENT: `Guest.serve` MUST answer `hello` as BEH-RM-009 states, choosing
              echoing `hello.epoch` in `welcome.epoch` and announcing its
              in-flight limit in `welcome.maxInFlight`, and MUST refuse with
              "incompatible-contract" when none is inside it or when a method
-             both ends name has a different schema digest (core BEH-BR-228
+             both ends name has schemas that do not fit (core BEH-BR-228
              clause 3b).
 ```
 

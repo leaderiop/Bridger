@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-040                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-027 and ADR-BR-011                  |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-29): The kit has no facade (CCR-BR-124)<br>0.3 (2026-11-09): Decision gains the local contract, `Contract.local(Key, { version, members })`, declared by member names without codecs and never carried across a host; a rejected alternative recorded (requested by event-store CCR-ES-003 and sequence CCR-SQ-003) (CCR-BR-033)<br>0.2 (2026-11-08): `IncompatibleContract` is a cause a companion reports (a proxy provides nothing rather than failing its activation); a provision serves only peers at its major and at least its version, one provision per major (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
+> | Change History | 0.5 (2026-12-29): core compares the schemas of a registered pair (CCR-BR-135)<br>0.4 (2026-12-29): The kit has no facade (CCR-BR-124)<br>0.3 (2026-11-09): Decision gains the local contract, `Contract.local(Key, { version, members })`, declared by member names without codecs and never carried across a host; a rejected alternative recorded (requested by event-store CCR-ES-003 and sequence CCR-SQ-003) (CCR-BR-033)<br>0.2 (2026-11-08): `IncompatibleContract` is a cause a companion reports (a proxy provides nothing rather than failing its activation); a provision serves only peers at its major and at least its version, one provision per major (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
 ---
 
 ## Context
@@ -35,7 +35,7 @@ The question is how much of versioning moves into core without moving codecs, wi
 - **Ranges inside one major.** Dependents require `contract.range(r)` (a bare contract means `^` its own version). The grammar is a restricted subset of semver — exact, caret, tilde — in which every range is one interval within the `ServiceId`'s major (BEH-BR-226).
 - **Checked at registration, both directions.** `install`, `replace` and `enable` fail with `IncompatibleContract` when they would leave a registered dependent whose range its registered provider does not satisfy, or whose known methods the provider lacks (BEH-BR-228). The check reads declarations only — never code, never `load`.
 - **Version checks replace the object check between contracts (amends ADR-BR-011).** Two contract references with one `ServiceId` are compared by version and method names, not by object; `KeyMismatch` still applies whenever either side is a plain key (BEH-BR-229). Optional contract dependencies treat an incompatible provider as absent.
-- **Core matches; companions encode and negotiate (amends ADR-BR-027).** Core holds version identity, range matching and method-name comparison, and exports `Contract.parseOptions` (unknown fields ignored) for every companion codec. It does not decode payloads, diff schemas, negotiate, or depend on `effect/rpc`. Its negotiation seams are the descriptor, `satisfies`/`maxSatisfying`, `Contract.at` (provide a lower version of one major) and `IncompatibleContract` as a cause a companion reports. A provision is fixed at registration: a proxy serves it only while its peer serves a version of the same major at least as high, provides nothing otherwise, and follows a peer across majors with one provision per major (BEH-BR-232).
+- **Core matches; companions encode and negotiate (amends ADR-BR-027).** Core holds version identity, range matching and the comparison of method names and schemas for a registered pair, and exports `Contract.parseOptions` (unknown fields ignored) for every companion codec. It does not decode payloads, judge a release of a contract against the one before it, negotiate, or depend on `effect/rpc`. Its negotiation seams are the descriptor, `satisfies`/`maxSatisfying`, `Contract.at` (provide a lower version of one major) and `IncompatibleContract` as a cause a companion reports. A provision is fixed at registration: a proxy serves it only while its peer serves a version of the same major at least as high, provides nothing otherwise, and follows a peer across majors with one provision per major (BEH-BR-232).
 
 ### Amendment to ADR-BR-027
 
@@ -47,7 +47,8 @@ ADR-BR-027's "No loader" bullet says the core does not "fetch, verify, version o
 - **Use `RpcGroup` from `effect/rpc` as the method description.** Rejected for core: the module is marked unstable in Effect v4, and a contract is a type every author depends on. Companions derive an `RpcGroup` from a contract.
 - **Version as data beside an unversioned `ServiceId`, with several majors in one slot.** Rejected: it would break ADR-BR-003 — one slot would hold two providers chosen by range — and every dependent's captured identity would become a policy decision.
 - **Check compatibility at activation, as `KeyMismatch` is.** Rejected: the failure would land on whichever dependent next started, far from the `replace` that caused it, and would be sticky (ADR-BR-005) for a condition the operator could have been told about at the call.
-- **Compare schemas structurally in core.** Rejected: deciding whether a schema change is additive needs AST rules about optionality, defaults and transformations that a companion should own and refine; core checks method names only.
+- **Compare schemas in core by digest alone.** It was the rule until CCR-BR-135, because deciding whether a change is additive seemed to need rules about optionality, defaults and transformations. Reversed: a digest cannot tell an added optional field from a break, so core refused what a minor version may do (BEH-BR-230), and authors had to release a major for each field. Defaults and transformations are not in the JSON Schema of the encoded side, and what is left is a short list of additions; in doubt a pair is refused.
+- **Let the author list the digests of earlier versions that still fit.** Rejected (CCR-BR-135): it asks an author to repeat by hand what both schemas say, and is wrong as soon as somebody forgets it.
 - **Mark single members of a codec contract as local.** Rejected (CCR-BR-033): a service with one member that cannot cross a host cannot be served across one at all, and a proxy or client carrying the other members would present a partial service under the full contract's `ServiceId`. Locality belongs to the whole contract, per major.
 - **Full semver ranges (unions, hyphen ranges, pre-releases).** Rejected: a range spanning two majors spans two `ServiceId`s, and pre-release ordering adds readings without adding safety.
 
@@ -61,7 +62,7 @@ ADR-BR-027's "No loader" bullet says the core does not "fetch, verify, version o
 
 **Negative**:
 
-- A version is a declaration. A provider that declares 2.3 and behaves like something else passes every core check ([RSK-BR-025](../gxp/03-risk-assessment.md#rsk-br-025)); schema diffs and conformance tests are the companion's and the consumer's.
+- A version is a declaration. A provider that declares 2.3 and behaves like something else passes every core check ([RSK-BR-025](../gxp/03-risk-assessment.md#rsk-br-025)); what a value means, the diff of a release against the one before it and conformance tests are the companion's and the consumer's.
 - Registration checks add install-order sensitivity: a provider must be upgraded before a dependent that needs the upgrade is installed.
 - `requires` and `provides` accept two kinds of reference, which the errors of `Plugin.define` must keep readable.
 

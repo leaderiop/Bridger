@@ -95,7 +95,7 @@ export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("Depe
 }
 /**
  * The version that `provider` declares is not in the range that `dependent` requires, or lacks a method that its copy of the
- * contract has, or has one with another schema. Without `provided` it declares no version. Nothing was changed or added.
+ * contract has, or has one whose schemas do not fit: the later version did more than add to them. Without `provided` it declares no version. Nothing was changed or added.
  */
 export class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("IncompatibleContract", {
   serviceId: Schema.String,

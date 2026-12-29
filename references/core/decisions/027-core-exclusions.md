@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-027                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-040, ADR-BR-041 and ADR-BR-042 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.2 (2026-11-08): No-loader bullet amended for contract versions and lazy loading; codecs, wire formats, negotiation and enforcement of manifest labels excluded (CCR-BR-017); policy seams are not enforcement against hostile in-process code; no per-call tokens or call-log storage (CCR-BR-018); no tenant option, plugin-state persistence, gate or approval store (CCR-BR-019); pointers to the companions for out-of-process code, federation, the outbox-based bus, the loader, hash chaining, agent-facing use and developer tooling (CCR-BR-021)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.4 (2026-12-29): contracts: schemas of a registered pair are compared (CCR-BR-135)<br>0.3 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.2 (2026-11-08): No-loader bullet amended for contract versions and lazy loading; codecs, wire formats, negotiation and enforcement of manifest labels excluded (CCR-BR-017); policy seams are not enforcement against hostile in-process code; no per-call tokens or call-log storage (CCR-BR-018); no tenant option, plugin-state persistence, gate or approval store (CCR-BR-019); pointers to the companions for out-of-process code, federation, the outbox-based bus, the loader, hash chaining, agent-facing use and developer tooling (CCR-BR-021)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -38,7 +38,7 @@ The core contains none of the following. Adapters and companions may add them wi
 
 **Added for versioned contracts and manifests:**
 
-- No codecs, wire formats or version negotiation. The core decodes no contract payload, compares no schemas and chooses no version among those a peer offers; it exports the descriptor, range matching and the decoding rule companions use ([ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)).
+- No codecs, wire formats or version negotiation. The core decodes no contract payload, compares schemas only between a provider and its registered dependents, and chooses no version among those a peer offers; it exports the descriptor, range matching and the decoding rule companions use ([ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)).
 - No enforcement of manifest labels. Requested capabilities, egress, residency, publisher and tier are carried and diffed, never enforced ([ADR-BR-041](../decisions/041-manifest-as-data.md)).
 
 **Added for GxP use** (see [ADR-BR-028](../decisions/028-gxp-scope.md) and [ADR-BR-034](../decisions/034-gxp-companion-scope.md)):

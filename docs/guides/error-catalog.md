@@ -345,9 +345,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/26 · raised by: `install`, `replace`, `enable`, `ContributionRegistry.add` (contract registries)
 
-- **Cause.** A dependent's range is not satisfied by its provider's provision, or methods are missing (BEH-BR-228); an `add` to a contract registry whose contribution lacks `implements`, is below the registry's range or misses a method (BEH-BR-233). The error names both sides: `dependent` is a `PluginId` or `{ registry }`, `provider` a `PluginId`, "base" or "application".
+- **Cause.** A dependent's range is not satisfied by its provider's provision, or methods are missing or have schemas that do not fit (BEH-BR-228): `mismatchedMethods` names those. A later version may add an optional field to a payload and any field to a success, and nothing else; an `add` to a contract registry whose contribution lacks `implements`, is below the registry's range or misses a method (BEH-BR-233). The error names both sides: `dependent` is a `PluginId` or `{ registry }`, `provider` a `PluginId`, "base" or "application".
 - **Example.** A dependent requires `Audit.range("^2.3")`; the installed provider provides 2.1.0.
-- **Fix.** Install a provider of a satisfying version, or widen the dependent's range only if it truly works with the older version.
+- **Fix.** Install a provider of a satisfying version, or widen the dependent's range only if it truly works with the older version. For a mismatched method, take back the change or release it under a new major; two copies of one version have to be the same.
 
 ### ProposalsFailed
 
