@@ -360,7 +360,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         if (isClosing(registry)) return Effect.fail(new HostClosed())
         const plugin = idOf(ref), r = find(registry, plugin)
         if (r === undefined) return Effect.fail(new UnknownPlugin(plugin))
-        return Effect.succeed(inspectionOf(registry, r, revision))
+        return Effect.succeed(inspectionOf(registry, r, revision, options.staleFailureLimit))
       })
     }
   }

@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { Bridger, Desired, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -20,6 +20,15 @@ test("a handle is not a reference: only its name can be given to an operation of
   expect(host.inspect).type.toBeCallableWith(handle.plugin)
   expect(host.inspect).type.not.toBeCallableWith(handle)
   expect(handle.plugin).type.toBe<PluginId>()
+})
+
+test("an inspection says of a state what the snapshot says of it", () => {
+  type Seen<S extends string> = Extract<PluginInspection, { readonly state: S }>
+  expect<Seen<"failed">["failure"]>().type.toBe<Failure>()
+  expect<Seen<"waiting">["missingServiceIds"]>().type.toBe<ReadonlyArray<string>>()
+  expect<Seen<"active">>().type.not.toHaveProperty("failure")
+  expect<PluginInspection["leases"]>().type.toBe<number>()
+  expect<PluginInspection["parked"]>().type.toBe<boolean>()
 })
 
 test("what goes with a state is there once that state is known, and only then", () => {

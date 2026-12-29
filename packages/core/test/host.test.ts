@@ -531,7 +531,7 @@ it.effect("BEH-BR-118: inspect describes one plugin at one revision, by id or by
   const handle = yield* host.install(a)
   const { revision } = yield* host.awaitIdle()
   const seen = yield* host.inspect("b")
-  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, interceptions: [], children: [], listeners: [], whenAvailable: [], background: [], lastBuildMs: 0 })
+  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", activation: 2, health: "unknown", providerIds: [{ ...handle.plugin, activation: 1 }], ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, interceptions: [], children: [], listeners: [], whenAvailable: [], background: [], lastBuildMs: 0 })
   expect(yield* Schema.decodeUnknownEffect(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   expect(handle.plugin).toEqual({ id: "a", realm: "default" })
   expect(yield* host.inspect(handle.plugin)).toMatchObject({ id: "a", state: "active" })
@@ -539,6 +539,11 @@ it.effect("BEH-BR-118: inspect describes one plugin at one revision, by id or by
   expect(yield* Effect.flip(host.inspect({ id: "a", realm: "other" }))).toMatchObject({ _tag: "UnknownPlugin", realm: "other" })
   yield* host.install(Plugin.define({ id: "waits", requires: [C], provides: [], build: noop }))
   expect(yield* host.inspect("waits")).not.toHaveProperty("lastBuildMs")
+  // Why it does not run, as its entry in the snapshot says it.
+  yield* host.install(Plugin.define({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("disk on fire")) }))
+  const { plugins } = yield* host.awaitIdle(), told = [yield* host.inspect("waits"), yield* host.inspect("bad")]
+  expect(told).toMatchObject([{ state: "waiting", missingServiceIds: ["test/C"] }, { state: "failed", failure: { phase: "build", message: "disk on fire" } }])
+  for (const x of told) expect(x).toMatchObject(the(plugins.find((p) => p.id === x.id)))
   yield* close
   expect(yield* Effect.flip(host.inspect("a"))).toMatchObject({ _tag: "HostClosed" })
 }))

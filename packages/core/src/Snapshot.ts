@@ -1,6 +1,6 @@
 // What a host shows of itself (references/core behaviours 04 and 13): identifiers, states and messages, never a value, a
 // key or a cause. Everything here is a Schema, so that a tool can decode what another process printed.
-import { Schema } from "effect"
+import { Schema, Tuple } from "effect"
 
 const Strings = Schema.Array(Schema.String)
 const Id = { id: Schema.String, realm: Schema.String }
@@ -130,15 +130,13 @@ export const CloseReport = Schema.Struct({
 })
 export type CloseReport = typeof CloseReport.Type
 
-/** One plugin's own view; the counts of what it holds arrive with the behaviours that create them. */
-export const PluginInspection = Schema.Struct({
-  ...Id,
+/** One plugin's own view: its entry in the snapshot, so also why it does not run, and what it holds now. */
+export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.fieldsAssign({
   /** Of the snapshot this describes: compare it to know whether two reads show one moment. */
   revision: Schema.Natural,
-  state: PluginState,
-  ...Declared,
   /** Calls and scopes that hold one of its services now. */
   leases: Schema.Natural,
+  /** As in the snapshot, and false in every other state. */
   parked: Schema.Boolean,
   /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Natural, running: Schema.Boolean })),
@@ -154,5 +152,5 @@ export const PluginInspection = Schema.Struct({
   pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
   /** How long its latest finished build took, successful or not. */
   lastBuildMs: Schema.optionalKey(Schema.Natural)
-})
+})))
 export type PluginInspection = typeof PluginInspection.Type
