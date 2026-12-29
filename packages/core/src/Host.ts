@@ -12,7 +12,7 @@ import { copied } from "./internal/copied.js"
 import { limitOf } from "./internal/duration.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { AuditRecord, ConfigChange } from "./Audit.js"
-import type { AuditWriter } from "./AuditWriter.js"
+import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
 import { failingAs } from "./internal/operationErrors.js"
 import { present } from "./internal/present.js"
@@ -212,8 +212,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>())
   let activations = 0
   const { audit, fingerprinter } = options, closeBegun = Deferred.makeUnsafe<void>()
+  /** For a record that others follow from before it is written. Without a sink there is none, and no identifier is used up. */
+  const nextRecordId = audit ? options.nextId : Effect.undefined
   /** The audit state as the latest snapshot shows it. */
-  let shownAudit: HostSnapshot["audit"] = audit ? { state: "recording", dropped: 0 } : { state: "unwired" }
+  let shownAudit: HostSnapshot["audit"] = showing(audit, "dropped")
 
   // ---- observation
   const snapshotAt = (revision: number): HostSnapshot => ({
@@ -266,9 +268,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Tells of what the audit trail lacks, if the snapshot does not show it yet. */
   const showAudit = (w: Writer) => {
     if (!audit) return
-    const trail = audit.trail(), { dropped, state } = trail
-    if (state !== shownAudit.state) w.event(trail.state === "recording" ? { type: "audit-acknowledged" } : { type: "audit-degraded", message: trail.why })
-    shownAudit = { state, dropped }
+    const trail = audit.trail()
+    if (trail.state !== shownAudit.state) w.event(trail.state === "recording" ? { type: "audit-acknowledged" } : { type: "audit-degraded", message: trail.why })
+    shownAudit = showing(audit, "dropped")
   }
   /** What every change brings about at once: builds that can begin, and the end of a host in which nothing runs any more. */
   const complete = (w: Writer) => Effect.andThen(startReady(w), Effect.sync(() => {
@@ -384,7 +386,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const { status } = r
     if (status.state !== "active" || status.running !== running) return
     // A root: what follows names this very record.
-    const correlationId = yield* correlation, from: Origin = { correlationId, recordId: audit && (yield* options.nextId) }
+    const correlationId = yield* correlation, from: Origin = { correlationId, recordId: yield* nextRecordId }
     yield* following(from)(commit((w) => Effect.sync(() => {
       const { message, seq } = signalled(w), failure: PluginFailure = { phase: "runtime", code: "RuntimeFailed", message }
       note(w, "runtime-failure", r, { correlationId }, failed(failure), from.recordId)
@@ -421,7 +423,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const mount = (owner: Owner, cause: Origin): Plugin.RuntimeShape["install"] => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id } = {}) => Effect.uninterruptible(Effect.gen(function* () {
     const { registration: parent, running } = owner, raw = copied(config)
     const wraps: Registration["intercept"] = intercept ? { source: "install", list: [...intercept] } : { source: "inherited", list: parent.intercept.list }
-    const mounted: Origin = { correlationId: cause.correlationId, recordId: audit && (yield* options.nextId) }
+    const mounted: Origin = { correlationId: cause.correlationId, recordId: yield* nextRecordId }
     // Before it is there: it has to go also when the news of its mount is lost.
     let child: Registration | undefined
     yield* Scope.addFinalizer(yield* Effect.scope, Effect.suspend(() => child ? unmounted(child) : Effect.void))
@@ -472,7 +474,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         case "removed": case "parent-ends": return false
       }
     }
-    const parent = present(r.parent, "the parent of a child"), { mounted } = parent, from: Origin = asked ? { correlationId: yield* correlation, recordId: audit && (yield* options.nextId) } : mounted
+    const parent = present(r.parent, "the parent of a child"), { mounted } = parent, from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted
     yield* following(from)(revisions.locked(({ commit }) => stays() ? commit((w) => Effect.sync(() => {
       const { status } = r, drive = alone(from)
       if (asked) {
@@ -812,7 +814,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     // One that was given up may have ended without a word: this tells of it, and that the host has closed.
     if (registry.life.state !== "closed") yield* revisions.commit(nothing)
     yield* oversight.endLists(Duration.subtract(Duration.fromInputUnsafe(timeout), yield* passed))
-    const trail = audit?.trail()
     const report: CloseReport = {
       stopped: told.stopped,
       failed: [
@@ -820,7 +821,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         // Only a leak outlives the close.
         ...Array.from(plugins.values()).flatMap((r) => r.status.state === "failed" ? [{ ...nameOf(r), cause: "cleanup" as const, message: r.status.failure.message }] : [])
       ],
-      forced: Array.from(told.forced, nameOf), durationMs: wholeMillis(yield* passed), audit: trail ? { state: trail.state, lastWritten: trail.lastWritten } : { state: "unwired" }
+      forced: Array.from(told.forced, nameOf), durationMs: wholeMillis(yield* passed), audit: showing(audit, "lastWritten")
     }
     return report
   })
@@ -976,7 +977,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows }), { drop, failed, forget, move, note, shown }: Transitions = transitions
   const { alone, awaitGone, beginStop, cleanAgain, clear, closeDown, discard, ended, giveUpOn, resume, takeOver, told, undo }: Stops = makeStops({
-    registry, revisions, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId: audit ? options.nextId : Effect.undefined, closeBegun: Deferred.await(closeBegun), fulfil
+    registry, revisions, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId, closeBegun: Deferred.await(closeBegun), fulfil
   })
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
@@ -986,9 +987,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.andThen(begun, Effect.andThen(Effect.suspend(() => Deferred.await(present(end, "the close").over)), oversight.settledUp))
   }))
   // The snapshot after the last would have to be another.
-  if (audit) audit.onLoss(onItsOwn(revisions.locked(({ commit }) => {
-    const { dropped, state } = audit.trail()
-    return registry.life.state === "closed" || Equal.equals(shownAudit, { state, dropped }) ? Effect.void : commit(nothing)
-  })))
+  if (audit) audit.onLoss(onItsOwn(revisions.locked(({ commit }) =>
+    registry.life.state === "closed" || Equal.equals(shownAudit, showing(audit, "dropped")) ? Effect.void : commit(nothing))))
   return host
 })
