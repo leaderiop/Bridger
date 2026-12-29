@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-002                                              |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-12-29): `Plugin.define` takes a function and `Plugin.fromLayer` a layer; why there were two functions in two packages, and why there is now one normal way; `fromEffect` is withdrawn (CCR-BR-124)<br>0.4 (2026-11-22): The build and its fibers run in a closed context (improvement report 06, R1)<br>0.3 (2026-11-08): Heterogeneous lists use `Plugin.Any`; reference to ADR-KT-002 (CCR-BR-020)<br>0.2 (2026-10-02): Layer.effectContext and the memo-map behaviour confirmed (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.6 (2026-12-30): a method does not reach what its plugin requires (CCR-BR-138)<br>0.5 (2026-12-29): `Plugin.define` takes a function and `Plugin.fromLayer` a layer; why there were two functions in two packages, and why there is now one normal way; `fromEffect` is withdrawn (CCR-BR-124)<br>0.4 (2026-11-22): The build and its fibers run in a closed context (improvement report 06, R1)<br>0.3 (2026-11-08): Heterogeneous lists use `Plugin.Any`; reference to ADR-KT-002 (CCR-BR-020)<br>0.2 (2026-10-02): Layer.effectContext and the memo-map behaviour confirmed (CCR-BR-003)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -58,10 +58,10 @@ A plugin's `build` is an ordinary Effect `Layer`:
 
 **Negative**:
 
-- The runtime lists repeat information the types already carry, and a requirement reached only inside a returned method is invisible to both.
+- The runtime lists repeat information the types already carry. What they list is there for the build and not for a returned method, which runs in the context of its caller.
 - A plugin cannot share a memoized sub-layer with another plugin or with its own previous activation; sharing goes through a provided service instead.
 
-**Trade-off accepted**: reusing `Layer` costs a duplicated runtime key list and an untracked class of hidden requirements, in exchange for no second construction model and a compile-time check on the part that can be checked.
+**Trade-off accepted**: reusing `Layer` costs a duplicated runtime key list, in exchange for no second construction model and a compile-time check on what the build uses.
 
 **Amendments (2026-11-08)**:
 

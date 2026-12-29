@@ -1,35 +1,59 @@
 # Add an adapter behind a contract
 
-Use this when: A service is implemented by more than one party or across versions: a pricing source, a shipping provider.
+Use this when: a service is implemented by more than one party or across versions, such as a pricing source or a shipping provider.
 
-```ts
-// type-checked: test test/cookbook/03-contract-adapter.test.ts
+```ts product
+// pricing.ts
+import { Bridger, Contract, Plugin } from "@bridger/core"
+import { Console, Context, Effect, References, Schema } from "effect"
+
 class Pricing extends Context.Service<Pricing, { readonly quote: (sku: string) => Effect.Effect<number> }>()("example/Pricing@1") {}
 
-// the contract: versioned, methods checked against the service shape
-export const PricingV1 = Contract.make(Pricing, {
+// The contract: a version, and a schema for what each method takes and gives
+const PricingV1 = Contract.make(Pricing, {
   version: "1.0.0",
   methods: { quote: Contract.method({ payload: Schema.String, success: Schema.Number }) }
 })
 
-// the adapter: provides the contract
-export const flatPricing = definePlugin({
+// The adapter provides the contract
+const flatPricing = Plugin.define({
   id: "acme/flat-pricing",
-  provides: PricingV1,
-  make: Effect.succeed({ quote: (_sku: string) => Effect.succeed(100) })
-})
+  provides: { pricing: PricingV1 }
+}, () => Effect.succeed({
+  pricing: { quote: () => Effect.succeed(100) }
+}))
 
-// a consumer: requires any 1.x that has `quote`
-export const checkout = definePlugin({
+// A consumer takes any 1.x
+const checkout = Plugin.define({
   id: "shop/checkout",
-  requires: [PricingV1.range("^1.0")],
-  run: Effect.gen(function* () { yield* (yield* Pricing).quote("A-1") })
-})
+  requires: [PricingV1.range("^1.0")]
+}, () => Effect.gen(function* () {
+  const { quote } = yield* Pricing
+  yield* Console.log(`A-1 costs ${yield* quote("A-1")}`)
+}))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.install(checkout)
+  yield* host.awaitIdle()
+  const [waiting] = (yield* host.snapshot).plugins
+  yield* Console.log(`${waiting?.id} is ${waiting?.state}`)
+  yield* host.install(flatPricing)
+  yield* host.requireActive(["shop/checkout"])
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
-`Contract.make` checks each method spec against the service shape at compile time. The provider provides the contract; the consumer requires a range. A consumer with no compatible provider waits instead of failing.
+```text output of pricing.ts
+shop/checkout is waiting
+A-1 costs 100
+```
 
-The snippet is the `recipe` region of
-[`prototypes/host-core/test/cookbook/03-contract-adapter.test.ts`](../../../prototypes/host-core/test/cookbook/03-contract-adapter.test.ts),
-which runs with the prototype's suite; `doc-typecheck.sh` fails if this page and
-that region differ. See [core 26](../../../references/core/behaviors/26-versioned-contracts.md) (BEH-BR-225 to 234).
+The id of the service ends with the major version. `Contract.make` checks each
+method against the type of the service when you compile. A consumer without a
+provider waits. One whose provider has a version that does not fit is refused at
+`install` with `IncompatibleContract`.
+
+To have several adapters at once and choose one for each call, use a `Broker`.
+
+More: [versions of a service](../plugin-author-guide.md#versions-of-a-service),
+[core 26](../../../references/core/behaviors/26-versioned-contracts.md).

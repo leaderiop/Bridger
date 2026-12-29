@@ -1,16 +1,16 @@
 # Bridger guides
 
-Status: **three pages run, the others describe the prototype.**
+Status: **every page runs but one: the partner SDK guide describes the prototype.**
 
 - [Bridger in 5 minutes](./bridger-in-5-minutes.md), the
-  [plugin author guide](./plugin-author-guide.md) and
-  [lazy plugins](./lazy-plugins.md) are about `packages/core`.
+  [plugin author guide](./plugin-author-guide.md),
+  [lazy plugins](./lazy-plugins.md) and the [cookbook](./cookbook/README.md) are
+  about `packages/core`.
   Their blocks are marked `ts product`.
   [`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them, runs
   them and compares what they print, as part of `pnpm test`.
-- The [cookbook](./cookbook/README.md) and the
-  [partner SDK guide](./partner-sdk-guide.md) are about the prototype in
-  `prototypes/host-core`. Their blocks are marked `type-checked: yes`, and
+- The [partner SDK guide](./partner-sdk-guide.md) is about the prototype in
+  `prototypes/host-core`. Its blocks are marked `type-checked: yes`, and
   `bash references/kit/scripts/doc-typecheck.sh` compiles them against it.
 - [Planned](./planned.md) lists what the specification has and the packages do
   not yet.
@@ -27,7 +27,7 @@ library documentation.
 | [Lazy plugins](./lazy-plugins.md) | people whose application has big or rarely used plugins | 10 minutes |
 | [Planned](./planned.md) | anyone who misses something | 2 minutes |
 | [Partner SDK guide](./partner-sdk-guide.md) | partners implementing a contract, without Effect | 15 minutes |
-| [Cookbook](./cookbook/README.md) | seven tasks, each a snippet from a test that runs | 5 minutes each |
+| [Cookbook](./cookbook/README.md) | seven tasks, each a whole program | 5 minutes each |
 | [Error catalog](./error-catalog.md) | anyone holding an error tag | lookup |
 | [Partner publishing guide](../../references/kit/appendices/b-partner-publishing.md) | partners and publishers: pack, publish, countersign and what a host checks | 15 minutes |
 
@@ -62,3 +62,5 @@ Change log: 2026-11-09, independent review — rule 2 and the partner persona: p
 Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — partner persona links the sandboxed partner UI section of EFFECT-UI-PLUGINS.md.
 
 Change log: 2026-12-29 — the two starting pages are about the packages, and [planned](./planned.md) is new. [Lazy plugins](./lazy-plugins.md) is new.
+
+Change log: 2026-12-30 — the [cookbook](./cookbook/README.md) is about the packages; the plugin author guide has a section on [versions of a service](./plugin-author-guide.md#versions-of-a-service), and no longer says to list in `requires` what only a method uses.
