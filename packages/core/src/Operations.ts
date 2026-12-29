@@ -1,5 +1,6 @@
 // How an operation on an installed plugin goes, from the check before its request is recorded to its outcome (references/core behaviours 07, 08 and 22). `Legality` says what it comes to, `Configuration` what becomes of the value it brings; `Stops` does what stops something for it.
 import { Deferred, Effect, Equal, Exit, Fiber, Option, Stream, type Duration } from "effect"
+import type { Builds } from "./Builds.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import { asFound, keep, type Configurations, type Found } from "./Configuration.js"
 import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, type ConfigFingerprintUnavailable, type Conflict, type InstallError, type OperationError, type Refusal } from "./Errors.js"
@@ -10,8 +11,8 @@ import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
 import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { awaitBuild, become, configOf, conflict, isUnderway, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
-import { checkAgain, find, isClosing, isInstalled, missing, waitsFor, type Registry } from "./Resolver.js"
+import { awaitBuild, become, configOf, conflict, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request } from "./Registration.js"
+import { checkAgain, find, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Failure, PluginId } from "./Snapshot.js"
 import { stepOf, type Stops } from "./Stops.js"
@@ -25,7 +26,7 @@ export interface Operations {
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, lending, queued, registry, revisions, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, move }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, land, lending, registry, revisions, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, move }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -33,8 +34,7 @@ export const makeOperations = ({ configurations, drainTimeout, lending, queued, 
   readonly configurations: Configurations
   readonly undoing: Oversight["undoing"]
   readonly drainTimeout: Duration.Duration
-  /** The state of a plugin that can start: it is in line for a place. */
-  readonly queued: () => Status
+  readonly land: Builds["land"]
   /** Runs a wait without the place of the build that the calling fiber is part of, if it is. */
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Operations => {
@@ -46,13 +46,6 @@ export const makeOperations = ({ configurations, drainTimeout, lending, queued, 
     const { def, fallback } = request, check = (def: Plugin.Any) => checkAgain(registry, r, def, r.status.state === "disabled")
     const cause = check(def) ?? (fallback && (fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback.def)))
     return cause && new ReplaceError({ ...nameOf(r), cause })
-  }
-  /** To `starting` when all it requires is there, else to `waiting` (BEH-BR-057). */
-  const land = (w: Writer, r: Registration, trigger: Why["trigger"]) => {
-    // A build that failed and was discarded ends its start; what follows is another one.
-    if (isUnderway(r.status)) move(w, r, { state: "waiting" }, { trigger })
-    if (missing(registry, r.realm, r.def).length > 0) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
-    else if (r.status.state !== "starting") move(w, r, queued(), { trigger })
   }
   /** Carries out what an operation comes to when nothing of the plugin runs: the refusal, a change to make, or nothing to do. */
   const changeFor = (r: Registration, verdict: AtRest, trigger: Why["trigger"]): Conflict | InstallError | ((w: Writer) => void) | undefined => {

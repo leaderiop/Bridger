@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.52                                                         |
+> | Revision       | 0.53                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -188,7 +188,7 @@ it lands in (BEH-BR-349).
 **Source**: `packages/core/src/Lifecycle.ts` — every activation
 carries an attempt token; the publication step compares it with the plugin's
 current target under the per-plugin linearization of
-`packages/core/src/Host.ts`, and on a mismatch closes the
+`packages/core/src/Builds.ts`, and on a mismatch closes the
 build's scope through `stopping` and proceeds toward the latest target. The
 build is not interrupted for that reason.
 
@@ -232,8 +232,8 @@ dependency order by `packages/core/src/Stops.ts`, over the resolved edges comput
 `packages/core/src/Resolver.ts`; stops along one dependency path
 run one after another, and only independent subtrees run concurrently. The
 same ordering serves `remove`, `replace`, `restart`, `reconfigure`, runtime
-failure, a parent's stop and `shutdown` in `packages/core/src/Host.ts`
-.
+failure, a parent's stop and `shutdown`, which begin in
+`packages/core/src/Operations.ts`, `packages/core/src/Builds.ts` and `packages/core/src/Host.ts`.
 
 **Implication**: a dependent's finalizers can still use the provider services
 they captured and always find the provider open (the spatial guarantee). No
@@ -323,7 +323,7 @@ phase, including "load" for a lazy plugin (BEH-BR-246; CCR-BR-017).
 function has no edge out of `failed` other than those operations and
 shutdown's unregistration, and
 dependency loss changes only `starting` and `active` plugins.
-`packages/core/src/Host.ts` schedules nothing against a failed
+`packages/core/src/Builds.ts` schedules nothing against a failed
 plugin: no timer, no retry policy, no reaction to its requirements
 disappearing and returning. A background fiber's "restart" policy restarts
 that fiber only.
@@ -2362,7 +2362,7 @@ definition carries that digest enters `starting`, leaves `dormant` (for
 background fiber or `whenAvailable` run restarted, and every refusal outside an operator call
 leaves one `start-refused` record (with a sink wired).
 
-**Source**: `packages/core/src/Host.ts` — the move into
+**Source**: `packages/core/src/Builds.ts` — the move into
 `starting`, a trigger applied to a `dormant` plugin whether it would leave
 for `starting` or for `waiting` (BEH-BR-245), the background restart, the `whenAvailable` re-run (BEH-BR-134) and the
 child mount consult the list; step 4b of the call path.

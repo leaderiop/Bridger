@@ -1,0 +1,132 @@
+// How a plugin starts, and what becomes of a build that nobody wants any more (BEH-BR-034, 039), without a host: what an operation wants is only noted.
+import { expect } from "@effect/vitest"
+import { Cause, Context, Deferred, Duration, Effect, Exit, Layer } from "effect"
+import { Plugin, type HostEvent, type HostSnapshot } from "../src/index.js"
+import { correlated } from "../src/Attribution.js"
+import { makeBuilds, type Builds } from "../src/Builds.js"
+import type { Fail } from "../src/PluginRuntime.js"
+import { defaultRealm, keyOf } from "../src/Realm.js"
+import { awaitBuild, isUnderway, nameOf, type Registration } from "../src/Registration.js"
+import { makeRevisions, type Revisions } from "../src/Revisions.js"
+import { makeStops, type Stops } from "../src/Stops.js"
+import { makeTransitions, type Transitions } from "../src/Transitions.js"
+import { A, B, C, brief, service, settle, the } from "./support.js"
+import { it } from "./watched.js"
+import { drive, flight, world } from "./world.js"
+
+const made = (concurrency = Infinity) => Effect.gen(function* () {
+  const { plugins, registry } = world(), log: Array<string> = [], failOf = new Map<string, Fail>(), closeTimeout = Duration.seconds(30)
+  const revisions: Revisions = yield* makeRevisions({
+    hostId: "h", eventBuffer: 16, audit: undefined, complete: (w) => builds.startReady(w),
+    snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } }),
+    observe: (event: HostEvent) => Effect.sync(() => { log.push(brief(event)) })
+  })
+  const transitions: Transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: (w, r, status) => { builds.follows(w, r, status) } })
+  const stops: Stops = makeStops({
+    registry, revisions, transitions, telemetry: { time: () => () => {} }, closeBegun: Effect.never, nextRecordId: Effect.undefined, drainTimeout: Duration.seconds(30), closeTimeout,
+    fulfil: (w, r, { kind }) => {
+      log.push(`${r.def.id} ${kind}`)
+      if (kind === "disables") transitions.move(w, r, { state: "disabled" }, { trigger: "operator" })
+      else builds.land(w, r, "operator")
+      return Exit.void
+    }
+  })
+  const builds: Builds = makeBuilds({
+    registry, revisions, transitions, stops, activationScopes: yield* Effect.scope, concurrency, closeTimeout, buildTimeout: Duration.seconds(30), config: () => Effect.undefined,
+    staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.undefined, isRecorded: false,
+    runtimeOf: ({ registration }, _cause, fail) => {
+      failOf.set(registration.def.id, fail)
+      return Context.make(Plugin.Runtime, { install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
+    }
+  })
+  /** As part of a request, as every change of a host is: a build names the one it follows from. */
+  const add = (def: Plugin.Any) => Effect.andThen(correlated("x", Effect.succeed("id"))(revisions.commit(() => Effect.sync(() => {
+    const r: Registration = { def, realm: defaultRealm, intercept: { source: "install", list: [] }, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
+    plugins.set(keyOf(nameOf(r)), r)
+    return r
+  }))), (r) => Effect.as(settle, r))
+  /** Has an operation wait for the build of `r`. */
+  const ask = (r: Registration, operation: "disable" | "restart") => Effect.suspend(() => {
+    const { status } = r, own = flight(r, { operation }, drive())
+    return Effect.as(revisions.locked((lock) => Effect.sync(() => {
+      if (!isUnderway(status)) throw new Error("it does not build")
+      awaitBuild(lock, status, own)
+    })), own)
+  })
+  /** The code of its latest run reports it broken. */
+  const report = (name: string, message: string) => Effect.andThen(Effect.suspend(() => the(failOf.get(name))(message, Cause.empty)), settle)
+  return { add, ask, log, report }
+})
+/** Provides `A`, once `gate` opens. */
+const slow = (name: string, gate: Deferred.Deferred<void>): Plugin.Any =>
+  Plugin.define({ id: name, requires: [], provides: [A], build: Layer.effect(A, Effect.as(Deferred.await(gate), name)) })
+
+it.effect("BEH-BR-034: a plugin starts once its provider is active, and with one place the builds follow each other", () => Effect.gen(function* () {
+  const { add, log } = yield* made(1), gate = yield* Deferred.make<void>()
+  const b = yield* add(service("b", B, [A])), a = yield* add(slow("a", gate)), c = yield* add(service("c", C, []))
+  expect([a, b, c].map(({ status }) => status)).toMatchObject([{ phase: "building" }, { state: "waiting" }, { phase: "queued" }])
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect([a, b, c].map(({ status }) => status.state)).toEqual(["active", "active", "active"])
+  expect(log).toEqual([
+    "build-started a", "build-finished a success", "starting>active a system", "waiting>starting b provider-return", "build-started c",
+    "build-finished c success", "starting>active c system", "build-started b", "build-finished b success", "starting>active b system"
+  ])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-039: a build that an operation has overtaken is discarded, and the operation carried out", () => Effect.gen(function* () {
+  const { add, ask, log } = yield* made(), gate = yield* Deferred.make<void>(), a = yield* add(slow("a", gate)), disabling = yield* ask(a, "disable")
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect([a.status.state, yield* Deferred.isDone(disabling.outcome)]).toEqual(["disabled", true])
+  // It was never active.
+  expect(log).toEqual(["build-started a", "build-finished a success stale", "starting>stopping a operator", "a disables", "stopping>disabled a operator"])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-039: what a stop leads back to is a build of its own", () => Effect.gen(function* () {
+  const { add, ask } = yield* made(), gate = yield* Deferred.make<void>(), a = yield* add(slow("a", gate))
+  yield* ask(a, "restart")
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect(a.status).toMatchObject({ state: "active", running: { number: 2 } })
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-091, 094: a plugin that reports itself broken fails its build, or stops with its dependents when it is up", () => Effect.gen(function* () {
+  const { add, log, report } = yield* made(), gate = yield* Deferred.make<void>(), slowly = yield* add(slow("a", gate))
+  yield* report("a", "lost in the build")
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect(slowly.status).toMatchObject({ state: "failed", failure: { phase: "activation", code: "RuntimeFailed", message: "lost in the build" } })
+  const c = yield* add(service("c", C, [])), b = yield* add(service("b", B, [C]))
+  log.length = 0
+  yield* report("c", "lost")
+  // Only the first one counts.
+  yield* report("c", "lost again")
+  expect(c.status).toMatchObject({ state: "failed", failure: { phase: "runtime", code: "RuntimeFailed", message: "lost" } })
+  expect(b.status.state).toBe("waiting")
+  expect(log.filter((x) => x.includes("stopping>"))).toEqual([expect.stringMatching(/^stopping>waiting b/), expect.stringMatching(/^stopping>failed c/)])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-039: a build that fails after its provider has left is discarded, and does not fail its plugin", () => Effect.gen(function* () {
+  const { add, report } = yield* made(), gate = yield* Deferred.make<void>()
+  yield* add(service("a", A, []))
+  const b = yield* add(Plugin.define({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.andThen(Deferred.await(gate), Effect.fail("no route"))) }))
+  yield* report("a", "lost")
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect([b.status.state, b.discardedFailures]).toEqual(["waiting", 1])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-034: a build that has failed leaves its place at once, not when its cleanup is over", () => Effect.gen(function* () {
+  const { add, report } = yield* made(1), gate = yield* Deferred.make<void>(), cleaned = yield* Deferred.make<void>()
+  // Effect closes a layer that fails as part of the build. This one comes up, and is broken by then.
+  const b = yield* add(Plugin.define({ id: "b", requires: [], provides: [B], build: Layer.effect(B, Effect.andThen(Effect.addFinalizer(() => Deferred.await(cleaned)), Effect.as(Deferred.await(gate), "b"))) }))
+  const c = yield* add(service("c", C, []))
+  yield* report("b", "lost")
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect([b.status, c.status]).toMatchObject([{ phase: "clearing" }, { state: "active" }])
+  yield* Deferred.succeed(cleaned, undefined)
+  yield* settle
+  expect(b.status).toMatchObject({ state: "failed", failure: { message: "lost" } })
+}).pipe(Effect.scoped))
