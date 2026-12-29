@@ -229,8 +229,8 @@ type Text<N> = N extends string ? N : "a member"
 type Faults<A, S> = S extends object ? { [N in keyof S]-?: N extends keyof A ? A[N] extends S[N] ? never : `${Text<N>} has another type` : `${Text<N>} is missing` }[keyof S] : "it has another type"
 type Mismatch<A, P> = [keyof P] extends [never] ? "make returns a value, but the definition has no provides"
   : { [N in keyof P & string]: N extends keyof A ? A[N] extends ShapeOf<P[N]> ? never : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
-/** What `make` returns that `provides` does not name. */
-type Unnamed<A, P> = [keyof P] extends [never] ? never : Exclude<keyof A, keyof P>
+/** What `make` returns that `provides` does not name. Nothing when it always fails, as `keyof never` is every name. */
+type Unnamed<A, P> = [A] extends [never] ? never : [keyof P] extends [never] ? never : Exclude<keyof A, keyof P>
 type Problem<Id extends string, M, P, Uses> = M extends Effect.Effect<infer A, unknown, infer R>
   ? `${Id}: ${[R] extends [Uses] ? [Unnamed<A, P>] extends [never] ? Mismatch<A, P> : `make returns ${Text<Unnamed<A, P>>}, which provides does not name` : `make uses ${Undeclared<Exclude<R, Uses>>}`}` : `${Id}: make is not a function that returns an Effect`
 

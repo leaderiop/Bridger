@@ -14,6 +14,8 @@ test("the result has the type that Plugin.fromLayer gives", () => {
   expect(Plugin.define({ id: "p", requires: [Db], provides: { mailer: Mailer }, config: Settings, volatile: ["retries"], optional: [Db] }, () => Effect.succeed({ mailer })))
     .type.toBe<Plugin.Plugin<readonly [typeof Db], ReadonlyArray<typeof Mailer>, never, Settings, Raw, readonly [typeof Db], "retries">>()
   expect(Plugin.define({ id: "p" }, () => Effect.fail("no"))).type.toBe<Plugin.Plugin<readonly [], readonly [], string, void>>()
+  // It returns no service, as it never returns: nothing is wrong with that.
+  expect(Plugin.define({ id: "p", provides: { mailer: Mailer } }, () => Effect.fail("no"))).type.toBe<Plugin.Plugin<readonly [], ReadonlyArray<typeof Mailer>, string, void>>()
   expect(two()).type.toBeAssignableTo<Plugin.Any>()
   expect<Plugin.IdentifiersOf<ReturnType<typeof two>["provides"]>>().type.toBe<Db | Mailer>()
 })
