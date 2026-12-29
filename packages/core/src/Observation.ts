@@ -1,10 +1,11 @@
 // What snapshots, `inspect` and handles tell of the plugins (references/core behaviours 04, 13 and 14). Reads the registry; changes nothing.
+import { HashSet } from "effect"
 import { ActivationFailed, PluginRemoved } from "./Errors.js"
 import { present } from "./internal/present.js"
 import type * as Plugin from "./Plugin.js"
 import { incoming, interceptionsOf, isOver, isParked, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
-import { childrenOf, fateOf, isInstalled, missing, resolve, type Registry } from "./Resolver.js"
-import type { PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+import { childrenOf, fateOf, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Registry } from "./Resolver.js"
+import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
 const declared = ({ requires, optional = [], provides }: Plugin.Any) =>
   ({ requires: requires.map((k) => k.key), optional: optional.map((k) => k.key), provides: provides.map((k) => k.key) })
@@ -71,4 +72,23 @@ export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up"
   if (!r.def.group) return "up"
   const members = childrenOf(registry, r).map((member) => outcomeOf(registry, member))
   return members.find((x) => typeof x !== "string") ?? (members.includes("pending") ? "pending" : "up")
+}
+/** Whether what `r` does now, on its way up, waits for one of `held` to be let go: its build runs that code, its stop waits for it, or a provider or a member of it does (BEH-BR-088). To be asked again after each change. */
+export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+  const isStopHeld = waitsFor(registry, held), asked = new Set<Registration>()
+  const isUpHeld = (x: Registration): boolean => {
+    // Many ways can lead to one provider; it is asked once.
+    if (asked.has(x)) return false
+    asked.add(x)
+    switch (x.status.state) {
+      case "waiting": return Array.from(registry.plugins.values()).some((provider) => isRequiredBy(provider, x) && isUpHeld(provider))
+      case "starting": return HashSet.has(held, nameOf(x))
+      case "stopping": return isStopHeld(x)
+      // Only a group waits for more once it is active.
+      case "active": return x.def.group === true && childrenOf(registry, x).some(isUpHeld)
+      // Neither comes up by itself, whoever is done.
+      case "failed": case "disabled": return false
+    }
+  }
+  return isUpHeld(r)
 }

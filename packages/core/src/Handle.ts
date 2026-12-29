@@ -30,8 +30,8 @@ export interface PluginHandle {
   /** The name, for the host's own operations: those act on whatever plugin has it by then. */
   readonly plugin: PluginId
   readonly state: Effect.Effect<PluginState | "uninstalled">
-  /** Fails at once when the plugin fails. Without `timeout` it waits as long as the plugin waits for a provider. */
-  readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout>
+  /** Fails at once when the plugin fails, or as soon as it can only come up after the caller is done. Without `timeout` it waits as long as the plugin waits for a provider. */
+  readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout | WouldDeadlock>
   /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
   readonly remove: (options?: RemoveOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */

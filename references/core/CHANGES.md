@@ -112,6 +112,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)
+- 0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)
 - 0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)
 - 0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)
 - 0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)
@@ -914,6 +916,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.4 (2026-11-08): generic `install` overload takes the branded `Plugin`; `UnknownRealm` at the linearization point after a retirement (CCR-BR-022)
 - 0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)
 - 0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)

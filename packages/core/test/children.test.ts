@@ -947,7 +947,7 @@ it.effect("BEH-BR-124: giving up the wait keeps the count of places right, and b
   const { host } = yield* closable({ concurrency: 1, buildTimeout: "10 seconds" })
   const seen = yield* recorder(host)
   yield* host.install(parent((runtime) => Effect.gen(function* () {
-    const kid = yield* runtime.install(service("kid", A, [D]))
+    const kid = yield* runtime.install(service("kid", A, [C]))
     // Two waits at once give up one place.
     yield* Effect.all([Effect.exit(kid.awaitActive({ timeout: "1 second" })), Effect.exit(kid.awaitActive({ timeout: "2 seconds" }))], { concurrency: "unbounded" })
     yield* Effect.timeoutOption(kid.awaitActive(), "1 second")
