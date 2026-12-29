@@ -1,8 +1,6 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import type { OperationContext } from "./Attribution.js"
-import type { CleanupError, Conflict, HostClosed, InstallError, LeaseRevoked, LeaseTimeout, UnknownPlugin, WouldDeadlock } from "./Errors.js"
-import type { InstallOptions, PluginHandle } from "./Handle.js"
-import type { PluginRef } from "./Snapshot.js"
+import type { Conflict, HostClosed, InstallError, LeaseRevoked, LeaseTimeout } from "./Errors.js"
+import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { NamedKeys, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, type Cause, type Duration, type Option, type Schedule, type Schema, type Scope, type Stream } from "effect"
 
@@ -59,9 +57,7 @@ export interface RuntimeShape {
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed, Scope.Scope>
-  /** Removes a child of this activation as the end of its scope would, and waits for that. `context` says on whose behalf, for the audit trail. A bare string means the "default" realm, as everywhere: use `plugin` of the handle for a child in another. */
-  readonly unmount: (child: PluginRef, options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
+  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed, Scope.Scope>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
 }

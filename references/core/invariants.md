@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.44                                                         |
+> | Revision       | 0.45                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>0.43 (2026-12-28): INV-BR-011, 021 and 025 `reconcile` exists (CCR-BR-069)<br>0.42 (2026-12-28): INV-BR-020 interceptors exist (CCR-BR-068)<br>0.41 (2026-12-28): INV-BR-001 and 020 `Realm.ts` exists (CCR-BR-067)<br>0.40 (2026-12-28): INV-BR-024 names the two times and what replaces a failed generator (CCR-BR-065)<br>0.39 (2026-12-28): INV-BR-002 and INV-BR-030 name where the child-install cycle check lives (CCR-BR-063)<br>0.38 (2026-12-28): INV-BR-019 names where optional and reactive use live (CCR-BR-062)<br>0.37 (2026-12-28): `EventBus.ts` exists; a running listener is a lease (CCR-BR-061)<br>0.36 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)<br>0.35 (2026-12-28): `Lifecycle.ts` and `ConfigFingerprinter.ts` in place of the planned `Config.ts` (CCR-BR-059)<br>0.34 (2026-12-28): `OperationGate.ts` exists; INV-BR-022 the fallback of a `replace` has a pair of its own, and a host that closes during the gate leaves a `rejected` record (CCR-BR-058)<br>0.33 (2026-12-28): `Audit.ts` exists; the sequence is the writer's (CCR-BR-057)<br>0.32 (2026-12-28): `Attribution.ts` exists (CCR-BR-056)<br>0.31 (2026-12-28): `PluginRuntime.ts` exists (CCR-BR-053)<br>0.30 (2026-12-28): `Lease.ts` exists (CCR-BR-049)<br>0.29 (2026-12-28): `controls` is a value (CCR-BR-048)<br>0.28 (2026-12-28): Re-entrancy references hold `PluginId`s; `Events.ts` exists; `DuplicateProvider.provider` (CCR-BR-047)<br>0.27 (2026-12-27): `Host.ts`, `Resolver.ts`, `Snapshot.ts` and `Lifecycle.ts` exist; INV-BR-015 covers plugin providers (CCR-BR-046)<br>0.26 (2026-12-27): `Plugin.ts`, `internal/definition.ts` and `IdGenerator.ts` exist (CCR-BR-045)<br>0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -407,7 +407,7 @@ or an `abort` ends it (returning the plugin to `active`, BEH-BR-074),
 or, for a child whose stop was parked outside its parent's stop, before the
 parent's stop has begun (from the revision in which the parent becomes
 `stopping`, its activation fails or shutdown begins), the close of its sub-scope or
-`Plugin.Runtime.unmount` of it; a child stop the parent's
+`ChildHandle.unmount` of it; a child stop the parent's
 stop parked stays the parent's, and a sub-scope close or `unmount` never
 resumes it (BEH-BR-074, BEH-BR-080, BEH-BR-105, BEH-BR-121; CCR-BR-036,
 CCR-BR-037, CCR-BR-038, CCR-BR-040).
@@ -739,7 +739,7 @@ step in one realm never refuses an operation on the same ID in another, and
 `shutdown` made from a fiber that carries a plugin in `CurrentTransition`
 fails with `WouldDeadlock` before its `requested` record, writes no record
 and joins no shutdown in progress; a `shutdown` from a fiber that carries
-plugins in `HeldPlugins` only does not fail with it. `Plugin.Runtime.unmount`
+plugins in `HeldPlugins` only does not fail with it. `ChildHandle.unmount`
 fails with `WouldDeadlock` at the call, before any wait and writing no
 record, whenever the calling fiber carries in `HeldPlugins` — its own lease
 or one inherited from the fiber that forked it — or in `CurrentTransition` a

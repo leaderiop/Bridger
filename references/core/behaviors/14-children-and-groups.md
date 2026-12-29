@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.23                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -46,9 +46,9 @@ lazy definitions (27), mandatory interceptions (28), handoffs (34) and
 // Plugin.Runtime member (behaviour 10); the second overload takes any definition (Plugin.Any, 01)
 readonly install: {
   <Raw>(child: Plugin.Configured<Raw>, options?: MountOptions<NoInfer<Raw>>):
-    Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
+    Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
   (child: Plugin.Any, options?: MountOptions):
-    Effect.Effect<PluginHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
+    Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
 }
 type MountOptions<Raw = unknown> = Omit<InstallOptions<Raw>, "context">   // nobody asks for a mount (BEH-BR-126)
 ```
@@ -134,7 +134,7 @@ REQUIREMENT: The sub-scope's finalizer MUST NOT fail and MUST NOT wait on a
                  removal of its own; when a held lease of the closing fiber
                  is in the removal set, it MUST NOT wait for that removal;
              (c) a removal of the child already begun by
-                 `Plugin.Runtime.unmount` (BEH-BR-126) MUST NOT be begun
+                 `ChildHandle.unmount` (BEH-BR-126) MUST NOT be begun
                  again: the finalizer MUST
                  NOT wait for it when a held lease of the closing fiber is
                  in the removal set.
@@ -185,7 +185,7 @@ REQUIREMENT: When no held lease of the closing fiber is in the child's
 
 ```
 REQUIREMENT: When, before the parent's stop has begun, the child's sub-scope
-             closes or `Plugin.Runtime.unmount` is called for it
+             closes or `ChildHandle.unmount` is called for it
              (BEH-BR-126) while a stop of the child begun outside its
              parent's stop is still draining — whatever began it: an
              operator call addressed to the child itself, a cascade from
@@ -245,7 +245,7 @@ REQUIREMENT: When the child's stop was parked outside the parent's stop —
              by an operator call addressed to the child itself, such as a
              `remove` without `force`, or by a cascade from another of its
              providers — and, before the parent's stop has begun, its
-             sub-scope closes or `Plugin.Runtime.unmount` is called for it
+             sub-scope closes or `ChildHandle.unmount` is called for it
              (BEH-BR-126), the removal MUST resume that stop as the parent's
              stop does
              (BEH-BR-125) — ending any parked operator intent, with its
@@ -427,7 +427,7 @@ revocation can interrupt that fiber once the finalizer has returned; a
 removal the parent's stop began stays the parent's, under that stop's
 limits. The sub-scope then closes with its child still registered until the
 removal settles, and the warning says so. A caller that must know the
-outcome uses `Plugin.Runtime.unmount`, an ordinary effect that can fail
+outcome uses `ChildHandle.unmount`, an ordinary effect that can fail
 with `WouldDeadlock` (BEH-BR-126). Failing the finalizer with `WouldDeadlock`
 (the CCR-BR-037 rule) was rejected: the error had nowhere to go.
 
@@ -654,7 +654,7 @@ REQUIREMENT: A parked child stop whose `next` is "gone" MUST be resumed only
              has begun (from the revision in which the parent becomes
              `stopping`, its activation fails or shutdown begins, BEH-BR-121) — by the close of
              the sub-scope it was mounted under or by
-             `Plugin.Runtime.unmount` of it (BEH-BR-121, BEH-BR-126), and
+             `ChildHandle.unmount` of it (BEH-BR-121, BEH-BR-126), and
              MUST end with the child
              removed. Any other operation addressed to the child MUST fail
              with `Conflict { id, pending: "remove" }` and change nothing.
@@ -749,19 +749,23 @@ REQUIREMENT: The mount record's `after.state` MUST be the state in which the
 
 ```ts
 // illustrative — not type-checked
-// Plugin.Runtime member (10 — Runtime Failure and Health, BEH-BR-089)
-readonly unmount: (child: PluginRef, options: { readonly context: OperationContext }) =>
-  Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
+// what Plugin.Runtime.install gives back (BEH-BR-121)
+interface ChildHandle extends PluginHandle {                       // 03 — Installation, BEH-BR-024
+  readonly unmount: (options: { readonly context: OperationContext }) =>
+    Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
+}
 ```
 
 ```
-REQUIREMENT: `Plugin.Runtime.unmount(child, { context })` MUST remove a
-             child mounted by the calling activation exactly as the close of
+REQUIREMENT: `ChildHandle.unmount({ context })` MUST remove a
+             child that it was returned for exactly as the close of
              a sub-scope removes it (BEH-BR-121): its dependents first,
              drained under `BridgerOptions.drainTimeout`, revoked at the
              limit, never parked, and MUST complete when the removal has
-             settled. A `child` that is not a child of this activation MUST
-             fail with `UnknownPlugin`.
+             settled. Like the rest of the handle it is bound to the
+             installation that the mount returned: once that has ended, it
+             MUST fail with `UnknownPlugin`, also when another child has the
+             name by then (CCR-BR-078).
 ```
 
 ```

@@ -1,7 +1,7 @@
 // What an installation gives back, and what can be asked of it (references/core behaviours 03 and 06).
 import type { Duration, Effect } from "effect"
-import type { OperationOptions } from "./Attribution.js"
-import type { ActivationFailed, PluginRemoved, RemoveError, StopError, WaitTimeout } from "./Errors.js"
+import type { OperationContext, OperationOptions } from "./Attribution.js"
+import type { ActivationFailed, CleanupError, HostClosed, PluginRemoved, RemoveError, StopError, UnknownPlugin, WaitTimeout, WouldDeadlock } from "./Errors.js"
 import type { Interceptions } from "./Interception.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
 
@@ -38,4 +38,10 @@ export interface PluginHandle {
   readonly remove: (options?: RemoveOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */
   readonly restart: (options?: RemoveOptions) => Effect.Effect<void, StopError>
+}
+
+/** What a plugin gets for a child that it has mounted. */
+export interface ChildHandle extends PluginHandle {
+  /** Removes the child as the end of its scope would, and waits for that; `UnknownPlugin` once it has ended. `context` says on whose behalf, for the audit trail. */
+  readonly unmount: (options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
 }

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-34                                               |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): `cold` made part of the operation (decision R5): BEH-BR-353 a join requires equal `cold`, a different one is `Conflict` (C7); BEH-BR-351 a `cold: true` call that supersedes abandons the handoff with the skip record (C7); BEH-BR-350 the skip record is the one record of such an abandoned handoff and is reported by no host event (CL5); BEH-BR-353 the exclusion names the skip record (C6) and the plan carries `cold` (C8); REQ-BR-103 row (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
+> | Change History | 0.17 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): `cold` made part of the operation (decision R5): BEH-BR-353 a join requires equal `cold`, a different one is `Conflict` (C7); BEH-BR-351 a `cold: true` call that supersedes abandons the handoff with the skip record (C7); BEH-BR-350 the skip record is the one record of such an abandoned handoff and is reported by no host event (CL5); BEH-BR-353 the exclusion names the skip record (C6) and the plan carries `cold` (C8); REQ-BR-103 row (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
 
 ---
 
@@ -315,7 +315,7 @@ REQUIREMENT: Once the host has begun the steps below for a build that is not
              during it ends the call as BEH-BR-067 says. A cascade waits for
              the build step as for any build (BEH-BR-079) and then stops the
              plugin. A removal of a child by its sub-scope close or by
-             `Plugin.Runtime.unmount` (14 — Children and Groups, BEH-BR-121,
+             `ChildHandle.unmount` (14 — Children and Groups, BEH-BR-121,
              BEH-BR-126) that meets these steps running waits for the build
              step as a cascade does — the build already holds its slot, so
              the wait is bounded by `handoffTimeout` for each step — and

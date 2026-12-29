@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -135,7 +135,7 @@ REQUIREMENT: `step` MUST advance exactly one pending item — the first in
              when a call, a cascade or shutdown resumes it, or, for a child
              whose stop was parked outside its parent's stop, before the
              parent's stop has begun, the close of its sub-scope or
-             `Plugin.Runtime.unmount` of it (14 — Children and Groups,
+             `ChildHandle.unmount` of it (14 — Children and Groups,
              BEH-BR-121; CCR-BR-036, CCR-BR-037, CCR-BR-040).
 ```
 
@@ -1538,7 +1538,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  does not name, and a plan entry's `consentDiff` of an
                  added emit, mount or host operation is `widened` and makes
                  an `expect` plan stale (32, BEH-BR-318).
-            110. `Plugin.Runtime.unmount` writes `unmount-requested` with
+            110. `ChildHandle.unmount` writes `unmount-requested` with
                  `requestedBy` before the removal's records, which it
                  causes; call-log entry kinds, `Host.offerCallEntry` and
                  the `PrincipalRef` encoding (14 — Children and Groups,

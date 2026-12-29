@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-BEH-02                                            |
-> | Revision       | 0.15                                                         |
+> | Revision       | 0.16                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-11-22): S65: the served actor id comes from the accepted record (improvement report 06)<br>0.14 (2026-11-22): S53: the peer is bound to an accepted digest (improvement report 06)<br>0.13 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-RM-014: a `CleanupError` keeps an `unmount-requested` record only when the unmount began or took over the removal, none when it joined; outside shutdown core unregisters the child at once with its leak logged as acknowledged, so the id is free and the link goes on as after any revocation (core R1, PL3, F3); second pass: cites core's one system acknowledgement (06, BEH-BR-047) instead of restating it (CCR-RM-012)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-RM-014: a revocation unmount that fails with `CleanupError` has written its `unmount-requested` record and leaves the child in `failed(cleanup)` until an operator `remove` (core C3, CCR-BR-040) (CCR-RM-011)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-RM-014: a failed revocation unmount is settled by cause: `WouldDeadlock` by the removal already under way (the parent's stop or another) or, with none, by the session's sub-scope close; `HostClosed` by shutdown; `UnknownPlugin` leaves nothing to remove; a call that meets a begun removal joins it and records `unmount-requested` only when core says it takes it over (PL8; core R1, CCR-BR-039) (CCR-RM-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-02) |
+> | Change History | 0.16 (2026-12-29): `unmount` belongs to the handle of a child (CCR-RM-016)<br>0.15 (2026-11-22): S65: the served actor id comes from the accepted record (improvement report 06)<br>0.14 (2026-11-22): S53: the peer is bound to an accepted digest (improvement report 06)<br>0.13 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-RM-014: a `CleanupError` keeps an `unmount-requested` record only when the unmount began or took over the removal, none when it joined; outside shutdown core unregisters the child at once with its leak logged as acknowledged, so the id is free and the link goes on as after any revocation (core R1, PL3, F3); second pass: cites core's one system acknowledgement (06, BEH-BR-047) instead of restating it (CCR-RM-012)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-RM-014: a revocation unmount that fails with `CleanupError` has written its `unmount-requested` record and leaves the child in `failed(cleanup)` until an operator `remove` (core C3, CCR-BR-040) (CCR-RM-011)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — BEH-RM-014: a failed revocation unmount is settled by cause: `WouldDeadlock` by the removal already under way (the parent's stop or another) or, with none, by the session's sub-scope close; `HostClosed` by shutdown; `UnknownPlugin` leaves nothing to remove; a call that meets a begun removal joins it and records `unmount-requested` only when core says it takes it over (PL8; core R1, CCR-BR-039) (CCR-RM-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-02) |
 
 ---
 
@@ -344,7 +344,7 @@ REQUIREMENT: `revoke` MUST require an `OperationContext`. It MUST record the
 
 ```
 REQUIREMENT: The session child of each matching link MUST be removed with
-             `Plugin.Runtime.unmount(child, { context })` (core BEH-BR-126),
+             `ChildHandle.unmount({ context })` (core BEH-BR-126),
              called by the link with the `context` given to `revoke`, before
              the session's sub-scope closes. Core then records one
              `unmount-requested` record carrying `requestedBy` (the revoking
@@ -397,7 +397,7 @@ that backs core's `RefusalList`, so the boundary and the start refusal agree
 on every digest.
 
 The session child's unmount after a revocation is attributed: core's
-`Plugin.Runtime.unmount` writes `requestedBy` beside `Actor.system`, so the
+`ChildHandle.unmount` writes `requestedBy` beside `Actor.system`, so the
 core trail shows both that the host stopped the child and on whose request
 (core gap G57, closed by CCR-BR-026). This companion's own trail
 (`RemoteBoundary.revoked`, `LinkStatus.revoked`, the warning line and the

@@ -237,7 +237,7 @@ it.effect("BEH-BR-121: a child that is not up yet goes too: at once, or when its
   expect(seen[1]).toMatchObject({ reason: "remove" })
   const failing = yield* Deferred.make<void, string>(), fails = yield* mounted(runtime, slow("fails", failing))
   yield* settle
-  const before = records.length, over = yield* fork(runtime.unmount("app/fails", { context }))
+  const before = records.length, over = yield* fork(fails.handle.unmount({ context }))
   yield* Deferred.fail(failing, "late")
   yield* Fiber.join(over)
   yield* fails.end
@@ -246,7 +246,7 @@ it.effect("BEH-BR-121: a child that is not up yet goes too: at once, or when its
   expect(records.slice(before).map((r) => [told(r), r.correlationId])).toEqual([["unmount-requested app/fails >starting", "req-9"], ["system-stop app/fails", "req-9"]])
   const done = yield* Deferred.make<void>(), last = yield* mounted(runtime, slow("last", done))
   yield* settle
-  const asked = yield* fork(runtime.unmount("app/last", { context }))
+  const asked = yield* fork(last.handle.unmount({ context }))
   yield* Deferred.succeed(done, undefined)
   yield* Fiber.join(asked)
   yield* last.end
@@ -295,22 +295,24 @@ it.effect("BEH-BR-073: calls that wait for a child's removal are decided by it: 
 
 it.effect("BEH-BR-073, 047: a remove that waits for a child's removal is told what the child leaked", () => Effect.gen(function* () {
   const { host, runtime } = yield* running()
-  yield* (yield* runtime.install(service("kid", A, [], [], Effect.die("disk full")))).awaitActive()
+  const first = yield* runtime.install(service("kid", A, [], [], Effect.die("disk full")))
+  yield* first.awaitActive()
   const until = yield* Deferred.make<void>()
   yield* holding(host, A, until)
   yield* settle
-  yield* fork(runtime.unmount("app/kid", { context }))
+  yield* fork(first.unmount({ context }))
   const removing = yield* fork(host.remove("app/kid"))
   yield* Deferred.succeed(until, undefined)
   expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "CleanupError", ...id("app/kid"), causes: [{ message: "disk full" }] })
   expect(states(yield* host.snapshot)).toEqual({ app: "active" })
   // The same when the stop was its own.
-  yield* (yield* runtime.install(service("kid", A, [], [], Effect.die("disk full")))).awaitActive()
+  const second = yield* runtime.install(service("kid", A, [], [], Effect.die("disk full")))
+  yield* second.awaitActive()
   const released = yield* Deferred.make<void>()
   yield* holding(host, A, released)
   yield* settle
   const own = yield* fork(host.remove("app/kid"))
-  yield* fork(runtime.unmount("app/kid", { context }))
+  yield* fork(second.unmount({ context }))
   yield* Deferred.succeed(released, undefined)
   expect(failureOf(yield* Fiber.join(own))).toMatchObject({ _tag: "CleanupError", ...id("app/kid") })
 }))
@@ -327,7 +329,7 @@ it.effect("BEH-BR-121: a removal takes up a parked stop, whose operation ends, a
     yield* pass("1 second")
     expect(yield* entry(host, "app/kid")).toMatchObject({ parked: true, reason: "restart" })
     const seen = yield* recorder(host), before = records.length
-    const gone = yield* fork(by === "unmount" ? runtime.unmount("app/kid", { context }) : end)
+    const gone = yield* fork(by === "unmount" ? handle.unmount({ context }) : end)
     expect(yield* entry(host, "app/kid")).toMatchObject({ parked: false, reason: "remove", next: "gone" })
     yield* pass("2 seconds")
     expect(yield* Fiber.join(gone)).toEqual(Exit.void)
@@ -402,25 +404,29 @@ it.effect("BEH-BR-121, 125: a child whose removal waits for the stop of another 
 it.effect("BEH-BR-126: unmount removes a child of this run, once, and says for whom", () => Effect.gen(function* () {
   const { records, wired } = audit()
   const { close, host, runtime } = yield* running([service("other", C, []), service("user", B, [A])]).pipe(wired)
-  yield* runtime.install(service("kid", A, []))
+  const kid = yield* runtime.install(service("kid", A, []))
   yield* host.awaitIdle()
   yield* settle
-  for (const name of ["other", "app", "app/none", "kid"]) expect(yield* Effect.flip(runtime.unmount(name, { context }))).toMatchObject({ _tag: "UnknownPlugin", id: name })
   const before = records.length
   yield* host.use(B, () => Effect.gen(function* () {
     // It keeps "user" open, which has to stop before the child.
-    expect(yield* Effect.flip(runtime.unmount("app/kid", { context }))).toMatchObject({ _tag: "WouldDeadlock", ...id("app/kid") })
+    expect(yield* Effect.flip(kid.unmount({ context }))).toMatchObject({ _tag: "WouldDeadlock", ...id("app/kid") })
   }))
-  expect(yield* runtime.unmount("app/kid", { context }).pipe(Effect.provideService(CurrentTransition, yield* Effect.succeedSome(id("app/kid"))), Effect.flip)).toMatchObject({ _tag: "WouldDeadlock" })
+  expect(yield* kid.unmount({ context }).pipe(Effect.provideService(CurrentTransition, yield* Effect.succeedSome(id("app/kid"))), Effect.flip)).toMatchObject({ _tag: "WouldDeadlock" })
   expect(records.length).toBe(before)
-  yield* runtime.unmount(id("app/kid"), { context })
+  yield* kid.unmount({ context })
   yield* settle
   const [asked, ...stops] = records.slice(before)
   expect(asked).toMatchObject({ operation: "unmount-requested", phase: "system", target: id("app/kid"), actor: { id: "bridger:system" }, requestedBy: { actor: context.actor, reason: "not needed" }, correlationId: "req-9", causationId: the(records.find((r) => r.target?.id === "app/kid")).recordId })
   expect(stops.map((r) => [told(r), r.causationId, r.correlationId])).toEqual([["system-stop user >waiting", the(asked).recordId, "req-9"], ["system-stop app/kid", the(asked).recordId, "req-9"]])
-  expect(yield* Effect.flip(runtime.unmount("app/kid", { context }))).toMatchObject({ _tag: "UnknownPlugin" })
+  // The next of its name is not the one that this handle speaks for.
+  yield* runtime.install(service("kid", A, []))
+  const after = records.length
+  expect(yield* Effect.flip(kid.unmount({ context }))).toMatchObject({ _tag: "UnknownPlugin", ...id("app/kid") })
+  expect(records.length).toBe(after)
+  expect(states(yield* host.awaitIdle())).toMatchObject({ "app/kid": "active" })
   yield* close
-  expect(yield* Effect.flip(runtime.unmount("app/kid", { context }))).toMatchObject({ _tag: "HostClosed" })
+  expect(yield* Effect.flip(kid.unmount({ context }))).toMatchObject({ _tag: "HostClosed" })
 }))
 
 it.effect("BEH-BR-126: a second removal joins the first, and is on record once", () => Effect.gen(function* () {
@@ -431,7 +437,7 @@ it.effect("BEH-BR-126: a second removal joins the first, and is on record once",
   const until = yield* Deferred.make<void>()
   yield* holding(host, A, until)
   yield* settle
-  const all = [yield* fork(runtime.unmount("app/kid", { context: { actor: context.actor } })), yield* fork(runtime.unmount("app/kid", { context })), yield* fork(end)]
+  const all = [yield* fork(handle.unmount({ context: { actor: context.actor } })), yield* fork(handle.unmount({ context })), yield* fork(end)]
   yield* Deferred.succeed(until, undefined)
   for (const fiber of all) expect(yield* Fiber.join(fiber)).toEqual(Exit.void)
   yield* settle
@@ -445,9 +451,10 @@ it.effect("BEH-BR-121, 047: a leak of a child fails its unmount, is acknowledged
     const { records, wired } = audit()
     const { host, runtime } = yield* running().pipe(wired)
     const leaky = service("kid", A, [], [], Effect.die("disk full"))
-    yield* (yield* runtime.install(leaky)).awaitActive()
+    const kid = yield* runtime.install(leaky)
+    yield* kid.awaitActive()
     const seen = yield* recorder(host)
-    expect(yield* Effect.flip(runtime.unmount("app/kid", { context }))).toMatchObject({ _tag: "CleanupError", ...id("app/kid"), causes: [{ message: "disk full" }] })
+    expect(yield* Effect.flip(kid.unmount({ context }))).toMatchObject({ _tag: "CleanupError", ...id("app/kid"), causes: [{ message: "disk full" }] })
     yield* settle
     expect(seen.map(brief)).toEqual(["active>stopping app/kid system", "stopping>failed app/kid system", "plugin-removed app/kid"])
     const [stop, leak] = records.slice(-2)
@@ -672,7 +679,7 @@ it.effect("BEH-BR-105, 121: a closing host stops children first, keeps their lea
   yield* handle.awaitActive()
   yield* holding(host, A, yield* Deferred.make<void>(), log)
   yield* settle
-  const unmounting = yield* fork(runtime.unmount("app/kid", { context })), closing = yield* fork(host.shutdown()), ending = yield* fork(end)
+  const unmounting = yield* fork(handle.unmount({ context })), closing = yield* fork(host.shutdown()), ending = yield* fork(end)
   // Under the limit of the whole close now, not under that of the removal.
   yield* pass("2 seconds")
   expect(log).toEqual([])
@@ -722,9 +729,9 @@ it.effect("BEH-BR-105, 126: while the host closes no removal of a child begins, 
   yield* host.install(parent(mounting(service("bad", B, [], [], Effect.die("stuck")))))
   yield* host.install({ ...parent(() => Effect.void), id: "other", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const own = yield* Plugin.Runtime
-    yield* own.install(service("kid", A, []))
+    const kid = yield* own.install(service("kid", A, []))
     yield* Deferred.await(go)
-    yield* own.unmount("other/kid", { context })
+    yield* kid.unmount({ context })
   })) })
   yield* settle
   yield* holding(host, A, yield* Deferred.make<void>())
@@ -940,12 +947,12 @@ it.effect("BEH-BR-126, 190: what goes with a child that is unmounted during its 
   const { records, wired } = audit(), over = yield* Deferred.make<void>()
   const { runtime } = yield* running().pipe(wired)
   let scope!: Scope.Scope
-  yield* runtime.install({ ...parent(() => Effect.void), id: "mid", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const mid = yield* runtime.install({ ...parent(() => Effect.void), id: "mid", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* Scope.provide((yield* Plugin.Runtime).install(service("leaf", A, [])), scope)
     yield* Deferred.await(over)
   })).pipe(Layer.provide(Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x })))) })
   yield* settle
-  const asked = yield* fork(runtime.unmount("app/mid", { context }))
+  const asked = yield* fork(mid.unmount({ context }))
   yield* Deferred.succeed(over, undefined)
   expect(yield* Fiber.join(asked)).toEqual(Exit.void)
   yield* settle
