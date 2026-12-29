@@ -199,7 +199,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       const r = find()
       if (r === undefined) return notThere(asking, asked)
       /** For what an earlier call does with the plugin, or a stop or a cleanup that has to end first. */
-      const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), wait))
+      const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), operation, wait))
       const reason = outdated(call, r)
       if (reason) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason } }))
       // Only code that its own source runs holds up the read: a lease does not, nor does the step of another plugin.
@@ -239,7 +239,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
   const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: RemoveOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
-    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* scheduler.waits(nameOf(r), nameOf(r), restOf(r, isMine))
+    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* scheduler.waits(nameOf(r), nameOf(r), "replace", restOf(r, isMine))
     const free = () => { if (isMine()) delete r.fallback }
     if (isClosing(registry)) return yield* new HostClosed()
     if (!failure) return free()

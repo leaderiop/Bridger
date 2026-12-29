@@ -5,7 +5,10 @@
   "type": "module",
   "description": "Bridger host core. Specified in references/core; only part of it is implemented.",
   "sideEffects": false,
-  "exports": { ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" } },
+  "exports": {
+    ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" },
+    "./testing": { "types": "./lib/testing/TestHost.d.ts", "default": "./lib/testing/TestHost.js" }
+  },
   "files": ["lib"],
   "peerDependencies": { "effect": "^4.2.1" },
   "devDependencies": { "effect": "4.2.1" }

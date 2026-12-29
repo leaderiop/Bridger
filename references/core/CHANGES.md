@@ -23,6 +23,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.65 (2026-12-28): CCR-BR-070 registered (CCR-BR-070)
+- 0.64 (2026-12-28): CCR-BR-069 registered (CCR-BR-069)
+- 0.63 (2026-12-28): CCR-BR-068 registered (CCR-BR-068)
 - 0.62 (2026-12-28): CCR-BR-067 registered; what `packages/core` implements (CCR-BR-067)
 - 0.61 (2026-12-28): CCR-BR-066 registered (CCR-BR-066)
 - 0.60 (2026-12-28): CCR-BR-065 registered (CCR-BR-065)
@@ -170,6 +173,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.57 (2026-12-28): CCR-BR-067 row (CCR-BR-067)
+- 0.56 (2026-12-28): CCR-BR-066 row (CCR-BR-066)
+- 0.55 (2026-12-28): CCR-BR-065 row (CCR-BR-065)
 - 0.54 (2026-12-28): CCR-BR-064 row (CCR-BR-064)
 - 0.53 (2026-12-28): CCR-BR-063 row (CCR-BR-063)
 - 0.52 (2026-12-28): CCR-BR-062 row (CCR-BR-062)
@@ -645,6 +651,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.27 (2026-11-11): check 5 a background fiber interrupted by revocation under each policy; check 48 a fiber forked after a scoped `lease(keys)`; check 85 a failed cleanup during idle eviction, `family.evict` or `reset`; check 89 the take-over waits only for the stop step, no build or slot, calls decided against the removal, a parent's cascade waits for it, a child whose cleanup fails is unregistered and a re-mount succeeds (H1, C1–C4, C11, CL7); second pass (cleanest design): checks 85 and 89 assert the system acknowledgement of 06, BEH-BR-047 — its `leak-acknowledged` record and cause, no second prune (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.26 (2026-11-11): check 88 a superseding `restart` or `reconfigure` keeps the held value only without `cold: true`; check 103 the `cold` mismatch `Conflict` carries `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (C6, CL1); `step` advances a stop parked outside the parent's stop on a sub-scope close or `unmount` only before the parent's stop has begun (C1); check 89 adds take-overs of an unforced `restart`, a `replace` and a runtime-failure stop of the child (waiting for the build, bound `drainTimeout` + `buildTimeout`), shutdown begun while the parent builds, `unmount` refused on `CurrentTransition`, a child cleanup failure (`failed` (cleanup), `CleanupError`, `DuplicatePlugin` on re-mount) and `HostClosed` after close (H1, C2, C3, CL5, CL11); check 49 leaves `scope` out of the snapshot comparison (CL10) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.25 (2026-11-11): check 89 covers a lease on a dependent of the child and an inherited lease, `unmount` refused with the parent active, its stop draining, parked or rooted in a runtime failure, no record on a refused or joining `unmount`, the window after the parent becomes `stopping`, and the take-over of a draining outside stop (H1, C1, C3, C4, C5, CL7); check 57 `CloseTail.auditDegraded` for a terminal, `rejected` or system record or the shutdown's `requested` record unwritten at the flush's end, numbered or not (CL10, CL1); check 83 `expect` compares `cold` (C8); check 103 the `cold` join and supersede outcomes and no host event for a skip (C7, CL5) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.24 (2026-11-11): check 103 a `cold: true` skip writes one `handoff` record with `cold: true`, and `cold` is on the gate request and the call's records (C7) (SPEC-AUDIT-06); check 89: with a lease on the child held by the closing fiber the finalizer neither fails nor waits, and `unmount` fails with `WouldDeadlock` before any wait while the parent's operator-rooted stop drains or is parked (H1, H2, C1) (SPEC-AUDIT-06) (CCR-BR-038)
@@ -859,6 +866,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.37 (2026-12-28): `Host.ts` implements the operations of 07 (CCR-BR-050)
+- 0.36 (2026-12-28): `Lease.ts` exists; `Host.ts` implements the stops (CCR-BR-049)
 - 0.35 (2026-12-28): `Controls.ts` exists (CCR-BR-048)
 - 0.34 (2026-12-28): `Events.ts` exists; `inspect` is in `Host.ts` (CCR-BR-047)
 - 0.33 (2026-12-27): Source files of behaviours 03 to 06 that exist (CCR-BR-046)

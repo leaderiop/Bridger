@@ -8,12 +8,13 @@ import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import { noLeases, revoke } from "./Lease.js"
+import { reasonOf } from "./Observation.js"
 import type { AtRest } from "./Legality.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type Remains } from "./Lifecycle.js"
 import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
-import type { Scheduler } from "./Scheduler.js"
+import type { Scheduler, StepOwner } from "./Scheduler.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced, type Telemetry } from "./Telemetry.js"
 import { about, up, type Transitions } from "./Transitions.js"
@@ -168,6 +169,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
   }))), Effect.suspend(() =>
     Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: answerAfterCleanup(registry, r) })))))
   const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
+    yield* scheduler.begins("stop", nameOf(r), "retryCleanup")
     const left = yield* closeAgain(r, leaks, closeTimeout)
     const exit = yield* revisions.commit((w) => Effect.sync(() => {
       cleaned(w, r, remainsOf(undefined, left))
@@ -178,6 +180,8 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
   })
 
   // ---- how it stops
+  /** One that waits without a stop of its own clears what its build has left. */
+  const ownerOf = (r: Registration): StepOwner => r.status.state === "stopping" ? reasonOf(registry, r, r.status) : "system-start"
   /** Decides what a drive's callers get. They get it after the change that decided it is published. */
   const settle = (w: Writer, drive: Drive | Flight, exit: Exit.Exit<void, OperationError>, how?: Outcome<void, OperationError>["how"]) => {
     if (drive.settled) return
@@ -254,7 +258,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
   /** Until the dependent has closed, or `drive` is settled, which whoever waits has to look at: `waiter`, which stops or lets it go. Its stop may run under this drive, under another, or under none, parked (BEH-BR-079, 080). */
   const awaitDependent = (d: Registration, running: Activation, drive: Drive, waiter: Registration): Effect.Effect<void> => Effect.suspend(() => {
     if (Deferred.isDoneUnsafe(running.ended) || drive.settled) return Effect.void
-    const { status } = d, waits = (wait: Effect.Effect<void>) => scheduler.waits(nameOf(d), nameOf(waiter), wait)
+    const { status } = d, waits = (wait: Effect.Effect<void>) => scheduler.waits(nameOf(d), nameOf(waiter), ownerOf(waiter), wait)
     if (status.state === "stopping" && status.drive === drive) return waits(Effect.raceFirst(Deferred.await(running.ended), Deferred.await(drive.over)))
     const step = isParked(status)
       // It has nothing to wait for, but whoever steps the host decides when the cascade takes the stop up.
@@ -263,7 +267,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     return Effect.andThen(step, awaitDependent(d, running, drive, waiter))
   })
 
-  const awaitChild = (child: Registration, waiter: Registration) => scheduler.waits(nameOf(child), nameOf(waiter), untilAtRest(child))
+  const awaitChild = (child: Registration, waiter: Registration) => scheduler.waits(nameOf(child), nameOf(waiter), ownerOf(waiter), untilAtRest(child))
   /** Until all that goes before `r` has gone, or `drive` is settled. */
   const alongside = (r: Registration, drive: Drive) => Effect.suspend(() => Effect.all([
     ...dependentsOf(registry, r).map((x) => awaitDependent(x.d, x.running, drive, r)),
@@ -287,7 +291,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
       overran.set(r, running.leases.size)
       return noLeases(running)
     })
-    const ready = scheduler.begins("stop", nameOf(r)).pipe(
+    const ready = scheduler.begins("stop", nameOf(r), ownerOf(r)).pipe(
       Effect.andThen(alongside(r, drive)),
       Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(within(drained, r, running, drive), Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
