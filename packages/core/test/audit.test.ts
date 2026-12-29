@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { AuditRecord, AuditWriteFailed, Bridger, IdGenerator, Plugin, verifyAuditSequence } from "../src/index.js"
-import { A, B, C, audit, brief, chain, failureOf, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, next, pass, digested, the } from "./support.js"
+import { A, B, C, audit, brief, chain, failureOf, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, next, pass, digested, the, because } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const counted = Effect.suspend(() => { let n = 0; return Effect.succeed({ next: Effect.sync(() => `id-${++n}`) }) })
@@ -22,10 +22,10 @@ it.effect("INV-BR-026, BEH-BR-194: without a sink nothing is recorded, nothing c
   expect(yield* host.controls).toMatchObject({ wired: { audit: false } })
   expect(yield* host.controls).not.toHaveProperty("auditPosition")
   const before = yield* host.snapshot
-  yield* host.acknowledgeAuditDegraded(by("1", "checked"))
+  yield* host.acknowledgeAuditDegraded(because("1", "checked"))
   expect(yield* host.snapshot).toBe(before)
   expect((yield* host.shutdown()).audit).toEqual({ state: "unwired" })
-  expect(yield* Effect.flip(host.acknowledgeAuditDegraded(by("1", "checked")))).toMatchObject({ _tag: "HostClosed" })
+  expect(yield* Effect.flip(host.acknowledgeAuditDegraded(because("1", "checked")))).toMatchObject({ _tag: "HostClosed" })
 }))
 
 it.effect("BEH-BR-195, 196, 198, 199: a removal is its request, a record for each stop it causes, and its outcome", () => Effect.gen(function* () {
@@ -302,10 +302,10 @@ it.effect("INV-BR-029, BEH-BR-205, 206: once an outcome is not written every cha
   expect(yield* Effect.flip(host.remove("a"))).toMatchObject({ _tag: "AuditUnavailable", operation: "remove", message: "records may be missing from the audit trail: the system record of system-stop b was not written in 1000 ms" })
   expect(yield* host.use(A, Effect.succeed)).toBe("a")
   for (const [options, tag] of [[{}, "Unattributed"], [by("x"), "ReasonRequired"], [{ context: { actor: { id: "bridger:unattributed", kind: "system" }, reason: "x" } }, "Unattributed"]] as const)
-    // @ts-expect-error the first says nothing of who calls
+    // @ts-expect-error the first says nothing of who calls, the second not why
     expect(yield* Effect.flip(host.acknowledgeAuditDegraded(options))).toMatchObject({ _tag: tag, operation: "acknowledgeAuditDegraded" })
   // It waits behind all that is not written yet.
-  const early = yield* Effect.forkChild(Effect.exit(host.acknowledgeAuditDegraded(by("early", "looked"))))
+  const early = yield* Effect.forkChild(Effect.exit(host.acknowledgeAuditDegraded(because("early", "looked"))))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(early))).toMatchObject({ _tag: "AuditUnavailable" })
   broken = false
@@ -313,9 +313,9 @@ it.effect("INV-BR-029, BEH-BR-205, 206: once an outcome is not written every cha
   // The store is back, but nobody has looked.
   expect((yield* host.snapshot).audit.state).toBe("degraded")
   expect((yield* next(records)).map(told)).toEqual(["remove b requested", "system-stop b", "remove b completed", "acknowledgeAuditDegraded requested", "acknowledgeAuditDegraded failed AuditUnavailable"])
-  yield* host.acknowledgeAuditDegraded(by("ack", "store restored"))
+  yield* host.acknowledgeAuditDegraded(because("ack", "store restored"))
   expect((yield* host.snapshot).audit.state).toBe("recording")
-  yield* host.acknowledgeAuditDegraded(by("ack", "store restored"))
+  yield* host.acknowledgeAuditDegraded(because("ack", "store restored"))
   const acknowledged = yield* next(records)
   expect(acknowledged.map((r) => [told(r), r.droppedSinceAck])).toEqual([["acknowledgeAuditDegraded requested", 0], ["acknowledgeAuditDegraded completed", 0], ["acknowledgeAuditDegraded requested", 0], ["acknowledgeAuditDegraded completed noop", 0]])
   for (const field of ["target", "definition", "before", "after"]) expect(acknowledged[0]).not.toHaveProperty(field)
@@ -335,7 +335,7 @@ it.effect("BEH-BR-202: with 1024 records waiting the next is lost, counted and t
     expect(yield* Effect.flip(host.retry("a"))).toMatchObject({ _tag: "AuditUnavailable", message: "too many records wait for the audit sink" })
     yield* settle
     expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded", dropped: 1 } })
-    yield* Effect.flip(host.acknowledgeAuditDegraded(by("ack", "looked")))
+    yield* Effect.flip(host.acknowledgeAuditDegraded(because("ack", "looked")))
     yield* settle
     expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded", dropped: 2 } })
     wait = false
@@ -345,13 +345,13 @@ it.effect("BEH-BR-202: with 1024 records waiting the next is lost, counted and t
     // One that fails has acknowledged nothing.
     wait = true
     open = yield* Deferred.make<void>()
-    const given = yield* Effect.forkChild(host.acknowledgeAuditDegraded(by("ack", "looked")))
+    const given = yield* Effect.forkChild(host.acknowledgeAuditDegraded(because("ack", "looked")))
     yield* settle
     yield* Fiber.interrupt(given)
     wait = false
     yield* Deferred.succeed(open, undefined)
-    yield* host.acknowledgeAuditDegraded(by("ack", "looked"))
-    yield* host.acknowledgeAuditDegraded(by("ack", "looked"))
+    yield* host.acknowledgeAuditDegraded(because("ack", "looked"))
+    yield* host.acknowledgeAuditDegraded(because("ack", "looked"))
     const seen = yield* next(records)
     expect(seen).toHaveLength(2056)
     expect(seen.slice(-6).map((r) => [r.droppedSinceAck, r.auditDropped])).toEqual([[2, 2], [2, 2], [2, 2], [2, 2], [0, 2], [0, 2]])

@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { GateRefused, Annotations, AuditWriteFailed, OperationGate, Plugin, type Bridger } from "../src/index.js"
-import { A, B, audit, chain, closable, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, pass, digested, next, the, errorOf, field } from "./support.js"
+import { A, B, audit, chain, closable, failureOf, gate, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, pass, digested, next, the, errorOf, field, because } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const no = (reason: string) => Effect.fail(new GateRefused({ reason }))
@@ -38,7 +38,7 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
   yield* host.restart("a", by("4"))
   yield* host.awaitIdle()
   yield* (yield* host.install(Plugin.define({ id: "z", requires: [], provides: [], build: Layer.empty }), by("5"))).remove(by("6"))
-  yield* host.acknowledgeAuditDegraded(by("7", "checked"))
+  yield* host.acknowledgeAuditDegraded(because("7", "checked"))
   yield* host.remove("a", by("8"))
   expect((yield* next(asked)).map((r) => [r.operation, r.target?.id, r.correlationId, r.definition])).toEqual([
     ["disable", "b", "2", {}], ["enable", "b", "3", {}], ["restart", "a", "4", { version: "2", digest: "sha-2" }], ["install", "z", "5", {}], ["remove", "z", "6", {}],
@@ -301,10 +301,10 @@ it.effect("BEH-BR-217: an acknowledgement is asked about even while the latch is
   yield* pass("10 seconds")
   down = false
   yield* pass("10 seconds")
-  expect(yield* Effect.flip(host.acknowledgeAuditDegraded(by("1", "checked")))).toMatchObject({ _tag: "OperationRejected", operation: "acknowledgeAuditDegraded", refusal: { by: "gate", reason: "who are you" } })
+  expect(yield* Effect.flip(host.acknowledgeAuditDegraded(because("1", "checked")))).toMatchObject({ _tag: "OperationRejected", operation: "acknowledgeAuditDegraded", refusal: { by: "gate", reason: "who are you" } })
   expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded" } })
   answer = Effect.void
-  yield* host.acknowledgeAuditDegraded(by("1", "checked"))
+  yield* host.acknowledgeAuditDegraded(because("1", "checked"))
   expect(yield* host.snapshot).toMatchObject({ audit: { state: "recording" } })
 }))
 

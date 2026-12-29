@@ -309,6 +309,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.14 (2026-12-27): Source exists in part; domain of `staleFailureLimit`; an infinite duration is not positive finite (CCR-BR-045)
 - 0.16 (2026-11-22): `BridgerOptions.listenerConcurrency` and `emitDepthCap` (improvement report 04, R4)
 - 0.15 (2026-11-22): `BridgerOptions.closeTimeout` (improvement report 03, R1)
 - 0.14 (2026-11-22): `staleFailureLimit` (improvement report 01, R1)
@@ -631,6 +632,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)
 - 0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.16 (2026-11-11): BEH-BR-190 a sub-scope close gives the child's mount record as cause to the `system-stop` records of the child's dependents too (SPEC-AUDIT-07 residual of round 6); BEH-BR-185 a companion may attribute to `Actor.system` an end the host caused by stopping its plugin or closing a layer it built (PL1); BEH-BR-190 `unmount-requested` is written only when the unmount begins or takes over the child's removal, never for a refused or joining unmount (C5); step-4b row names the order BEH-BR-072, BEH-BR-073, BEH-BR-071 of 28 (CL4); system-record list: `handoff` also for a handoff skipped by `cold: true` (CL5) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.15 (2026-11-11): BEH-BR-186 `ReplaceOptions` copy names `cold` (H9); BEH-BR-187 and BEH-BR-192 the lost reconcile parent record's log is the fourth `correlationId` exception (C4); BEH-BR-188 step 4b's "able to start" decided by the cell of BEH-BR-071 or BEH-BR-072 (C9), `select` receives `form` (G3) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -653,6 +655,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.23 (2026-11-22): BEH-BR-197: `Host.Options.auditMessage` scrubs the plugin-authored text core copies into `error.message` (improvement report 06, S14)
+- 0.22 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error may carry `resources` (improvement report 03, R4)
 - 0.21 (2026-11-22): BEH-BR-199 the `leak-acknowledged` error carries `causes`; additive, `schemaVersion` stays 1 on pre-release ground (improvement report 03, R2)
 - 0.20 (2026-11-11): BEH-BR-199 `unmount-requested` never for an unmount that fails before it begins or takes over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`); one failing `CleanupError` keeps it (C9); second pass (cleanest design): BEH-BR-195 and BEH-BR-199 the `SystemTransition` value "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047, added on the pre-release ground (Settled (7)), `schemaVersion` stays 1 (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.19 (2026-11-11): BEH-BR-199 one `handoff` record per attempted or skipped handoff: the skip record when a `cold: true` call skipped or abandoned it, otherwise one with `error` exactly when the state was lost (CL9); `intent-ended` by a sub-scope close or unmount only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)

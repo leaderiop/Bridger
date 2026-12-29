@@ -148,10 +148,10 @@ export interface Host {
   readonly shutdown: (options?: ShutdownOptions) => Effect.Effect<CloseReport, WouldDeadlock | Exclude<Refusal, AuditUnavailable | OperationRejected>>
   /**
    * Allows changes again after records may have gone missing (`HostSnapshot.audit`). It says that a person has
-   * looked, so it always needs an actor and a reason; it brings no lost record back. Fails while the audit sink still does
+   * looked, so it always needs an actor and a reason that is not blank; it brings no lost record back. Fails while the audit sink still does
    * not take what waits for it. Does nothing when nothing is missing, or without a sink.
    */
-  readonly acknowledgeAuditDegraded: (options: { readonly context: OperationContext }) => Effect.Effect<void, Refusal | HostClosed>
+  readonly acknowledgeAuditDegraded: (options: { readonly context: OperationContext & { readonly reason: string } }) => Effect.Effect<void, Refusal | HostClosed>
   /** How the host was set up. Also readable after it has closed. */
   readonly controls: Effect.Effect<HostControls>
   /** The first snapshot in which nothing is starting or stopping. Plugins that wait for a missing provider, and parked ones, do not count. */
