@@ -111,7 +111,7 @@ it.effect("a fault for a plugin that nobody installs is reported", () => Effect.
 it.effect("a fault reaches a plugin that another one mounts", () => Effect.gen(function* () {
   const host = yield* TestHost.make({ base })
   yield* host.inject(Fault.buildFails("app/invoices"))
-  yield* host.install(Plugin.group("app", [invoices]))
+  yield* host.install(Plugin.group("app", [{ plugin: invoices }]))
   yield* host.runUntilIdle
   expect((yield* host.inspect("app/invoices")).state).toBe("failed")
 }))

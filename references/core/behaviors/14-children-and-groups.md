@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.29                                                        |
+> | Revision       | 0.30                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)<br>0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -912,9 +912,12 @@ CCR-BR-010).
 > **Satisfies:** [URS-BR-017](../urs.md#urs-br-017-bind-sub-plugins-to-the-lifetime-of-a-parent)
 
 ```ts
-Plugin.group(
+interface Plugin.Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> {   // BEH-BR-121
+  readonly plugin: Plugin.Configured<Raw>   // any definition fits, no cast (01, BEH-BR-001)
+}
+Plugin.group<const Raws extends readonly unknown[]>(
   id: string,
-  members: readonly Plugin.Any[]            // any definition fits, no cast (01, BEH-BR-001)
+  members: { readonly [I in keyof Raws]: Plugin.Member<Raws[I]> }   // each `config` has the type of its own plugin
 ): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void>
    // the build's error: a member's mount failing (BEH-BR-121, BEH-BR-128)
 ```
@@ -922,7 +925,14 @@ Plugin.group(
 ```
 REQUIREMENT: `Plugin.group(id, members)` MUST produce a plugin that provides
              nothing and whose build mounts each member as a child
-             (BEH-BR-121).
+             (BEH-BR-121), with the options that its entry has.
+```
+
+```
+REQUIREMENT: The options of an entry MUST apply to every installation of the
+             group, and at each of its activations. A member whose entry has
+             no `config` MUST get its configuration as any child does: from
+             the configuration source, by its own ID "<group>/<member>".
 ```
 
 ```
@@ -932,13 +942,17 @@ REQUIREMENT: A group MUST be sugar over children, not a second mechanism:
 
 ```
 REQUIREMENT: The group's handle `awaitActive` MUST resolve only when every
-             member is `active`, and MUST fail fast with `ActivationFailed`
+             member that no caller has disabled is `active`, and MUST fail fast with `ActivationFailed`
              naming the first member that becomes `failed`.
 ```
 
 One mechanism means one set of removal, ordering and audit rules. A group
 that had its own lifecycle would need its own answers to every question this
-file already answers for children.
+file already answers for children. For the same reason an entry of a group
+is what `Plugin.Runtime.install` takes, in the form of an entry of
+`reconcile` (18, BEH-BR-153), and a group has no configuration of its own to
+hand on (CCR-BR-123). A member that is `disabled` would otherwise leave
+`awaitActive` waiting without end.
 
 ## BEH-BR-128: Group operations act on the group as one unit
 

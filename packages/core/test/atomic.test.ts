@@ -62,7 +62,7 @@ it.effect("BEH-BR-322: what had failed before, and is left alone, takes nothing 
 
 it.effect("BEH-BR-322: a member that does not start counts as its group", () => Effect.gen(function* () {
   const { host } = yield* closable()
-  expect(yield* outcome(host.reconcile([listing(Plugin.group("app", [broken("x")]))], whole))).toEqual(["ApplyRolledBack", ["app/x ActivationFailed"], ["install app"], []])
+  expect(yield* outcome(host.reconcile([listing(Plugin.group("app", [{ plugin: broken("x") }]))], whole))).toEqual(["ApplyRolledBack", ["app/x ActivationFailed"], ["install app"], []])
   expect((yield* host.awaitIdle()).plugins).toEqual([])
 }))
 

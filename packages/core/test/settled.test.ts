@@ -64,7 +64,7 @@ it.effect("BEH-BR-040: a service that a replacement in flight will bring counts 
 
 it.effect("BEH-BR-040: the members of a group are told with it, as it counts as up only with them", () => Effect.gen(function* () {
   const { host } = yield* closable()
-  yield* host.reconcile([{ plugin: Plugin.group("suite", [service("one", A, []), Plugin.group("inner", [broken("two")])]) }])
+  yield* host.reconcile([{ plugin: Plugin.group("suite", [{ plugin: service("one", A, []) }, { plugin: Plugin.group("inner", [{ plugin: broken("two") }]) }]) }])
   expect(shown(yield* host.awaitSettled(["suite"]))).toEqual(["suite active", "suite/one active", "suite/inner active", "suite/inner/two failed"])
 }))
 

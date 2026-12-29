@@ -5,7 +5,7 @@ import { ActivationFailed, PluginRemoved } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, incoming, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { codeOf, incoming, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { childrenOf, fateOf, holderOf, isInstalled, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
@@ -89,13 +89,13 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
     listeners: Array.from(running?.listeners ?? [], ({ dropped, id, key, priority }) => ({ event: key.id, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], ({ id, policed, registry }) => ({ registry, id, policed })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
 }
-/** What there is to tell whoever waits for it. A group is up when all its members are, and fails with the first that does. */
+/** What there is to tell whoever waits for it. A group is up when all its members are but those that somebody turned off, and fails with the first that does. */
 export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up" | ActivationFailed | PluginRemoved => {
   if (!isInstalled(registry, r)) return new PluginRemoved(nameOf(r))
   if (r.status.state === "failed") return new ActivationFailed({ ...nameOf(r), failure: r.status.failure })
   if (r.status.state !== "active") return "pending"
   if (!codeOf(r)?.group) return "up"
-  const members = childrenOf(registry, r).map((member) => outcomeOf(registry, member))
+  const members = childrenOf(registry, r).filter(({ status }) => turnedOffBy(status) !== "operator").map((member) => outcomeOf(registry, member))
   return members.find((x) => typeof x !== "string") ?? (members.includes("pending") ? "pending" : "up")
 }
 /** With the members of a group: it is up only when they are. */

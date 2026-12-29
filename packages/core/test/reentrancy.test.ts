@@ -89,7 +89,7 @@ it.effect("BEH-BR-088: a wait that has begun is refused once it can no longer en
 
 it.effect("BEH-BR-088, 124: a build does not wait for itself, nor for what needs its services, however far", () => Effect.gen(function* () {
   const { host } = yield* installed([]), own = yield* Deferred.make<PluginHandle>(), seen: Array<unknown> = []
-  const far = yield* host.install(service("far", B, [A])), group = yield* host.install(Plugin.group("suite", [service("one", C, [D])]))
+  const far = yield* host.install(service("far", B, [A])), group = yield* host.install(Plugin.group("suite", [{ plugin: service("one", C, [D]) }]))
   yield* host.install(service("near", A, [D]))
   yield* Deferred.succeed(own, yield* host.install(providing((runtime) => Effect.gen(function* () {
     const kid = yield* runtime.install(Plugin.define({ id: "kid", requires: [D], provides: [], build: Layer.empty }))

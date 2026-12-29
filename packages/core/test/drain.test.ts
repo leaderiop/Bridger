@@ -229,7 +229,7 @@ it.effect("BEH-BR-095, 107: a provider that breaks takes a dependent along that 
 }))
 
 it.effect("BEH-BR-074, 124: a group is undone with its members, whichever of them is held", () => Effect.gen(function* () {
-  const { host } = yield* installed([Plugin.group("suite", [service("one", A, []), Plugin.group("inner", [service("two", B, [A]), service("three", C, [])])])]), before = yield* host.snapshot
+  const { host } = yield* installed([Plugin.group("suite", [{ plugin: service("one", A, []) }, { plugin: Plugin.group("inner", [{ plugin: service("two", B, [A]) }, { plugin: service("three", C, []) }]) }])]), before = yield* host.snapshot
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
   expect(yield* timedOut(host.remove("suite", abort))).toMatchObject({ ...id("suite/inner/two"), target: id("suite"), stop: undone })

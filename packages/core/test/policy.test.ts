@@ -140,7 +140,7 @@ describe("BEH-BR-263: whether a plugin may mount others", () => {
     yield* mount(outer, open(inner, "kid"), { allowChildren: false })
     yield* host.awaitIdle()
     expect(yield* errorOf(mount(inner, service("a", A, []), { allowChildren: true }))).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app/kid") })
-    yield* host.install(Plugin.group("all", [service("b", B, [])]), { allowChildren: false })
+    yield* host.install(Plugin.group("all", [{ plugin: service("b", B, []) }]), { allowChildren: false })
     yield* host.awaitIdle()
     const shown = yield* host.snapshot
     expect(Object.fromEntries(shown.plugins.map((x) => [x.id, x.allowChildren]))).toEqual({ app: true, "app/kid": false, all: false })
