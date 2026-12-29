@@ -12,7 +12,7 @@ import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdic
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { awaitBuild, become, canReturn, configOf, conflict, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
-import { checkAgain, find, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
+import { checkAgain, find, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { Failure, PluginId } from "./Snapshot.js"
@@ -191,7 +191,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     // What a rollback brings back keeps what was recorded of it when it was stored.
     const request = by === "system" ? given : asFound(given, call), { operation } = request
     const asking: Asking = {
-      call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),
+      call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: stopEndsAfter(registry, yield* heldHere),
       outcome: Deferred.makeUnsafe(), awaited: undefined, read: call.read, turn: undefined
     }
     const attempt: Attempt = Effect.flatten(revisions.locked((under): Decided => {

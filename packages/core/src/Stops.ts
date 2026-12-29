@@ -356,13 +356,13 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
       return Effect.void
     })
   })
-  /** The stop of a dependent that nobody is about to end, though it cannot come back: its provider ends. One that was itself asked for something is left to that, within the limit of it. */
+  /** The stop of a dependent that nobody is about to end, though it cannot come back: its provider ends. One that stops for a call of its own is left to that, within the limit of it. */
   const leftToTake = (d: Registration): Returnable | undefined => {
     const { status } = d
     if (!canReturn(status)) return undefined
     switch (status.phase) {
       case "parked": return status
-      case "draining": return pendingOf(d) ? undefined : status
+      case "draining": return status.drive.target === d ? undefined : status
     }
   }
   /** Until the dependent has closed, or `drive` is settled, which whoever waits has to look at: `waiter`, which stops or lets it go. Its stop may run under this drive, under another, or under none, parked (BEH-BR-079, 080). */

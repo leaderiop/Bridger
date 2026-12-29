@@ -477,3 +477,30 @@ it.effect("BEH-BR-155: whatever a list stops a plugin for, its limits are those 
     expect(yield* yield* Fiber.join(running)).toMatchObject({ rejected: [{ ...id("a"), reason: { _tag: "DrainTimeout", stop: { state: "parked", because: "asked" } } }] })
   }
 }))
+
+it.effect("INV-BR-005, BEH-BR-125: a build that fails waits for its child to close, though what uses that child drains for a call that waits for the build", () => Effect.gen(function* () {
+  for (const [shape, needs, asked] of [["only its user drains", [], false], ["it drains itself", [A], false], ["its user was asked for something too", [], true]] as const) {
+    const closed: Array<string> = [], gate = yield* Deferred.make<void>()
+    const closes = (name: string) => Effect.addFinalizer(() => Effect.andThen(Effect.sleep("10 millis"), Effect.sync(() => { closed.push(name) })))
+    const kid = Plugin.define({ id: "kid", requires: [...needs], provides: [B], build: Layer.effect(B, Effect.as(closes("kid"), "kid")) })
+    const app = Plugin.define({ id: "app", requires: [A], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
+      yield* closes("app")
+      yield* (yield* Plugin.Runtime).install(kid)
+      yield* Deferred.await(gate)
+      return yield* Effect.fail("unlucky")
+    })) })
+    const user = Plugin.define({ id: "user", requires: [A, B], provides: [C], build: Layer.effect(C, Effect.as(closes("user"), "user")) })
+    const { host } = yield* installed([service("a", A, [])])
+    yield* host.install(app)
+    yield* host.install(user)
+    yield* settle
+    const removing = yield* fork(host.remove("a", { drain: "1 minute" }))
+    yield* settle
+    if (asked) yield* fork(host.disable("user", { drain: "1 minute" }))
+    yield* settle
+    yield* Deferred.succeed(gate, undefined)
+    yield* pass("1 second")
+    expect(closed, shape).toEqual(["user", "kid", "app"])
+    expect(yield* Fiber.join(removing), shape).toEqual(Exit.void)
+  }
+}))

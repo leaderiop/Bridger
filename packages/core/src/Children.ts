@@ -13,7 +13,7 @@ import { onItsOwn } from "./internal/rescued.js"
 import { reasonOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { conflict, isBusy, isOver, leakOf, nameOf, type Owner, type Registration } from "./Registration.js"
-import { checkInstall, fateOf, isClosing, isInstalled, waitsFor, type Registry } from "./Resolver.js"
+import { checkInstall, closesAfter, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { Stops } from "./Stops.js"
@@ -65,7 +65,7 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
   /** The scope that a child was mounted in has closed. */
   const unmounted = (r: Registration) => Effect.gen(function* () {
     if (!isInstalled(registry, r)) return
-    if (!waitsFor(registry, yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
+    if (!closesAfter(registry, yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
     yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(nameOf(r)))
     yield* Effect.forkDetach(onItsOwn(dismiss(r, "sub-scope")), { startImmediately: true })
   })
@@ -74,7 +74,7 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
     // While the host closes it waits like the end of a scope does.
     if (registry.life.state === "closed") return yield* new HostClosed()
     if (!isInstalled(registry, r)) return yield* new UnknownPlugin(name)
-    if (waitsFor(registry, yield* heldHere)(r)) return yield* new WouldDeadlock(name)
+    if (closesAfter(registry, yield* heldHere)(r)) return yield* new WouldDeadlock(name)
     yield* correlated(context.correlationId, nextId)(dismiss(r, "unmount", context))
     const leak = leakOf(r)
     if (leak) return yield* leak

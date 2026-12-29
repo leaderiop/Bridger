@@ -5,7 +5,7 @@ import { ActivationFailed, PluginRemoved } from "./Errors.js"
 import { present } from "./internal/present.js"
 import type * as Plugin from "./Plugin.js"
 import { incoming, interceptionsOf, isOver, isParked, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping } from "./Registration.js"
-import { childrenOf, fateOf, holderOf, isInstalled, isRequiredBy, missing, resolve, waitsFor, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, holderOf, isInstalled, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 
@@ -115,7 +115,7 @@ export const isUnsettled = (registry: Registry) => {
 }
 /** Whether what `r` does now, on its way up, waits for one of `held` to be let go: its build runs that code, its stop waits for it, or a provider or a member of it does (BEH-BR-088). To be asked again after each change; for several plugins at once, until one is. */
 export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (r: Registration) => boolean => {
-  const isStopHeld = waitsFor(registry, held), asked = new Set<Registration>()
+  const isStopHeld = stopEndsAfter(registry, held), asked = new Set<Registration>()
   const isUpHeld = (x: Registration): boolean => {
     // Many ways can lead to one provider; it is asked once.
     if (asked.has(x)) return false

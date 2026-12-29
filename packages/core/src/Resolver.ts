@@ -7,7 +7,7 @@ import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { present } from "./internal/present.js"
-import { canReturn, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { canReturn, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, stopOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
@@ -193,21 +193,21 @@ export const dependentsOf = ({ plugins }: Registry, r: Registration) => Array.fr
   const running = runOf(d)
   return running && (d.parent?.registration === r || Array.from(running.providers.values()).some(({ owner }) => owner !== "base" && owner.registration === r)) ? [{ d, running }] : []
 })
-/** What keeps a stop from ending before that of others: those that go before it, and, until all has drained that stops for the same call, those too. */
-const waitedForBy = (registry: Registry, r: Registration): ReadonlyArray<Registration> => {
-  const { status } = r, before = dependentsOf(registry, r).map(({ d }) => d)
-  return status.state === "stopping" && status.phase === "draining" && status.drive.target ? [...before, status.drive.target] : before
-}
-/** Whether `r` cannot stop before one of `held` does: it is one of them, or waits for one of them. */
-export const waitsFor = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+/** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
+export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
   // Many ways can lead to one plugin; it is asked once.
   const asked = new Set<Registration>()
   const waits = (x: Registration): boolean => {
     if (asked.has(x)) return false
     asked.add(x)
-    return HashSet.has(held, nameOf(x)) || waitedForBy(registry, x).some(waits)
+    return HashSet.has(held, nameOf(x)) || dependentsOf(registry, x).some(({ d }) => waits(d))
   }
   return waits(r)
+}
+/** Whether the stop of `r`, one that runs or one that is asked for, cannot end before one of `held` closes. One that drains for a call ends only once all has drained that stops for that call. */
+export const stopEndsAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+  const waits = closesAfter(registry, held), stop = stopOf(r)
+  return waits(r) || (stop?.phase === "draining" && stop.drive.target !== undefined && waits(stop.drive.target))
 }
 /** `r` and all that has to close before it does, in the order in which they can. */
 export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {

@@ -4,7 +4,7 @@ import { Effect, HashSet, Option } from "effect"
 import { snapshotOf } from "../src/Observation.js"
 import { realmOf } from "../src/Realm.js"
 import { become, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
-import { availableIn, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, waitsFor } from "../src/Resolver.js"
+import { availableIn, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, closesAfter, stopEndsAfter } from "../src/Resolver.js"
 import { A, B, C, D, id, the } from "./support.js"
 import { ask, drive, everywhere, flight, origin, stop, unlocked, world } from "./world.js"
 
@@ -17,10 +17,10 @@ const diamond = () => {
 it("dependents are those that captured a service, or were mounted, and a holder of the last keeps the first from stopping", () => {
   const { a, add, b, registry } = diamond(), child = add("a/x", D, [], { parent: a })
   expect(names(dependentsOf(registry, a).map(({ d }) => d))).toEqual(["b", "c", "a/x"])
-  expect(waitsFor(registry, HashSet.make(id("d")))(a)).toBe(true)
-  expect(waitsFor(registry, HashSet.make(id("a/x")))(a)).toBe(true)
-  expect(waitsFor(registry, HashSet.make(id("a/x")))(b)).toBe(false)
-  expect(waitsFor(registry, HashSet.make(id("a")))(child)).toBe(false)
+  expect(closesAfter(registry, HashSet.make(id("d")))(a)).toBe(true)
+  expect(closesAfter(registry, HashSet.make(id("a/x")))(a)).toBe(true)
+  expect(closesAfter(registry, HashSet.make(id("a/x")))(b)).toBe(false)
+  expect(closesAfter(registry, HashSet.make(id("a")))(child)).toBe(false)
 })
 
 it("a child stays, goes with its parent's drive, with its own removal, or with the host, in rising order of strength", () => {
@@ -103,9 +103,9 @@ it("BEH-BR-088: until all that stops for a call has drained, each of them waits 
   const { a, b, registry } = diamond(), own = flight(a, { operation: "remove" }, drive())
   stop(a, own)
   stop(b, own)
-  expect(waitsFor(registry, HashSet.make(id("a")))(b)).toBe(true)
+  expect(stopEndsAfter(registry, HashSet.make(id("a")))(b)).toBe(true)
   stop(b, own, { phase: "ending" })
-  expect(waitsFor(registry, HashSet.make(id("a")))(b)).toBe(false)
+  expect(stopEndsAfter(registry, HashSet.make(id("a")))(b)).toBe(false)
 })
 
 it("a realm sees a service only while the provider that it means is active", () => {
