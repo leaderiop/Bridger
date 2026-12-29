@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.83 (2026-12-29): CCR-BR-088 registered (CCR-BR-088)
+- 0.82 (2026-12-29): CCR-BR-087 registered (CCR-BR-087)
 - 0.81 (2026-12-29): CCR-BR-086 registered (CCR-BR-086)
 - 0.80 (2026-12-29): CCR-BR-085 registered (CCR-BR-085)
 - 0.79 (2026-12-29): CCR-BR-084 registered (CCR-BR-084)
@@ -205,6 +207,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.74 (2026-12-29): CCR-BR-083 row (CCR-BR-083)
+- 0.73 (2026-12-29): CCR-BR-082 row (CCR-BR-082)
+- 0.72 (2026-12-29): CCR-BR-081 row (CCR-BR-081)
 - 0.71 (2026-12-29): `audit` of a snapshot, a report and a tail is one state (CCR-BR-081)
 - 0.70 (2026-12-29): CCR-BR-080 row (CCR-BR-080)
 - 0.69 (2026-12-29): CCR-BR-079 row (CCR-BR-079)
@@ -624,6 +629,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)
 - 0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)
 - 0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)
 - 0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)

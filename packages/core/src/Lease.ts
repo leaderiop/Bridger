@@ -10,7 +10,7 @@ import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Lease
 import { HostLink } from "./HostLink.js"
 import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
-import { absentProvider, accepts, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
+import { absenteeOf, accepts, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -228,7 +228,7 @@ export const makeLeases = (
       // No provider is to blame: a closing host grants no lease.
       if (isClosing(registry)) return Effect.fail(new ServiceUnavailable({ serviceId }))
       const provider = resolve(registry, realm, serviceId)
-      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...only("provider", absentProvider(registry, realm, serviceId)) }))
+      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
       // A service may be asked for with several keys, each with a range of its own.
       const asked = keys.filter(({ key }) => key === serviceId).flatMap(delivery.keysFor)
       if (asked.some((key) => isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))

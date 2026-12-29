@@ -550,7 +550,7 @@ it.effect("BEH-BR-120: a plugin that waits too long is reported once, with what 
   yield* close
   yield* quiet.close
   const stalls = (yield* eventsOf(host)).filter((e) => e.type === "plugin-stalled")
-  expect(stalls).toMatchObject([{ plugin: { id: "stuck", realm: "default" }, missingServiceIds: ["test/C"], revision, timestamp: "1970-01-01T00:00:10.000Z" }])
+  expect(stalls).toMatchObject([{ plugin: { id: "stuck", realm: "default" }, missingServiceIds: ["test/C"], waitsFor: [{ serviceId: "test/C" }], revision, timestamp: "1970-01-01T00:00:10.000Z" }])
   expect((yield* eventsOf(quiet.host)).map((e) => e.type)).not.toContain("plugin-stalled")
 }))
 

@@ -15,7 +15,7 @@ import { watchHealth, type Watch } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
 import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, OFF, pendingOf, type Activation, type Active, type Building, type Built, type Course, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered } from "./Resolver.js"
+import { blockersOf, find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Injection } from "./Injection.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -106,7 +106,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   }
   /** Reports a plugin that still waits, uninterrupted, once `stallWarning` has passed. Ends with the host at the latest. */
   const watchForStall = (r: Registration, wait = r.status) => stallWarning === "never" ? Effect.void : revisions.report((w) => {
-    if (isInstalled(registry, r) && r.status === wait) w.event({ type: "plugin-stalled", ...about(r), missingServiceIds: missing(registry, r.realm, r.def) })
+    if (isInstalled(registry, r) && r.status === wait) w.event({ type: "plugin-stalled", ...about(r), missingServiceIds: missing(registry, r.realm, r.def), waitsFor: blockersOf(registry, r) })
   }).pipe(Effect.delay(stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
   const follows: Builds["follows"] = (w, r, status) => {
     if (status.state === "waiting") w.after(watchForStall(r))

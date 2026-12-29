@@ -2,15 +2,16 @@
 import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, type ServiceUnavailable, UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, UnknownRealm } from "./Errors.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { Interceptions, MandatoryInterceptions, NamedInterception } from "./Interception.js"
 import { isLazy, type Declared, type Installable } from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
+import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, stopOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Status, type Stopping } from "./Registration.js"
-import { DEFAULT, type PluginId } from "./Snapshot.js"
+import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
 export type Life =
@@ -69,12 +70,9 @@ export const resolve = (registry: Registry, realm: Realm, serviceId: string): Pr
 }
 
 /** When `resolve` finds none: the plugin that would provide the service if it were active. A disabled one holds no service, so any other goes before it. */
-export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: string): ServiceUnavailable["provider"] => {
-  const absent = Array.from(plugins.values()).flatMap((r) => {
-    const { state } = r.status
-    return state !== "active" && keyFor(r, realm, serviceId) ? [{ ...nameOf(r), state }] : []
-  })
-  return absent.find(({ state }) => state !== "disabled") ?? absent[0]
+const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: string): Registration | undefined => {
+  const absent = Array.from(plugins.values()).filter((r) => r.status.state !== "active" && keyFor(r, realm, serviceId))
+  return absent.find(({ status }) => status.state !== "disabled") ?? absent[0]
 }
 /** Whether the host has the service for this realm, be it of a plugin that is not active now. */
 export const isOffered = (registry: Registry, realm: Realm, serviceId: string): boolean =>
@@ -92,6 +90,39 @@ export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<un
 
 export const missing = (registry: Registry, realm: Realm, def: Declared): ReadonlyArray<string> =>
   def.requires.map((key) => key.key).filter((id) => resolve(registry, realm, id) === undefined)
+/** What keeps a plugin waiting in the end: through each provider that waits for others itself, to the services that nobody is about to bring. */
+export const blockersOf = (registry: Registry, waiting: Registration): ReadonlyArray<Blocker> => {
+  // One service can be in the way of many.
+  const found = new Map<string, Blocker>(), asked = new Set<Registration>()
+  const visit = (r: Registration) => {
+    asked.add(r)
+    for (const serviceId of missing(registry, r.realm, r.def)) {
+      const provider = absentProvider(registry, r.realm, serviceId)
+      if (provider?.status.state !== "waiting" || missing(registry, provider.realm, provider.def).length === 0) found.set(keyOf({ id: serviceId, realm: scopeOf(r.realm, serviceId) }), { serviceId, ...only("provider", provider && haltedOf(provider)) })
+      else if (!asked.has(provider)) visit(provider)
+    }
+  }
+  visit(waiting)
+  return [...found.values()]
+}
+const haltedOf = (r: Registration): Blocker["provider"] => {
+  const { status } = r
+  switch (status.state) {
+    case "active": return undefined
+    case "failed": return { ...nameOf(r), state: "failed", failure: status.failure }
+    case "dormant": case "waiting": case "starting": case "stopping": case "disabled": return { ...nameOf(r), state: status.state }
+  }
+}
+/** Nothing for one that is active. */
+export const inactiveOf = (registry: Registry, r: Registration): InactivePlugin | undefined => {
+  const halted = haltedOf(r)
+  return halted?.state === "waiting" ? { ...halted, waitsFor: blockersOf(registry, r) } : halted
+}
+/** When `resolve` finds none: the plugin that would provide the service if it were active, and why it is not. */
+export const absenteeOf = (registry: Registry, realm: Realm, serviceId: string): InactivePlugin | undefined => {
+  const provider = absentProvider(registry, realm, serviceId)
+  return provider && inactiveOf(registry, provider)
+}
 /** All that it requires is there. A child starts only while the run that mounted it is on. */
 export const isReady = (registry: Registry, { def, parent, realm }: Registration): boolean => missing(registry, realm, def).length === 0 && !(parent && isOver(parent))
 /** The services that a plugin of `realm` can use now, sorted. */

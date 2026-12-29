@@ -1,5 +1,6 @@
 // What the host tells the application's own metrics, traces and logs (references/core behaviour 13, BEH-BR-116 and 117).
 import { Clock, Context, Duration, Effect, Metric } from "effect"
+import { whyInactive } from "./Errors.js"
 import type { HostEvent } from "./Events.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
 
@@ -43,11 +44,12 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
           Metric.withAttributes(transitions, { from, to, trigger }).updateUnsafe(1, context)
           return say(`went from ${from} to ${to} (${trigger})`)
         }
+        case "plugin-stalled": return identified(event.plugin)(Effect.logWarning(`Bridger: plugin ${event.plugin.id} still ${whyInactive({ ...event.plugin, state: "waiting", waitsFor: event.waitsFor })}`))
         case "build-finished": Metric.withAttributes(builds, { outcome: event.outcome }).updateUnsafe(Duration.millis(event.durationMs), context); return Effect.void
         case "drain-timeout": Metric.withAttributes(drains, { outcome: event.stop.state }).updateUnsafe(1, context); return Effect.void
         case "lease-revoked": Metric.withAttributes(drains, { outcome: "revoked" }).updateUnsafe(1, context); return Effect.void
         // Neither measured nor logged here: whoever wants them reads `Host.events`.
-        case "config-rejected": case "config-updated": case "build-started": case "build-flapping": case "runtime-failure": case "plugin-stalled":
+        case "config-rejected": case "config-updated": case "build-started": case "build-flapping": case "runtime-failure":
         case "stop-parked": case "stop-resumed": case "stop-aborted": case "lease-timeout": case "listener-failed": case "listener-overflow":
         case "plugin-triggered": case "plugin-idled": case "held-event-dropped": case "child-refused": case "resolution-refused":
         case "reconcile-partial": case "audit-degraded": case "audit-acknowledged": case "closed": return Effect.void

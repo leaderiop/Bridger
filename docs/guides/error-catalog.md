@@ -159,9 +159,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
 
-- **Cause.** No active provider for the key. `provider` names the plugin that would provide it and its `state`, when one is installed.
-- **Example.** `host.use(Greeter, …)` while `example/greeter` is `waiting`.
-- **Fix.** Check `bridger inspect <plugin>`; in tests add a provision.
+- **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end.
+- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
+- **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last.
 
 ### LeaseRevoked
 
@@ -215,9 +215,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `PluginHandle.awaitActive`
 
-- **Cause.** The plugin did not become active in time.
-- **Example.** `awaitActive({ timeout: "5 seconds" })` for a plugin that stays `waiting`.
-- **Fix.** Run `bridger inspect <plugin>` to see why it waits.
+- **Cause.** The plugin did not become active in time. `inactive` says why: the plugin itself, or the members of a group that are not active.
+- **Example.** `awaitActive({ timeout: "5 seconds" })`: "plugin tasks was not active after 5000 ms: plugin tasks waits for app/Store, whose provider plugin store failed: no disk".
+- **Fix.** Repair what the message names last; raise the timeout only when it says `is starting`.
 
 ### DuplicateRealm
 

@@ -6,9 +6,9 @@ import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, incoming, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
-import { childrenOf, fateOf, holderOf, isInstalled, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, holderOf, inactiveOf, isInstalled, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
-import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
 
 const declared = ({ requires, optional = [], provides }: Plugin.Declared) =>
@@ -89,14 +89,20 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
     listeners: Array.from(running?.listeners ?? [], ({ dropped, id, key, priority }) => ({ event: key.id, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], ({ id, policed, registry }) => ({ registry, id, policed })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
 }
+/** The members of a group that have to be active for it to be up: all but those that somebody turned off. */
+const neededMembers = (registry: Registry, r: Registration) => codeOf(r)?.group ? childrenOf(registry, r).filter(({ status }) => turnedOffBy(status) !== "operator") : []
 /** What there is to tell whoever waits for it. A group is up when all its members are but those that somebody turned off, and fails with the first that does. */
 export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up" | ActivationFailed | PluginRemoved => {
   if (!isInstalled(registry, r)) return new PluginRemoved(nameOf(r))
   if (r.status.state === "failed") return new ActivationFailed({ ...nameOf(r), failure: r.status.failure })
   if (r.status.state !== "active") return "pending"
-  if (!codeOf(r)?.group) return "up"
-  const members = childrenOf(registry, r).filter(({ status }) => turnedOffBy(status) !== "operator").map((member) => outcomeOf(registry, member))
+  const members = neededMembers(registry, r).map((member) => outcomeOf(registry, member))
   return members.find((x) => typeof x !== "string") ?? (members.includes("pending") ? "pending" : "up")
+}
+/** What `outcomeOf` waits for while it is pending: the plugin itself, or the members of a group. */
+export const inactiveIn = (registry: Registry, r: Registration): ReadonlyArray<InactivePlugin> => {
+  const own = inactiveOf(registry, r)
+  return own ? [own] : neededMembers(registry, r).flatMap((member) => inactiveIn(registry, member))
 }
 /** With the members of a group: it is up only when they are. */
 export const withMembers = (registry: Registry, r: Registration): ReadonlyArray<Registration> =>

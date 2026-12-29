@@ -4,7 +4,7 @@ import type { CapabilityPolicyShape } from "./Capability.js"
 import { makeCaptures } from "./Captures.js"
 import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
 import type { AccessPolicyShape } from "./AccessPolicy.js"
-import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, RealmInUse, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
+import { type ActivationFailed, type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, type PluginRemoved, RealmInUse, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -34,7 +34,7 @@ import type { Asked } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inspectionOf, isHeldUp, isUnsettled, outcomeOf, snapshotOf, withMembers } from "./Observation.js"
+import { inactiveIn, inspectionOf, isHeldUp, isUnsettled, outcomeOf, snapshotOf, withMembers } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, HOST_SERVICE, realmOf, type Realm, type RealmOptions } from "./Realm.js"
@@ -321,11 +321,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const x = Option.getOrThrow(end)
       return x === "up" ? Effect.void : Effect.fail(x)
     }))))
+    const late = (timeout: Duration.Input) => Effect.suspend((): Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout> => {
+      const outcome = outcomeOf(registry, r)
+      if (outcome === "up") return Effect.void
+      return Effect.fail(outcome === "pending" ? new WaitTimeout({ ...plugin, timeout: Duration.toMillis(timeout), inactive: inactiveIn(registry, r) }) : outcome)
+    })
     return {
       plugin,
       state: Effect.sync(() => isInstalled(registry, r) ? r.status.state : "uninstalled"),
       awaitActive: ({ timeout } = {}) => timeout === undefined ? settled
-        : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => Effect.fail(new WaitTimeout({ ...plugin, timeout: Duration.toMillis(timeout) })) }),
+        : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => late(timeout) }),
       remove: (options) => on({ operation: "remove" }, () => isInstalled(registry, r) ? r : undefined, plugin, options),
       restart: (options) => on({ operation: "restart" }, () => isInstalled(registry, r) ? r : undefined, plugin, options)
     }
