@@ -1,9 +1,13 @@
 // How a build, a run or a repeated cleanup ends for its plugin (references/core behaviours 06, 08 and 14). Reads the registry; the host carries out what this says.
 import { Exit } from "effect"
+import type { Origin } from "./Attribution.js"
 import { HostClosed, type CleanupError } from "./Errors.js"
+import { present } from "./internal/present.js"
+import { verdictAfter, type AtRest } from "./Legality.js"
 import type { Remains } from "./Lifecycle.js"
-import { leakOf, type Drive, type Leaked, type Registration } from "./Registration.js"
-import { fateOf, isClosing, type Registry } from "./Resolver.js"
+import { driveOf, isHostStop, leakOf, stopOf, type Drive, type Flight, type Leaked, type Registration } from "./Registration.js"
+import { fateOf, isClosing, type Fate, type Registry } from "./Resolver.js"
+import type { Failure } from "./Snapshot.js"
 
 export const hasLeaked = (remains: Remains): remains is Leaked => remains.state === "failed" && remains.phase === "leaked"
 
@@ -28,4 +32,59 @@ export const answerAfterCleanup = (registry: Registry, r: Registration): Exit.Ex
   if (isClosing(registry)) return Exit.fail(new HostClosed())
   const leak = leakOf(r)
   return leak ? Exit.fail(leak) : Exit.void
+}
+
+/** What becomes of a plugin whose activation holds nothing any more, or has leaked. `flight` is the operation that waited for that. */
+export type AfterRun =
+  /** `stopped`: it had been built, so the report of the close lists it. */
+  | { readonly kind: "goes with the host"; readonly stopped: boolean }
+  /** A leak stays visible until an operator acts, even as the host closes. */
+  | { readonly kind: "leaks"; readonly left: Leaked }
+  /** Shown as failed first, and forgotten in the next revision. */
+  | { readonly kind: "leaks, then goes"; readonly left: Leaked; readonly flight: Flight | undefined }
+  /** `onRecord`: the record of its stop is that of the removal too. A stop that somebody else began has one of its own. */
+  | { readonly kind: "goes"; readonly onRecord: boolean; readonly drive: Drive; readonly flight: Flight | undefined }
+  | { readonly kind: "rests"; readonly as: Exclude<Remains, Leaked> }
+  | { readonly kind: "fails the operation"; readonly left: Leaked; readonly flight: Flight }
+  | { readonly kind: "carries out"; readonly flight: Flight; readonly verdict: AtRest }
+  /** The stop was not the operation's own: only now does the operation meet the state it left, and reserved nothing before (BEH-BR-074). */
+  | { readonly kind: "meets"; readonly left: Leaked | { readonly state: "waiting" }; readonly flight: Flight; readonly verdict: AtRest }
+export interface EndOfRun {
+  /** What it ends under by now: that may have been taken over since the end began. */
+  readonly origin: Origin
+  /** What is written down of it. Nothing for a build that was discarded, or whose failure somebody else is told. */
+  readonly record: { readonly operation: "system-stop" | "system-start"; readonly failure: Failure | undefined } | undefined
+  readonly next: AfterRun
+}
+const recordOf = (r: Registration, remains: Remains, fate: Fate): EndOfRun["record"] => {
+  const failure = remains.state === "failed" ? remains.failure : undefined, leak = hasLeaked(remains) ? remains.failure : undefined
+  // A close reports leaks, not what a plugin had failed with before.
+  if (stopOf(r)) return { operation: "system-stop", failure: fate.kind === "host-closes" ? leak : failure }
+  return leak || (failure && !r.pending && fate.kind === "stays") ? { operation: "system-start", failure } : undefined
+}
+/** For one that stays installed: as what the activation has left, or as the operation wants it that waited for this. */
+const staysAs = (r: Registration, remains: Remains): AfterRun => {
+  const { pending: flight, status } = r, isOwn = !isHostStop(r)
+  if (hasLeaked(remains)) {
+    if (!flight) return { kind: "leaks", left: remains }
+    return isOwn ? { kind: "fails the operation", left: remains, flight } : { kind: "meets", left: remains, flight, verdict: verdictAfter(flight.request, remains) }
+  }
+  if (!flight) return { kind: "rests", as: remains }
+  const left = { state: "waiting" } as const
+  return isOwn ? { kind: "carries out", flight, verdict: verdictAfter(flight.request, status) } : { kind: "meets", left, flight, verdict: verdictAfter(flight.request, left) }
+}
+const goesAs = (r: Registration, remains: Remains, drive: Drive): AfterRun => {
+  const flight = r.pending, stop = stopOf(r)
+  if (hasLeaked(remains)) return { kind: "leaks, then goes", left: remains, flight }
+  const onRecord = stop !== undefined && (stop.drive.origin === drive.origin || flight?.request.operation === "remove")
+  return { kind: "goes", onRecord, drive, flight }
+}
+/** Only while the activation still stops or is cleared, as `r` then says how it came to its end. */
+export const verdictOnEnd = (registry: Registry, r: Registration, remains: Remains): EndOfRun => {
+  const fate = fateOf(registry, r), record = recordOf(r, remains, fate), own = () => present(driveOf(r), "what a run ends under").origin
+  switch (fate.kind) {
+    case "host-closes": return { origin: fate.origin, record, next: hasLeaked(remains) ? { kind: "leaks", left: remains } : { kind: "goes with the host", stopped: stopOf(r) !== undefined } }
+    case "removed": case "parent-ends": return { origin: own(), record, next: goesAs(r, remains, fate.drive) }
+    case "stays": return { origin: own(), record, next: staysAs(r, remains) }
+  }
 }

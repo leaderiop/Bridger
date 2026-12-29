@@ -20,8 +20,8 @@ import { servicesOf } from "./internal/servicesOf.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
 import { done, makeOversight, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
-import { isStop, verdictAfter, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
-import { answerAfterCleanup, hasLeaked, verdictOnCleanup } from "./Ending.js"
+import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
+import { answerAfterCleanup, hasLeaked, verdictOnCleanup, verdictOnEnd, type AfterRun } from "./Ending.js"
 import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, close, closeAgain, keeping, leakedWith, partOfChange, remainsOf, tryConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
@@ -32,7 +32,7 @@ import { makeRuntime, watchHealth } from "./PluginRuntime.js"
 import { DEFAULT, defaultRealm, HOST_SERVICE, keyOf, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { diff, type Action, type Diff, type ReconcileError, type ReconcileOptions, type ReconcileReport, type Step } from "./Reconcile.js"
 import { ActivePlugin, become, buildOf, cleanupError, configOf, driveOf, isAtRest, isBuilding, isBusy, isCleaning, isOver, isParked, isQueued, isSameConfig, isUnderway, isUp, leakOf, nameOf, runConfigOf, runOf, untilAtRest, type Activation, type Active, type Building, type Built, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Override, type Own, type Owner, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
-import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Fate, type Life, type Registry } from "./Resolver.js"
+import { availableIn, checkAgain, checkInstall, childrenOf, dependentsOf, fateOf, find, isClosing, isGoing, isInstalled, isRequiredBy, leavingProvider, missing, resolve, waitsFor, type Life, type Registry } from "./Resolver.js"
 import { makeRevisions, type Draft, type Revisions, type UnderLock, type Writer } from "./Revisions.js"
 import { identified, makeTelemetry, traced } from "./Telemetry.js"
 import type { CloseReport, Failure, Health, HostSnapshot, PluginFailure, PluginId, PluginInspection, PluginRef, PluginSnapshot } from "./Snapshot.js"
@@ -201,6 +201,7 @@ export interface HostConfig {
 }
 
 type StateChange = Extract<Draft, { readonly type: "state-changed" }>
+type Why = Pick<StateChange, "trigger" | "causeSeq">
 
 /** What a snapshot and an error say; the log has the cause. */
 const HOST_DIED = "a step of the host died"
@@ -211,7 +212,7 @@ const stopwatch = Effect.map(Clock.monotonicTimeNanos, (began) => Effect.map(Clo
 const wholeMillis = (time: Duration.Duration) => Math.round(Duration.toMillis(time))
 const activationOf = (status: Next) => "running" in status ? status.running.number : status.state === "starting" ? status.activation : undefined
 /** Why nobody wants what a build has made, and under what it goes. `system`: no operation asked for that. */
-interface Discard { readonly drive: Drive; readonly why: Pick<StateChange, "trigger" | "causeSeq">; readonly system: boolean }
+interface Discard { readonly drive: Drive; readonly why: Why; readonly system: boolean }
 const isPlain = (x: unknown): x is Readonly<Record<string, unknown>> => typeof x === "object" && x !== null && !Array.isArray(x)
 /** Of a snapshot: it is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
 const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
@@ -266,7 +267,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
    * The only place where a registered plugin changes state, as a snapshot shows it, and where what goes with a state begins and
    * ends. A new `phase` within a state is written where it begins.
    */
-  const move = (w: Writer, r: Registration, next: Next, why: Pick<StateChange, "trigger" | "causeSeq">) => {
+  const move = (w: Writer, r: Registration, next: Next, why: Why) => {
     const from = r.status
     const seq = w.event({
       type: "state-changed", ...about(r, activationOf(next) ?? activationOf(from)), from: from.state, ...why, ...entering(r, next)
@@ -367,7 +368,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
 
   /** A parent that was never active has no stop to name. */
-  const lostTo = ({ status }: Registration): Pick<StateChange, "trigger" | "causeSeq"> => status.state === "stopping" ? { trigger: "dependency-loss", causeSeq: status.seq } : { trigger: "system" }
+  const lostTo = ({ status }: Registration): Why => status.state === "stopping" ? { trigger: "dependency-loss", causeSeq: status.seq } : { trigger: "system" }
   /** Nobody waits for such a stop and could decide, so at the limit it takes the leases back. */
   const alone = (origin: Origin): Drive => ({ expiry: Effect.sleep(options.drainTimeout), force: true, over: Deferred.makeUnsafe(), origin, settled: false })
   /** What follows such a build is part of the change that wants it gone, not of `mine`, which began it. */
@@ -442,77 +443,54 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return isUp({ registration: r, running }) ? onItsOwn(revisions.commit(nothing)) : giveUpOn(r, running)
   }))
 
-  /** An activation that has ended, as the change that tells of it finds its plugin. */
-  interface Ending {
-    readonly r: Registration
-    readonly remains: Remains
-    /** The stop it ended by; nothing when its build has failed. */
-    readonly stop: Stopping | undefined
-    /** The operation that waited for it. */
-    readonly pending: Flight | undefined
-    readonly why: Pick<StateChange, "trigger" | "causeSeq">
-  }
   /** Tells whoever asked something of a child that is gone: only a `remove` has got what it wanted (BEH-BR-073). */
   const answerGone = (w: Writer, r: Registration, pending: Flight | undefined, exit: Exit.Exit<void, CleanupError>) => {
     if (pending) settle(w, pending, pending.request.operation === "remove" ? exit : Exit.fail(new UnknownPlugin(nameOf(r))))
   }
-  const recordEnding = (w: Writer, { pending, r, remains, stop }: Ending, fate: Fate, origin: Origin, recordId: string | undefined) => {
-    const leak = hasLeaked(remains) ? remains.failure : undefined, failure = remains.state === "failed" ? remains.failure : undefined
-    if (stop) note(w, "system-stop", r, origin, failed(fate.kind === "host-closes" ? leak : failure), recordId)
-    else if (leak || (failure && !pending && fate.kind === "stays")) note(w, "system-start", r, origin, failed(failure), recordId)
-  }
-  const goneWithHost = (w: Writer, { r, remains, stop }: Ending) => {
-    // A leak stays visible, even as the host closes.
-    if (hasLeaked(remains)) return
-    if (stop) stopped.push(nameOf(r))
-    unregister(w, r)
-  }
-  const goneAsChild = (w: Writer, { pending, r, remains, stop }: Ending, { origin }: Drive) => {
-    // One that has leaked is shown as failed first, and forgotten in the next revision.
-    if (hasLeaked(remains)) return
-    // A stop that somebody else began has a record of its own, which is not that of the removal.
-    if (stop && (stop.drive.origin === origin || pending?.request.operation === "remove")) unregister(w, r)
-    else drop(w, r, origin)
-    answerGone(w, r, pending, Exit.void)
-  }
-  /** It stays installed: as what the activation has left, or as the operation wants it that waited for this. */
-  const goesOn = (w: Writer, { pending, r, remains, stop, why }: Ending) => {
-    const leak = leakOf(r), system = stop?.system === true
-    if (!pending) {
-      if (!leak) move(w, r, remains, why)
-      return
+  /** `why` it leaves its state, for whatever is not a leak. */
+  const endedAs = (w: Writer, r: Registration, next: AfterRun, why: Why) => {
+    const leaks = (left: Leaked) => move(w, r, left, { trigger: "system" })
+    const carryOut = (flight: Flight, step: ReturnType<typeof changeFor> | ReplaceError) => {
+      if (typeof step === "function") step(w)
+      settle(w, flight, step === undefined || typeof step === "function" ? Exit.void : Exit.fail(step))
     }
-    if (leak && !system) return settle(w, pending, Exit.fail(leak))
-    // The stop was not the operation's own: only now does the operation meet the state it left, and reserved nothing before (BEH-BR-074).
-    if (system && !leak) move(w, r, { state: "waiting" }, why)
-    const refused = system ? unfit(r, pending.request) : undefined, step = refused ?? changeFor(r, verdictAfter(pending.request, r.status), "system")
-    if (typeof step === "function") step(w)
-    settle(w, pending, step === undefined || typeof step === "function" ? Exit.void : Exit.fail(step))
+    switch (next.kind) {
+      case "goes with the host":
+        if (next.stopped) stopped.push(nameOf(r))
+        return unregister(w, r)
+      // `ended` lets the second one go in the next revision.
+      case "leaks": case "leaks, then goes": return leaks(next.left)
+      case "goes":
+        if (next.onRecord) unregister(w, r)
+        else drop(w, r, next.drive.origin)
+        return answerGone(w, r, next.flight, Exit.void)
+      case "rests": return move(w, r, next.as, why)
+      case "fails the operation":
+        leaks(next.left)
+        return settle(w, next.flight, Exit.fail(cleanupError(r, next.left.failure)))
+      case "carries out": return carryOut(next.flight, changeFor(r, next.verdict, "system"))
+      case "meets":
+        if (next.left.state === "failed") leaks(next.left)
+        else move(w, r, next.left, why)
+        return carryOut(next.flight, unfit(r, next.flight.request) ?? changeFor(r, next.verdict, "system"))
+    }
   }
-  /** The activation holds nothing any more, or has leaked: a leak stays visible until an operator acts. */
-  const ended = (r: Registration, running: Activation, remains: Remains, why: Ending["why"] = { trigger: "system" }) => Effect.gen(function* () {
+  /** The activation holds nothing any more, or has leaked. */
+  const ended = (r: Registration, running: Activation, remains: Remains, why: Why = { trigger: "system" }) => Effect.gen(function* () {
     if (hasLeaked(remains)) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${remains.leaks.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r)))
     const recordId = audit && (yield* options.nextId)
     yield* revisions.locked(({ commit }) => {
-      const { pending, status } = r, fate = fateOf(registry, r), ending: Ending = { r, remains, stop: status.state === "stopping" ? status : undefined, pending, why }
-      // Under what it goes by now: that may have been taken over since this fiber began.
-      const from = fate.kind === "host-closes" ? fate.origin : present(driveOf(r), "what a run ends under").origin
+      const { origin: from, record, next } = verdictOnEnd(registry, r, remains)
       const change = commit((w) => Effect.sync(() => {
-        recordEnding(w, ending, fate, from, recordId)
+        if (record) note(w, record.operation, r, from, failed(record.failure), recordId)
         delete r.pending
-        if (hasLeaked(remains)) move(w, r, remains, { trigger: "system" })
-        switch (fate.kind) {
-          case "host-closes": return goneWithHost(w, ending)
-          case "removed": case "parent-ends": return goneAsChild(w, ending, fate.drive)
-          case "stays": return goesOn(w, ending)
-        }
+        endedAs(w, r, next, why)
       }))
-      const forgotten = commit((w) => Effect.sync(() => {
-        const leak = leakOf(r)
+      if (next.kind !== "leaks, then goes") return following(from)(change)
+      return following(from)(Effect.andThen(change, commit((w) => Effect.sync(() => {
         drop(w, r, { ...from, recordId })
-        answerGone(w, r, pending, leak ? Exit.fail(leak) : Exit.void)
-      }))
-      return following(from)(hasLeaked(remains) && isGoing(fate) ? Effect.andThen(change, forgotten) : change)
+        answerGone(w, r, next.flight, Exit.fail(cleanupError(r, next.left.failure)))
+      }))))
     })
     yield* Deferred.succeed(running.ended, undefined)
   })
@@ -557,7 +535,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
 
   /** Hides the plugin and all that depends on it in one revision (BEH-BR-042). What is being built is left to end: `activate` discards it. */
-  const beginStop = (w: Writer, r: Registration, { built, running }: Active, drive: Drive, system: boolean, why: Pick<StateChange, "trigger" | "causeSeq">, failure?: PluginFailure) => {
+  const beginStop = (w: Writer, r: Registration, { built, running }: Active, drive: Drive, system: boolean, why: Why, failure?: PluginFailure) => {
     move(w, r, { state: "stopping", running, built, phase: "draining", system, drive, childGone: false, ...(failure && { failure }) }, why)
     w.after(stop(r, running, drive))
     cascade(w, r, drive)

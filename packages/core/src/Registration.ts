@@ -321,6 +321,15 @@ export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
     case "failed": return status.phase === "cleaning" ? Deferred.await(status.over) : Effect.void
   }
 }
+/** The stop that has begun and not ended, parked or not. */
+export const stopOf = ({ status }: Registration): Stopping | undefined => {
+  switch (status.state) {
+    case "stopping": return status
+    case "waiting": case "starting": case "active": case "failed": case "disabled": return undefined
+  }
+}
+/** Its stop is the host's: an operation that took it up is decided only when it is over (BEH-BR-074). */
+export const isHostStop = (r: Registration): boolean => stopOf(r)?.system === true
 /** The run that has not ended yet, one that is stopping included. */
 export const runOf = ({ status }: Registration): Activation | undefined => "running" in status ? status.running : undefined
 /** The configuration that its run has; nothing when there is no run, or its build has not read it. */
@@ -344,8 +353,8 @@ export const leakOf = (r: Registration): CleanupError | undefined => {
 }
 export const cleanupError = (r: Registration, { causes, message }: CleanupFailure) => new CleanupError({ ...nameOf(r), message, causes })
 /** The `replace` that will put its definition in place, unless it waits for a stop that is not its own (BEH-BR-074). */
-export const incoming = ({ pending, status }: Registration): Replacing | undefined =>
-  pending?.request.operation !== "replace" || (status.state === "stopping" && status.system) ? undefined : pending.request
+export const incoming = (r: Registration): Replacing | undefined =>
+  r.pending?.request.operation !== "replace" || isHostStop(r) ? undefined : r.pending.request
 
 /** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
 export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [
