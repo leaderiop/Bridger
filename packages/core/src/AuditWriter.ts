@@ -1,5 +1,5 @@
 // Hands the records of one host to its sink, one at a time and in order (references/core behaviours 23 and 24).
-import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope } from "effect"
+import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
 import { frozen } from "./internal/wellFormed.js"
@@ -39,6 +39,9 @@ export type Trail = Latch & {
   readonly lastNumbered: number
   readonly lastWritten: number
 }
+/** What is told of the trail, with those of its counts that somebody is shown. "unwired" without a writer, and so without counts. */
+export const showing = <K extends "dropped" | "lastNumbered" | "lastWritten">(audit: Pick<AuditWriter, "trail"> | undefined, ...counts: ReadonlyArray<K>): { readonly state: "unwired" } | Pick<Trail, "state" | K> =>
+  audit ? Struct.pick(audit.trail(), ["state", ...counts]) : { state: "unwired" }
 
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout`. */
 export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {
