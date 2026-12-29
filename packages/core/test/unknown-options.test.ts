@@ -13,7 +13,7 @@ describe("an option that does not exist", () => {
   it.effect("in an entry of a list refuses the entry, and starts nothing", () => Effect.gen(function* () {
     const host = yield* Bridger.make(), entry = { plugin: service("a", A, []), disable: true }, list = [entry, { plugin: service("b", B, []) }]
     const report = yield* host.reconcile(list)
-    expect(report).toMatchObject({ installed: [id("b")], rejected: [{ ...id("a"), reason: { _tag: "InvalidDefinition", reason: 'in its entry "disable" is none of allowChildren, config, disabled, mandatoryInterceptions, plugin' } }] })
+    expect(report).toMatchObject({ installed: [id("b")], rejected: [{ ...id("a"), reason: { _tag: "InvalidDefinition", reason: 'in its entry "disable" is none of allowChildren, config, disabled, mandatoryInterceptionIds, plugin' } }] })
     expect(states(yield* host.awaitIdle())).toEqual({ b: "active" })
     const patch = { id: "b", disable: true }, { entries } = Desired.overlay([{ plugin: service("b", B, []) }], [patch])
     expect((yield* host.reconcile(entries)).rejected).toMatchObject([id("b")])

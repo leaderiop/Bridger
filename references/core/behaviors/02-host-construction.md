@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.43                                                         |
+> | Revision       | 0.44                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)<br>0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)<br>0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)<br>0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)<br>0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -163,9 +163,9 @@ interface BridgerOptions<EBase = never, Requires extends readonly Port[] = reado
   readonly auditTimeout?: Duration.Input               // per audit write; default 10 seconds (23)
   readonly gateTimeout?: Duration.Input | "forever"    // per OperationGate.authorize; default 60 seconds (25)
   readonly fingerprintTimeout?: Duration.Input         // per ConfigFingerprinter call; default 5 seconds (22)
-  readonly interceptors?: readonly Interception<any>[]                // for every plugin of every realm; default [] (17, BEH-BR-151)
-  readonly mandatory?: readonly MandatoryInterception<any>[]          // host-wide mandatory interceptions; default [] (28)
-  readonly mandatoryCatalog?: readonly RegisteredInterception<any>[]  // interceptions a desired list names by id; default [] (18, BEH-BR-153)
+  readonly interceptions?: readonly Interception<any>[]                // for every plugin of every realm; default [] (17, BEH-BR-151)
+  readonly mandatoryInterceptions?: readonly MandatoryInterception<any>[]          // host-wide mandatory interceptions; default [] (28)
+  readonly interceptionCatalog?: readonly NamedInterception<any>[]  // interceptions a desired list names by id; default [] (18, BEH-BR-153)
   readonly resolutionTimeout?: Duration.Input          // per CapabilityPolicy decision; default 5 seconds (29)
   readonly callLogTimeout?: Duration.Input             // per CallLog.record; default 1 second (29)
   readonly handoffTimeout?: Duration.Input             // per handoff export, upgrade and import; default 5 seconds (34)
@@ -198,7 +198,7 @@ REQUIREMENT: Construction MUST reject an option value outside its domain —
              (b), (c), (j) and (k)); a
              `drainTimeout`, `closeTimeout`, `gateTimeout` or `stallWarning` that is
              neither a positive finite duration nor its named keyword; a
-             `mandatoryCatalog` entry with an empty id, or two entries with
+             `interceptionCatalog` entry with an empty id, or two entries with
              one id (18 — Reconciliation and Confluence, BEH-BR-153) — by failing with a defect that names the option, before
              the layer of `base` is built. A service that `provides` lists
              and `build` did not yield can be found only once the base is
@@ -252,11 +252,11 @@ so approvals are meant to be obtained before the call, not by holding it open.
 of [22](../behaviors/22-attributable-operations.md) (BEH-BR-188); it has no
 "forever", because a fingerprint is computed by the consumer's own code and a
 port that does not answer within a bounded time fails the call closed.
-`mandatory`, `resolutionTimeout` and `callLogTimeout` (CCR-BR-018,
+`mandatoryInterceptions`, `resolutionTimeout` and `callLogTimeout` (CCR-BR-018,
 [28](./28-plugin-principal-and-mandatory-policy.md),
 [29](./29-capability-grants-and-call-log.md)) and `handoffTimeout`
 (CCR-BR-019, [34](./34-state-handoff.md)) follow the same rule: none of the
-timeouts has "forever". `mandatoryCatalog` (CCR-BR-025,
+timeouts has "forever". `interceptionCatalog` (CCR-BR-025,
 [18](./18-reconciliation-and-confluence.md)) names mandatory interceptions by
 id so that a desired list can cite them as data.
 

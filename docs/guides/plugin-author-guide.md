@@ -227,6 +227,12 @@ mail is off
 database closed
 ```
 
+`install` takes the configuration itself, and without one the plugin gets what
+the configuration source has. `replace` and `reconfigure` take a `NextConfig`,
+because there the plugin may already have a configuration of its own, and must
+not lose it unnoticed: `NextConfig.value({ … })` gives it a new one, and
+`NextConfig.source` goes back to the source.
+
 `reconcile` brings the host to a list: it installs what is missing, replaces
 what changed, and removes only what this `scope` installed earlier. The order
 of the list does not matter for what starts when. It reports a rejected entry
@@ -378,7 +384,7 @@ const hello = Plugin.define({ id: "example/hello", requires: [Logger] }, () =>
   Effect.flatMap(Logger, ({ log }) => log("hello")))
 
 const program = Effect.scoped(Effect.gen(function* () {
-  const host = yield* Bridger.make({ interceptors: [labelled] })
+  const host = yield* Bridger.make({ interceptions: [labelled] })
   yield* host.install(logger)
   yield* host.install(hello)
   yield* host.awaitIdle()
@@ -390,11 +396,11 @@ await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLog
 log: [example/hello] hello
 ```
 
-For the plugins of one tenant, use `interceptors` of `defineRealm`, and for one
-plugin, `intercept` of `install`. The host's are closest to the service, then
+`defineRealm` takes `interceptions` too, for the plugins of one tenant, and
+`install` for one plugin. The host's are closest to the service, then
 those of the realm, then those of the installation. The application's own
 `host.use` gets the service without them. For a rule that nobody may go around,
-use `Interception.mandatory` with `mandatory`: it is outside all of these and
+use `Interception.mandatory` in `mandatoryInterceptions`: it is outside all of these and
 reaches `host.use` too.
 
 ## Inspecting a host

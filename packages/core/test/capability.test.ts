@@ -257,7 +257,7 @@ it.effect("BEH-BR-275: narrowing is outside every interception, which is asked f
   const calls: Array<string> = []
   let wraps = 0
   const spy = Interception.mandatory({ key: Stock, wrap: (inner) => (wraps++, { ...inner, site: inner.site, total: inner.total, get: inner.get.bind(inner), adjust: (item) => { calls.push(item); return Effect.void }, has: () => true }) })
-  const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members: ["has"] }), { mandatory: [spy] })
+  const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members: ["has"] }), { mandatoryInterceptions: [spy] })
   yield* host.install(stocked())
   yield* host.awaitIdle()
   const exit = yield* Effect.exit(host.use(Stock, (service) => { expect(service.has("none")).toBe(true); return service.adjust("x") }))

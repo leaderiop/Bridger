@@ -142,6 +142,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)
+- 0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)
 - 0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)
 - 0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)
 - 0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)
@@ -215,6 +217,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.83 (2026-12-29): CCR-BR-092 row (CCR-BR-092)
+- 0.82 (2026-12-29): CCR-BR-091 row (CCR-BR-091)
 - 0.81 (2026-12-29): CCR-BR-090 row (CCR-BR-090)
 - 0.80 (2026-12-29): CCR-BR-089 row (CCR-BR-089)
 - 0.79 (2026-12-29): CCR-BR-088 row (CCR-BR-088)
@@ -379,6 +383,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.18 (2026-12-28): Errors that name a plugin carry `id` and `realm`; `DuplicateProvider.provider`; `ActivationFailed.code` (CCR-BR-047)
+- 0.17 (2026-12-27): `ProposalsFailed` (CCR-BR-042)
 - 0.16 (2026-11-11): `Conflict` lists `reason?` ("cold-mismatch") (CL5) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.15 (2026-11-11): `WouldDeadlock` row: `unmount` also refuses on `CurrentTransition` (CL5); `CleanupError` row: raised by `Plugin.Runtime.unmount` when the child's cleanup fails (C3); `HostClosed` row: `unmount` only once the host has closed (CL11) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.14 (2026-11-11): `WouldDeadlock` row: `Plugin.Runtime.unmount` raises it whenever the caller holds a lease in the child's removal set (H1, C1) (SPEC-AUDIT-07) (CCR-BR-039)
@@ -425,6 +431,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)
+- 0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)
 - 0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)
 - 0.24 (2026-12-28): Source: the options `auditTimeout` and `auditMessage` and the member `acknowledgeAuditDegraded` exist (CCR-BR-057)
 - 0.23 (2026-12-28): Source: the option `attribution` and `OperationOptions` on every operation exist (CCR-BR-056)
@@ -683,6 +691,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/14-children-and-groups.md`
 
+- 0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)
 - 0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)
 - 0.17 (2026-11-21): BEH-BR-124 a build awaiting a child gives its build slot back (improvement report 01, R9)
 - 0.16 (2026-11-11): BEH-BR-121 "begun" also from the parent's activation failing, removed as the parent's stop with no caller; a parent's cascade waits for a removal or take-over begun earlier; the take-over waits only for the owning stop step (drain under `drainTimeout`, an export under `handoffTimeout`), never a build or slot, begins the removal as that step ends, and the owning operation and every waiting or queued call are decided against it (bound `drainTimeout` + `handoffTimeout` + the removal's steps); a removal begun on a `starting` child abandons a build still queued for a slot; a child whose cleanup fails outside shutdown is recorded `failed(cleanup)` and unregistered at once, the leak logged as acknowledged by the system, `unmount` failing `CleanupError`, a later mount succeeding (re-mount `DuplicatePlugin` removed), a system removal meeting a `failed(cleanup)` child unregistering it likewise; CCR-BR-039 rationale gives the current "begun"; BEH-BR-125 a failed activation in the list, with no-caller limits, and the cleanup rule; BEH-BR-126 a retried `unmount` after `CleanupError` fails `UnknownPlugin` (H1, C1–C6, C10, CL2); second pass (cleanest design): BEH-BR-121, BEH-BR-125 and BEH-BR-126 cite the one system acknowledgement of 06, BEH-BR-047 (with its `leak-acknowledged` record) instead of restating it (SPEC-AUDIT-09) (CCR-BR-041)
@@ -731,6 +740,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)
 - 0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)
 - 0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)
 - 0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)
@@ -748,6 +758,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)
+- 0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)
 - 0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)
 - 0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)
 - 0.15 (2026-11-11): confluence prose: the loader's kill switch removes revoked plugins of its own scope and only reports those outside it (loader BEH-LD-031) (CL3); the confluence comparison leaves out `PluginSnapshot.scope` (CL10) (SPEC-AUDIT-08) (CCR-BR-040)
@@ -784,6 +796,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)
 - 0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)
 - 0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)
 - 0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)
@@ -820,6 +833,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)
+- 0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)
 - 0.21 (2026-12-28): Source: BEH-BR-185 to 187, 189 and 191 exist without annotations, sink and gate; BEH-BR-185 `Operation` gains `abort` and `retryCleanup`; BEH-BR-187 what a queued build, a discarded one and a runtime failure are part of; BEH-BR-189 a policy naming no operation is refused (CCR-BR-056)
 - 0.20 (2026-11-22): S69: shutdown from a plugin is gated; ports can be required (improvement report 06)
 - 0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)
@@ -1023,6 +1038,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.50 (2026-12-28): Children and groups exist (CCR-BR-063)
+- 0.49 (2026-12-28): Optional and reactive use exist (CCR-BR-062)
 - 0.48 (2026-12-28): `EventBus.ts` exists (CCR-BR-061)
 - 0.47 (2026-12-28): `Annotations.ts` exists (CCR-BR-060)
 - 0.46 (2026-12-28): `ConfigFingerprinter.ts` implements step 4a of 22 (CCR-BR-059)

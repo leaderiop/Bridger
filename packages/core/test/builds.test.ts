@@ -40,7 +40,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {
-    const r: Registration = { def, realm: defaultRealm, intercept: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
+    const r: Registration = { def, realm: defaultRealm, interceptions: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
     plugins.set(keyOf(nameOf(r)), r)
     return r
   })), (r) => Effect.as(settle, r))

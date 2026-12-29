@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-01                                            |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-12-29): BEH-FD-007: a kill entry disables and parks before the reconcile that removes the plugin (CCR-FD-016)<br>0.13 (2026-12-29): one desired list and one reconcile per realm: BEH-FD-005, 006, 008; what an undone removal means for a kill: BEH-FD-007 (CCR-FD-015)<br>0.12 (2026-12-29): BEH-FD-005: a definition with another id than its entry is dropped; `toDesired` takes `DesiredPatch` (CCR-FD-013)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
+> | Change History | 0.15 (2026-12-29): `mandatoryInterceptionIds` (CCR-FD-018)<br>0.14 (2026-12-29): BEH-FD-007: a kill entry disables and parks before the reconcile that removes the plugin (CCR-FD-016)<br>0.13 (2026-12-29): one desired list and one reconcile per realm: BEH-FD-005, 006, 008; what an undone removal means for a kill: BEH-FD-007 (CCR-FD-015)<br>0.12 (2026-12-29): BEH-FD-005: a definition with another id than its entry is dropped; `toDesired` takes `DesiredPatch` (CCR-FD-013)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-002: a stored manifest without `acceptedAt` refused at boot with a re-bootstrap marker stored reconciles nothing and resumes the re-bootstrap (F1); BEH-FD-005: a "revocation-stale" entry the scope does not own is not run, one it owns keeps its last resolved definition while pending (F2) (CCR-FD-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-002: `reverify` restores the manifest's verification only; the host fails closed on its entries: while the revocation set is older than `maxAge`, a load and a gate `install` or `replace` stay pending "revocation-stale" until a fresh set arrives, while kill entries, pending kills and the BEH-FD-042 `disable`s still act; a refusal at a re-apply follows BEH-FD-048 (H2, F1); BEH-FD-005: `PluginResolver` is an application port declared here, which the application may back with the loader's catalog; "the loader companion's cache" dropped; `ResolveFailed` gains `reason` "revocation-stale", listed as pending and retried (F2, H2); BEH-FD-008: that entry joins the transient retries (H2) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-01) |
 
 ---
 
@@ -60,7 +60,7 @@ interface ManifestPlugin {
   readonly config?: unknown                  // the override the plugin should hold
   readonly disabled?: boolean
   readonly requiresFresh?: boolean           // disabled once the manifest is stale (BEH-FD-012)
-  readonly mandatoryInterceptions?: readonly string[]  // catalog ids, projected to DesiredPlugin (core BEH-BR-153)
+  readonly mandatoryInterceptionIds?: readonly string[]  // catalog ids, projected to DesiredPlugin (core BEH-BR-153)
   readonly allowChildren?: boolean           // projected to DesiredPlugin (core BEH-BR-153)
 }
 
@@ -418,7 +418,7 @@ REQUIREMENT: Documentation MUST state that boot without network is only as
 ```
 
 ```
-REQUIREMENT: The projection MUST copy `mandatoryInterceptions` and
+REQUIREMENT: The projection MUST copy `mandatoryInterceptionIds` and
              `allowChildren` of each `ManifestPlugin` into its
              `DesiredPlugin` (core BEH-BR-153), so that installation policy
              travels as manifest data and reaches the gate in

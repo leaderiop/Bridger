@@ -12,16 +12,16 @@ import type { Registry } from "./Resolver.js"
 /** The services that they wrap, each once. */
 export const serviceIdsOf = (mandatory: MandatoryInterceptions): ReadonlyArray<string> => [...new Set(mandatory.map(({ key }) => key.key))].sort()
 
-type Wrappers = Pick<Registry, "interceptors" | "mandatory">
+type Wrappers = Pick<Registry, "interceptions" | "mandatoryInterceptions">
 type Ordinary = { readonly source: "host" | "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }
 type Layer = Ordinary | { readonly source: "mandatory"; readonly interception: MandatoryInterception<unknown> }
 
-const ordinaryOf = ({ interceptors }: Pick<Wrappers, "interceptors">, { intercept, realm }: Registration): ReadonlyArray<Ordinary> => [
-  ...interceptors.map((interception) => ({ source: "host" as const, interception })), ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })), ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
+const ordinaryOf = (host: Pick<Wrappers, "interceptions">, { interceptions: own, realm }: Registration): ReadonlyArray<Ordinary> => [
+  ...host.interceptions.map((interception) => ({ source: "host" as const, interception })), ...realm.interceptions.map((interception) => ({ source: "realm" as const, interception })), ...own.list.map((interception) => ({ source: own.source, interception }))
 ]
 /** Those that reach a plugin which asks on `realm`: one that asks on another than its own is held to both. */
-const mandatoryOf = ({ mandatory }: Pick<Wrappers, "mandatory">, { policy, realm: own }: Registration, realm: Realm): MandatoryInterceptions =>
-  [...policy.mandatory, ...own.mandatory, ...(realm === own ? [] : realm.mandatory), ...mandatory]
+const mandatoryOf = ({ mandatoryInterceptions }: Pick<Wrappers, "mandatoryInterceptions">, { policy, realm: own }: Registration, realm: Realm): MandatoryInterceptions =>
+  [...policy.mandatoryInterceptions, ...own.mandatoryInterceptions, ...(realm === own ? [] : realm.mandatoryInterceptions), ...mandatoryInterceptions]
 /** All that may wrap a service for `r`, the innermost first. */
 export const interceptionsOf = (registry: Wrappers, r: Registration): ReadonlyArray<Layer> => [...ordinaryOf(registry, r), ...mandatoryOf(registry, r, r.realm).map((interception) => ({ source: "mandatory" as const, interception }))]
 
@@ -58,6 +58,6 @@ export const toPlugin = (registry: Wrappers, owner: Owner): Recipient => {
 /** Whoever asks the host itself on `realm`: only what is mandatory reaches them. `caller` is the plugin whose code asks, if one does. */
 export const toCaller = (registry: Wrappers, caller: Owner | undefined, realm: Realm): Recipient => {
   const consumer: Consumer = caller ? consumerOf(caller) : { kind: "application", realm: realm.id }
-  const mandatory = caller ? mandatoryOf(registry, caller.registration, realm) : [...realm.mandatory, ...registry.mandatory].filter(({ appliesTo }) => appliesTo !== "plugins")
+  const mandatory = caller ? mandatoryOf(registry, caller.registration, realm) : [...realm.mandatoryInterceptions, ...registry.mandatoryInterceptions].filter(({ appliesTo }) => appliesTo !== "plugins")
   return { consumer, keysFor: (key) => keysOf(mandatory, key), wrap: (key, service) => wrapped(mandatory, consumer, key, service) }
 }

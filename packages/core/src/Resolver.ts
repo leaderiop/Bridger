@@ -31,11 +31,11 @@ export interface Registry {
   /** They belong to the "default" realm. */
   readonly base: BaseServices
   readonly realms: ReadonlyMap<string, Realm>
-  /** Around every service that a plugin gets (`BridgerOptions.interceptors`). */
-  readonly interceptors: Interceptions
-  /** Around every service that the host gives to anybody (`BridgerOptions.mandatory`). */
-  readonly mandatory: MandatoryInterceptions
-  /** Those that a list can name (`BridgerOptions.mandatoryCatalog`), by id. */
+  /** Around every service that a plugin gets (`BridgerOptions.interceptions`). */
+  readonly interceptions: Interceptions
+  /** Around every service that the host gives to anybody (`BridgerOptions.mandatoryInterceptions`). */
+  readonly mandatoryInterceptions: MandatoryInterceptions
+  /** Those that a list can name (`BridgerOptions.interceptionCatalog`), by id. */
   readonly catalog: ReadonlyMap<string, NamedInterception<unknown>>
   /** What plugins may provide in the "default" realm (`BridgerOptions.shared`). */
   readonly shared: ReadonlySet<string> | "anything"

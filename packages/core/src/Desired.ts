@@ -8,8 +8,8 @@ interface DesiredFields<Raw = unknown> {
   readonly config?: Raw
   /** Installed, but not running. */
   readonly disabled?: boolean
-  /** With what the plugin is installed: of `BridgerOptions.mandatoryCatalog`, by id, the innermost first. Default: nothing. An entry that wants something else than the plugin has is refused (`PolicyMismatch`). */
-  readonly mandatoryInterceptions?: ReadonlyArray<string>
+  /** With what the plugin is installed: of `BridgerOptions.interceptionCatalog`, by id, the innermost first. Default: nothing. An entry that wants something else than the plugin has is refused (`PolicyMismatch`). */
+  readonly mandatoryInterceptionIds?: ReadonlyArray<string>
   /** As for `Host.install`, and refused like the above. */
   readonly allowChildren?: boolean
   /** A list is that of one realm: hand the entries of each to `reconcile` of its `RealmHandle`. */
@@ -21,7 +21,7 @@ export interface DesiredPlugin<Raw = unknown> extends DesiredFields<NoInfer<Raw>
   readonly id?: never
 }
 /** What an entry can have. */
-export const ENTRY: Names<Omit<DesiredPlugin, "id" | "realm">> = { plugin: true, config: true, disabled: true, mandatoryInterceptions: true, allowChildren: true }
+export const ENTRY: Names<Omit<DesiredPlugin, "id" | "realm">> = { plugin: true, config: true, disabled: true, mandatoryInterceptionIds: true, allowChildren: true }
 /** Changes the entry of that name, whatever its plugin. */
 export interface DesiredChange extends DesiredFields {
   readonly id: string

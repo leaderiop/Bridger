@@ -24,7 +24,7 @@ export interface OperationRequest {
   readonly definition?: { readonly version?: string; readonly digest?: string; readonly manifest?: PluginManifest }
   /** With a `target` that is a plugin, and not a realm: whether the plugin may mount others. For `install` as it would be. */
   readonly allowChildren?: boolean
-  /** Likewise: the services around which its installation, or that of a parent, puts something, the innermost first. `id` only of one from `BridgerOptions.mandatoryCatalog`. */
+  /** Likewise: the services around which its installation, or that of a parent, puts something, the innermost first. `id` only of one from `BridgerOptions.interceptionCatalog`. */
   readonly mandatoryInterceptions?: ReadonlyArray<{ readonly serviceId: string; readonly id?: string }>
   /** Of a `replace`: that of the definition which is replaced, so that `Manifest.consentDiff` can tell what the new one asks for besides. */
   readonly previousManifest?: PluginManifest

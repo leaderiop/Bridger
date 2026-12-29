@@ -13,7 +13,7 @@ const lazy = (def: Plugin.Any, fields: Partial<Manifest.PluginManifest> = {}) =>
 
 it.effect("BEH-BR-005, 260: what is mandatory for a service is found by its id, and has to be written against its key", () => Effect.gen(function* () {
   class Copy extends Context.Service<Copy, string>()("test/A") {}
-  const { host } = yield* closable({ mandatory: [Interception.mandatory({ id: "seal", key: Copy, wrap: (inner) => `seal(${inner})` })] })
+  const { host } = yield* closable({ mandatoryInterceptions: [Interception.mandatory({ id: "seal", key: Copy, wrap: (inner) => `seal(${inner})` })] })
   yield* host.install(service("a", A, []))
   yield* host.install(service("b", B, [A]))
   yield* host.awaitIdle()

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-018                                              |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.7 (2026-12-29): A function source is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.6 (2026-12-29): `NextConfig` names the next configuration for `reconfigure` and `replace`; what the source holds is checked before a run is lost; a build's value goes without the volatile fields (CCR-BR-110)<br>0.5 (2026-12-29): `replace` can bring the configuration of the new definition; `reconfigure` names its source (CCR-BR-076)<br>0.4 (2026-12-28): `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.3 (2026-11-10): The `config-updated` event carries `pluginId`, as BEH-BR-102 (audit round 3, Low) (CCR-BR-035)<br>0.2 (2026-10-03): Values may leave core only to the consumer's `ConfigFingerprinter` port at step 4a of BEH-BR-188; fingerprints are carried with the paths (ADR-BR-039) (CCR-BR-014)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.8 (2026-12-29): why `install` takes a value and `replace` a `NextConfig` (CCR-BR-136)<br>0.7 (2026-12-29): A function source is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.6 (2026-12-29): `NextConfig` names the next configuration for `reconfigure` and `replace`; what the source holds is checked before a run is lost; a build's value goes without the volatile fields (CCR-BR-110)<br>0.5 (2026-12-29): `replace` can bring the configuration of the new definition; `reconfigure` names its source (CCR-BR-076)<br>0.4 (2026-12-28): `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.3 (2026-11-10): The `config-updated` event carries `pluginId`, as BEH-BR-102 (audit round 3, Low) (CCR-BR-035)<br>0.2 (2026-10-03): Values may leave core only to the consumer's `ConfigFingerprinter` port at step 4a of BEH-BR-188; fingerprints are carried with the paths (ADR-BR-039) (CCR-BR-014)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -56,6 +56,8 @@ Plugins need configuration, some of it secret (credentials, keys), some of it ch
 - Error messages for decode failures are less specific than a value-echoing message would be.
 - Reading the source at every activation costs a read per restart, and a `replace` or `reconfigure` from the source of a running plugin costs two.
 - What the source holds may change between the check and the build; the build then fails as any activation does.
+
+**Two forms, on purpose (CCR-BR-136)**: `install` and the entry of a list take the value itself, `config: raw`, and `replace` and `reconfigure` a `NextConfig`. A plugin that is installed has nothing yet, so that leaving `config` out can only mean the source. One that is there may have a value of its own, and a call that leaves it out would drop it without a word. Rejected: `NextConfig` everywhere, which wraps every value of an installation and of a stored list for a choice that is not open there; and `config: raw | source` everywhere, one option that takes a value of any shape or a marker.
 
 **What the earlier choice cost**: a `replace` from the source found out that the source did not fit the new version only after the old one had stopped.
 
