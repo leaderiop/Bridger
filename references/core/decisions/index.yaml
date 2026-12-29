@@ -222,3 +222,7 @@ entries:
     file: "055-proposal-contracts.md"
     title: "Plugins propose, the application writes"
     status: "Proposed"
+  - id: "ADR-BR-056"
+    file: "056-extensible-services.md"
+    title: "The owner of a service opens it to extension"
+    status: "Proposed"

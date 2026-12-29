@@ -28,6 +28,8 @@ export const methodsOf = (service: object): ReadonlyMap<string, Method> => new M
   const member = read(service, name)
   return isCallable(member) ? [[name, member] as const] : []
 }))
+/** Those that do work: a method, or a member that is itself an effect. */
+export const extendableOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : [...membersOf(service)].filter((name) => { const member = read(service, name); return isCallable(member) || isWork(member) }))
 
 /** `method` in every respect, but that a call goes through `call`. */
 const calledBy = (method: Method, call: (args: ReadonlyArray<unknown>) => unknown): Method => new Proxy(method, { apply: (_method, _self, args: ReadonlyArray<unknown>) => call(args) })
@@ -54,7 +56,7 @@ export const runningAs = (effect: Work, run: Work): Work => {
 export interface Around {
   readonly method: (name: string, method: Method) => (args: ReadonlyArray<unknown>) => unknown
   /** One that is itself an effect. */
-  readonly work?: (work: Work) => Work
+  readonly work?: (work: Work, name: string) => Work
 }
 const isLike = <S>(service: S, view: unknown): view is S => typeof view === typeof service
 /**
@@ -68,16 +70,18 @@ export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
     return isLike(service, view) ? view : service
   }
   if (!isObject(service)) return service
-  const seen = new WeakMap<object, unknown>(), target: object = service
-  /** The same for the same, or `x.f === x.f` would be false. */
-  const once = (value: object, make: () => unknown) => {
-    if (!seen.has(value)) seen.set(value, make())
-    return seen.get(value)
+  const seen = new WeakMap<object, Map<PropertyKey, unknown>>(), target: object = service
+  /** The same for the same, or `x.f === x.f` would be false. By name too: two members can be one function, or one effect. */
+  const once = (name: PropertyKey, value: object, make: () => unknown) => {
+    const ofValue = seen.get(value) ?? new Map<PropertyKey, unknown>()
+    seen.set(value, ofValue)
+    if (!ofValue.has(name)) ofValue.set(name, make())
+    return ofValue.get(name)
   }
   const shown = (name: PropertyKey, value: unknown): unknown => {
-    if (isWork(value)) return work ? once(value, () => runningAs(value, work(value))) : value
+    if (isWork(value)) return work && typeof name === "string" ? once(name, value, () => runningAs(value, work(value, name))) : value
     if (!isCallable(value)) return value
-    return once(value, () => calledBy(value, typeof name === "string" ? around(name, value) : (args) => Reflect.apply(value, target, args)))
+    return once(name, value, () => calledBy(value, typeof name === "string" ? around(name, value) : (args) => Reflect.apply(value, target, args)))
   }
   const names = [...membersOf(service), ...chainOf(service).flatMap((x) => Object.getOwnPropertySymbols(x)).filter((name) => isMethod(read(service, name)))]
   const view: unknown = Object.create(target, Object.fromEntries(names.map((name) => [name, {
