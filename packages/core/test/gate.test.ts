@@ -90,7 +90,7 @@ it.effect("BEH-BR-221: a gate that takes too long has refused, and is stopped; `
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "host", reason: "gate-timeout" } })
   yield* settle
-  expect([stopped, records.map((r) => r.error)]).toEqual([1, [{ _tag: "OperationRejected", message: "gate-timeout" }]])
+  expect([stopped, records.map((r) => r.error)]).toEqual([1, [{ _tag: "OperationRejected", message: "gate-timeout", refusedBy: "host" }]])
   const patient = yield* guardedHost(chain(), () => slow, { options: { gateTimeout: "forever" } })
   const waiting = yield* Effect.forkChild(patient.host.remove("b"))
   yield* pass("5 minutes")
@@ -138,7 +138,7 @@ it.effect("BEH-BR-066, 221: a caller that leaves while the gate decides changes 
   yield* settle
   expect(yield* host.snapshot).toBe(before)
   expect(stopped).toBe(1)
-  expect(records.map((r) => [r.phase, r.correlationId, r.error])).toEqual([["rejected", "1", { _tag: "OperationRejected", message: "caller-interrupted" }]])
+  expect(records.map((r) => [r.phase, r.correlationId, r.error])).toEqual([["rejected", "1", { _tag: "OperationRejected", message: "caller-interrupted", refusedBy: "host" }]])
 }))
 
 it.effect("BEH-BR-067: once approved, a caller that leaves cannot undo the approval without a record", () => Effect.gen(function* () {
@@ -165,7 +165,7 @@ it.effect("BEH-BR-108: a closing host waits for no gate, and what it was asked i
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "HostClosed" })
   yield* settle
   expect(records.map(told)).toContain("remove b rejected OperationRejected")
-  expect(the(the(records.find((r) => r.phase === "rejected")).error).message).toBe("host-closed")
+  expect(the(records.find((r) => r.phase === "rejected")).error).toEqual({ _tag: "OperationRejected", message: "host-closed", refusedBy: "host" })
   expect(told(the(records.at(-1)))).toBe("shutdown completed")
 }))
 
@@ -205,7 +205,7 @@ it.effect.each(["restart", "abort"] as const)("BEH-BR-218: an approval holds for
   expect(yield* host.snapshot).toBe(before)
   yield* settle
   expect(records.filter((r) => r.correlationId === "1").map(told)).toEqual([`${operation} a requested`, `${operation} a failed OperationRejected`])
-  expect(the(the(records.findLast((r) => r.correlationId === "1")).error).message).toBe("definition-changed")
+  expect(the(records.findLast((r) => r.correlationId === "1")).error).toEqual({ _tag: "OperationRejected", message: "definition-changed", refusedBy: "host" })
   yield* Deferred.succeed(lease, undefined)
 }))
 
@@ -272,10 +272,11 @@ it.effect("BEH-BR-325: a way back is asked for and recorded even if the trail go
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
 }))
 
-it.effect("BEH-BR-220: the gate may use any words, also those of the host", () => Effect.gen(function* () {
+it.effect("BEH-BR-196, 220: the gate may use any words, also those of the host, and both the error and the record tell whose they are", () => Effect.gen(function* () {
   for (const words of ["host-closed", "gate-timeout"]) {
-    const { host } = yield* guardedHost(chain(), () => no(words))
+    const { host, records } = yield* guardedHost(chain(), () => no(words))
     expect(yield* Effect.flip(host.remove("b"))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "gate", reason: words } })
+    expect(the((yield* next(records))[0]).error).toEqual({ _tag: "OperationRejected", message: words, refusedBy: "gate" })
   }
 }))
 
