@@ -1,6 +1,6 @@
 // A plugin that is installed by its manifest: what starts it, how its code comes, and when it goes back (references/core behaviour 27).
 import { describe, expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
+import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream } from "effect"
 import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HeldPlugins, HostLink, Plugin, type EventBus, type HostEvent, type Manifest } from "../src/index.js"
 import { A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
@@ -430,6 +430,39 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     expect((yield* told(events)).filter((x) => x.startsWith("dropped"))).toEqual([`dropped ear test/ping ${reason}`])
     yield* pass("2 minutes")
     expect([(yield* told(events)).filter((x) => x.startsWith("dropped")), heard]).toEqual([[], []])
+  }))
+  for (const end of ["remove", "disable", "restart", "shutdown"] as const) it.effect(`reaches a plugin that is told to stop as soon as it is active, and the stop waits for it: ${end}`, () => Effect.gen(function* () {
+    const slow = yield* Deferred.make<void>(), heard: Array<number> = [], { emit, events, host } = yield* hearing({ load: () => Effect.succeed({ ...listening(heard, "ear", () => Deferred.await(slow)), meta: { version: "1.0.0" } }) })
+    // Asks in the step in which the state shows, before anything that this change has begun can run.
+    const ending = yield* fork(host.changes.pipe(
+      Stream.filter(({ plugins }) => plugins.some((x) => x.id === "ear" && x.state === "active")), Stream.take(1), Stream.runDrain,
+      Effect.andThen(end === "shutdown" ? host.shutdown() : host[end]("ear")), Effect.provideService(References.MaxOpsBeforeYield, 1_000_000)))
+    yield* Effect.provideService(emit(1), References.MaxOpsBeforeYield, 1)
+    // The build yields after each step.
+    yield* Effect.replicateEffect(settle, 10)
+    expect([heard, ending.pollUnsafe()]).toEqual([[1], undefined])
+    yield* Deferred.succeed(slow, undefined)
+    yield* Fiber.join(ending)
+    yield* settle
+    expect([heard, (yield* told(events)).filter((x) => x.startsWith("dropped") || x.startsWith("listener"))]).toEqual([[1], []])
+  }))
+  for (const [name, options, then] of [["waits for its turn, and a stop waits with it", { serialised: true }, [2, 1]], ["is told of when the listener is at its bound, and holds up no stop", { maxInFlight: 1 }, [2]]] as const) it.effect(name, () => Effect.gen(function* () {
+    const slow = yield* Deferred.make<void>(), building = yield* Deferred.make<void>(), heard: Array<number> = []
+    const { emit, events, host } = yield* hearing({ load: () => Effect.succeed({ ...Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+      yield* (yield* Bridger.Events).on(Ping, (n) => Effect.andThen(Effect.sync(() => { heard.push(n) }), n === 2 ? Deferred.await(slow) : Effect.void), options)
+      yield* Deferred.await(building)
+    })) }), meta: { version: "1.0.0" } }) })
+    yield* emit(1)
+    yield* settle
+    yield* emit(2)
+    yield* Deferred.succeed(building, undefined)
+    yield* host.awaitIdle()
+    const removing = yield* fork(host.remove("ear"))
+    expect([heard, removing.pollUnsafe()]).toEqual([[2], undefined])
+    yield* Deferred.succeed(slow, undefined)
+    yield* Fiber.join(removing)
+    expect(heard).toEqual(then)
+    expect((yield* told(events)).filter((x) => x.startsWith("dropped") || x.startsWith("listener"))).toEqual("maxInFlight" in options ? ["listener-overflow ear", "listener-overflow ear"] : [])
   }))
   it.effect("is dropped when what waits for a provider is removed or replaced", () => Effect.gen(function* () {
     for (const end of ["remove", "disable", "replace"] as const) {

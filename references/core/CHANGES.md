@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.81 (2026-12-29): CCR-BR-086 registered (CCR-BR-086)
+- 0.80 (2026-12-29): CCR-BR-085 registered (CCR-BR-085)
 - 0.79 (2026-12-29): CCR-BR-084 registered (CCR-BR-084)
 - 0.78 (2026-12-29): CCR-BR-083 registered (CCR-BR-083)
 - 0.77 (2026-12-29): CCR-BR-082 registered (CCR-BR-082)
@@ -130,6 +132,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)
+- 0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)
 - 0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)
 - 0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
 - 0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)
@@ -885,6 +889,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)
 - 0.11 (2026-11-10): BEH-BR-245 the `RefusalList` is consulted on every trigger that moves a `dormant` plugin, to `waiting` too (C14); BEH-BR-247 `reconfigure` without a value on a registration not yet loaded clears the override undecoded (C4); BEH-BR-250 `HostLink` fiber list made open and extended (`load`, `whenAvailable`, health checks, handoff steps, forks) (audit round 2, Low); BEH-BR-252 an idle return whose cleanup fails ends `failed(cleanup)` with a `system-stop` record and no `lazy-idle` (C15) (CCR-BR-034)
 - 0.10 (2026-11-09): BEH-BR-242 the registered manifest of an eager definition is the `manifest` it carries when it is installed or replaced; a definition stamped by the loader companion carries the signed package manifest, which core does not verify (M-02, core side); BEH-BR-246 a loaded definition that breaks a rule of BEH-BR-003, an invalid `handoff` among them, fails the load with `InvalidDefinition` (U-05) (CCR-BR-033)
 - 0.9 (2026-11-09): BEH-BR-252 an operator operation during an idle return waits for it and is decided against `dormant`, under BEH-BR-073 (C-06) (CCR-BR-032)

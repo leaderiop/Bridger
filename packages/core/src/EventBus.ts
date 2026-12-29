@@ -9,9 +9,9 @@ import { HostLink } from "./HostLink.js"
 import type { EventMode } from "./internal/eventMode.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isCount } from "./internal/isCount.js"
-import { HeldPlugins, holdingAs, leasing, noLeases, revoke, ScopedPlugins } from "./Lease.js"
+import { giveUp, HeldPlugins, holdingAs, leasing, noLeases, reserve, revoke, ScopedPlugins, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Owner } from "./Registration.js"
+import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
 import { hears } from "./Realm.js"
 import { DEFAULT } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -216,7 +216,10 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   readonly tell: Tell
 }): {
   readonly bus: EventBus
-  /** Has the listeners that the run has now hear an event which came before them, as an `emit` that nobody made. Nothing when it has none. */
+  /**
+   * Has the listeners that the run has now hear an event which came before them, as an `emit` that nobody made. Nothing when it has none.
+   * They hold the run from this step on, so that a stop which comes before the effect runs waits for them: the effect must be run.
+   */
   readonly deliver: (running: Activation, event: HeldEvent) => Effect.Effect<void> | undefined
 } => {
   const listeners = new Map<string, ReadonlyArray<Listener>>(), declared = new Map<string, { readonly mode: EventMode; readonly ofRealm: boolean }>()
@@ -291,29 +294,35 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
     return { dispatch, listeners }
   })
-  /** One call of a listener, `awaited` by the dispatcher or not. Dies with `Removed` when it is gone, or has to go before it is done. */
-  const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, awaited = true): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
-    const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId } = dispatch
-    const held = { of: { kind: "listener" as const, id: listener.key.id }, ...(owner && { plugin: nameOf(owner.registration) }) }
+  /** What one call of a listener holds: itself, and the run of its plugin. */
+  const heldBy = (listener: Listener): Lease["on"] => {
+    const { owner } = listener, held = { of: { kind: "listener" as const, id: listener.key.id }, ...(owner && { plugin: nameOf(owner.registration) }) }
+    return new Map<Held, typeof held>([[listener, held], ...(owner ? [[owner.running, held] as const] : [])])
+  }
+  /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. `unawaited`: the dispatcher does not wait for it, and may have reserved its lease. */
+  const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, unawaited?: { readonly reserved: Reserved | undefined }): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
+    const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId } = dispatch, reserved = unawaited?.reserved
     const work = Effect.suspend(call).pipe(
-      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", link, owner, awaited, annotations, correlationId }))
-    return leasing(() => !admits(listener) ? gone : {
-      on: new Map<Held, typeof held>([[listener, held], ...(owner ? [[owner.running, held] as const] : [])]),
+      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", link, owner, awaited: !unawaited, annotations, correlationId }))
+    // A lease that is reserved was admitted when it was taken.
+    return leasing(() => !reserved && !admits(listener) ? gone : {
+      on: heldBy(listener), reserved,
       use: (runLeased) => Effect.flatMap(runLeased(work, Fiber.await), ({ end }) => end.state === "ended" ? end.exit : gone)
     })
   })
 
   /** One call that nobody waits for, in a fiber of the host. */
-  const start = (dispatch: Dispatch, listener: Listener, run: () => Effect.Effect<unknown, unknown>) => Effect.suspend(() => {
+  const start = (dispatch: Dispatch, listener: Listener, run: () => Effect.Effect<unknown, unknown>, reserved?: Reserved) => Effect.suspend(() => {
     const bound = listener.maxInFlight ?? listenerConcurrency
     if (listener.inFlight >= bound) {
+      if (reserved) giveUp(reserved)
       listener.dropped++
       return ++listener.overflow === 1 ? tell({ type: "listener-overflow", ...whose(listener), bound, dropped: 1 }) : Effect.void
     }
     listener.inFlight++
     const before = listener.last, over = Deferred.makeUnsafe<void>()
     if (listener.serialised) listener.last = over
-    const call = invoke(dispatch, listener, run, false).pipe(Effect.catchCause((cause) => failedWith(listener, cause)))
+    const call = invoke(dispatch, listener, run, { reserved }).pipe(Effect.catchCause((cause) => failedWith(listener, cause)))
     return Effect.forkIn(Effect.ensuring(before ? Effect.andThen(Deferred.await(before), call) : call, Effect.suspend(() => {
       const dropped = listener.overflow
       listener.inFlight--
@@ -328,7 +337,10 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     if (heard.length === 0) return undefined
     const dispatch: Dispatch = { chain: [key.id], annotations, correlationId }
     // It runs in the fiber context of whatever woke the plugin, which waits for none of this.
-    return Effect.forEach(heard, (listener) => listener.key === key ? start(dispatch, listener, () => listener.run(args)) : failedWith(listener, Cause.die(heardUnderOtherKey(listener))), { discard: true }).pipe(
+    const calls = heard.map((listener) => listener.key === key
+      ? start(dispatch, listener, () => listener.run(args), reserve({ on: heldBy(listener), by: Option.none() }))
+      : failedWith(listener, Cause.die(heardUnderOtherKey(listener))))
+    return Effect.all(calls, { discard: true }).pipe(
       Effect.provideService(HeldPlugins, HashSet.empty()), Effect.provideService(ScopedPlugins, HashSet.empty()))
   }
 
