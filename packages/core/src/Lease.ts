@@ -1,12 +1,13 @@
 // Keeping a provider open while something calls it (references/core behaviour 09).
 import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, Option, Scope } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
+import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
 import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type LeaseError, type UseError } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
 import { isUnderOtherKey, nameOf, type Activation, type Held, type Lease } from "./Registration.js"
-import { isClosing, resolve, type Registry } from "./Resolver.js"
+import { absentProvider, isClosing, resolve, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -138,8 +139,10 @@ export const makeLeases = (
     const found = new Map<string, Context.Context<never>>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>()
     for (const serviceId of ids) {
-      const provider = isClosing(registry) ? undefined : resolve(registry, realm, serviceId)
-      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId }))
+      // No provider is to blame: a closing host grants no lease.
+      if (isClosing(registry)) return Effect.fail(new ServiceUnavailable({ serviceId }))
+      const provider = resolve(registry, realm, serviceId)
+      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...only("provider", absentProvider(registry, realm, serviceId)) }))
       if (keys.some((key) => key.key === serviceId && isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))
       found.set(serviceId, provider.services)
       if (provider.owner === "base") continue

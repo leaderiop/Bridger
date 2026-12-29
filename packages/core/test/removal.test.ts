@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, brief, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
+import { A, audit, B, brief, broken, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, fork, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
 import { it } from "./watched.js"
 
 // ---- removal (behaviour 06)
@@ -190,6 +190,43 @@ it.effect("BEH-BR-042, 081: a running callback keeps its provider open, while ne
   yield* Fiber.join(removing)
   expect(log).toEqual(["b closed before a", "callback done", "a closed"])
   expect(yield* Fiber.join(using)).toEqual(Exit.succeed("a"))
+}))
+
+it.effect("BEH-BR-081: a service that is not there names the plugin that would provide it, and what that does instead", () => Effect.gen(function* () {
+  const { close, host } = yield* closable({ drainTimeout: "1 second" }), gate = yield* Deferred.make<void>()
+  const why = Effect.map(Effect.flip(host.use(B, Effect.succeed)), (error) => [error._tag === "ServiceUnavailable" && error.provider, error.message])
+  const nobody = [undefined, "test/B is not available"], b = (state: string) => [{ ...id("b"), state }, `test/B is not available: plugin b, which provides it, is ${state}`]
+  expect(yield* why).toEqual(nobody)
+  yield* host.install(service("b", B, [A]))
+  expect(yield* why).toEqual(b("waiting"))
+  yield* host.disable("b")
+  expect(yield* why).toEqual(b("disabled"))
+  // One that is disabled holds nothing: whoever would really provide it is named.
+  yield* host.install({ ...broken("b2"), provides: [B] })
+  yield* host.awaitIdle()
+  expect(yield* why).toEqual([{ ...id("b2"), state: "failed" }, "test/B is not available: plugin b2, which provides it, is failed"])
+  yield* host.remove("b2")
+  yield* host.install(service("a", A, []))
+  yield* host.enable("b")
+  yield* host.awaitIdle()
+  yield* holding(host, B, gate)
+  yield* settle
+  yield* fork(host.remove("b"))
+  expect(yield* why).toEqual(b("stopping"))
+  // Not another realm's, which may be another tenant's.
+  expect(yield* Effect.flip((yield* host.defineRealm("acme", { isolate: [B] })).use(B, Effect.succeed))).not.toHaveProperty("provider")
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  // Of a host that closes no plugin is to blame, though one that provides it is still there.
+  yield* host.install(service("b", B, []))
+  yield* host.awaitIdle()
+  const last = yield* Deferred.make<void>()
+  yield* holding(host, B, last)
+  yield* settle
+  const closing = yield* fork(close)
+  expect([yield* why, states(yield* host.snapshot)]).toMatchObject([nobody, { b: "stopping" }])
+  yield* Deferred.succeed(last, undefined)
+  yield* Fiber.join(closing)
 }))
 
 it.effect("INV-BR-015: a call with another key object than the provider's gets no lease, whichever of its keys that is", () => Effect.gen(function* () {

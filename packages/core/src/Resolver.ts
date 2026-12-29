@@ -1,7 +1,7 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
 import { Deferred, Effect, HashSet, type Context } from "effect"
 import type { Origin } from "./Attribution.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, InvalidDefinition, type InstallError, type UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, InvalidDefinition, type InstallError, type ServiceUnavailable, type UnknownRealm } from "./Errors.js"
 import { checkDefinition } from "./internal/definition.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
@@ -33,16 +33,27 @@ export const untilClosing = (registry: Pick<Registry, "life">): Effect.Effect<vo
 /** Whether the application itself provides the service to that realm. */
 const isBase = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(realm, serviceId) === DEFAULT && base.mapUnsafe.has(serviceId)
 
+/** The key under which the plugin provides the service to `realm` while it is active. */
+const keyFor = (r: Registration, realm: Realm, serviceId: string) => sharesSlot(r.realm, realm, serviceId) ? r.def.provides.find(({ key }) => key === serviceId) : undefined
 /** The active provider of a service for a plugin of `realm`. One that is still building does not count: its services are not published. */
 export const resolve = (registry: Registry, realm: Realm, serviceId: string): Provider | undefined => {
   if (isBase(registry, realm, serviceId)) return { owner: "base", services: registry.base }
   for (const registration of registry.plugins.values()) {
     const { status } = registration
-    if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue
-    const key = registration.def.provides.find((k) => k.key === serviceId)
+    if (status.state !== "active") continue
+    const key = keyFor(registration, realm, serviceId)
     if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.built.services }
   }
   return undefined
+}
+
+/** When `resolve` finds none: the plugin that would provide the service if it were active. A disabled one holds no service, so any other goes before it. */
+export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: string): ServiceUnavailable["provider"] => {
+  const absent = Array.from(plugins.values()).flatMap((r) => {
+    const { state } = r.status
+    return state !== "active" && keyFor(r, realm, serviceId) ? [{ ...nameOf(r), state }] : []
+  })
+  return absent.find(({ state }) => state !== "disabled") ?? absent[0]
 }
 
 export const missing = (registry: Registry, realm: Realm, def: Plugin.Any): ReadonlyArray<string> =>

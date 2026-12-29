@@ -131,9 +131,14 @@ export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupErr
 export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {
   override get message(): string { return `${named(this)} ${heldUpBy(this.leases)} when the time was up: ${named(this.target ?? this)} ${leftAs(this.stop)}` }
 }
-/** No active plugin provides the service now. */
-export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {
-  override get message() { return `${this.serviceId} is not available` }
+/**
+ * No active plugin provides the service now. `provider`: the plugin that would, and its state at that moment. Absent when none
+ * is installed that provides it to the realm of the caller, whatever other realms have, and when the host closes.
+ */
+export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", {
+  ...Service, provider: Schema.optionalKey(Schema.Struct({ ...Plugin, state: Schema.Literals(["waiting", "starting", "stopping", "failed", "disabled"]) }))
+}) {
+  override get message() { return `${this.serviceId} is not available${this.provider ? `: ${named(this.provider)}, which provides it, is ${this.provider.state}` : ""}` }
 }
 /**
  * The service is there, but its provider declares it under another key object of the same id: usually a package that is
