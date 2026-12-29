@@ -123,6 +123,10 @@ export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRea
 export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("DuplicateRealm", { id: Schema.String }) {
   override get message() { return `realm ${this.id} is already defined` }
 }
+/** The realm is not retired: these plugins are installed in it, in whatever state. Of "default", which every host keeps, it names none. */
+export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.String) }) {
+  override get message() { return this.id === DEFAULT ? `realm ${this.id} cannot be retired: every host has it` : `realm ${this.id} is in use: remove ${this.plugins.join(", ")} first` }
+}
 /** The realm would isolate a service of the host itself, which `reason` names. Nothing was defined. */
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `realm ${this.id} is refused: ${this.reason}` }

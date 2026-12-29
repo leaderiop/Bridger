@@ -22,7 +22,7 @@ export interface OperationRequest {
   readonly onBehalfOf?: PrincipalRef
   /** With a `target`: what `install` and `replace` bring, for any other operation what is installed. Empty when that declares neither. */
   readonly definition?: { readonly version?: string; readonly digest?: string; readonly manifest?: PluginManifest }
-  /** With a `target`, but for `defineRealm`: whether the plugin may mount others. For `install` as it would be. */
+  /** With a `target` that is a plugin, and not a realm: whether the plugin may mount others. For `install` as it would be. */
   readonly allowChildren?: boolean
   /** Likewise: the services around which its installation, or that of a parent, puts something, the innermost first. `id` only of one from `BridgerOptions.mandatoryCatalog`. */
   readonly mandatoryInterceptions?: ReadonlyArray<{ readonly serviceId: string; readonly id?: string }>

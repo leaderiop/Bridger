@@ -2,7 +2,7 @@
 import { Cause, Effect, Exit, Option, Semaphore } from "effect"
 import { ownOf } from "./Configuration.js"
 import { idOf, type DesiredPlugin } from "./Desired.js"
-import { Conflict, DuplicatePlugin, InvalidDefinition, PolicyMismatch, type UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
+import { Conflict, DuplicatePlugin, InvalidDefinition, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed } from "./Errors.js"
 import type { InstallOptions, StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
@@ -16,7 +16,7 @@ import type * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
+import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry, standing } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -146,7 +146,7 @@ type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
 
 /** What a list speaks for: one scope in one realm, whatever the other realms call theirs. */
 interface Domain { readonly realm: Realm; readonly scope: string }
-const isPartOf = ({ realm, scope }: Domain) => (r: Registration): boolean => r.realm.id === realm.id && r.scope === scope
+const isPartOf = ({ realm, scope }: Domain) => (r: Registration): boolean => r.realm === realm && r.scope === scope
 
 /** A function of the list and the registrations alone, so that the same two always give the same steps. */
 const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, prune: boolean): Diff => {
@@ -233,9 +233,9 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
       const { value: reason } = error
       switch (reason._tag) {
         // They concern the whole list.
-        case "HostClosed": case "AuditUnavailable": case "Unattributed": case "ReasonRequired": return yield* reason
-        // Only a `replace` with something to fall back to, which a list never asks for, or a realm given by its name.
-        case "ReplaceRolledBack": case "UnknownRealm": return yield* Effect.die(reason)
+        case "HostClosed": case "AuditUnavailable": case "Unattributed": case "ReasonRequired": case "UnknownRealm": return yield* reason
+        // Only a `replace` with something to fall back to, which a list never asks for.
+        case "ReplaceRolledBack": return yield* Effect.die(reason)
         default: report.rejected.push({ ...target, reason: reason._tag === "ReplaceError" ? reason.cause : reason })
       }
       break
@@ -246,10 +246,11 @@ export const makeReconcile = ({ between, byList, install, operate, registry }: H
   return (given: ReadonlyArray<DesiredPlugin>, { drain, onDrainTimeout, prune = true, scope = "default", ...options }: ReconcileOptions = {}) => {
     const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
     const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
-    return (realm: Realm): Effect.Effect<ReconcileReport, ReconcileError> => {
+    return (realm: Realm): Effect.Effect<ReconcileReport, ReconcileError | UnknownRealm> => {
       const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune)
-      return byList<ReconcileReport, ReconcileError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
+      return byList<ReconcileReport, ReconcileError | UnknownRealm>(options, { realm: realm.id, scope }, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
+        yield* standing(registry, realm) // the wait for its turn may have been long
         const found = yield* between(() => Effect.sync(now))
         yield* list.reasonFor(operations(found))
         return done(yield* carryOut(list, found, domain, limits))

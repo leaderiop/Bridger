@@ -97,6 +97,8 @@ const rejection = ({ by, reason }: Refused | { readonly by: "host"; readonly rea
 interface Tally { children: number }
 /** What a call is to others: by itself, a `reconcile`, one of the changes of that, or the host's own undo. */
 type Role = { readonly as: "alone" } | { readonly as: "list"; readonly list: ListScope; readonly tally: Tally } | { readonly as: "entry"; readonly of: Origin; readonly tally: Tally } | { readonly as: "undo"; readonly of: Origin }
+/** Its target is a realm and no plugin, so that there is no definition to name. */
+const isOfRealm = (operation: Mutation) => operation === "defineRealm" || operation === "retireRealm"
 /** The record that it follows from. */
 const causeOf = (role: Role): string | undefined => {
   switch (role.as) {
@@ -150,7 +152,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   })
   /** What it brings, in the words of the request for the gate and of the first record. */
   type Presented = Pick<RecordDraft, "configChange" | "configFrom" | "definition">
-  const presenting = ({ def, installed, operation, target }: Overseeing, { configChange, configFrom }: Found): Presented => ({ ...only("configChange", configChange), ...only("configFrom", configFrom), ...only("definition", target && operation !== "defineRealm" ? versionOf(def ?? installed()?.def) : undefined) })
+  const presenting = ({ def, installed, operation, target }: Overseeing, { configChange, configFrom }: Found): Presented => ({ ...only("configChange", configChange), ...only("configFrom", configFrom), ...only("definition", target && !isOfRealm(operation) ? versionOf(def ?? installed()?.def) : undefined) })
   /** The manifests are for the gate alone, and as they were given: a record has the version and the digest. */
   const manifestsOf = ({ def, installed, operation }: Overseeing, { definition }: Presented) => {
     const there = installed()?.def.manifest, brought = def ? def.manifest : there
