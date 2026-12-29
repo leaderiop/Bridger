@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-11                                               |
-> | Revision       | 0.19                                                         |
+> | Revision       | 0.20                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)<br>0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)<br>0.7 (2026-11-09): BEH-BR-101 the `reconfigure` union adds `ConfigFingerprintUnavailable`, as BEH-BR-013 (C-01) (CCR-BR-032)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)<br>0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -24,10 +24,11 @@ override and its lifetime, `reconfigure`, volatile fields, the rule that
 configuration values are never observable, and `meta`. This file owns
 BEH-BR-097–104 and uses all eight.
 
-Source: `packages/core/src/Lifecycle.ts` reads, decodes and compares
-(BEH-BR-097 to 100, 102 and the "ConfigInvalid" message of BEH-BR-103),
-`packages/core/src/ConfigFingerprinter.ts` tells which fields differ, and
-`packages/core/src/Host.ts` implements `reconfigure` (BEH-BR-101, 102).
+Source: `packages/core/src/Configuration.ts` reads, decodes and compares, and
+decides whether a run takes a value over (BEH-BR-097 to 102 and the
+"ConfigInvalid" message of BEH-BR-103), `packages/core/src/Lifecycle.ts`
+delivers it to the build (BEH-BR-097, 098), and `packages/core/src/Host.ts`
+implements the call of `reconfigure`, its waits and its events (BEH-BR-101, 102).
 An override is a copy of what the call gave (22, BEH-BR-188).
 Not implemented: lazy registrations and handoffs.
 

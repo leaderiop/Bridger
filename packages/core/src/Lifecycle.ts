@@ -1,21 +1,15 @@
 // The two steps that run plugin code: building an activation and closing it (references/core behaviours 05 and 06).
-import { Cause, Config, Context, Duration, Effect, Equal, Exit, Fiber, Layer, Option, Predicate, Schema, SchemaIssue, Scope, Stream, SubscriptionRef, type ConfigProvider } from "effect"
+import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, Option, Predicate, Scope, Stream, SubscriptionRef } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
-import { detached } from "./internal/detached.js"
+import { readConfig, type ConfigSource } from "./Configuration.js"
 import { limitOf } from "./internal/duration.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import * as Plugin from "./Plugin.js"
-import { isSameConfig, nameOf, type Activation, type Broken, type Building, type Built, type Leaked, type Leak, type Override, type Own, type Registration, type RunConfig, wrappedFor } from "./Registration.js"
-import type { PluginFailure, PluginId } from "./Snapshot.js"
+import { nameOf, type Activation, type Broken, type Building, type Built, type Leaked, type Leak, type Registration, wrappedFor } from "./Registration.js"
+import type { PluginFailure } from "./Snapshot.js"
 import { identified, traced } from "./Telemetry.js"
-
-/**
- * Raw configuration by plugin id. A function returns the schema's encoded form: for a secret given as
- * plain text the plugin's schema is `Schema.RedactedFromValue`. Values never appear in an error or a snapshot.
- */
-export type ConfigSource = ConfigProvider.ConfigProvider | ((id: string) => Effect.Effect<unknown, unknown>)
 
 const messageOf = (thrown: unknown): string => {
   const told = [Predicate.hasProperty(thrown, "message") && thrown.message, Predicate.hasProperty(thrown, "_tag") && thrown._tag, thrown]
@@ -32,66 +26,6 @@ export const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Dura
 const stillRunning = (limit: Duration.Duration) => `a finalizer is still running after ${Duration.toMillis(limit)} ms`
 /** How long a cleanup of the plugin may take: its own limit, or else the host's. */
 const closeLimit = ({ closeTimeout }: Plugin.Any, host: Duration.Duration) => closeTimeout === undefined ? host : limitOf(closeTimeout)
-
-/** An author's own message can quote the value it rejects, so only texts that Effect derives from the schema are kept (BEH-BR-103). */
-const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
-  leafHook: (issue) => issue._tag === "InvalidType" || issue._tag === "MissingKey" ? SchemaIssue.defaultLeafHook(issue) : "Not a valid value",
-  checkHook: () => undefined
-})
-
-/** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
-const readConfig = ({ def, override }: Pick<Registration, "def" | "override">, source: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
-  const { config, id } = def
-  if (config === undefined) return Effect.void
-  const read = (): Effect.Effect<unknown, unknown> => {
-    const decode = Schema.decodeUnknownEffect(config, { errors: "all" })
-    if (override) return decode(override.raw)
-    if (typeof source === "function") return Effect.flatMap(source(id), decode)
-    return Effect.mapError(Config.schema(config, id).parse(source), (error) => error.cause)
-  }
-  // The limit bounds the wait, whatever the source does with an interruption.
-  return Effect.flatten(detached(read)).pipe(
-    Effect.catchCause((cause) => {
-      const error = Cause.squash(cause)
-      return Effect.fail(Schema.isSchemaError(error)
-        ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
-        : "the source failed")
-    }),
-    Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.fail(`the source did not answer in ${Duration.toMillis(limit)} ms`) }))
-}
-
-/** What `reconfigure` checks before it touches anything: the configuration that the next activation would get. */
-export const tryConfig = (plugin: PluginId, def: Plugin.Any, override: Override | undefined, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration }): Effect.Effect<Exit.Exit<unknown, string>> =>
-  readConfig({ def, ...(override && { override }) }, options.config, options.buildTimeout).pipe(runAs({ kind: "config", plugin }), identified(plugin), Effect.exit)
-/** The top-level fields that differ; `undefined` when they do not account for the difference (BEH-BR-102). */
-export const changedFields = (before: unknown, after: unknown): ReadonlyArray<string> | undefined => {
-  if (Equal.equals(before, after)) return []
-  if (typeof before !== "object" || typeof after !== "object" || !before || !after) return undefined
-  const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => !Equal.equals(Reflect.get(before, name), Reflect.get(after, name)))
-  return fields.length > 0 ? fields : undefined
-}
-
-/** What becomes of a configuration that fits. All but "restarts" keep it for the plugin's own. */
-export type AfterReconfigure =
-  /** Nothing runs with another value. */
-  | { readonly kind: "stores" }
-  /** It has this one already. */
-  | { readonly kind: "changes nothing" }
-  /** The run takes these fields over, all of them `volatile`. */
-  | { readonly kind: "updates"; readonly config: RunConfig; readonly paths: ReadonlyArray<string> }
-  /** Something has to stop first, as the plugin cannot take it over while it runs. */
-  | { readonly kind: "restarts" }
-/** `value` is what `config` decodes to. */
-export const verdictOnConfig = ({ def, override, status }: Registration, config: Own, value: unknown): AfterReconfigure => {
-  switch (status.state) {
-    case "waiting": case "starting": case "stopping": case "failed": case "disabled": return { kind: "restarts" }
-    case "active": break
-  }
-  const current = status.built.config, paths = changedFields(SubscriptionRef.getUnsafe(current), value)
-  if (!paths?.every((name) => def.volatile?.includes(name))) return { kind: "restarts" }
-  if (paths.length > 0) return { kind: "updates", config: current, paths }
-  return isSameConfig(override, config.override) ? { kind: "changes nothing" } : { kind: "stores" }
-}
 
 /** What an activation leaves behind: a plugin that may run again, one that has failed, or one that may still hold something. */
 export type Remains = { readonly state: "waiting" } | Broken | Leaked

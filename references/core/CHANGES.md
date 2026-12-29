@@ -156,6 +156,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.48 (2026-12-28): CCR-BR-058 row (CCR-BR-058)
+- 0.47 (2026-12-28): CCR-BR-057 row (CCR-BR-057)
+- 0.46 (2026-12-28): CCR-BR-056 row (CCR-BR-056)
 - 0.45 (2026-12-28): CCR-BR-055 row (CCR-BR-055)
 - 0.44 (2026-12-28): CCR-BR-054 row (CCR-BR-054)
 - 0.43 (2026-12-28): CCR-BR-053 row (CCR-BR-053)
@@ -481,6 +484,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.7 (2026-11-09): BEH-BR-101 the `reconfigure` union adds `ConfigFingerprintUnavailable`, as BEH-BR-013 (C-01) (CCR-BR-032)
 - 0.6 (2026-11-08): BEH-BR-101 `reconfigure` takes `HandoffCallOptions`; handoff on a restarting reconfigure when declared (34, BEH-BR-353) (CCR-BR-025)
 - 0.5 (2026-11-08): `reconfigure` on any registration not yet loaded recorded as `install` with `config` (CCR-BR-022)
 - 0.4 (2026-11-08): BEH-BR-097 decode after load and BEH-BR-101 raw value stored for an unloaded lazy registration; BEH-BR-104 manifest agrees with `version` and `digest` (CCR-BR-017); BEH-BR-104 points to the loader companion (CCR-BR-021)
@@ -652,6 +656,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.19 (2026-11-22): S68: a reserved actor is never accepted from a caller (improvement report 06)
 - 0.18 (2026-11-11): Round 9 second pass (cleanest design): `SystemTransition` gains "leak-acknowledged", the record of the system acknowledgement of 06, BEH-BR-047; BEH-BR-190 lists it and names its cause (SPEC-AUDIT-09 C4, C11) (CCR-BR-041)
 - 0.17 (2026-11-11): BEH-BR-190 an unmount writes no record when it fails before beginning or taking over a removal (`WouldDeadlock`, `UnknownPlugin`, `HostClosed`) or waits for a removal begun by the parent's stop, shutdown, a sub-scope close or another unmount; one failing with `CleanupError` keeps its records (C2, C3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.16 (2026-11-11): BEH-BR-190 a sub-scope close gives the child's mount record as cause to the `system-stop` records of the child's dependents too (SPEC-AUDIT-07 residual of round 6); BEH-BR-185 a companion may attribute to `Actor.system` an end the host caused by stopping its plugin or closing a layer it built (PL1); BEH-BR-190 `unmount-requested` is written only when the unmount begins or takes over the child's removal, never for a refused or joining unmount (C5); step-4b row names the order BEH-BR-072, BEH-BR-073, BEH-BR-071 of 28 (CL4); system-record list: `handoff` also for a handoff skipped by `cold: true` (CL5) (SPEC-AUDIT-07) (CCR-BR-039)
