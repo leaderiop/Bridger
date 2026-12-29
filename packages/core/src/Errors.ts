@@ -166,18 +166,16 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
 export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch", Service) {
   override get message() { return `${this.serviceId}: the provider declares it under another key object of the same id; is a package bundled twice?` }
 }
-/** What a lease was on: a service by `serviceId`, or a contribution to a registry or a `Generation` by `id`. Never both. */
-const Leased = { serviceId: Schema.optionalKey(Schema.String), id: Schema.optionalKey(Schema.String) }
+/** What a lease is on. The host itself holds a `listener` (by its event) while it runs, and a `plugin` while it checks its health; no caller gets an error about those. */
+export const Leased = Schema.Struct({ kind: Schema.Literals(["service", "contribution", "generation", "listener", "plugin"]), id: Schema.String })
+export type Leased = typeof Leased.Type
 /** The callback was interrupted because what it used had to go: the provider of the service, the contribution, or that value of the generation. What the callback did outside the program is not undone. */
-export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Leased) {
-  override get message() { return `${this.serviceId ?? this.id} had to go, so the callback was interrupted` }
+export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", { of: Leased }) {
+  override get message() { return `${this.of.kind} ${this.of.id} had to go, so the callback was interrupted` }
 }
-/** The callback was interrupted after `timeout` milliseconds. It names nothing when the call had asked for no service, or for all contributions. */
-export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { ...Leased, timeout: Schema.Finite }) {
-  override get message() {
-    const used = this.serviceId ?? this.id
-    return `the callback${used === undefined ? "" : ` with ${used}`} was interrupted after ${this.timeout} ms`
-  }
+/** The callback was interrupted after `timeout` milliseconds. `of` is what the call asked for first; absent when that was no service, or all contributions. */
+export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { of: Schema.optionalKey(Leased), timeout: Schema.Finite }) {
+  override get message() { return `the callback${this.of === undefined ? "" : ` with ${this.of.kind} ${this.of.id}`} was interrupted after ${this.timeout} ms` }
 }
 /** A value of the generation `name` still had `leases` when the limit of a drain passed. They keep it; the drain can be called again. */
 export class GenerationDrainTimeout extends Schema.TaggedError<GenerationDrainTimeout>()("GenerationDrainTimeout", { name: Schema.String, leases: Schema.Natural }) {
@@ -234,7 +232,7 @@ export type OperationError = StopError | ReplaceError | ReplaceRolledBack | Conf
 
 /** A defect: the plugin may not do this. `subject` is "<registry>/<id>" for what it wanted to add. */
 export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literal("contribute"), subject: Schema.String, reason: Schema.String }) {
-  override get message() { return `${this.subject}: ${this.reason}` }
+  override get message() { return `may not ${this.kind} ${this.subject}: ${this.reason}` }
 }
 
 /**

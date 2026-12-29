@@ -35,7 +35,7 @@ const made = Effect.gen(function* () {
 it.effect("BEH-BR-121: an unmount that finds its parent stopping waits, and begins again once that stop is taken back", () => Effect.gen(function* () {
   const { install, kidOf, log, parent, registry, revisions, stops } = yield* made, gate = yield* Deferred.make<void>()
   const handle = yield* install, kid = kidOf(handle)
-  yield* Effect.forkScoped(leasing(() => ({ on: new Map([[the(runOf(kid)), { serviceId: "s" }]]), use: (run) => run(Deferred.await(gate), Fiber.await) })))
+  yield* Effect.forkScoped(leasing(() => ({ on: new Map([[the(runOf(kid)), { of: { kind: "service" as const, id: "s" } }]]), use: (run) => run(Deferred.await(gate), Fiber.await) })))
   yield* settle
 
   const { status } = parent

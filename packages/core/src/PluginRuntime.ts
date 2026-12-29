@@ -143,7 +143,7 @@ export const watchHealth = (r: Registration, { check, every, failureThreshold, t
     return Effect.andThen(Effect.logWarning(`Bridger: plugin ${r.def.id}: health check failed: ${message}`, exit.cause), host.show("degraded"))
   })
   const once = leasing(() => Deferred.isDoneUnsafe(leaving) ? Effect.void : {
-    on: new Map([[running, { plugin: nameOf(r), serviceId: "" }]]),
+    on: new Map([[running, { plugin: nameOf(r), of: { kind: "plugin" as const, id: r.def.id } }]]),
     use: (runLeased) => Effect.asVoid(runLeased(probe, (fiber) => Effect.gen(function* () {
       const end = yield* Effect.timeoutOption(Fiber.await(fiber), timeout)
       // Counted before it has ended: a check that cannot be interrupted would otherwise never fail.

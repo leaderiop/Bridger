@@ -4,7 +4,7 @@ import { Annotation, withinDeadline } from "./Annotations.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
-import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type LeaseError, type UseError } from "./Errors.js"
+import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type UseError } from "./Errors.js"
 import type * as Plugin from "./Plugin.js"
 import { isUnderOtherKey, nameOf, type Activation, type Held, type Lease } from "./Registration.js"
 import { absentProvider, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
@@ -100,7 +100,7 @@ export const noLeases = (activation: Held): Effect.Effect<void> => Effect.suspen
 /** Marks the leases that nobody has revoked yet; `interrupt` ends them, finalizers included, and `left` counts those that have not ended. */
 export const revoke = (activation: Held): { readonly count: number; readonly interrupt: Effect.Effect<void>; readonly left: () => number } => {
   const leases = [...activation.leases].filter((lease) => lease.revoked === undefined)
-  for (const lease of leases) lease.revoked = present(lease.on.get(activation), "what a lease is on").serviceId
+  for (const lease of leases) lease.revoked = present(lease.on.get(activation), "what a lease is on").of
   return { count: leases.length, interrupt: Effect.forEach(leases, (lease) => lease.interrupt, { concurrency: "unbounded", discard: true }), left: () => leases.filter((lease) => activation.leases.has(lease)).length }
 }
 /** Whether the leases have ended when the time is up. */
@@ -124,11 +124,11 @@ const ownFailure = <E>(exit: Exit.Exit<unknown, E>): Cause.Cause<E> | undefined 
 /** How leased work has ended. "taken back": the host has interrupted it, as the provider of that service had to go, and it failed with nothing of its own. */
 export type End<A, E> =
   | { readonly state: "ended"; readonly exit: Exit.Exit<A, E> }
-  | { readonly state: "taken back"; readonly serviceId: string }
+  | { readonly state: "taken back"; readonly of: Leased }
 const endOf = <A, E>({ revoked }: Lease, exit: Exit.Exit<A, E>): End<A, E> => {
   if (revoked === undefined || Exit.isSuccess(exit) || !Cause.hasInterrupts(exit.cause)) return { state: "ended", exit }
   const own = ownFailure(exit)
-  return own ? { state: "ended", exit: Exit.failCause(own) } : { state: "taken back", serviceId: revoked }
+  return own ? { state: "ended", exit: Exit.failCause(own) } : { state: "taken back", of: revoked }
 }
 
 /** Runs `work`, once, in a child that the host can end, and `watch` beside it. When `watch` is over or interrupted the child is ended, and then the lease. */
@@ -157,15 +157,15 @@ export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<
 }))
 
 /** Runs `work` under its lease, for `timeout` at most and not beyond the caller's deadline. `named` puts the name of what is held in an error, `first` is the one that a timeout names, and `tell` hears of that. */
-export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>, { first, named, tell = Effect.void, timeout }: {
+export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>, { first, tell = Effect.void, timeout }: {
   readonly timeout: Duration.Input | undefined
-  readonly named: (name: string) => { readonly serviceId: string } | { readonly id: string }
-  readonly first?: string | undefined
+  /** What the call asked for first. */
+  readonly first?: Leased | undefined
   readonly tell?: Effect.Effect<void>
 }): Effect.Effect<A, E | LeaseRevoked | LeaseTimeout, R> => Effect.gen(function* () {
   const limit = timeout === undefined ? undefined : yield* withinDeadline(yield* Annotation.current, timeout)
   const expired = (millis: number, own?: Cause.Cause<E>) => Effect.andThen(tell,
-    Effect.failCause<E | LeaseTimeout>(own ?? Cause.fail(new LeaseTimeout({ ...(first !== undefined && named(first)), timeout: millis }))))
+    Effect.failCause<E | LeaseTimeout>(own ?? Cause.fail(new LeaseTimeout({ ...(first && { of: first }), timeout: millis }))))
   if (limit === "past") {
     // Ends the lease, as any other that expires, before that is told.
     yield* run(Effect.void, () => Effect.void)
@@ -174,7 +174,7 @@ export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>,
   const { end, watched: inTime } = yield* run(work, (child) =>
     limit === undefined ? Effect.as(Fiber.await(child), true) : Effect.map(Effect.timeoutOption(Fiber.await(child), limit), Option.isSome))
   if (limit !== undefined && !inTime) return yield* expired(limit, end.state === "ended" ? ownFailure(end.exit) : undefined)
-  return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked(named(end.serviceId)))
+  return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ of: end.of }))
 })
 
 export const makeLeases = (
@@ -184,7 +184,7 @@ export const makeLeases = (
   const admit = (keys: Plugin.Keys) => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
     const found = new Map<string, Context.Context<never>>()
-    const on = new Map<Activation, { readonly plugin: PluginId; readonly serviceId: string }>()
+    const on = new Map<Activation, { readonly plugin: PluginId; readonly of: Leased }>()
     for (const serviceId of ids) {
       // No provider is to blame: a closing host grants no lease.
       if (isClosing(registry)) return Effect.fail(new ServiceUnavailable({ serviceId }))
@@ -197,7 +197,7 @@ export const makeLeases = (
       found.set(serviceId, provider.services)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner
-      if (!on.has(running)) on.set(running, { serviceId, plugin: nameOf(registration) })
+      if (!on.has(running)) on.set(running, { of: { kind: "service", id: serviceId }, plugin: nameOf(registration) })
     }
     const get: Get = (key) => Context.getUnsafe(present(found.get(key.key), `the provider of ${key.key}`), key)
     return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, get, plugins: Array.from(on.values(), ({ plugin }) => plugin) }
@@ -219,8 +219,8 @@ export const makeLeases = (
         return { on, over: begin(), use: (runLeased) => Effect.gen(function* () {
           const held = plugins.reduce((set, plugin) => HashSet.add(set, plugin), yield* HeldPlugins)
           return yield* runWithin(runLeased, Effect.suspend(() => run(get)).pipe(Effect.provideService(HeldPlugins, held)), {
-            timeout, first, named: (serviceId) => ({ serviceId }),
-            tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ serviceId }) => serviceId === first)?.plugin))
+            timeout, first: first === undefined ? undefined : { kind: "service", id: first },
+            tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ of }) => of.id === first)?.plugin))
           })
         }).pipe(Effect.withSpan("bridger.lease", span, { captureStackTrace: false })) }
       }),

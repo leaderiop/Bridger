@@ -8,7 +8,7 @@ import { failureOf, fork, settle } from "./support.js"
 import { it } from "./watched.js"
 
 const held = (): Held => ({ leases: new Set() })
-const on = (...all: ReadonlyArray<Held>): Lease["on"] => new Map(all.map((x, i) => [x, { serviceId: `s${i}` }]))
+const on = (...all: ReadonlyArray<Held>): Lease["on"] => new Map(all.map((x, i) => [x, { of: { kind: "service", id: `s${i}` } }]))
 
 it.effect("the lease lasts on all it is held on until the work has ended, and its measurement ends once", () => Effect.gen(function* () {
   const a = held(), b = held(), open = yield* Deferred.make<string>(), log: Array<string> = []
@@ -42,7 +42,7 @@ it.effect("BEH-BR-084: work that is taken back ends, finalizers included, before
     const { end } = Exit.getSuccess(yield* Fiber.join(using)).pipe((x) => x._tag === "Some" ? x.value : expect.unreachable())
     expect([count, log, a.leases.size]).toEqual([1, [1], 0])
     if (end.state === "ended") expect([own, failureOf(end.exit)]).toEqual([true, "own"])
-    else expect([own, end.serviceId]).toEqual([false, "s0"])
+    else expect([own, end.of.id]).toEqual([false, "s0"])
   }
 }))
 
@@ -62,6 +62,6 @@ it.effect("a lease that is taken back at any moment ends its work, also before t
     for (let i = 0; i < turns; i++) yield* Effect.yieldNow
     yield* revoke(a).interrupt
     yield* settle
-    expect((yield* Fiber.join(using)).end).toEqual({ state: "taken back", serviceId: "s0" })
+    expect((yield* Fiber.join(using)).end).toEqual({ state: "taken back", of: { kind: "service", id: "s0" } })
   }
 }))

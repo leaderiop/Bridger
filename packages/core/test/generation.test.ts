@@ -136,7 +136,7 @@ it.effect("BEH-BR-174: forced, it interrupts callbacks and the fibers that acqui
     yield* pass("1 second")
     expect(yield* Fiber.join(draining)).toEqual(Exit.void)
     expect(log).toEqual(["one interrupted", "holder ended"])
-    expect(failureOf(yield* Fiber.join(user))).toMatchObject({ _tag: "LeaseRevoked", id: "model" })
+    expect(failureOf(yield* Fiber.join(user))).toMatchObject({ _tag: "LeaseRevoked", of: { kind: "generation", id: "model" } })
     expect(Exit.hasInterrupts(yield* Fiber.await(holder))).toBe(true)
     expect(notices.seen).toEqual([{ generation: "model", revision: 0, leases: 2, stuck: 0, at: "1970-01-01T00:00:06.000Z", seq: 1 }])
     // Only that value: who has the new one goes on.

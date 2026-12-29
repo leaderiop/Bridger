@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange } from "./Audit.js"
-import { CleanupError, Conflict, type OperationError } from "./Errors.js"
+import { CleanupError, Conflict, type Leased, type OperationError } from "./Errors.js"
 import type { OnDrainTimeout } from "./Handle.js"
 import type { Interception, Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
@@ -21,12 +21,12 @@ export interface Held {
 }
 /** Granted for one call or one scope, on all that it needs: such as every plugin that provides one of its services. */
 export interface Lease {
-  /** With the first service, by id, that the plugin provides to it; for a contribution its id. */
-  readonly on: Map<Held, { readonly plugin?: PluginId; readonly serviceId: string }>
+  /** With what it uses of each: of a plugin, the first service by id. */
+  readonly on: Map<Held, { readonly plugin?: PluginId; readonly of: Leased }>
   /** Ends the holder's work, finalizers included. */
   readonly interrupt: Effect.Effect<void>
-  /** Set once the host has taken the lease back: the service whose provider had to go. */
-  revoked?: string
+  /** Set once the host has taken the lease back: what had to go. */
+  revoked?: Leased
   /** Ends its measurement. */
   over?: () => void
 }

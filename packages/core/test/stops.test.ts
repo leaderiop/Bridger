@@ -26,7 +26,7 @@ const made = Effect.gen(function* () {
 })
 /** Holds a lease on the run of `r` until `gate` opens. */
 const use = (r: Registration, gate: Deferred.Deferred<void>): Effect.Effect<Fiber.Fiber<unknown, unknown>, never, Scope.Scope> =>
-  Effect.tap(Effect.forkScoped(leasing(() => ({ on: new Map([[the(runOf(r)), { serviceId: "s" }]]), use: (run) => run(Deferred.await(gate), Fiber.await) }))), settle)
+  Effect.tap(Effect.forkScoped(leasing(() => ({ on: new Map([[the(runOf(r)), { of: { kind: "service" as const, id: "s" } }]]), use: (run) => run(Deferred.await(gate), Fiber.await) }))), settle)
 const phaseOf = ({ status }: Registration) => "phase" in status ? status.phase : status.state
 /** What the callers of an operation have got so far. */
 const answer = ({ outcome }: Flight) => Effect.map(Effect.flatMap(Deferred.poll(outcome), Option.match({ onNone: () => Effect.undefined, onSome: (x) => x })), (x) => x && { ...x.how, ...(Exit.isFailure(x.exit) ? { error: Option.getOrUndefined(Exit.findErrorOption(x.exit)) } : { ok: true }) })

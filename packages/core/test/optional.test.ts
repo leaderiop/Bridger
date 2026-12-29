@@ -93,7 +93,7 @@ it.effect("BEH-BR-131: use of an optional service is none without the service, a
   expect([log, states(yield* host.snapshot)]).toEqual([[], { ui: "active", a: "stopping" }])
   yield* pass("1 millis")
   yield* Fiber.join(removing)
-  expect(failureOf(yield* Fiber.join(using))).toMatchObject({ _tag: "LeaseRevoked", serviceId: "test/A" })
+  expect(failureOf(yield* Fiber.join(using))).toMatchObject({ _tag: "LeaseRevoked", of: { kind: "service", id: "test/A" } })
   expect(states(yield* host.snapshot)).toEqual({ ui: "active" })
 }))
 

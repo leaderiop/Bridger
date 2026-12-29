@@ -122,7 +122,7 @@ export const make = <A>(initial: A, { drainTimeout = "30 seconds", name = "gener
   /** Admits one caller to the current value. */
   const admit = () => {
     const slot = current
-    return { slot, on: new Map([[slot, { serviceId: name }]]), over: () => { if (slot.leases.size === 0) retired.delete(slot) } }
+    return { slot, on: new Map([[slot, { of: { kind: "generation" as const, id: name } }]]), over: () => { if (slot.leases.size === 0) retired.delete(slot) } }
   }
   const closed = Effect.suspend(() => Effect.fail(new AdmissionClosed({ name })))
   const view: GenerationView<A> = {
@@ -134,7 +134,7 @@ export const make = <A>(initial: A, { drainTimeout = "30 seconds", name = "gener
     use: <B, E, R>(run: (value: A) => Effect.Effect<B, E, R>) => leasing((): Leasing<B, E | AdmissionClosed | LeaseRevoked, R> | typeof closed => {
       if (admission !== "open") return closed
       const { on, over, slot } = admit()
-      return { on, over, use: (runLeased) => Effect.flatMap(runLeased(Effect.suspend(() => run(slot.value)), Fiber.await), ({ end }): Effect.Effect<B, E | LeaseRevoked> => end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ id: name }))) }
+      return { on, over, use: (runLeased) => Effect.flatMap(runLeased(Effect.suspend(() => run(slot.value)), Fiber.await), ({ end }): Effect.Effect<B, E | LeaseRevoked> => end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ of: { kind: "generation", id: name } }))) }
     }),
     current: Effect.sync(() => ({ revision: current.revision, open: admission === "open" })),
     changes: states.changes

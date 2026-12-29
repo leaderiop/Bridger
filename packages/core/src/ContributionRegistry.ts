@@ -1,7 +1,7 @@
 // Values that many plugins add to one place, each for as long as a scope of its own lasts (references/core behaviour 19).
 import { type Context, type Duration, Effect, Option, type Scope, Stream } from "effect"
 import { descriptorAt, isLocal, mismatchOf, providedBy, rangeProblem, satisfies, type Contract, type ContractProvision, type ContractRange, type ContractVersion } from "./Contract.js"
-import { AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
+import { AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type Leased, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
 import { checkLimits, limitOf } from "./internal/duration.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
@@ -105,6 +105,7 @@ interface Contribution<A> extends Held {
   /** "leaving": out of sight, while its id is still taken. */
   state: "there" | "leaving"
 }
+const contributionOf = (id: string): Leased => ({ kind: "contribution", id })
 const inOrder = (a: RegistryEntry<unknown>, b: RegistryEntry<unknown>) => a.priority - b.priority || (a.id < b.id ? -1 : 1)
 
 /** What a contribution claims, in the terms of the registry's contract. */
@@ -174,15 +175,15 @@ export function make<A>({ contract, drainTimeout = "30 seconds", name = "registr
       use: <B, E, R>(id: string, run: (value: A) => Effect.Effect<B, E, R>, { timeout }: UseOptions = {}) => leasing((): Leasing<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ContributionUnavailable> => {
         const contribution = found(id)
         if (!contribution) return Effect.fail(new ContributionUnavailable({ id }))
-        return { on: new Map([[contribution, { serviceId: id }]]), use: (leased) => runWithin(leased, Effect.suspend(() => run(contribution.entry.value)), { timeout, first: id, named: (id) => ({ id }) }) }
+        return { on: new Map([[contribution, { of: contributionOf(id) }]]), use: (leased) => runWithin(leased, Effect.suspend(() => run(contribution.entry.value)), { timeout, first: contributionOf(id) }) }
       }),
       useAll: (run, { timeout } = {}) => leasing(() => {
         const view = only(views.get())
-        return { on: new Map(allThere().filter(({ entry }) => isIn(entry)).map((x) => [x, { serviceId: x.entry.id }])), use: (leased) => runWithin(leased, Effect.suspend(() => run(view)), { timeout, named: (id) => ({ id }) }) }
+        return { on: new Map(allThere().filter(({ entry }) => isIn(entry)).map((x) => [x, { of: contributionOf(x.entry.id) }])), use: (leased) => runWithin(leased, Effect.suspend(() => run(view)), { timeout }) }
       }),
       acquire: (id) => leased(() => {
         const contribution = found(id)
-        return contribution ? { on: new Map([[contribution, { serviceId: id }]]), value: contribution.entry.value } : Effect.fail(new ContributionUnavailable({ id }))
+        return contribution ? { on: new Map([[contribution, { of: contributionOf(id) }]]), value: contribution.entry.value } : Effect.fail(new ContributionUnavailable({ id }))
       })
     }
   }

@@ -283,7 +283,7 @@ it.effect("BEH-BR-087: a call's own limit interrupts the callback, lets it clean
   yield* TestClock.adjust("1999 millis")
   expect(log).toEqual([])
   yield* TestClock.adjust("1 millis")
-  expect(yield* Fiber.join(calls)).toMatchObject([{ _tag: "LeaseTimeout", serviceId: "test/A", timeout: 2000 }, { _tag: "LeaseTimeout", serviceId: "test/C" }, "a"])
+  expect(yield* Fiber.join(calls)).toMatchObject([{ _tag: "LeaseTimeout", of: { kind: "service", id: "test/A" }, timeout: 2000 }, { _tag: "LeaseTimeout", of: { kind: "service", id: "test/C" } }, "a"])
   yield* settle
   expect(log).toEqual(["cleaned", "cleaned"])
   expect(seen.map(brief)).toEqual(["lease-timeout a test/A", "lease-timeout test/C"])
@@ -302,7 +302,7 @@ it.effect("BEH-BR-085, 086: force waits for the limit, then interrupts the callb
   yield* TestClock.adjust("1 millis")
   yield* Fiber.join(removing)
   expect(log).toEqual(["callback interrupted", "b closed before a", "a closed"])
-  expect(failureOf(yield* Fiber.join(using))).toMatchObject({ _tag: "LeaseRevoked", serviceId: "test/B" })
+  expect(failureOf(yield* Fiber.join(using))).toMatchObject({ _tag: "LeaseRevoked", of: { kind: "service", id: "test/B" } })
   yield* settle
   expect(seen.map(brief)).toContain("lease-revoked b 1")
 }))

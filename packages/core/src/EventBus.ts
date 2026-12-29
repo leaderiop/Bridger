@@ -262,11 +262,11 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
   /** One call of a listener, `awaited` by the dispatcher or not. Dies with `Removed` when it is gone, or has to go before it is done. */
   const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, awaited = true): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId } = dispatch
-    const of = { serviceId: "", ...(owner && { plugin: nameOf(owner.registration) }) }
+    const held = { of: { kind: "listener" as const, id: listener.event }, ...(owner && { plugin: nameOf(owner.registration) }) }
     const work = Effect.suspend(call).pipe(
       Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", owner, awaited, annotations, correlationId }))
     return leasing(() => !admits(listener) ? gone : {
-      on: new Map<Held, typeof of>([[listener, of], ...(owner ? [[owner.running, of] as const] : [])]),
+      on: new Map<Held, typeof held>([[listener, held], ...(owner ? [[owner.running, held] as const] : [])]),
       use: (runLeased) => Effect.flatMap(runLeased(work, Fiber.await), ({ end }) => end.state === "ended" ? end.exit : gone)
     })
   })

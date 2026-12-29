@@ -130,7 +130,7 @@ it.effect("BEH-BR-167: at the limit the callbacks are interrupted, and their fin
     yield* pass("1 second")
     yield* Fiber.join(closing)
     expect(log).toEqual(["interrupted", "resource released"])
-    expect([failureOf(yield* Fiber.join(one)), failureOf(yield* Fiber.join(all))]).toMatchObject([{ _tag: "LeaseRevoked", id: "a" }, { _tag: "LeaseRevoked", id: "a" }])
+    expect([failureOf(yield* Fiber.join(one)), failureOf(yield* Fiber.join(all))]).toMatchObject([{ _tag: "LeaseRevoked", of: { kind: "contribution", id: "a" } }, { _tag: "LeaseRevoked", of: { kind: "contribution", id: "a" } }])
     expect(notices.seen).toEqual([{ registry: "menu", id: "a", holders: 2, stuck: 0, at: "1970-01-01T00:00:05.000Z", seq: 1 }])
   }).pipe(Effect.provide(layer))
   expect(lines).toEqual(["Warn Bridger: registry menu: removing a interrupted 2 that used it"])
@@ -214,7 +214,7 @@ it.effect("BEH-BR-166: a callback has the caller's references, its own failure, 
   const one = yield* fork(registry.use("a", () => Effect.never, { timeout: "2 seconds" })), all = yield* fork(registry.useAll(() => Effect.never, { timeout: "2 seconds" }))
   yield* pass("2 seconds")
   const [alone, together] = [failureOf(yield* Fiber.join(one)), failureOf(yield* Fiber.join(all))]
-  expect([alone, together]).toMatchObject([{ _tag: "LeaseTimeout", id: "a", timeout: 2000 }, { _tag: "LeaseTimeout", timeout: 2000 }])
+  expect([alone, together]).toMatchObject([{ _tag: "LeaseTimeout", of: { kind: "contribution", id: "a" }, timeout: 2000 }, { _tag: "LeaseTimeout", timeout: 2000 }])
   expect(together).not.toHaveProperty("id", "a")
   // The caller's own deadline counts when it is earlier, as for `Host.use`.
   const at = (yield* Clock.currentTimeMillis) + 1000
@@ -269,7 +269,7 @@ it.effect("BEH-BR-167: a callback that waits for the plugin of what it uses is e
   const menu = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds" }), { host } = yield* installed([contributor("sales", ["orders"])], { base: Context.make(Menu, menu) })
   const user = yield* fork(menu.use("orders", () => host.disable("sales")))
   yield* pass("5 seconds")
-  expect(failureOf(yield* Fiber.join(user))).toMatchObject({ _tag: "LeaseRevoked", id: "orders" })
+  expect(failureOf(yield* Fiber.join(user))).toMatchObject({ _tag: "LeaseRevoked", of: { kind: "contribution", id: "orders" } })
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ sales: "disabled" })
 }))
