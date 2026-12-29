@@ -3,6 +3,7 @@ import { Clock, Deferred, Duration, Effect, Exit, Option, Queue, type Scope } fr
 import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import { CallLogUnavailable, type CallCapture, type CallEntry, type CallLogShape, type OnFailure } from "./CallLog.js"
+import { detached } from "./internal/detached.js"
 import { only } from "./internal/only.js"
 import { asApplication } from "./internal/principal.js"
 import { storable } from "./internal/wellFormed.js"
@@ -72,15 +73,20 @@ export const makeCallLogWriter = ({ log, nextId, timeout }: { readonly log: Call
       }
     }
   }
-  const lost = (draft: Draft, why: string) => Effect.logWarning(`Bridger: the call log has no entry for a call of ${about(draft)}: ${why}`)
+  const lost = (draft: Draft, why: string, ...cause: ReadonlyArray<unknown>) => Effect.logWarning(`Bridger: the call log has no entry for a call of ${about(draft)}: ${why}`, ...cause)
 
   const write = (entry: Pending) => Effect.gen(function* () {
     const { draft } = entry, callId = draft.callId ?? (yield* nextId)
-    const exit = yield* Effect.exit(Effect.timeoutOption(Effect.suspend(() => log.record(storable({ ...draft, callId }))), timeout))
-    if (Exit.isSuccess(exit) && Option.isSome(exit.value)) return settle(entry, "recorded")
+    const inTime = yield* Effect.timeoutOption(detached(() => log.record(storable({ ...draft, callId }))), timeout)
+    if (Option.isNone(inTime)) {
+      failed++
+      settle(entry, "record-timeout")
+      return yield* lost(draft, `\`record\` took longer than ${Duration.toMillis(timeout)} ms`)
+    }
+    if (Exit.isSuccess(inTime.value)) return settle(entry, "recorded")
     failed++
-    settle(entry, Exit.isSuccess(exit) ? "record-timeout" : "record-failed")
-    yield* Exit.isSuccess(exit) ? lost(draft, `\`record\` took longer than ${Duration.toMillis(timeout)} ms`) : Effect.logWarning(`Bridger: the call log has no entry for a call of ${about(draft)}: \`record\` failed`, exit.cause)
+    settle(entry, "record-failed")
+    yield* lost(draft, "`record` failed", inTime.value.cause)
   })
   const loop = yield* Effect.forkDetach(asApplication(Effect.forever(Effect.flatMap(Queue.take(pending), write))))
   yield* Effect.addFinalizer(() => Effect.gen(function* () {

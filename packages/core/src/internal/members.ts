@@ -7,6 +7,8 @@ export type Method = (...args: ReadonlyArray<unknown>) => unknown
 const isMethod = (value: unknown): value is Method => typeof value === "function"
 /** An effect that is no function: a key of `Context` is both, and somebody who gets one wants the key. */
 const isWork = (value: unknown): value is Work => typeof value === "object" && Effect.isEffect(value)
+/** A method, and no key of `Context`, which is a function too. */
+const isCallable = (value: unknown): value is Method => isMethod(value) && !Effect.isEffect(value)
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null
 /** A member that cannot be read has no value yet. */
 const read = (from: object, name: PropertyKey): unknown => { try { return Reflect.get(from, name) } catch { return undefined } }
@@ -22,7 +24,7 @@ export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!isO
 export const isService = (value: unknown): boolean => isMethod(value) || (isObject(value) && !Effect.isEffect(value) && Object.prototype.toString.call(value) === "[object Object]"
   && [...membersOf(value)].some((name) => { const member = read(value, name); return isMethod(member) || isWork(member) }))
 /** Those of them that can be called. */
-export const methodsOf = (service: object): ReadonlySet<string> => new Set([...membersOf(service)].filter((name) => isMethod(read(service, name))))
+export const methodsOf = (service: object): ReadonlySet<string> => new Set([...membersOf(service)].filter((name) => isCallable(read(service, name))))
 
 /** `method` in every respect, but that a call goes through `call`. */
 const calledBy = (method: Method, call: (args: ReadonlyArray<unknown>) => unknown): Method => new Proxy(method, { apply: (_method, _self, args: ReadonlyArray<unknown>) => call(args) })
@@ -58,7 +60,7 @@ const isLike = <S>(service: S, view: unknown): view is S => typeof view === type
  * function is a method named "", and what else it has is left alone.
  */
 export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
-  if (isMethod(service) && !Effect.isEffect(service)) {
+  if (isCallable(service)) {
     const view = calledBy(service, around("", service))
     return isLike(service, view) ? view : service
   }
@@ -71,7 +73,7 @@ export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
   }
   const shown = (name: PropertyKey, value: unknown): unknown => {
     if (isWork(value)) return work ? once(value, () => runningAs(value, work(value))) : value
-    if (!isMethod(value) || Effect.isEffect(value)) return value
+    if (!isCallable(value)) return value
     return once(value, () => calledBy(value, typeof name === "string" ? around(name, value) : (args) => Reflect.apply(value, target, args)))
   }
   const names = [...membersOf(service), ...chainOf(service).flatMap((x) => Object.getOwnPropertySymbols(x)).filter((name) => isMethod(read(service, name)))]

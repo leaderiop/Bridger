@@ -5,7 +5,7 @@ import { callerOf, isoOf, type CallLogWriter, type Slot } from "./CallLogWriter.
 import { CapabilityDenied, consumerName, type Grant, type ServedBy } from "./Capability.js"
 import { returnedBy } from "./Contract.js"
 import type { Consumer } from "./Interception.js"
-import { membersOf, methodsOf, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
+import { isService, membersOf, methodsOf, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
 import { only } from "./internal/only.js"
 
 /** A service that somebody has. `members` can change as long as they have it (BEH-BR-281). */
@@ -93,7 +93,7 @@ const isStandIn = <S>(_: S, given: unknown): given is S => typeof given === "obj
 /** What the consumer gets. `granted` names only members that `service` has. */
 export const guarded = <S>(service: S, key: Context.Key<unknown, S>, granted: Granted, nextId: Effect.Effect<string>, recorded: Recorded | undefined): S => {
   const calling = (name: string, method: Method) => answering(key, granted, name, (...args) => Reflect.apply(method, service, args), nextId, recorded)
-  if (granted.members === "all") return viewOf(service, { method: calling })
+  if (granted.members === "all") return isService(service) ? viewOf(service, { method: calling }) : service
   const names = granted.members, narrowed: object = {}
   if (typeof service === "object" && service !== null) {
     const target: object = service, methods = methodsOf(target)
