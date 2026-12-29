@@ -14,9 +14,12 @@ const reader = (id: string, log: Array<string>, mount: (runtime: Plugin.RuntimeS
     yield* mount(yield* Plugin.Runtime)
   }))
 })
-/** Its runtime, for calls from outside. */
-const optional = (given: { runtime?: Plugin.RuntimeShape }): Plugin.Any =>
-  Plugin.define({ id: "ui", requires: [], provides: [], optional: [A, B], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { given.runtime = runtime })) })
+interface Given { readonly runtime: Plugin.RuntimeShape; readonly a: Plugin.OptionalService<string>; readonly b: Plugin.OptionalService<string> }
+/** What its build has, for calls from outside. */
+const optional = (given: Array<Given>): Plugin.Any =>
+  Plugin.define({ id: "ui", requires: [], provides: [], optional: [A, B], build: Layer.effectDiscard(Effect.gen(function* () {
+    given.push({ runtime: yield* Plugin.Runtime, a: yield* Plugin.Optional(A), b: yield* Plugin.Optional(B) })
+  })) })
 const value = <X>(x: X) => Effect.succeed(x)
 
 it("BEH-BR-151: an interception may be an object of a class", () => {
@@ -83,18 +86,18 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })
 }))
 
-it.effect("BEH-BR-151: an optional service is wrapped at each use, and `optional`, which hands out none, wraps nothing", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, []), service("b", B, [])]), given: { runtime?: Plugin.RuntimeShape } = {}, calls: Array<string> = []
+it.effect("BEH-BR-151: an optional service is wrapped at each use, and to ask whether it is there wraps nothing", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, []), service("b", B, [])]), given: Array<Given> = [], calls: Array<string> = []
   yield* host.install(optional(given), { intercept: [Interception.make({ key: A, wrap: (inner) => { calls.push(inner); return `mine(${inner})` } })] })
   yield* host.awaitIdle()
-  const runtime = the(given.runtime)
-  expect(yield* runtime.optional(A)).toEqual(Option.some(undefined))
+  const { a, b, runtime } = the(given[0])
+  expect(yield* a.isThere).toBe(true)
   expect(calls).toEqual([])
-  expect([yield* runtime.useOptional(A, value), yield* runtime.useOptional(A, value), yield* runtime.useOptional(B, value)]).toEqual([Option.some("mine(a)"), Option.some("mine(a)"), Option.some("b")])
+  expect([yield* a.use(value), yield* a.use(value), yield* b.use(value)]).toEqual([Option.some("mine(a)"), Option.some("mine(a)"), Option.some("b")])
   expect(calls).toEqual(["a", "a"])
   const seen: Array<unknown> = []
-  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable({ B, A }, (services) => Effect.sync(() => { seen.push(services) })), settle))
-  expect(seen).toEqual([{ B: "b", A: "mine(a)" }])
+  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable({ b, a }, (services) => Effect.sync(() => { seen.push(services) })), settle))
+  expect(seen).toEqual([{ b: "b", a: "mine(a)" }])
   // What code of the plugin asks of the host is no capture.
   expect(yield* host.use(A, value)).toBe("a")
   expect((yield* host.inspect("ui")).interceptions).toEqual([{ key: "test/A", source: "install" }])
@@ -112,11 +115,11 @@ it.effect("BEH-BR-152: a wrapper that throws keeps its own consumer from startin
 }))
 
 it.effect("BEH-BR-152: one that throws at a use of an optional service fails that use alone, and gives its lease back", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, [])]), given: { runtime?: Plugin.RuntimeShape } = {}
+  const { host } = yield* installed([service("a", A, [])]), given: Array<Given> = []
   yield* host.install(optional(given), { intercept: [crash()] })
   yield* host.awaitIdle()
   let ran = false
-  const exit = yield* Effect.exit(the(given.runtime).useOptional(A, () => Effect.sync(() => { ran = true })))
+  const exit = yield* Effect.exit(the(given[0]).a.use(() => Effect.sync(() => { ran = true })))
   expect(failureOf(exit)).toEqual(new Error("no wrapper"))
   expect(Exit.isFailure(exit) && exit.cause.reasons.map((x) => x._tag)).toEqual(["Die"])
   expect(ran).toBe(false)
@@ -126,13 +129,13 @@ it.effect("BEH-BR-152: one that throws at a use of an optional service fails tha
 
 for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], ["fail-plugin", "failed"]] as const)
   it.effect(`BEH-BR-134, 152: one that throws as a \`whenAvailable\` run starts is a failure of that run: ${onFailure}`, () => Effect.gen(function* () {
-    const { host } = yield* installed([service("a", A, [])]), given: { runtime?: Plugin.RuntimeShape } = {}
+    const { host } = yield* installed([service("a", A, [])]), given: Array<Given> = []
     let ran = 0, calls = 0
     // The second time it works.
     yield* host.install(optional(given), { intercept: [Interception.make({ key: A, wrap: (inner) => { if (++calls === 1) throw new Error("no wrapper"); return inner } })] })
     yield* host.awaitIdle()
-    const scope = yield* Deferred.make<void>()
-    yield* Effect.forkChild(Effect.scoped(Effect.andThen(the(given.runtime).whenAvailable({ A }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
+    const scope = yield* Deferred.make<void>(), { a, runtime } = the(given[0])
+    yield* Effect.forkChild(Effect.scoped(Effect.andThen(runtime.whenAvailable({ a }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
     yield* settle
     expect([ran, calls, (yield* host.inspect("a")).leases]).toEqual([0, 1, 0])
     const shown = yield* entry(host, "ui")

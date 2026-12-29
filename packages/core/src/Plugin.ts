@@ -1,10 +1,10 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import type { Conflict, HostClosed, InstallError, LeaseRevoked, LeaseTimeout } from "./Errors.js"
+import type { Conflict, HostClosed, InstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
-import type { NamedKeys, ServicesOf } from "./internal/servicesOf.js"
-import { Brand, Context, Effect, Layer, type Cause, type Duration, type Option, type Schedule, type Schema, type Scope, type Stream } from "effect"
+import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
+import { Brand, Context, Effect, Layer, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
 
-export type { NamedKeys, ServicesOf }
+export type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf }
 
 export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 
@@ -38,19 +38,12 @@ export interface RuntimeShape {
    * which the compiler does not ask for.
    */
   readonly background: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: BackgroundOptions) => Effect.Effect<void, never, Scope.Scope>
-  /** Whether a service of `optional` is there now. It may be gone by the next step: to use it, call `useOptional`. */
-  readonly optional: <I, S>(key: Context.Key<I, S>) => Effect.Effect<Option.Option<void>>
   /**
-   * `Host.use` for a service of `optional`: none, without running `run`, when it is not there. A key that the definition
-   * does not list in `optional` counts as never there, and is logged; so it does for the other two.
-   */
-  readonly useOptional: <I, S, A, E, R>(key: Context.Key<I, S>, run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
-  /**
-   * Runs `run` with the services of `keys`, all of `optional`, whenever all of them are there. What it acquires, such as a listener, stays when
+   * Runs `run` with `services`, each got from `Plugin.Optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
    * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`.
    */
-  readonly whenAvailable: <const K extends NamedKeys, A, E>(keys: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
+  readonly whenAvailable: <const K extends NamedOptionals, A, E>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
@@ -77,6 +70,18 @@ export interface ConfigShape<C> {
 /** `yield* Plugin.Config<C>()` in a build. `define` refuses a `C` that is not the decoded type of `config`. */
 export const Config = <C>(): Context.Key<Config<C>, ConfigShape<C>> => Context.Service<Config<C>, ConfigShape<C>>("@bridger/core/Plugin.Config")
 
+declare const OptionalTypeId: unique symbol
+/** The identifier of a plugin's way to the optional service `I`. */
+export interface Optional<in out I> { readonly [OptionalTypeId]: (_: I) => I }
+const OPTIONAL = "@bridger/core/Plugin.Optional:"
+/** `yield* Plugin.Optional(Db)` in a build. `define` refuses a `Db` that the definition does not list in `optional`. Not with `Effect.serviceOption`: that hides a missing entry, and is always `None` then. */
+export const Optional = <I, S>(key: Context.Key<I, S>): Context.Key<Optional<I>, OptionalService<S>> => Context.Service<Optional<I>, OptionalService<S>>(`${OPTIONAL}${key.key}`)
+/** Why a build may not have the service with this key, which it asked for all the same. */
+export const undeclared = (key: string): string => key.startsWith(OPTIONAL)
+  ? `uses ${key.slice(OPTIONAL.length)}, which its definition does not list in \`optional\`` : `uses ${key}, which its definition does not require`
+/** Distributive, as `IdentifiersOf`. */
+type OptionalsOf<K extends Keys> = K[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? Optional<I> : never) : never
+
 export interface Meta {
   readonly version?: string
   readonly digest?: string
@@ -95,7 +100,7 @@ export interface HealthCheck<R> {
 }
 
 /** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
-export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never> {
+export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly []> {
   readonly id: string
   readonly requires: Requires
   readonly provides: Provides
@@ -103,8 +108,8 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly config?: Schema.Codec<C, Raw>
   /** Top-level `config` fields that may change without a restart. */
   readonly volatile?: ReadonlyArray<keyof NoInfer<C> & string>
-  /** Used when present; never holds back activation (behaviour 15). */
-  readonly optional?: Keys
+  /** Used when present, through `Plugin.Optional`; never holds back activation (behaviour 15). */
+  readonly optional?: Optionals
   readonly meta?: Meta
   /** Asked while the plugin is active; `failureThreshold` failures in a row stop it, and it is `failed`. */
   readonly health?: HealthCheck<IdentifiersOf<Requires> | IdentifiersOf<Provides>>
@@ -114,14 +119,14 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
    * A service that only a returned method reaches, at call time, is invisible to this type and must still be listed in
    * `requires`: otherwise the plugin may start without it and fail inside a caller's operation.
    */
-  readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>>>
+  readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>> | OptionalsOf<Optionals>>
 }
 
 interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
 const defined = Brand.nominal<Defined>()({})
 
 /** A definition that went through `define`. The brand exists in the types only. */
-export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never> = PluginDefinition<Requires, Provides, E, C, Raw> & Defined
+export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optionals extends Keys = readonly []> = PluginDefinition<Requires, Provides, E, C, Raw, Optionals> & Defined
 
 /** Any defined plugin, whatever its type arguments: what lists and loaders hold. */
 export interface Any extends Defined {
@@ -143,13 +148,13 @@ export interface Any extends Defined {
 export interface Configured<Raw> extends Any { readonly config?: Schema.Codec<unknown, Raw> }
 
 /**
- * Checks at compile time that `build` needs only what `requires` declares and yields all that `provides` declares, and
+ * Checks at compile time that `build` needs only what `requires` and `optional` declare and yields all that `provides` declares, and
  * returns the definition unchanged: nothing is built, registered or allocated. A module that exports a plugin must do
  * nothing else when it is imported; its runtime work belongs in `build`, the only part a host can undo.
  */
-export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never>(
-  definition: PluginDefinition<Requires, Provides, E, C, Raw>
-): Plugin<Requires, Provides, E, NoInfer<C>, Raw> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
+export const define = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optionals extends Keys = readonly []>(
+  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optionals>
+): Plugin<Requires, Provides, E, NoInfer<C>, Raw, Optionals> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone
 
 /** For a build written as an Effect that returns a `Context`; an ordinary `Layer` (BEH-BR-004). */
 export const fromEffect: <A, E, R>(build: Effect.Effect<Context.Context<A>, E, R>) => ReturnType<typeof Layer.effectContext<A, E, R>> = Layer.effectContext

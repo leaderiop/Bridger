@@ -725,10 +725,10 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
           Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), { onFailure: the((["fail-plugin", { restart: Schedule.upTo(Schedule.spaced(50), { times: 2 }) }, "ignore"] as const)[pick(3)]) })
         // It uses what it likes while that is there: now and then, and for as long as it lasts.
-        const liked = the(likes[n]), liking = (work: Effect.Effect<void, string>) => Effect.acquireUseRelease(Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} uses p${liked} while one is closed`); count(users, liked, 1) }),
+        const liked = the(likes[n]), way = yield* Plugin.Optional(the(keys[liked])), liking = (work: Effect.Effect<void, string>) => Effect.acquireUseRelease(Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} uses p${liked} while one is closed`); count(users, liked, 1) }),
           () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); count(users, liked, -1) })))
-        yield* runtime.whenAvailable({ liked: the(keys[liked]) }, () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: the((["fail-plugin", "restart", "ignore"] as const)[pick(3)]) })
-        yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(runtime.useOptional(the(keys[liked]), () => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
+        yield* runtime.whenAvailable({ liked: way }, () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: the((["fail-plugin", "restart", "ignore"] as const)[pick(3)]) })
+        yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(way.use(() => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
         const kid = yield* Effect.exit(runtime.install(child(n, 4 + n), { disabled: pick(8) === 0 }))
         if (Exit.isSuccess(kid)) kids.set(`p${n}/k`, kid.value)
         if (Exit.isSuccess(kid) && pick(3) === 0) yield* Effect.exit(kid.value.awaitActive({ timeout: pick(200) }))

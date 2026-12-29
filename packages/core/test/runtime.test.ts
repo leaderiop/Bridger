@@ -339,8 +339,8 @@ it.effect("BEH-BR-088: work is no step of the plugin: it may wait for the host, 
 it.effect.each(["background", "whenAvailable"] as const)("BEH-BR-083, 088: %s that a call starts holds what the caller has a scoped lease on, and not what the caller only uses", (how) => Effect.gen(function* () {
   class Starter extends Context.Service<Starter, { readonly start: (work: Effect.Effect<void>) => Effect.Effect<void> }>()("test/Starter") {}
   const starts = Plugin.define({ id: "starts", requires: [], provides: [Starter], optional: [B], build: Layer.effect(Starter, Effect.gen(function* () {
-    const { background, whenAvailable } = yield* Plugin.Runtime, scope = yield* Effect.scope
-    return { start: (work) => Scope.provide(how === "background" ? background("later", work) : whenAvailable({ B }, () => work), scope) }
+    const { background, whenAvailable } = yield* Plugin.Runtime, b = yield* Plugin.Optional(B), scope = yield* Effect.scope
+    return { start: (work) => Scope.provide(how === "background" ? background("later", work) : whenAvailable({ b }, () => work), scope) }
   })) })
   const { host } = yield* installed([service("a", A, []), service("b", B, []), service("c", C, []), starts])
   const own = how === "background" ? [] : ["b"], held: Array<ReadonlyArray<string>> = [], restarted: Array<unknown> = []

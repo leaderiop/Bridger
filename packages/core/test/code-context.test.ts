@@ -35,16 +35,16 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
   const seen: Seen = {}, look = (run: string) => seeing(seen, run)
   let reads = 0
   const { host, close } = yield* closable({ config: () => Effect.as(look(++reads === 1 ? "config, for a build" : "config, for reconfigure"), "x") })
-  const work = (from: string) => Effect.gen(function* () {
+  const work = (from: string, b: Plugin.OptionalService<string>) => Effect.gen(function* () {
     const { background, whenAvailable } = yield* Plugin.Runtime
     yield* background(`${from} background`, Effect.andThen(Effect.addFinalizer(() => look(`background, from ${from}: finalizer`)), Effect.andThen(look(`background, from ${from}`), Effect.never)))
-    yield* whenAvailable({ B }, () => look(`whenAvailable, from ${from}`))
+    yield* whenAvailable({ b }, () => look(`whenAvailable, from ${from}`))
   })
   const p = Plugin.define({
     id: "p", requires: [A, Bridger.Events], optional: [B], provides: [Starter], config: Schema.String, health: { check: look("health check"), every: "1 second", timeout: "1 second", failureThreshold: 1 },
     build: Layer.effect(Starter, Effect.gen(function* () {
       yield* look("build")
-      const events = yield* Bridger.Events, scope = yield* Effect.scope, runtime = yield* Plugin.Runtime
+      const events = yield* Bridger.Events, scope = yield* Effect.scope, runtime = yield* Plugin.Runtime, b = yield* Plugin.Optional(B)
       yield* Effect.addFinalizer(() => look("finalizer"))
       // Effect hands this one no context: it gets that of whoever closes the scope.
       yield* Scope.addFinalizer(scope, look("finalizer, by hand"))
@@ -54,8 +54,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       yield* events.around(Wrapped, (next) => Effect.andThen(look("waterfall"), next), { role: "observe" })
       yield* events.emit(Emitted)
       yield* events.parallel(Asked)
-      yield* work("a build")
-      return { start: work("a call").pipe(Effect.provideService(Plugin.Runtime, runtime), Scope.provide(scope)) }
+      yield* work("a build", b)
+      return { start: work("a call", b).pipe(Effect.provideService(Plugin.Runtime, runtime), Scope.provide(scope)) }
     }))
   })
   yield* as("install")(Effect.gen(function* () {

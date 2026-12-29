@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-FD-BEH-02                                            |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-11-22): `FederationOptions.killPendingMaxAge` (improvement report 06, S17); `FederationOptions.maxFenceJump` (BEH-FD-029) (improvement report 06, S12)<br>0.13 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-009: `ManifestStore.lastApplied` keeps the manifest's `requiresFresh` entries, and `putLastApplied` passes, for a highest stored without `acceptedAt`, the `at` of the verification that accepted it for the apply (H2, PL5); BEH-FD-010: the boot-bundle rule does not apply while a re-bootstrap marker is stored (F1); BEH-FD-012: a refused freshness re-apply disables the `requiresFresh` entries directly while stale (H2) (CCR-FD-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-009: `resolver` is the application's `PluginResolver` port (F2); the literal "none" of `outbox` is reserved, no key may be named "none" (PL11); `ManifestStore` reads `acceptedAt` as optional, every write passes it (PL9); BEH-FD-014: after a failure that came after the raise, the retry's step 1 is blocked `RebootstrapBlocked` "store-swap-pending", links suspended, while the bus holds `apply-pending` or `origin-unrecorded` and retries the `apply` and the record on its own; the reason added to the type comment; the event delivery companion's `follow` stays paused while either hold is in force (F3, H4) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-02) |
+> | Change History | 0.15 (2026-12-29): An optional port is reached through core `Plugin.Optional` (CCR-FD-014)<br>0.14 (2026-11-22): `FederationOptions.killPendingMaxAge` (improvement report 06, S17); `FederationOptions.maxFenceJump` (BEH-FD-029) (improvement report 06, S12)<br>0.13 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — BEH-FD-009: `ManifestStore.lastApplied` keeps the manifest's `requiresFresh` entries, and `putLastApplied` passes, for a highest stored without `acceptedAt`, the `at` of the verification that accepted it for the apply (H2, PL5); BEH-FD-010: the boot-bundle rule does not apply while a re-bootstrap marker is stored (F1); BEH-FD-012: a refused freshness re-apply disables the `requiresFresh` entries directly while stale (H2) (CCR-FD-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-08) — BEH-FD-009: `resolver` is the application's `PluginResolver` port (F2); the literal "none" of `outbox` is reserved, no key may be named "none" (PL11); `ManifestStore` reads `acceptedAt` as optional, every write passes it (PL9); BEH-FD-014: after a failure that came after the raise, the retry's step 1 is blocked `RebootstrapBlocked` "store-swap-pending", links suspended, while the bus holds `apply-pending` or `origin-unrecorded` and retries the `apply` and the record on its own; the reason added to the type comment; the event delivery companion's `follow` stays paused while either hold is in force (F3, H4) (CCR-FD-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-fd-beh-02) |
 
 ---
 
@@ -407,7 +407,7 @@ REQUIREMENT: On `ResyncRequired`, or when BEH-FD-013 requires it, the plugin
              (1) push or keep the outbox: with `outbox: "none"`, use the
                  settlement of the "none" rule below and resolve nothing;
                  otherwise resolve the `outbox` port with
-                 `Plugin.Runtime.useOptional` (core BEH-BR-131), whose lease
+                 `OptionalService.use` (core BEH-BR-131), whose lease
                  keeps its provider up until step 3a ends (absent: the
                  "no-outbox-port" rule below; a `LeaseRevoked` is handled
                  as a defect of the step it ends), and inside it call
@@ -596,7 +596,7 @@ REQUIREMENT: Each entry of `FederationOptions.deliveryImports` MUST be an
              that provides the bus's `DeliveryTransport` over that import
              MUST list the import's contract key in `optional`, not
              `requires`, and reach it at each `send` with
-             `Plugin.Runtime.useOptional` (core BEH-BR-131), a `None`, a
+             `OptionalService.use` (core BEH-BR-131), a `None`, a
              `LeaseRevoked` or a `LeaseTimeout` it returns being a
              `DeliveryFailed`, the only error `send` may fail with
              (durable-bus BEH-DB-017), so that the relay backs off and

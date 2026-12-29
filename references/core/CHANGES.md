@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.49 (2026-12-28): CCR-BR-054 registered; what `packages/core` implements (CCR-BR-054)
+- 0.48 (2026-12-28): CCR-BR-053 registered; what `packages/core` implements (CCR-BR-053)
 - 0.47 (2026-12-28): CCR-BR-052 registered; what `packages/core` implements (CCR-BR-052)
 - 0.46 (2026-12-28): CCR-BR-051 registered; what `packages/core` implements (CCR-BR-051)
 - 0.45 (2026-12-28): CCR-BR-050 registered; what `packages/core` implements (CCR-BR-050)
@@ -97,6 +99,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.25 (2026-12-27): INV-BR-046 covers every registration with a manifest that is not active (URS gap G64) (CCR-BR-043)
 - 0.24 (2026-11-22): every invariant carries a Check block: predicate, scope, evidence, status, unchecked (improvement report 07, R8)
 - 0.23 (2026-11-22): INV-BR-017 and INV-BR-030 bounds include `closeTimeout`; a finalizer that never returns ends the stop as `failed(cleanup)` (improvement report 03, R1)
 - 0.22 (2026-11-21): INV-BR-006 `Runtime.optional` no longer hands out a service, so it is not an escaping reference (improvement report 01, R8)
@@ -126,6 +129,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.12 (2026-11-10): `@bridger/gxp` row: specified as a Draft (C20); `@bridger/audit-chain` row cites CCR-AC-001–004 (audit round 2, Low); errors section names the record-only handoff loss tags and `DigestRefused`, and agrees with ADR-BR-008's now complete table (C23) (CCR-BR-034)
 - 0.11 (2026-11-09): `Contract.local` and `LocalMember` (local contracts, never across a host); `InvalidDefinition` among the load causes (U-05) (CCR-BR-033)
 - 0.10 (2026-11-09): `InvalidRealm` in the operation errors (C-02) (CCR-BR-032)
 - 0.9 (2026-11-08): Companion rows updated for round 2 (CCR-RM/FD/DB/LD/AC/EN/CM/MC/AG/KT-003); `@bridger/workers-for-platforms` adapter row; `@bridger/event-store`, `@bridger/sequence`, `@bridger/keyring` rows; API rows for the call-log kind "dispatch", string epochs, registry entry `owner` and `Registry.revocations` (CCR-BR-027)
@@ -284,6 +288,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.7 (2026-11-10): BEH-BR-003 rule (h) also rejects a `health.every` or `health.timeout` that is not a positive finite duration, rule (j) names the contract causes of 26, and the Settled note no longer claims a complete set, pointing to the manifest and `idle` causes of 27 (audit round 2, Low) (CCR-BR-034)
 - 0.6 (2026-11-08): BEH-BR-001 Settled: `Plugin.Any` re-checked against effect 4.0.0; host-core prototype finding G-P15 not adopted, with reason (CCR-BR-029)
 - 0.5 (2026-11-08): BEH-BR-007 Settled: the distribution-layer reference points to behaviours 26 and 27 and the loader companion instead of docs/ERP-DISTRIBUTION.md (CCR-BR-027)
 - 0.4 (2026-11-08): BEH-BR-001: every generic install overload takes the branded `Plugin` (compatibility change stated) (CCR-BR-022)
@@ -429,6 +434,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/10-runtime-failure-and-health.md`
 
+- 0.13 (2026-11-11): BEH-BR-090 a background fiber interrupted by the revocation of a scoped lease it holds is a failure under its policy ("fail-plugin" reports a runtime failure, "restart" restarts it, "ignore" logs it), shown in `inspect` (C4); BEH-BR-089 `Plugin.Runtime.unmount` may fail with `CleanupError` (C3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.12 (2026-11-11): BEH-BR-095 the cascades with no caller include the stops of a child's own dependents during its sub-scope close or unmount (CL3) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.11 (2026-11-11): BEH-BR-089 `ChildHandle.unmount` may fail with `WouldDeadlock` (H1) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.10 (2026-11-10): BEH-BR-096 names shutdown's unregistration as the one exit from a runtime `failed` that is not an operation, as INV-BR-007, ADR-BR-005 and BEH-BR-031 do (CL1); BEH-BR-090 an untracked fiber a build forks keeps `CurrentTransition` for life (C2); `Plugin.Runtime.useOptional` takes `options.timeout`, as BEH-BR-131 (CL6); the `EntitlementState` mode "unknown" is no longer core-only: a port may serve it itself (entitlement BEH-EN-005) (E3) (CCR-BR-036)
@@ -686,6 +692,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.8 (2026-11-10): BEH-BR-232 a proxy's accepted range is `"^" + V`, inside the `ContractRange` grammar and, for major 0, within one minor (C9) (CCR-BR-036)
 - 0.7 (2026-11-09): BEH-BR-225 a *local* contract, `Contract.local(Key, { version, members })`: members without codecs, `local` and `descriptor.local` true, every other rule of this file unchanged, never served, proxied or derived across a host boundary, locality fixed per major; BEH-BR-231 and BEH-BR-234 do not apply to it; BEH-BR-232 a companion refuses a local contract at a boundary (requested by event-store CCR-ES-003 and sequence CCR-SQ-003); the signature of `Contract.local` rejects a `members` list that omits an own key (`MissingMembers`), the example is a self-contained shape, and `Contract.local` is pure like `Contract.make` (CCR-BR-033)
 - 0.6 (2026-11-09): BEH-BR-228 a `replace` that leaves the plugin disabled forms no registered pair; pairs checked at `enable` (U-07) (CCR-BR-032)
 - 0.5 (2026-11-08): BEH-BR-233 Settled (3): a hook point is not a contract registry (agent review R1-14) (CCR-BR-029)
@@ -820,6 +827,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/15-optional-and-reactive.md`
 
+- 0.5 (2026-11-10): BEH-BR-136 a `whenAvailable` run carries no plugin in `CurrentTransition` (H1) (CCR-BR-035)
 - 0.4 (2026-11-09): BEH-BR-130 a key is declared for the optional members only when listed in `optional`; BEH-BR-132 `whenAvailable` with an undeclared key never runs and warns once (U-13); BEH-BR-134 a failing `wrap` fails the run under `onFailure` (U-06) (CCR-BR-032)
 - 0.3 (2026-11-08): BEH-BR-129 an incompatible optional contract provider is absent; optional keys never trigger a lazy plugin (CCR-BR-017)
 - 0.2 (2026-10-02): A `whenAvailable` run is drained as a lease on its provider; P's stop does not stop the run's plugin on account of the run; a run carries only the leases it holds (CCR-BR-008)

@@ -111,7 +111,7 @@ const leaksOf = (messages: ReadonlyArray<string>, { failed }: Activation): Reado
 
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, running: Activation, runtime: Plugin.RuntimeShape, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration }
+  registration: Registration, running: Activation, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration }
 ): Effect.Effect<Exit.Exit<Context.Context<never>, BuildFailure>> => Effect.gen(function* () {
   const { def } = registration, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
@@ -130,7 +130,7 @@ export const build = (
   const required = running.captured = Context.mergeAll(...wrapped)
   const config = yield* Effect.catch(readConfig(registration, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
   const current = running.config = yield* SubscriptionRef.make(config)
-  const captured = required.pipe(Context.add(Plugin.Runtime, runtime),
+  const captured = required.pipe(Context.merge(runtime),
     Context.add(Plugin.Config<unknown>(), { value: config, current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
   const fiber = yield* Layer.buildWithMemoMap(def.build, finalizers.memoMap, scope).pipe(
@@ -157,8 +157,8 @@ export const build = (
     const failed = (code: PluginFailure["code"], message: string) => fail({ phase: "build", code, message }, (clear) => Effect.as(clear, leaks), cause)
     if (first === undefined) return yield* failed("BuildFailed", "the build was interrupted")
     if (Cause.isFailReason(first)) return yield* failed("BuildFailed", messageOf(first.error))
-    const message = messageOf(first.defect), undeclared = /^Service not found: (.+)$/.exec(message)
-    return yield* undeclared ? failed("UndeclaredAccess", `plugin ${def.id} uses ${undeclared[1]}, which its definition does not require`) : failed("BuildFailed", message)
+    const message = messageOf(first.defect), missing = /^Service not found: (.+)$/.exec(message)?.[1]
+    return yield* missing ? failed("UndeclaredAccess", `plugin ${def.id} ${Plugin.undeclared(missing)}`) : failed("BuildFailed", message)
   }
   const services = inTime.value.value, recovered = running.failed.splice(0)
   // The plugin itself went on without the layer that failed, so this is no failure of the plugin.
