@@ -8,6 +8,7 @@ import { isCount } from "./internal/isCount.js"
 import { holdingAs, leasing, noLeases, revoke } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Registration.js"
+import { DEFAULT } from "./Realm.js"
 import { identified } from "./Telemetry.js"
 
 /** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */
@@ -29,7 +30,17 @@ export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventM
   readonly mode: Mode
   readonly concurrency?: number
   readonly failure?: "settle" | "fail-fast"
+  readonly realm?: (...args: Args) => string
   readonly "~types"?: { readonly args: Types.Invariant<Args>; readonly result: Types.Invariant<Result>; readonly error: Types.Invariant<E> }
+}
+/** Of an event with a payload. */
+export interface EventOptions<in Payload> {
+  /**
+   * The realm that a dispatch concerns, read from its payload: `({ tenant }) => tenant`. Then only the plugins of that realm hear it,
+   * with those of the "default" realm and the application, which hear all; a realm that is not defined is a defect. Without this,
+   * every realm hears it. The bus does not work it out: a shared service, or a queue, dispatches for a realm that is not its own.
+   */
+  readonly realm?: (payload: Payload) => string
 }
 export interface ParallelOptions {
   /** How many listeners run at once. Default: the host's `listenerConcurrency`. */
@@ -41,27 +52,28 @@ export interface ParallelOptions {
   readonly failure?: "settle" | "fail-fast"
 }
 
-const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, options?: ParallelOptions): EventKey<Args, Result, E, Mode> => Object.freeze({ ...options, id, mode })
+type OfRealm<Args extends EventArgs> = Pick<EventKey<Args, unknown, unknown>, "realm">
+const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, options?: ParallelOptions & OfRealm<Args>): EventKey<Args, Result, E, Mode> => Object.freeze({ ...options, id, mode })
 
 // Overloads, not a conditional type: that would not resolve in code that is generic in its payload.
 function emit<_Payload extends void = void>(id: string): EventKey<[], unknown, unknown, "emit">
-function emit<Payload>(id: string): EventKey<[payload: Payload], unknown, unknown, "emit">
-function emit<Args extends EventArgs>(id: string): EventKey<Args, unknown, unknown, "emit"> { return declare(id, "emit") }
+function emit<Payload>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], unknown, unknown, "emit">
+function emit<Args extends EventArgs>(id: string, options?: OfRealm<Args>): EventKey<Args, unknown, unknown, "emit"> { return declare(id, "emit", options) }
 
 function parallel<_Payload extends void = void, Result = void, E = never>(id: string, options?: ParallelOptions): EventKey<[], Result, E, "parallel">
-function parallel<Payload, Result = void, E = never>(id: string, options?: ParallelOptions): EventKey<[payload: Payload], Result, E, "parallel">
-function parallel<Args extends EventArgs, Result, E>(id: string, options?: ParallelOptions): EventKey<Args, Result, E, "parallel"> {
+function parallel<Payload, Result = void, E = never>(id: string, options?: ParallelOptions & EventOptions<Payload>): EventKey<[payload: Payload], Result, E, "parallel">
+function parallel<Args extends EventArgs, Result, E>(id: string, options?: ParallelOptions & OfRealm<Args>): EventKey<Args, Result, E, "parallel"> {
   if (options?.concurrency !== undefined && !isCount(options.concurrency)) throw new Error(`event ${id}: concurrency must be a positive integer`)
   return declare(id, "parallel", options)
 }
 
 function serial<_Payload extends void = void, Answer = never, E = never>(id: string): EventKey<[], Answered<Answer>, E, "serial">
-function serial<Payload, Answer = never, E = never>(id: string): EventKey<[payload: Payload], Answered<Answer>, E, "serial">
-function serial<Args extends EventArgs, Result, E>(id: string): EventKey<Args, Result, E, "serial"> { return declare(id, "serial") }
+function serial<Payload, Answer = never, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Answered<Answer>, E, "serial">
+function serial<Args extends EventArgs, Result, E>(id: string, options?: OfRealm<Args>): EventKey<Args, Result, E, "serial"> { return declare(id, "serial", options) }
 
 function waterfall<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "waterfall">
-function waterfall<Payload, Result = void, E = never>(id: string): EventKey<[payload: Payload], Result, E, "waterfall">
-function waterfall<Args extends EventArgs, Result, E>(id: string): EventKey<Args, Result, E, "waterfall"> { return declare(id, "waterfall") }
+function waterfall<Payload, Result = void, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Result, E, "waterfall">
+function waterfall<Args extends EventArgs, Result, E>(id: string, options?: OfRealm<Args>): EventKey<Args, Result, E, "waterfall"> { return declare(id, "waterfall", options) }
 
 /**
  * Declares an event, by the one way in which it is dispatched: `Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")`,
@@ -165,22 +177,32 @@ class Removed extends Error {
 type Told = Extract<HostEvent, { readonly type: "listener-failed" | "listener-overflow" }>
 export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "hostId" | "seq" | "timestamp" | "revision"> : never : never) => Effect.Effect<void>
 
+/** What the bus reads of a key that it does not have to call. */
+interface Declared { readonly id: string; readonly mode: EventMode; readonly realm?: unknown }
+/** Whether the listener hears a dispatch that concerns `realm`, or, when that is undefined, every realm. */
+const isConcerned = ({ owner }: Listener, realm: string | undefined) => {
+  const own = owner?.registration.realm.id ?? DEFAULT
+  return realm === undefined || own === realm || own === DEFAULT
+}
+
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope, tell }: {
+export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurrency, scope, tell }: {
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
   readonly drainTimeout: Duration.Duration
+  readonly isRealm: (id: string) => boolean
   readonly scope: Scope.Scope
   readonly tell: Tell
 }): EventBus => {
-  const listeners = new Map<string, ReadonlyArray<Listener>>(), modes = new Map<string, EventMode>()
+  const listeners = new Map<string, ReadonlyArray<Listener>>(), declared = new Map<string, { readonly mode: EventMode; readonly ofRealm: boolean }>()
   let registered = 0
 
   /** The types say all this already, to whoever does not go around them. */
-  const claim = ({ id, mode }: { readonly id: string; readonly mode: EventMode }, used: string, accepts: ReadonlyArray<EventMode>) => {
-    const first = modes.get(id) ?? mode
+  const claim = ({ id, mode, realm }: Declared, used: string, accepts: ReadonlyArray<EventMode>) => {
+    const ofRealm = realm !== undefined, known = declared.get(id) ?? { mode, ofRealm }, first = known.mode
     if (!accepts.includes(mode) || first !== mode) throw new Error(`event ${id} is of mode "${first}", not for ${used}${first === mode ? "" : ` with a key of mode "${mode}"`}`)
-    modes.set(id, mode)
+    if (known.ofRealm !== ofRealm) throw new Error(`event ${id} has two keys, and only one says which realm it concerns`)
+    declared.set(id, known)
   }
   /** Like the services of its plugin, but from the build on: a plugin that listens before it reads a state misses no change of it. */
   const admits = ({ owner, removed }: Listener) => {
@@ -196,7 +218,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     return Effect.andThen(listener.owner ? identified(nameOf(listener.owner.registration))(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
 
-  const register = (key: { readonly id: string; readonly mode: EventMode }, used: Listener["by"], make: (registered: Registered) => Listener, { maxInFlight, prepend = false, priority = 0, serialised }: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  const register = (key: Declared, used: Listener["by"], make: (registered: Registered) => Listener, { maxInFlight, prepend = false, priority = 0, serialised }: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "serial"] : ["waterfall"])
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
@@ -228,12 +250,14 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
     return false
   })
 
-  const begin = (key: { readonly id: string; readonly mode: EventMode }, mode: EventMode) => Effect.gen(function* () {
+  const begin = <Args extends EventArgs>(key: Declared & OfRealm<Args>, mode: EventMode, args: Args) => Effect.gen(function* () {
     const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
     claim(key, `\`${mode}\``, [mode])
     const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
-    return { dispatch, listeners: of(key.id) }
+    const realm = key.realm?.(...args)
+    if (realm !== undefined && !isRealm(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
+    return { dispatch, listeners: of(key.id).filter((listener) => isConcerned(listener, realm)) }
   })
   /** One call of a listener, `awaited` by the dispatcher or not. Dies with `Removed` when it is gone, or has to go before it is done. */
   const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, awaited = true): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
@@ -274,9 +298,9 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       register(event, "around", (registered) => ({ ...registered, by: "around", run: (args: Args, next: Effect.Effect<Result, E>) => listener(...args, next) }), options),
     observe: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, exit: Exit.Exit<Result, E>]) => Effect.Effect<unknown, unknown>>, options?: ListenerOptions) =>
       register(event, "observe", (registered) => ({ ...registered, by: "observe", run: (args: Args, exit: Exit.Exit<Result, E>) => listener(...args, exit) }), options),
-    emit: (event, ...args) => Effect.flatMap(begin(event, "emit"), ({ dispatch, listeners }) => Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true })),
+    emit: (event, ...args) => Effect.flatMap(begin(event, "emit", args), ({ dispatch, listeners }) => Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true })),
     parallel: (event, ...args) => Effect.gen(function* () {
-      const { dispatch, listeners: heard } = yield* begin(event, "parallel"), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
+      const { dispatch, listeners: heard } = yield* begin(event, "parallel", args), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
       const call = (listener: (typeof listeners)[number]) => invoke(dispatch, listener, () => listener.run(args))
       if (failure === "fail-fast") return yield* Effect.forEach(listeners, call, { concurrency })
       const ended = yield* Effect.forEach(listeners, (listener) => Effect.map(Effect.exit(call(listener)), (exit) => ({ exit, listener })), { concurrency })
@@ -286,7 +310,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       return yield* Effect.failCause(first.cause)
     }),
     serial: (event, ...args) => Effect.gen(function* () {
-      const { dispatch, listeners } = yield* begin(event, "serial")
+      const { dispatch, listeners } = yield* begin(event, "serial", args)
       for (const listener of listeners.filter(isOn(event))) {
         const result = yield* invoke(dispatch, listener, () => listener.run(args))
         if (isAnswer(result)) return result
@@ -294,7 +318,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, listenerConcurrency, scope
       return Option.none()
     }),
     waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.gen(function* () {
-      const { dispatch, listeners: heard } = yield* begin(event, "waterfall"), listeners = heard.filter(isAround(event)), observers = heard.filter(isObserve(event)), dispatcher = yield* Effect.context<never>()
+      const { dispatch, listeners: heard } = yield* begin(event, "waterfall", args), listeners = heard.filter(isAround(event)), observers = heard.filter(isObserve(event)), dispatcher = yield* Effect.context<never>()
       const from = (i: number): Effect.Effect<Result, E> => {
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.

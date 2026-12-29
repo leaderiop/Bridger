@@ -20,6 +20,13 @@ test("an event has one mode, and only parallel has options", () => {
   expect(Event.waterfall).type.not.toBeCallableWith("a/b", { failure: "settle" })
   expect(Event.parallel).type.not.toBeCallableWith("a/b", { failure: "ignore" })
 })
+test("an event can read from its payload which realm it concerns", () => {
+  expect(Event.parallel<{ readonly tenant: string }, void, "no">("a/b", { realm: ({ tenant }) => tenant, failure: "settle" })).type.toBe<EventKey<[payload: { readonly tenant: string }], void, "no", "parallel">>()
+  expect(Event.emit<{ readonly tenant: string }>("a/b", { realm: ({ tenant }) => tenant })).type.toBe<EventKey<[payload: { readonly tenant: string }], unknown, unknown, "emit">>()
+  expect(Event.serial).type.toBeCallableWith("a/b", { realm: (tenant: string) => tenant })
+  expect(Event.serial).type.not.toBeCallableWith("a/b", { realm: (tenant: string) => tenant.length })
+  expect(Event.waterfall).type.toBeCallableWith("a/b", { realm: (tenant: string) => tenant })
+})
 test("each event is dispatched its own way", () => {
   expect(events.emit(Told, { id: "x", n: 1 })).type.toBe<Effect.Effect<void>>()
   expect(events.parallel(Asked, "x")).type.toBe<Effect.Effect<ReadonlyArray<number>, "no">>()

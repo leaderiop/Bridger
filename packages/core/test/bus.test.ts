@@ -587,6 +587,64 @@ it.effect("BEH-BR-141, 143: what observes is bounded, and in order when it asks 
   expect(seen.filter((e) => e.type === "listener-overflow")).toMatchObject([{ dropped: 1 }, { dropped: 1, ended: true }])
 }))
 
+// ---- realms
+const ofTenant = { realm: ({ tenant }: { readonly tenant: string }) => tenant }
+interface Tenant { readonly tenant: string }
+it.effect("BEH-BR-140: an event that says which realm it concerns is heard there, by the default realm and by the application", () => Effect.gen(function* () {
+  const Emitted = Event.emit<Tenant>("realm/emitted", ofTenant), Every = Event.parallel<Tenant, string>("realm/every", ofTenant), First = Event.serial<Tenant, string>("realm/first", ofTenant)
+  const Around = Event.waterfall<Tenant, string>("realm/around", ofTenant), Shared = Event.parallel<Tenant, string>("realm/shared")
+  const heard: Array<string> = [], ear = (realm: string) => listening("ear", (events) => Effect.all([
+    events.on(Emitted, ({ tenant }) => Effect.sync(() => { heard.push(`${realm} emit ${tenant}`) })), events.on(Every, () => Effect.succeed(realm)), events.on(Shared, () => Effect.succeed(realm)),
+    // Those of the default realm and of the application pass the question on.
+    events.on(First, () => Effect.succeed(realm === "default" ? Option.none() : Option.some(realm))),
+    events.around(Around, (_, next) => Effect.map(next, (x) => `${realm}(${x})`)), events.observe(Around, ({ tenant }) => Effect.sync(() => { heard.push(`${realm} observe ${tenant}`) }))
+  ]))
+  const { events, host } = yield* bus()
+  for (const realm of ["acme", "globex"]) yield* (yield* host.defineRealm(realm, { isolate: [] })).install(ear(realm))
+  yield* host.install(ear("default"))
+  yield* host.awaitIdle()
+  yield* Effect.scoped(Effect.gen(function* () {
+    yield* events.on(Every, () => Effect.succeed("application"))
+    for (const [tenant, others] of [["acme", ["acme"]], ["globex", ["globex"]], ["default", []]] as const) {
+      expect(yield* events.parallel(Every, { tenant })).toEqual([...others, "default", "application"])
+      expect(yield* events.serial(First, { tenant })).toEqual(Option.fromUndefinedOr(others[0]))
+      expect(yield* Effect.succeed("end").pipe(events.waterfall(Around, { tenant }))).toBe(others.reduceRight((x, realm) => `${realm}(${x})`, "default(end)"))
+      yield* events.emit(Emitted, { tenant })
+      yield* settle
+      expect(heard.splice(0).sort()).toEqual([...others, "default"].flatMap((realm) => [`${realm} emit ${tenant}`, `${realm} observe ${tenant}`]).sort())
+    }
+    // One that does not say it is for every realm, as before.
+    expect(yield* events.parallel(Shared, { tenant: "acme" })).toEqual(["acme", "globex", "default"])
+  }))
+}))
+
+it.effect("BEH-BR-140: whoever dispatches, from wherever, the payload alone decides the realm", () => Effect.gen(function* () {
+  const Ruled = Event.parallel<Tenant, void, string>("realm/ruled", ofTenant), { events, host } = yield* bus(), asked: Array<string> = []
+  const ask = (from: string, by: EventBus, tenant: string) => Effect.map(Effect.exit(by.parallel(Ruled, { tenant })), (exit) => { asked.push(`${from} for ${tenant}: ${Exit.isSuccess(exit) ? "passed" : String(failureOf(exit))}`) })
+  const acme = yield* host.defineRealm("acme", { isolate: [] }), globex = yield* host.defineRealm("globex", { isolate: [] })
+  yield* acme.install(listening("rule", (events) => events.on(Ruled, () => Effect.fail("refused"))))
+  yield* host.awaitIdle()
+  const all = (from: string, by: EventBus) => Effect.andThen(ask(from, by, "acme"), ask(from, by, "globex"))
+  yield* all("application", events)
+  yield* globex.use(Bridger.Events, (events) => all("globex.use", events))
+  yield* globex.install(listening("work", (events) => Effect.gen(function* () {
+    yield* events.on(Told, () => all("listener in globex", events))
+    yield* (yield* Plugin.Runtime).background("work", Effect.andThen(all("background in globex", events), Effect.never))
+  })))
+  yield* host.awaitIdle()
+  yield* events.emit(Told, 1)
+  yield* settle
+  expect(asked.sort()).toEqual(["application", "background in globex", "globex.use", "listener in globex"].flatMap((from) => [`${from} for acme: refused`, `${from} for globex: passed`]))
+}))
+
+it.effect("BEH-BR-138, 140: a realm that does not exist, or a second key that says nothing of realms, is refused and not taken for no listener", () => Effect.gen(function* () {
+  const { events, host } = yield* bus(), Ruled = Event.serial<Tenant>("realm/ruled", ofTenant)
+  expect(defect(yield* Effect.exit(events.serial(Ruled, { tenant: "acmee" })))).toBe(`Error: event realm/ruled concerns realm "acmee", which is not defined`)
+  yield* host.defineRealm("acmee", { isolate: [] })
+  expect(yield* events.serial(Ruled, { tenant: "acmee" })).toEqual(Option.none())
+  expect(defect(yield* Effect.exit(events.serial(Event.serial<Tenant>("realm/ruled"), { tenant: "acmee" })))).toBe("Error: event realm/ruled has two keys, and only one says which realm it concerns")
+}))
+
 // ---- the context of a listener
 class Mine extends Context.Service<Mine, string>()("test/Mine") {}
 const Label = Annotation.key("test/label", { schema: Schema.String, monotonic: false, flows: ["events"], combine: (_, next) => next })

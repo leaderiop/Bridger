@@ -9,7 +9,8 @@ export const HOST_SERVICE = "@bridger/core/Host"
 
 /**
  * A realm changes which provider a service means, and nothing else: its plugins share the process, the host and the event bus
- * with all others and can reach what those can. To keep the data of tenants apart is the services' own work.
+ * with all others and can reach what those can. An event is for one realm only if its key says so (`EventOptions`). To keep the data of tenants
+ * apart is the services' own work.
  */
 export interface RealmOptions {
   /** The services that only plugins of this realm provide to it, and to nobody else. Any other is that of the "default" realm. */
