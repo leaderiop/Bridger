@@ -265,7 +265,7 @@ it.effect("BEH-BR-155, 157: a removal that runs out of time is reported and does
     const exit = yield* Fiber.join(call)
     return Exit.isSuccess(exit) ? shown(exit.value) : exit
   })
-  expect(yield* run({ drain: "1 second" })).toEqual({ installed: ["b"], rejected: ["a DrainTimeout"] })
+  expect(yield* run({ drain: "1 second", onDrainTimeout: "park" })).toEqual({ installed: ["b"], rejected: ["a DrainTimeout"] })
   // On its way out it cannot be what the list wants, and is no longer wanted by nobody.
   expect(yield* run({}, [listing(a), listing(b)])).toEqual({ unchanged: ["b"], rejected: ["a Conflict"] })
   expect(yield* run({ drain: "1 second", onDrainTimeout: "revoke" })).toEqual({ unchanged: ["b"], removed: ["a"] })
@@ -289,14 +289,14 @@ it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plu
     const exit = yield* Fiber.join(call)
     return Exit.isSuccess(exit) ? shown(exit.value) : exit
   })
-  yield* parked(host.replace({ ...a, meta: {} }, "source"))
+  yield* parked(host.replace({ ...a, meta: {} }, "source", { onDrainTimeout: "park" }))
+  // It takes the parked one up, and is then undone itself.
   expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
-  yield* host.abort("a")
   expect(yield* run).toEqual({ unchanged: ["a"] })
-  yield* parked(host.reconfigure("a", { config: { port: 1 } }))
+  yield* parked(host.reconfigure("a", { config: { port: 1 } }, { onDrainTimeout: "park" }))
+  // It takes the parked one up, and is then undone itself.
   expect(yield* run).toEqual({ rejected: ["a DrainTimeout"] })
-  yield* host.abort("a")
-  yield* parked(host.disable("a"))
+  yield* parked(host.disable("a", { onDrainTimeout: "park" }))
   expect(yield* run).toEqual({ rejected: ["a Conflict"] })
 }))
 
@@ -344,7 +344,7 @@ for (const port of [1, 2]) it.effect(`BEH-BR-154: the same list again completes 
   yield* host.awaitIdle()
   yield* holding(host, A, until)
   yield* settle
-  const replacing = yield* fork(host.replace(a, { config: { port } }, { drain: "1 second" }))
+  const replacing = yield* fork(host.replace(a, { config: { port } }, { drain: "1 second", onDrainTimeout: "park" }))
   yield* pass("1 second")
   expect(failureOf(yield* Effect.flatten(Fiber.join(replacing)).pipe(Effect.exit))).toMatchObject({ _tag: "DrainTimeout" })
   yield* Deferred.succeed(until, undefined)

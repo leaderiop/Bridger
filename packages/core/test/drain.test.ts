@@ -6,7 +6,8 @@ import { A, audit, B, brief, by, C, chain, D, entry, failureOf, field, fork, gat
 import { it } from "./watched.js"
 
 const undone = { state: "undone" }
-const abort = { drain: "1 second", onDrainTimeout: "abort" } as const satisfies RemoveOptions
+/** A stop that runs out of time is undone unless the call says otherwise. */
+const abort = { drain: "1 second" } as const satisfies RemoveOptions
 const gave = (fiber: Fiber.Fiber<Exit.Exit<unknown, unknown>>) => Effect.map(Fiber.join(fiber), failureOf)
 /** Runs a call until its limit of one second has passed, and yields what it failed with. */
 const timedOut = (call: Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
@@ -140,6 +141,16 @@ it.effect("BEH-BR-074: whoever wanted it parked keeps that when its provider com
   expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active" })
 }))
 
+it.effect("BEH-BR-074: one that only its provider's parked stop kept from being undone comes back with that one", () => Effect.gen(function* () {
+  const { host } = yield* installed(chain())
+  yield* holding(host, B, yield* Deferred.make<void>())
+  yield* settle
+  yield* timedOut(host.restart("a", { ...abort, onDrainTimeout: "park" }))
+  expect(yield* timedOut(host.restart("b", abort))).toMatchObject({ ...id("b"), stop: { state: "parked", because: "provider-stopping" } })
+  yield* host.abort("a")
+  expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active" })
+}))
+
 it.effect("BEH-BR-074, 079: a dependent that another provider also stops is left to that one", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("c", C, []), service("both", B, [A, C])]), gate = yield* Deferred.make<void>()
   yield* holding(host, B, gate)
@@ -188,7 +199,7 @@ it.effect("BEH-BR-074: the last lease that ends as the limit passes: the call ha
     const { host } = yield* installed([service("a", A, [])]), before = yield* entry(host, "a")
     yield* Effect.forkChild(host.use(A, () => Effect.andThen(Effect.sleep(lease), Effect.forEach(Array.from({ length: turns }), () => Effect.yieldNow, { discard: true }))))
     yield* settle
-    const calling = yield* fork(host.disable("a", { drain, onDrainTimeout: "abort" }))
+    const calling = yield* fork(host.disable("a", { drain }))
     yield* pass("2 seconds")
     const exit = yield* Fiber.join(calling), now = yield* entry(host, "a")
     if (Exit.isSuccess(exit)) expect(now).toMatchObject({ state: "disabled" })
@@ -252,7 +263,7 @@ it.effect("BEH-BR-155: a list that runs out of time leaves a plugin as it was, a
   yield* host.awaitIdle()
   yield* holding(host, A, gate)
   yield* settle
-  const pruned = yield* fork(host.reconcile([], { drain: "1 second", onDrainTimeout: "abort" }))
+  const pruned = yield* fork(host.reconcile([], { drain: "1 second" }))
   yield* pass("1 second")
   expect(yield* yield* Fiber.join(pruned)).toMatchObject({ removed: [], rejected: [{ ...id("a"), reason: { _tag: "DrainTimeout", stop: undone } }] })
   // The list may change its mind: a parked removal would refuse that.

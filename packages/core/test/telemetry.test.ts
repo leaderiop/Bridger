@@ -48,7 +48,7 @@ it.effect("BEH-BR-117: counts transitions, builds and drain limits, and times le
   const gate = yield* Deferred.make<void>(), using = yield* holding(host, A, gate)
   yield* settle
   yield* pass("1 second")
-  const parked = yield* Effect.forkChild(Effect.exit(host.restart("a", { drain: "3 seconds" })))
+  const parked = yield* Effect.forkChild(Effect.exit(host.restart("a", { drain: "3 seconds", onDrainTimeout: "park" })))
   yield* settle
   yield* pass("3 seconds")
   yield* Fiber.join(parked)

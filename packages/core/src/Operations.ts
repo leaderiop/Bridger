@@ -187,7 +187,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       }
     }
   }
-  const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "park" }: RemoveOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
+  const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: RemoveOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
     const request = asFound(given, call), { operation } = request
     const asking: Asking = {
       call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: waitsFor(registry, yield* heldHere),

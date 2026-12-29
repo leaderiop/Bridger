@@ -80,7 +80,7 @@ it.effect("BEH-BR-197, 199: the fields that go back name no other's fingerprint"
   yield* host.awaitIdle()
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
-  yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: { n: 3, db: { host: "x", pool: 2 } } })))
+  yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: { n: 3, db: { host: "x", pool: 2 } } }, { onDrainTimeout: "park" })))
   yield* pass("1 second")
   yield* next(records)
   yield* host.abort("a")
@@ -190,7 +190,7 @@ it.effect("BEH-BR-197, 200: whoever carries on a parked reconfigure records its 
   const park = (value: unknown, open: Deferred.Deferred<void>) => Effect.gen(function* () {
     yield* holding(host, A, open)
     yield* settle
-    yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: value }, by("parked"))))
+    yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: value }, { onDrainTimeout: "park", ...by("parked") })))
     yield* pass("1 second")
     asked.length = 0
     yield* next(records)

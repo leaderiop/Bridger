@@ -119,7 +119,7 @@ const leaving = (log: Array<string>) => Effect.gen(function* () {
   yield* (yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)).awaitActive()
   yield* holding(host, A, yield* Deferred.make<void>(), log)
   yield* settle
-  const restarting = yield* fork(host.restart("app/kid", { drain: "1 second" }))
+  const restarting = yield* fork(host.restart("app/kid", { drain: "1 second", onDrainTimeout: "park" }))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(restarting))).toMatchObject({ _tag: "DrainTimeout" })
   yield* hold

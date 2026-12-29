@@ -134,7 +134,7 @@ it.effect("BEH-BR-133: what a run releases counts against the provider's limit; 
   const log: Array<string> = [], gate = yield* Deferred.make<void>()
   const { host } = yield* installed([service("a", A, [], log), feature(({ a, whenAvailable }) => whenAvailable({ a }, (x) => lit(log, Deferred.await(gate))(x.a)))], { drainTimeout: "5 seconds" })
   yield* settle
-  const removing = yield* Effect.forkChild(Effect.flip(host.remove("a")))
+  const removing = yield* Effect.forkChild(Effect.flip(host.remove("a", { onDrainTimeout: "park" })))
   yield* settle
   expect((yield* host.inspect("ui")).whenAvailable).toMatchObject([{ running: true }])
   yield* pass("5 seconds")

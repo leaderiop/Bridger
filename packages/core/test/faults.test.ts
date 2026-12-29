@@ -46,7 +46,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
     yield* (yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)).awaitActive()
     yield* holding(host, A, yield* Deferred.make<void>(), log)
     yield* settle
-    const restarting = yield* fork(host.restart("app/kid", { drain: "1 second" }))
+    const restarting = yield* fork(host.restart("app/kid", { drain: "1 second", onDrainTimeout: "park" }))
     yield* pass("1 second")
     expect(failureOf(yield* Fiber.join(restarting))).toMatchObject({ _tag: "DrainTimeout" })
     const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
@@ -268,7 +268,7 @@ it.effect("BEH-BR-114: a start names the provider that it had waited for, not an
   yield* host.remove("w")
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
-  const removing = yield* fork(host.remove("p", { drain: "1 second" }))
+  const removing = yield* fork(host.remove("p", { drain: "1 second", onDrainTimeout: "park" }))
   yield* pass("1 second")
   yield* Fiber.join(removing)
   yield* host.install(service("w", C, [B]))
@@ -383,7 +383,7 @@ it.effect("BEH-BR-074, 091: a dependent that broke while its stop was parked com
   const { host } = yield* installed([service("p", A, []), user])
   yield* holding(host, B, until)
   yield* settle
-  const removing = yield* fork(host.remove("p", { drain: "1 second" }))
+  const removing = yield* fork(host.remove("p", { drain: "1 second", onDrainTimeout: "park" }))
   yield* pass("1 second")
   yield* Fiber.join(removing)
   yield* runtime.reportFailure(Cause.fail("lost"))

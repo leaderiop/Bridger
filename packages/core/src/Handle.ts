@@ -29,7 +29,7 @@ export type OnDrainTimeout = "abort" | "park" | "revoke"
 export interface RemoveOptions extends OperationOptions {
   /** How long each plugin that has to stop may wait for its leases. Default: the host's `drainTimeout`. */
   readonly drain?: Duration.Input | "forever"
-  /** Default: "park". */
+  /** Default: "abort". */
   readonly onDrainTimeout?: OnDrainTimeout
 }
 

@@ -119,7 +119,7 @@ it.effect("BEH-BR-094: the failure takes up a parked stop of a dependent and end
   const { host } = yield* installed([a, service("b", B, [A])], { drainTimeout: "5 seconds" })
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
-  const disabling = yield* Effect.forkChild(Effect.flip(host.disable("b", { drain: "1 second" })))
+  const disabling = yield* Effect.forkChild(Effect.flip(host.disable("b", { drain: "1 second", onDrainTimeout: "park" })))
   yield* pass("1 second")
   yield* Fiber.join(disabling)
   const seen = yield* recorder(host)
@@ -136,7 +136,7 @@ it.effect("BEH-BR-091, 074: a failure during another stop does not redirect it; 
     const { host } = yield* installed([a], { drainTimeout: "1 second" })
     yield* holding(host, A, gate)
     yield* settle
-    const disabling = yield* Effect.forkChild(Effect.flip(host.disable("a")))
+    const disabling = yield* Effect.forkChild(Effect.flip(host.disable("a", { onDrainTimeout: "park" })))
     yield* pass("1 second")
     yield* Fiber.join(disabling)
     const seen = yield* recorder(host)
@@ -476,7 +476,7 @@ it.effect("BEH-BR-093, 074: an aborted stop goes on with the health and the coun
   const { host } = yield* installed([checked(Effect.suspend(() => { checks++; return Effect.fail("slow") }), 2)])
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* pass("10 seconds")
-  const disabling = yield* Effect.forkChild(Effect.flip(host.disable("a", { drain: "30 seconds" })))
+  const disabling = yield* Effect.forkChild(Effect.flip(host.disable("a", { drain: "30 seconds", onDrainTimeout: "park" })))
   yield* pass("30 seconds")
   yield* Fiber.join(disabling)
   expect(checks).toBe(1)

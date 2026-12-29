@@ -121,7 +121,7 @@ it.effect("BEH-BR-074, 200: whoever carries a parked operation on names it, and 
   const { host, records } = yield* audited([plugin], { config: () => Effect.succeed(config(1, "x")), drainTimeout: "1 second" })
   const gate = yield* Deferred.make<void>()
   yield* holding(host, A, gate)
-  const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: config(2, "x", "y") }, by("one"))))
+  const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", { config: config(2, "x", "y") }, { onDrainTimeout: "park", ...by("one") })))
   yield* settle
   yield* pass("1 second")
   yield* Fiber.join(parking)
@@ -147,7 +147,7 @@ it.effect("BEH-BR-199: a parked operation that will not happen ends on record, b
   for (const how of ["abort", "cascade", "shutdown"] as const) {
     const { host, records } = yield* audited([service("a", A, []), Plugin.define({ id: "b", requires: [A], provides: [B], config: Schema.Struct({ n: Schema.Number }), build: Layer.succeed(B, "b") })], { config: () => Effect.succeed({ n: 1 }), drainTimeout: "1 second", shutdownTimeout: "1 second" })
     yield* holding(host, B, yield* Deferred.make<void>())
-    const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("b", { config: { n: 2 } }, by("one"))))
+    const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("b", { config: { n: 2 } }, { onDrainTimeout: "park", ...by("one") })))
     yield* settle
     yield* pass("1 second")
     yield* Fiber.join(parking)
