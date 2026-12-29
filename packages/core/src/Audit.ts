@@ -1,7 +1,8 @@
 // The record of every change and the port that takes it (references/core behaviours 23 and 24).
 import { Context, Schema, type Effect } from "effect"
 import { AnnotationEntry } from "./Annotations.js"
-import { Mutation, PluginId, PluginState } from "./Snapshot.js"
+import { LazyTrigger } from "./internal/manifest.js"
+import { Mutation, PluginId, PluginState, PrincipalRef } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
 const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
@@ -10,7 +11,7 @@ const Version = { version: Text, digest: Text }
 const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Natural })
 
 /** What the host does as a consequence, not because a call asked for that very thing. */
-export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged"])
+export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle", "start-refused"])
 export type SystemTransition = typeof SystemTransition.Type
 
 /** Which fields of the configuration a change concerns, as "db.pool.max", and what a `ConfigFingerprinter` gave for some of them. Never a value. */
@@ -20,8 +21,8 @@ export const ConfigChange = Schema.Struct({
   fingerprints: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String })))
 })
 export type ConfigChange = typeof ConfigChange.Type
-/** Where the configuration of a plugin comes from: a call gave it, the host's source has it, or its definition takes none. */
-const ConfigOrigin = Schema.Literals(["caller", "source", "none"])
+/** Where the configuration of a plugin comes from: a call gave it, the host's source has it, or its definition takes none. "unknown": it takes one only if its code says so, which is not loaded, and its manifest names none. */
+const ConfigOrigin = Schema.Literals(["caller", "source", "none", "unknown"])
 /**
  * Where it came from before a `replace` or a `reconfigure`, and where it comes from with it. What a call had given is dropped
  * either way: "caller" twice is another value, unless `configChange` names no field.
@@ -78,7 +79,7 @@ export const AuditRecord = Schema.Struct({
     _tag: Schema.String,
     message: Schema.String,
     /** Of "OperationRejected", always: whose words `message` are. A gate can write what the host would. */
-    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host"]))
+    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host", "refusal-list"]))
   })),
   /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
   droppedSinceAck: Schema.optionalKey(Schema.Natural),
@@ -92,6 +93,10 @@ export const AuditRecord = Schema.Struct({
   resumes: Text,
   /** Of "unmount-requested": for whom the parent removes its child. */
   requestedBy: Schema.optionalKey(Schema.Struct({ actor: ActorRef, reason: Text })),
+  /** The plugin on whose behalf the code ran that made the call, or that woke the plugin of a "lazy-triggered". The host says so; it is no actor. */
+  onBehalfOf: Schema.optionalKey(PrincipalRef),
+  /** Of "lazy-triggered": what started the plugin. */
+  trigger: Schema.optionalKey(LazyTrigger),
   /** How many records had been lost to a full queue when this one got its number. */
   auditDropped: Schema.Natural,
   /** Half a surrogate pair somewhere in this record was replaced with U+FFFD. */

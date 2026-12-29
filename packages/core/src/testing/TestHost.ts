@@ -1,13 +1,18 @@
 // `@bridger/core/testing`: the host of production, whose steps go on when a test says so, with faults to inject and stand-ins for the ports (references/core behaviour 21). For tests only.
 import { Cause, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Scope } from "effect"
+import { AccessPolicy, type AccessDecision, type AccessRequest } from "../AccessPolicy.js"
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
 import * as Bridger from "../Bridger.js"
+import { CallLog, type CallEntry, type OnFailure } from "../CallLog.js"
+import { CapabilityPolicy, type Grant, type ResolutionRequest } from "../Capability.js"
 import type { Host } from "../Host.js"
+import { ResolutionRefused } from "../Errors.js"
 import { IdGenerator } from "../IdGenerator.js"
 import { CurrentInjection, type Injection } from "../Injection.js"
 import { GateRefused, OperationGate, type OperationRequest } from "../OperationGate.js"
 import * as Plugin from "../Plugin.js"
+import { RefusalList, type RefusalSubject } from "../RefusalList.js"
 import { keyOf } from "../Realm.js"
 import { CurrentScheduler, type Scheduler, type StepOwner } from "../Scheduler.js"
 import { DEFAULT, type HostSnapshot, type PluginId, type PluginRef } from "../Snapshot.js"
@@ -29,7 +34,7 @@ export interface PendingStep {
   readonly parked: boolean
 }
 
-export type Fault = { readonly kind: "buildFails" | "stopFails" | "holdLease" | "runtimeFailure"; readonly plugin: PluginId }
+export type Fault = { readonly kind: "loadFails" | "buildFails" | "stopFails" | "holdLease" | "runtimeFailure"; readonly plugin: PluginId }
 const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plugin: idOf(ref) })
 /**
  * What `TestHost.inject` can do to a plugin. It takes the way of the real failure, and its message begins with "injected fault".
@@ -37,6 +42,8 @@ const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plu
  * child is "<parent>/<child>".
  */
 export const Fault = {
+  /** The next load of a lazy plugin fails. */
+  loadFails: faultOf("loadFails"),
   /** Every build fails. */
   buildFails: faultOf("buildFails"),
   /** Every close of its scope fails, after the plugin's own finalizers. */
@@ -113,9 +120,17 @@ const makeFaults = () => {
   const active = new Set<{ readonly fault: Fault; hasFound: boolean }>()
   /** The latest build of each plugin. */
   const builds = new Map<string, { readonly provides: Plugin.Keys; readonly runtime: Plugin.RuntimeShape }>()
+  /** Of those that fail one load only. */
+  const hasFailed = new Set<Fault>()
   const failing = (kind: Fault["kind"], plugin: PluginId) => Array.from(active).some(({ fault }) => fault.kind === kind && Equal.equals(fault.plugin, plugin))
   const injection: Injection = {
     isHere: (plugin) => { for (const x of active) if (Equal.equals(x.fault.plugin, plugin)) x.hasFound = true },
+    loadOf: (plugin, { load }) => Effect.suspend(() => {
+      const once = Array.from(active).find(({ fault }) => fault.kind === "loadFails" && Equal.equals(fault.plugin, plugin) && !hasFailed.has(fault))
+      if (!once) return load
+      hasFailed.add(once.fault)
+      return Effect.fail(injected("loadFails"))
+    }),
     layerOf: (plugin, { build, provides }) => Layer.unwrap(Effect.gen(function* () {
       if (failing("buildFails", plugin)) return yield* Effect.fail(injected("buildFails"))
       builds.set(keyOf(plugin), { provides, runtime: yield* Plugin.Runtime })
@@ -136,7 +151,7 @@ const makeFaults = () => {
     /** What it does by itself for as long as it lasts, beside what `injection` does. */
     const acting = ({ kind, plugin }: Fault): Effect.Effect<void> => {
       switch (kind) {
-        case "buildFails": case "stopFails": return Effect.void
+        case "loadFails": case "buildFails": case "stopFails": return Effect.void
         // The next snapshot is looked at once the lease is gone.
         case "holdLease": return Stream.runForEach(ups(plugin), ({ provides }) => hold(plugin, provides))
         case "runtimeFailure": return Stream.runForEach(Stream.take(ups(plugin), 1), ({ runtime }) => runtime.reportFailure(Cause.fail(injected(kind))))
@@ -235,6 +250,30 @@ export const TestHost: {
     readonly layer: Layer.Layer<OperationGate>
     readonly requests: Effect.Effect<ReadonlyArray<OperationRequest>>
   }>
+  /** TEST FIXTURE. As `scriptedGate`, for the `AccessPolicy`: there is none that allows all. A `decide` that throws has denied. */
+  readonly scriptedAccessPolicy: (decide: (request: AccessRequest, index: number) => AccessDecision) => Effect.Effect<{
+    readonly layer: Layer.Layer<AccessPolicy>
+    readonly requests: Effect.Effect<ReadonlyArray<AccessRequest>>
+  }>
+  /** TEST FIXTURE. As `scriptedGate`, for the `RefusalList`: there is none that refuses nothing. "die" throws, which refuses too. */
+  readonly scriptedRefusalList: (refused: (subject: RefusalSubject, index: number) => Option.Option<string> | "die") => Effect.Effect<{
+    readonly layer: Layer.Layer<RefusalList>
+    readonly subjects: Effect.Effect<ReadonlyArray<RefusalSubject>>
+  }>
+  /** TEST FIXTURE. As `scriptedGate`, for the `CapabilityPolicy`: there is none that grants all. */
+  readonly scriptedCapabilityPolicy: (resolve: (request: ResolutionRequest, index: number) => Grant | { readonly refuse: string } | "die" | "hang") => Effect.Effect<{
+    readonly layer: Layer.Layer<CapabilityPolicy>
+    readonly requests: Effect.Effect<ReadonlyArray<ResolutionRequest>>
+  }>
+  /**
+   * TEST FIXTURE. Has the calls of every service recorded, and keeps the entries in the memory of the process: it is no record of who has read what.
+   * `behave` says what each attempt does; the default is "store".
+   */
+  readonly memoryCallLog: (options?: { readonly behave?: (attempt: number, entry: CallEntry) => "store" | "die" | "hang"; readonly onFailure?: OnFailure; readonly queue?: number }) => Effect.Effect<{
+    readonly layer: Layer.Layer<CallLog>
+    /** In the order in which they came. */
+    readonly entries: Effect.Effect<ReadonlyArray<CallEntry>>
+  }>
 } = {
   make,
   layer: (options) => Layer.effect(Bridger.Host, make(options)),
@@ -270,5 +309,42 @@ export const TestHost: {
       }
     })
     return { layer: Layer.succeed(OperationGate, { authorize }), requests: Effect.sync(() => [...requests]) }
+  }),
+  scriptedAccessPolicy: (decide) => Effect.sync(() => {
+    const requests: Array<AccessRequest> = []
+    return { layer: Layer.succeed(AccessPolicy, { decide: (request) => decide(request, requests.push(request) - 1) }), requests: Effect.sync(() => [...requests]) }
+  }),
+  scriptedRefusalList: (refused) => Effect.sync(() => {
+    const subjects: Array<RefusalSubject> = []
+    return {
+      layer: Layer.succeed(RefusalList, { refused: (subject) => {
+        const answer = refused(subject, subjects.push(subject) - 1)
+        if (answer === "die") throw new Error("scriptedRefusalList: told to die")
+        return answer
+      } }),
+      subjects: Effect.sync(() => [...subjects])
+    }
+  }),
+  scriptedCapabilityPolicy: (answer) => Effect.sync(() => {
+    const requests: Array<ResolutionRequest> = []
+    const resolve: CapabilityPolicy["Service"]["resolve"] = (request) => Effect.suspend(() => {
+      const given = answer(request, requests.push(request) - 1)
+      if (given === "hang") return Effect.never
+      if (given === "die") return Effect.die(new Error("scriptedCapabilityPolicy: told to die"))
+      return "refuse" in given ? Effect.fail(new ResolutionRefused({ serviceId: request.serviceId, consumer: "", reason: given.refuse })) : Effect.succeed(given)
+    })
+    return { layer: Layer.succeed(CapabilityPolicy, { resolve }), requests: Effect.sync(() => [...requests]) }
+  }),
+  memoryCallLog: ({ behave, ...options } = {}) => Effect.sync(() => {
+    const entries: Array<CallEntry> = []
+    let attempts = 0
+    const record: CallLog["Service"]["record"] = (entry) => Effect.suspend((): Effect.Effect<void> => {
+      switch (behave?.(++attempts, entry) ?? "store") {
+        case "store": entries.push(entry); return Effect.void
+        case "hang": return Effect.never
+        case "die": return Effect.die(new Error("memoryCallLog: told to die"))
+      }
+    })
+    return { layer: Layer.succeed(CallLog, { select: () => true, record, ...options }), entries: Effect.sync(() => [...entries]) }
   })
 }

@@ -23,7 +23,7 @@ it.effect("two authors, one list: order, the feed, and removal with the contribu
   yield* host.remove("customers")
   yield* settle
   expect(screens.at(-1)).toEqual(["orders"])
-  expect((yield* host.inspect("orders")).contributions).toEqual([{ registry: "menu", id: "orders/open" }])
+  expect((yield* host.inspect("orders")).contributions).toEqual([{ registry: "menu", id: "orders/open", policed: false }])
 }))
 
 it.effect(" a duplicate fails the second author, and the snapshot says of which entry", () => Effect.gen(function* () {

@@ -3,6 +3,7 @@ import { Clock, Deferred, Duration, Effect, Exit } from "effect"
 import type { Origin } from "./Attribution.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { wholeMillis } from "./internal/duration.js"
+import { asApplication } from "./internal/principal.js"
 import { onItsOwn } from "./internal/rescued.js"
 import type { Oversight } from "./Oversight.js"
 import { isBusy, nameOf, untilAtRest, type Drive, type Outcome } from "./Registration.js"
@@ -80,7 +81,7 @@ export const makeClose = ({ audit, drainTimeout, endLists, onClose, registry, re
         const result = yield* stopAll(Duration.fromInputUnsafe(timeout), origin)
         yield* Deferred.succeed(report, result)
         if (unheard) for (const { cause, id, message, realm } of result.failed) yield* Effect.logError(`Bridger: the host closed, but plugin ${id} did not ${cause === "drain" ? "drain in time" : "clean up"}: ${message}`).pipe(identified({ id, realm }))
-        yield* Effect.catchCause(Effect.suspend(() => onClose(result)), (cause) => Effect.logError("Bridger: onClose failed", cause))
+        yield* Effect.catchCause(asApplication(Effect.suspend(() => onClose(result))), (cause) => Effect.logError("Bridger: onClose failed", cause))
       }).pipe(Effect.onExit((exit) => Effect.andThen(Exit.isFailure(exit) ? Deferred.failCause(report, exit.cause) : Effect.void, Deferred.succeed(over, undefined)))))), { report })
     })), ({ report, ...how }) => Effect.map(Effect.exit(Deferred.await(report)), (exit) => ({ exit, ...how }))),
     reported: () => asked && Deferred.isDoneUnsafe(asked.report) ? Deferred.await(asked.report) : undefined,

@@ -6,10 +6,12 @@ import type { PluginId } from "./Snapshot.js"
 export interface Injection {
   /** Told once a plugin of this name is in the host, whoever installed it, and again as often as it changes state. */
   readonly isHere: (plugin: PluginId) => void
+  /** What the host loads the code of a lazy plugin with. */
+  readonly loadOf: (plugin: PluginId, def: Plugin.Lazy) => Plugin.Lazy["load"]
   /** What the host builds for a run of `plugin`. */
   readonly layerOf: (plugin: PluginId, def: Plugin.Any) => Plugin.Any["build"]
 }
 /** That of every host, unless a test injects faults. */
-export const nothingInjected: Injection = { isHere: () => {}, layerOf: (_plugin, { build }) => build }
+export const nothingInjected: Injection = { isHere: () => {}, loadOf: (_plugin, { load }) => load, layerOf: (_plugin, { build }) => build }
 /** Read once, when a host is made. */
 export const CurrentInjection = Context.Reference<Injection>("@bridger/core/internal/Injection", { defaultValue: () => nothingInjected })

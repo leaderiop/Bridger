@@ -1,10 +1,13 @@
 // Values that many plugins add to one place, each for as long as a scope of its own lasts (references/core behaviour 19).
 import { type Context, type Duration, Effect, Option, type Scope, Stream } from "effect"
+import { AccessPolicy, permitted } from "./AccessPolicy.js"
 import { isLocal, mismatchOf, rangeProblem, referenceProblem, satisfies, undeclared, type Contract, type ContractClaim, type ContractRange, type ContractVersion, type Mismatch } from "./Contract.js"
 import { AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type Leased, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
+import { contributors } from "./internal/contributors.js"
 import { checkLimits, limitOf } from "./internal/duration.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
+import { callingOwner } from "./Principal.js"
 import { ActivePlugin, isOver, nameOf, type Held, type Lease, type LeasedOn, type Owner, type Registration } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -141,7 +144,7 @@ const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>)
 /** What a registry is, whatever its entries say of themselves. */
 const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds", name = "registry", revokeTimeout = "30 seconds" }: RegistryOptions) => Effect.gen(function* () {
   checkLimits(`registry ${name}`, { drainTimeout, revokeTimeout })
-  const contributions = new Map<string, Contribution<Entry>>()
+  const policy = Option.getOrUndefined(yield* Effect.serviceOption(AccessPolicy)), contributions = new Map<string, Contribution<Entry>>()
   const views = yield* makeLatest<RegistryView<A, Entry>>({ revision: 0, entries: [] }), notices = yield* makeNotices<Omit<HoldRevoked, keyof Numbered>>()
   yield* Effect.addFinalizer(() => Effect.andThen(views.end, notices.end))
 
@@ -201,11 +204,14 @@ const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds"
   /** `entered` makes the entry of that plugin, or of the application, or refuses it. */
   const put = <E>(id: string, value: A, { priority = 0 }: AddOptions, entered: (plugin: Owner | undefined, entry: RegistryEntry<A>) => Effect.Effect<Entry, E>) => Effect.uninterruptible(Effect.gen(function* () {
     if (!Number.isFinite(priority)) throw new Error(`registry ${name}: the priority of ${id} must be a finite number`)
-    const plugin = Option.getOrUndefined(yield* ActivePlugin), owner = plugin && nameOf(plugin.registration), entry = yield* entered(plugin, { id, priority, value, ...(owner && { owner }) })
+    const adder = yield* callingOwner, plugin = Option.getOrUndefined(yield* ActivePlugin), owner = plugin && nameOf(plugin.registration)
+    yield* permitted(policy, { kind: "contribute", registry: name, id })
+    const entry = yield* entered(plugin, { id, priority, value, ...(owner && { owner }) })
     if (contributions.has(id)) return yield* Effect.fail(new DuplicateContribution({ id }))
     const contribution: Contribution<Entry> = { entry, plugin, state: "listed", leases: new Set() }
-    const listed = { registry: name, id, refresh }
+    const listed = { registry: name, id, policed: policy !== undefined, refresh }
     contributions.set(id, contribution)
+    if (adder) contributors.set(entry, adder)
     plugin?.running.contributions.add(listed)
     yield* refresh
     yield* Effect.addFinalizer(() => Effect.andThen(withdraw(contribution), Effect.sync(() => { plugin?.running.contributions.delete(listed) })))
@@ -232,7 +238,7 @@ const implementing = <A>({ contract, range, withheld, ...options }: ContractOpti
   /** Untyped code may leave the claim out. */
   const fitting = (id: string, claim: ContractClaim<unknown, A> | undefined) => (plugin: Owner | undefined, entry: RegistryEntry<A>): Effect.Effect<ImplementationEntry<A>, IncompatibleContract> => Effect.suspend(() => {
     const barred = plugin && isForProposals ? [...new Set(forbidden(plugin.registration, kept))] : []
-    if (barred.length > 0) return Effect.die(new AccessDenied({ kind: "contribute", subject: `${name}/${id}`, reason: `whoever proposes must not declare ${barred.join(", ")}` }))
+    if (plugin && barred.length > 0) return Effect.die(new AccessDenied({ kind: "contribute", subject: `${name}/${id}`, principal: plugin.registration.def.id, reason: `whoever proposes must not declare ${barred.join(", ")}` }))
     const problem = claim && referenceProblem(claim, "provides")
     if (problem !== undefined) throw new Error(`registry ${name}: what ${id} implements: ${problem}`)
     const refused = (mismatch: Mismatch) => Effect.fail(new IncompatibleContract({ serviceId: contract.key, dependent: { registry: name }, provider: plugin ? nameOf(plugin.registration) : "application", required: accepts, ...mismatch }))

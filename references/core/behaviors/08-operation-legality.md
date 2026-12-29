@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-106)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -810,7 +810,7 @@ because it revokes on expiry. That holds only where no caller exists to be
 told `DrainTimeout`. A dependency-loss stop under an operator's cascade
 drains under the operator's options, and revoking there would interrupt work
 that the operator never gave up (BEH-BR-086), so it is undone with the
-operator's own stop or parks (CCR-BR-008, CCR-BR-106). An idle return has no caller either: it drains under
+operator's own stop or parks (CCR-BR-008, CCR-BR-109). An idle return has no caller either: it drains under
 `BridgerOptions.drainTimeout` and revokes on expiry, so it never parks and
 always settles by itself; until CCR-BR-032 it was named only in file 27, and
 this behaviour, which covered dependency-loss and runtime-failure stops,
@@ -1076,7 +1076,7 @@ event feed, and lists shutdown among what resumes a parked stop. A resumer's ter
 links back to the parked call through `resumes`, so the trail joins the two
 calls without a `joined` record.
 
-**Settled here (CCR-BR-106).** Parking was the only outcome, and dependents
+**Settled here (CCR-BR-109).** Parking was the only outcome, and dependents
 closed while their provider still drained. A call that merely ran out of time
 then left the plugin out of service until somebody noticed, and its dependents
 stopped for nothing; a stop that had removed a child could not be aborted at
@@ -1581,7 +1581,7 @@ runs the cascading call's own limit during that wait and fails the call with
 that did not drain is not the one it named. CCR-BR-006 also left unsaid how
 a dependency-loss stop drains: under the operator's options when an operator
 call is the cascade root, and under the host's limit, revoking, when no caller
-exists. Until CCR-BR-106 the limit counted again for each plugin on the path,
+exists. Until CCR-BR-109 the limit counted again for each plugin on the path,
 since each closed before the next one drained; as all drain together now, a
 caller that writes "10 seconds" waits for 10 seconds. A child is removed rather than stopped because 14 binds its
 lifetime to the parent's activation, and it is removed as a dependent,
@@ -1720,7 +1720,7 @@ caller — a runtime failure, a
 dependency-loss stop with no operator at its root, shutdown — has nobody to
 tell `DrainTimeout`, so it revokes and never parks.
 
-**Settled here (CCR-BR-106).** A cascade used to resume a parked dependent as
+**Settled here (CCR-BR-109).** A cascade used to resume a parked dependent as
 soon as it met it, and so ended an operator's intent for a removal that could
 itself still run out of time. The intent now ends only when the provider
 certainly goes: a removal that comes to nothing changes nothing for a

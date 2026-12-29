@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-107)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -30,7 +30,7 @@ decides whether a run takes a value over (BEH-BR-097 to 102 and the
 delivers it to the build (BEH-BR-097, 098), and `packages/core/src/Operations.ts`
 implements the call of `reconfigure`, its waits and its events (BEH-BR-101, 102).
 An override is a copy of what the call gave (22, BEH-BR-188).
-Not implemented: lazy registrations and handoffs.
+Not implemented: handoffs.
 
 When `reconfigure` is legal in each state is specified in
 [08 — Operation Legality](./08-operation-legality.md); its attribution, gate
@@ -229,7 +229,7 @@ declares which ones they are. A plugin that has not declared a field volatile
 can rely on it never moving, which is the property that lets most plugins
 ignore `changes` entirely.
 
-**Settled here (CCR-BR-107).** `value` once had all fields, so
+**Settled here (CCR-BR-110).** `value` once had all fields, so
 `value.rate` compiled and stayed at what it was when the plugin started, while
 `reconfigure` reported success. Nothing shows a value that may be out of date
 now: a volatile field is in `current` alone, and whoever adds a field to
@@ -366,7 +366,7 @@ A restarting `reconfigure` hands off state when the definition's
 ([34 — State Handoff](./34-state-handoff.md), BEH-BR-353); a volatile-only
 change keeps the activation and hands off nothing.
 
-**Settled here (CCR-BR-076, CCR-BR-107).** Where the configuration comes from
+**Settled here (CCR-BR-076, CCR-BR-110).** Where the configuration comes from
 is named by the call. As an optional value, `reconfigure(ref, { context })`
 compiled: it took the options for the configuration, and an unset variable
 cleared the override. The specification says "with a value" for
@@ -379,7 +379,7 @@ and `WouldDeadlock`, although a non-volatile `reconfigure` drains leases like
 `restart`. Both are added to the union above, as is `Superseded`, which the
 settled legality table produces when a `remove`, `replace` or `disable`
 supersedes an in-flight `reconfigure`. `reconfigure` takes the `StopOptions`
-of every operation that stops a plugin (CCR-BR-107). Its default is the
+of every operation that stops a plugin (CCR-BR-110). Its default is the
 conservative one: at the limit nothing is interrupted, the plugin runs on as
 it was, and the caller knows that nothing has changed. A caller who would
 rather have the change wait in place says `onDrainTimeout: "park"`, and one

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-07                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.27                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-107)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)<br>0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)<br>0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)<br>0.12 (2026-11-22): BEH-BR-055 `CleanupError.causes` (improvement report 03, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
+> | Change History | 0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)<br>0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)<br>0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
 
 ---
 
@@ -34,8 +34,7 @@ Source: `packages/core/src/Operations.ts` implements `replace`, `restart`,
 plugin start or wait (BEH-BR-057); `packages/core/src/Resolver.ts`
 holds the checks and the reservations of BEH-BR-050. Not implemented:
 the option `cold` (it arrives with the handoffs of 34, without which it
-would do nothing), lazy definitions,
-and the `RefusalList`.
+would do nothing).
 
 Every operation in this file is a mutating operation. Each is attributed,
 gated and audited as specified in

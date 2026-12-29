@@ -360,7 +360,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/28 · raised by: `Plugin.Runtime.install`
 
-- **Cause.** `allowChildren: false`, the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
+- **Cause.** `allowChildren: false`, the parent's manifest does not name the child in `mounts` ("undeclared child"), the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
 - **Example.** A plugin calls `Plugin.Runtime.install(child)` though the integrator set `allowChildren: false`.
 - **Fix.** Ask the integrator to allow children for this plugin; for "refused-digest", mount a child whose digest is not revoked.
 
@@ -376,16 +376,16 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/29 · raised by: `use`, `useAll`, `lease`
 
-- **Cause.** The `CapabilityPolicy` refused the resolution (`reason`).
+- **Cause.** The `CapabilityPolicy` refused the resolution (`reason`), or gave no usable answer: "policy-defect", "policy-timeout" or "malformed grant".
 - **Example.** A plugin without a grant for `Payments` calls `host.use(Payments, …)` with a capability policy wired.
-- **Fix.** Ask for a grant for this key.
+- **Fix.** Ask for a grant for this key; for the three reasons of core, mend the policy.
 
 ### CapabilityDenied
 
 *defect* · origin: core/29 · raised by: calling an ungranted member
 
 - **Cause.** The grant names members and this one is not among them.
-- **Example.** A grant of `Storage` with `members: ["read"]`; the plugin calls `write`.
+- **Example.** `Grant.of(Storage, { methods: ["read"] })`; the plugin calls `write`.
 - **Fix.** Ask for a grant that includes the member.
 
 ### HookRegistrationRefused
@@ -422,7 +422,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### AccessDenied
 
-*defect* · origin: core/28 · raised by: bus listen or emit, registry contribute, child mount
+*defect* · origin: core/28 · raised by: bus listen or emit, registry contribute
 
 - **Cause.** A wired `AccessPolicy` denied the request (`kind`, `subject`, `principal`, `reason`), or a plugin that declares a local contract or a withheld key contributed to a registry with a proposal contract (BEH-BR-235); nothing was registered.
 - **Example.** A plugin emits an event the policy reserves for another plugin.
@@ -498,7 +498,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 - **Cause.** A desired entry's `mandatoryInterceptions` or `allowChildren` differ from the installed registration (`id`, `realm`, `fields`); no action is taken for it and it is never retried.
 - **Example.** A manifest adds a mandatory interception to a plugin that is already installed without it.
-- **Fix.** Replace the plugin through an operator call with the new policy, or restore the desired entry.
+- **Fix.** Remove the plugin and install it with the new policy (a `replace` keeps the old one), or restore the desired entry.
 
 ### AccessRefused
 
@@ -528,7 +528,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/29 · raised by: `Host.offerCallEntry`
 
-- **Cause.** An offered call-log entry is malformed (`message`): empty `companion`, a missing or extra info field for its `kind`, or an empty `dispatch.command`.
+- **Cause.** An offered call-log entry is malformed (`message`): empty `companion`, a missing or extra info field for its `kind`, an empty `dispatch.command`, or a dispatch whose outcome is "denied" or "refused".
 - **Example.** A companion offers a "crossing" entry without `crossing`
 - **Fix.** Fill the entry as BEH-BR-280 states.
 
@@ -2307,4 +2307,4 @@ Change log: 2026-11-11, audit round 9 (SPEC-AUDIT-09) — `ReplayDiverged`: rais
 
 Change log: 2026-11-11, audit round 9 (SPEC-AUDIT-09) — core: `CleanupError`: a child whose cleanup fails outside shutdown is unregistered at once, the leak logged as acknowledged by the system, and a later mount succeeds; "a later mount fails with `DuplicatePlugin`" removed, so `DuplicatePlugin` stays raised by `install` only (R1, C4, C5, PL7); second pass (cleanest design): `CleanupError` cites the one system acknowledgement of core BEH-BR-047 — its `leak-acknowledged` record by `Actor.system` — which a prune with `pruneAcknowledgeLeaks` also makes, its entry in `rejected` (C11) (CCR-BR-041).
 
-Change log: 2026-12-29 — `GenerationDrainTimeout` added; `DrainTimeout` says what became of the stop; `Conflict`, `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `KeyMismatch`, `CleanupError` and the examples follow `packages/core` (core CCR-BR-106, 107, 110, 113; CCR-KT-025).
+Change log: 2026-12-29 — `GenerationDrainTimeout` added; `DrainTimeout` says what became of the stop; `Conflict`, `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `KeyMismatch`, `CleanupError` and the examples follow `packages/core` (core CCR-BR-109, 107, 110, 113; CCR-KT-027).

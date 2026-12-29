@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.4 (2026-12-29): BEH-GX-074 `renderBinding` shows where the configuration comes from (CCR-GX-082)<br>0.3 (2026-11-11): BEH-GX-074 `renderBinding` shows a bound `cold` (core CCR-BR-038 coupling) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.2 (2026-11-10): BEH-GX-074 the rendered text shows every field binding version 2 locks in: `onBehalfOf`, `undo`, the manifest digest, `allowChildren` and `mandatoryInterceptions` (M1) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
+> | Change History | 0.4 (2026-12-29): BEH-GX-074 `renderBinding` shows where the configuration comes from (CCR-GX-085)<br>0.3 (2026-11-11): BEH-GX-074 `renderBinding` shows a bound `cold` (core CCR-BR-038 coupling) (SPEC-AUDIT-06) (CCR-GX-009)<br>0.2 (2026-11-10): BEH-GX-074 the rendered text shows every field binding version 2 locks in: `onBehalfOf`, `undo`, the manifest digest, `allowChildren` and `mandatoryInterceptions` (M1) (CCR-GX-006)<br>0.1 (2026-10-03): Initial draft (CCR-GX-001)                 |
 
 ---
 

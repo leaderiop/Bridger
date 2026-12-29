@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.18                                                          |
+> | Revision       | 0.20                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.18 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-113); `Bridger.base` (CCR-BR-110)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>0.9 (2026-11-22): BEH-BR-168 `Broker.make`, a stable facade that leases each call on a contribution of a contract registry, so a provider swap restarts no dependent (report 02 R3, D-03, D-12)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)<br>0.9 (2026-11-22): BEH-BR-168 `Broker.make`, a stable facade that leases each call on a contribution of a contract registry, so a provider swap restarts no dependent (report 02 R3, D-03, D-12)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -26,9 +26,7 @@ each value cleanly when its scope closes. This file converts SPEC.md
 namespace and its rules. This file owns BEH-BR-161–168 and uses all eight.
 
 Source: `packages/core/src/ContributionRegistry.ts`, on the leases of
-`packages/core/src/Lease.ts`, and `packages/core/src/Broker.ts`. Not
-implemented, as what they need does not exist: the `AccessPolicy` (28) and what
-a broker tells the call log (29). The
+`packages/core/src/Lease.ts`, and `packages/core/src/Broker.ts`. The
 event bus keeps its listeners itself
 ([16 — Event Bus](./16-event-bus.md), BEH-BR-140; CCR-BR-061); `Generation`, the second helper, is in
 [20 — Generation](./20-generation.md).
@@ -273,7 +271,7 @@ REQUIREMENT: The contributions of a plugin MUST leave the view when the plugin
              begins to stop, all in one change, and not only when its scope
              closes. When that stop is undone they MUST come back the same
              way, with the same values (07 — Remove and Replace;
-             CCR-BR-113). Their ids stay taken all the while.
+             CCR-BR-116). Their ids stay taken all the while.
 ```
 
 ```
@@ -287,7 +285,7 @@ REQUIREMENT: An id MUST stay reserved from the moment its contribution starts
              BEH-BR-167). Only then MAY the id be added again.
 ```
 
-**Settled here (CCR-BR-113).** A stop waits for its users before it closes
+**Settled here (CCR-BR-116).** A stop waits for its users before it closes
 anything, and can still be undone while it waits. A contribution that stayed in
 sight until the scope closed would gain new users all that time, whose drain
 then had to begin again inside a finalizer, where it can neither be undone nor
@@ -335,7 +333,7 @@ REQUIREMENT: `RegistryView.revision` MUST start at 0 for an empty registry
              and MUST increase by exactly one with each change of the view: an
              `add`, the begin of a removal, and the stop of a plugin or the
              undoing of it, however many entries the plugin has. It MUST NOT
-             change otherwise (CCR-BR-113).
+             change otherwise (CCR-BR-116).
 ```
 
 ```
@@ -376,13 +374,13 @@ REQUIREMENT: Whoever holds a contribution of a plugin, by `use`, `useAll` or
              wait for it under the limit of that stop, and at the limit MUST
              be undone, park or revoke as for any lease; it fails with
              `DrainTimeout`, whose `leases` name the contribution
-             (CCR-BR-113).
+             (CCR-BR-116).
 ```
 
 ```
 REQUIREMENT: A `use` or `useAll` callback that asks to stop the plugin whose
              contribution it holds MUST fail at once with `WouldDeadlock`
-             (BEH-BR-088; CCR-BR-113).
+             (BEH-BR-088; CCR-BR-116).
 ```
 
 ```
@@ -414,7 +412,7 @@ contributed UI holds the entry, with `use` or `acquire`: that holds the owning
 plugin as well, and covers a contribution withdrawn while its owner stays
 active (docs/EFFECT-UI-PLUGINS.md §5.1).
 
-**Settled here (CCR-BR-103, CCR-BR-113).** `LeaseRevoked` and `LeaseTimeout` say
+**Settled here (CCR-BR-103, CCR-BR-116).** `LeaseRevoked` and `LeaseTimeout` say
 with `of: { kind: "contribution", id }` which contribution it was; a timeout of
 `useAll` names nothing. The caller's `Annotation.Deadline` bounds a `timeout`,
 as for `Host.use`. A callback that closes the scope of the contribution it holds,
@@ -484,7 +482,7 @@ REQUIREMENT: `drainTimeout: "forever"` and `revokeTimeout: "forever"` MUST be
 These limits are those of a contribution whose own scope closes: one that a
 plugin withdraws while it runs on, or one of the application. The stop of a
 plugin has waited for the users of its contributions before its scope closes,
-under its own limit (BEH-BR-166; CCR-BR-113).
+under its own limit (BEH-BR-166; CCR-BR-116).
 
 The removal runs inside a scope finalizer, and a finalizer cannot fail. Without
 a bound, one stuck callback holding a menu entry would hold up for ever whoever

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.40                                                         |
+> | Revision       | 0.43                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.40 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-112); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-106 to 110, CCR-BR-113)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>0.29 (2026-11-22): Check 115: closed plugin context and `InactiveAccess` (improvement report 06, R1); check 109 covers emits, mounts and the plan's `consentDiff` (improvement report 06, R2); check 116 covers the reversibility class and the output-commit order (improvement report 06, R4); check 117 covers `bridger:via` (improvement report 06, R6)<br>0.28 (2026-11-22): BEH-BR-178 `runUntilIdle` is bounded (`maxSteps`, default 1000) and dies naming the pending steps; the settlement guarantee and its limit stated (improvement report 05, DX-10)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)<br>0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)<br>0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -29,10 +29,9 @@ hooks. This file owns BEH-BR-177–184 and uses all eight.
 Source: `packages/core/src/Scheduler.ts` for the scheduling interface of
 BEH-BR-177 and the implementation of the production host, and
 `packages/core/src/testing/TestHost.ts` for `TestHost`, `Fault`,
-`counterIdGenerator`, `memoryAuditSink` and `scriptedGate`. Not implemented,
-as what they concern does not exist: `Fault.loadFails` (27),
-`Fault.handoffFails` and `heldHandoff` (34), and the fixtures for the ports
-of 28, 29 and 32. `packages/core/test/test-host.test.ts` tests this file;
+`counterIdGenerator`, `memoryAuditSink`, `scriptedGate`,
+`scriptedAccessPolicy`, `scriptedRefusalList`, `scriptedCapabilityPolicy` and `memoryCallLog`. Not implemented,
+as what they concern does not exist: `Fault.handoffFails` and `heldHandoff` (34), and `scriptedGateOf` (32). `packages/core/test/test-host.test.ts` tests this file;
 nothing here claims that an acceptance check below has been run as one; the acceptance checks below are what the suite is
 required to contain. How executed test results become qualification evidence
 is governed by [ADR-BR-035](../decisions/035-evidence-from-executed-tests.md).
@@ -349,7 +348,9 @@ REQUIREMENT: While active:
              - `loadFails(ref)`: the next `load` of that lazy registration
                MUST fail, and the plugin MUST end `failed` with phase
                `load` (`LoadFailed`) and publish nothing
-               (27 — Manifest and Lazy Activation, BEH-BR-246);
+               (27 — Manifest and Lazy Activation, BEH-BR-246). That
+               message is written from the kind of the failure alone, so
+               the log, and not the plugin, says that it was injected;
              - `handoffFails(ref, step, how)`: that step of the plugin's
                state handoff MUST fail, be delayed past `handoffTimeout`,
                or hang, and the outcome MUST be the cold start or failed
@@ -373,7 +374,7 @@ REQUIREMENT: An injected fault MUST travel the same path as the real failure
 REQUIREMENT: A fault MUST reach the plugin of its id and realm in this host,
              whoever installed it: the test, a `reconcile`, a plugin through
              `Bridger.Host`, or a parent through `Plugin.Runtime.install`,
-             whose child is named "<parent>/<child>" (CCR-BR-112). It MUST
+             whose child is named "<parent>/<child>" (CCR-BR-115). It MUST
              NOT change the definition, so that `reconcile` still finds the
              same definition the same (18 — Reconciliation and Confluence,
              BEH-BR-154).
@@ -385,7 +386,7 @@ REQUIREMENT: When no plugin of its id was in its realm at any time while a
              naming the fault, the plugin and the realm: a misspelled id
              would else make a test pass that has tested nothing. It MUST
              NOT when the scope closes with a failure, which says more
-             (CCR-BR-112).
+             (CCR-BR-115).
 ```
 
 **Settled here.** SPEC.md names the four faults without their duration.
@@ -492,11 +493,11 @@ TestHost.scriptedCapabilityPolicy(
   resolve: (request: ResolutionRequest, index: number) => Grant | { readonly refuse: string } | "die" | "hang"
 ): Effect.Effect<{ readonly layer: Layer.Layer<CapabilityPolicy>; readonly requests: Effect.Effect<readonly ResolutionRequest[]> }>
 TestHost.memoryCallLog(options?: {
-  readonly behave?: (attempt: number, entry: CallEntry) => "store" | "fail" | "die" | "hang"
+  readonly behave?: (attempt: number, entry: CallEntry) => "store" | "die" | "hang"        // `record` has no error to fail with
   readonly onFailure?: "drop" | "refuse"                  // the port's failure policy (29, BEH-BR-279); default "drop"
   readonly queue?: number                                 // hand-off queue capacity (29, BEH-BR-279)
 }):
-  Effect.Effect<{ readonly layer: Layer.Layer<CallLog>; readonly entries: Effect.Effect<readonly CallEntry[]> }, never, Scope.Scope>
+  Effect.Effect<{ readonly layer: Layer.Layer<CallLog>; readonly entries: Effect.Effect<readonly CallEntry[]> }>
 TestHost.scriptedGateOf<Req>(
   decide: (request: Req, index: number) => GateDecision<Req> | "die" | "hang"
 ): Effect.Effect<{ readonly gate: Gate<Req>; readonly requests: Effect.Effect<readonly Req[]> }>

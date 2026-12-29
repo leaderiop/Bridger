@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.62                                                         |
+> | Revision       | 0.65                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.62 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-106 to CCR-BR-113)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>0.46 (2026-12-29): INV-BR-016 and 019: `Plugin.Optional` (CCR-BR-080)<br>0.45 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.44 (2026-12-28): Source: the modules that `Host.ts` was split into (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)<br>0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)<br>0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)<br>0.47 (2026-12-29): INV-BR-015, 022, 026, 029: `audit` is one state (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -1738,7 +1738,7 @@ lazy definition, or by an idle return, BEH-BR-252); it provides nothing,
 holds no scope and no lease, and its provider slots are reserved from its
 manifest's `provides`.
 
-**Source**: `packages/core/src/Lazy.ts` *(Planned)* — `load` is called only
+**Source**: `packages/core/src/Lifecycle.ts` — `load` is called only
 from the build step of an activation (BEH-BR-246), which begins only after a
 trigger has moved the plugin out of `dormant`; no read, inspection,
 comparison or operator operation calls it. `packages/core/src/Host.ts`
@@ -1777,7 +1777,7 @@ definition whose `id`, `version`, `digest`, `provides`, `requires`,
 `optional` and contract references equal those of the manifest it was
 registered with.
 
-**Source**: `packages/core/src/Lazy.ts` *(Planned)* — after `load` succeeds
+**Source**: `packages/core/src/Lifecycle.ts` — after `load` succeeds
 and before configuration is decoded, the loaded definition is compared with
 the manifest; any difference fails the activation with phase "load" and
 `ManifestMismatch`, and the loaded definition is discarded.
@@ -1815,9 +1815,9 @@ comparison of lazy definitions, `Manifest.consentDiff` and `inspect` call no
 `load`, build no layer and resolve no service; `consentDiff` is a pure
 function of its two arguments.
 
-**Source**: `packages/core/src/Manifest.ts` *(Planned)* — decode and
+**Source**: `packages/core/src/Manifest.ts` and `packages/core/src/internal/manifest.ts` — decode and
 `consentDiff` take data and return data; `packages/core/src/Reconcile.ts`
-— the "same definition" rule, which with lazy definitions *(Planned)* reads `manifest.version` and
+— the "same definition" rule, which reads `manifest.version` and
 `manifest.digest` for lazy definitions.
 
 **Implication**: a consent screen, a gate, a marketplace and a reconcile run
@@ -1849,7 +1849,7 @@ A `PluginPrincipal` is created only by the host's activation path, one per
 activation; every principal core reads is checked against the registry of
 minted principals, and a value not in it is never treated as absent.
 
-**Source**: `packages/core/src/Principal.ts` *(Planned)* — a module-private
+**Source**: `packages/core/src/Principal.ts` — a module-private
 registry of frozen principals; the fiber reference's key is not exported for
 providing; `CurrentPlugin.get`, mutating calls, access decisions, captures
 and `CurrentCall` check membership and die with `PrincipalForged` otherwise;
@@ -1888,7 +1888,7 @@ restricted to plugins — delivers the service wrapped by every mandatory
 interception that applies to the consumer, outside every ordinary one; no
 child option, operation or route removes it.
 
-**Source**: `packages/core/src/Resolver.ts` — one composition
+**Source**: `packages/core/src/Wrapping.ts` — one composition
 function for all routes, in the order of BEH-BR-261; installation-mandatory
 lists are stored with the registration and inherited by every descendant; a
 failing wrap fails the activation or kills the call and never delivers the
@@ -1923,7 +1923,7 @@ no `CallLog`, default `allowChildren` and no annotation set, every operation
 behaves exactly as files 02–20 and 22–34 specify; the only difference a wired sink
 sees is `onBehalfOf` on records of calls made from plugin code.
 
-**Source**: `packages/core/src/Host.ts` — the three ports are
+**Source**: `packages/core/src/Bridger.ts` — the ports are
 read once with `Effect.serviceOption` and are not in the requirements of
 `Bridger.layer`; with none wired no narrowing layer, recorder or
 `CurrentCall` exists; core exports no implementation of any of them.
@@ -1956,10 +1956,11 @@ The object delivered under a grant exposes no member the object it wraps
 does not expose; a refused or malformed grant delivers nothing; a policy
 that fails, dies or times out refuses.
 
-**Source**: `packages/core/src/Capability.ts` *(Planned)* — the narrowing
-wrapper is built from the wrapped object's own members; ungranted function
-members are replaced by stubs that die with `CapabilityDenied`; grant
-validation precedes delivery.
+**Source**: `packages/core/src/Calls.ts` (`guarded`) — the narrowed object
+is built from the members of the object it wraps, and a call that the grant
+does not name fails with `CapabilityDenied`;
+`packages/core/src/Captures.ts` — a grant is checked before anything is
+delivered, and whatever goes wrong is a refusal.
 
 **Implication**: a policy decision can only reduce access through the
 captured object ([RSK-BR-029](gxp/03-risk-assessment.md#rsk-br-029)); what
@@ -2256,7 +2257,7 @@ outside it, and so is a plugin that carries no manifest (RSK-BR-057).
 **Source**: `packages/core/src/HookPoint.ts` *(Planned)* — the wake step
 reads `declaredContributions` through the calling fiber's `HostLink`, admits
 each declaration with `who`, consults `policy`, and applies `dormant` and
-`onError`; `packages/core/src/Lazy.ts` *(Planned)* — `declaredContributions`
+`onError`; `packages/core/src/Lazy.ts` — `declaredContributions`
 reports the manifest entries of every registration that is not `active`.
 
 **Implication**: making a veto plugin lazy, disabling it or letting it fail
@@ -2291,9 +2292,9 @@ semantics, only to that plugin's `on` listeners registered in the activation
 the trigger started; it never delays the triggering dispatch; and when it is
 not delivered its drop is logged and emitted as `held-event-dropped`.
 
-**Source**: `packages/core/src/Lazy.ts` *(Planned)* — the held value lives in
-the trigger's transition state, keyed by registration and activation, and is
-released at delivery or drop; `packages/core/src/Events.ts` —
+**Source**: `packages/core/src/Lazy.ts` — the held value lives in
+the registration that was woken, and is
+released at delivery or drop; `packages/core/src/EventBus.ts` —
 delivery filters listeners by owner activation.
 
 **Implication**: a lazy consumer receives the event it was loaded for, other
@@ -2394,7 +2395,9 @@ definition carries that digest enters `starting`, leaves `dormant` (for
 background fiber or `whenAvailable` run restarted, and every refusal outside an operator call
 leaves one `start-refused` record (with a sink wired).
 
-**Source**: `packages/core/src/Builds.ts` — the move into
+**Source**: `packages/core/src/RefusalList.ts`, asked in `packages/core/src/Builds.ts`,
+`packages/core/src/Lazy.ts`, `packages/core/src/Children.ts` and
+`packages/core/src/Oversight.ts` — the move into
 `starting`, a trigger applied to a `dormant` plugin whether it would leave
 for `starting` or for `waiting` (BEH-BR-245), the background restart, the `whenAvailable` re-run (BEH-BR-134) and the
 child mount consult the list; step 4b of the call path.
@@ -2458,8 +2461,9 @@ Effect delivers its outcome to the consumer only after `record` accepted its
 entry; otherwise the call dies with `CallLogUnavailable`, and a member is
 never run without a reserved queue slot.
 
-**Source**: `packages/core/src/CallLog.ts` *(Planned)* — slot reservation
-and the wait for `record`.
+**Source**: `packages/core/src/CallLogWriter.ts` (`reserve`) and
+`packages/core/src/Calls.ts` — the slot is taken before the member runs, and
+its outcome is held until `record` is done.
 
 **Implication**: a fail-closed data-access log cannot be bypassed by a slow
 or failing log for Effect members. A synchronous or Stream-returning member

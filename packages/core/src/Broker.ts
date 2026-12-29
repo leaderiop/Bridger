@@ -1,5 +1,6 @@
 // One service, which others implement: each call goes to one of them (references/core BEH-BR-168).
-import { Effect, Stream, type Duration, type Scope } from "effect"
+import { Effect, Option, Stream, type Duration, type Scope } from "effect"
+import { CurrentCall } from "./CallLog.js"
 import type { Contract, ContractRange } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { ContributionUnavailable } from "./Errors.js"
@@ -58,12 +59,14 @@ export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeou
       if (!Stream.isStream(stream)) throw new Error(`broker ${name}: ${method} of the implementation returned no Stream`)
       return stream
     }))
-    return reaching(at, (id, taken) => registry.use(id, (value) => {
+    return reaching(at, (id, taken) => registry.use(id, (value) => Effect.flatMap(CurrentCall.get, (current) => {
       taken()
+      // That of another service, whose method calls this one, has gone to nobody here.
+      if (Option.isSome(current) && current.value.serviceId === contract.key) current.value.contributed(id)
       const answer = call(value, at)
       if (!Effect.isEffect(answer)) throw new Error(`broker ${name}: ${method} of the implementation returned no Effect`)
       return answer
-    }))
+    })))
   }] as const))
   if (!stands<Shape>(service, contract.descriptor.methods)) throw new Error(`broker ${name}: it lacks a method`)
   return { registry, service }

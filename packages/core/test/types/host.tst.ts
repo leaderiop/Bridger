@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { NextConfig, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
+import { NextConfig, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type WouldDeadlock } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const handle: PluginHandle
@@ -50,8 +50,8 @@ test("a gate answers with its own error, and who refused is told by the type", (
 })
 
 test("the phase and code of a failure are closed lists", () => {
-  expect<ActivationFailed["failure"]["phase"]>().type.toBe<"build" | "activation" | "runtime" | "cleanup">()
-  expect<ActivationFailed["failure"]["code"]>().type.toBe<"BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
+  expect<ActivationFailed["failure"]["phase"]>().type.toBe<"load" | "build" | "activation" | "runtime" | "cleanup">()
+  expect<ActivationFailed["failure"]["code"]>().type.toBe<"LoadFailed" | "InvalidDefinition" | "ManifestMismatch" | "BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "ResolutionRefused" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
 })
 
 class Db extends Context.Service<Db, { readonly query: () => number }>()("types/Db") {}
@@ -65,7 +65,7 @@ test("a callback gets the services under the names of their keys, and keeps its 
     return Effect.andThen(Log, Effect.fail("mine" as const))
   }))
   expect(call.a).type.toBe<never>()
-  expect(call.e).type.toBe<"mine" | ServiceUnavailable | KeyMismatch | LeaseRevoked | LeaseTimeout>()
+  expect(call.e).type.toBe<"mine" | ServiceUnavailable | KeyMismatch | ResolutionRefused | LeaseRevoked | LeaseTimeout>()
   expect(call.r).type.toBe<Log>()
   expect(host.useAll).type.not.toBeCallableWith({ db: 1 }, () => Effect.void)
   expect(effectOf(host.use(Db, (db) => Effect.succeed(db.query()))).a).type.toBe<number>()
@@ -74,7 +74,7 @@ test("a callback gets the services under the names of their keys, and keeps its 
 test("a scoped lease needs a scope and cannot time out; a removal says all that can stop it", () => {
   const lease = effectOf(host.lease({ log: Log, db: Db }))
   expect(lease.a).type.toBe<{ readonly log: string; readonly db: { readonly query: () => number } }>()
-  expect(lease.e).type.toBe<ServiceUnavailable | KeyMismatch>()
+  expect(lease.e).type.toBe<ServiceUnavailable | KeyMismatch | ResolutionRefused>()
   expect(lease.r).type.toBe<Scope.Scope>()
   expect(effectOf(host.remove("a")).e).type.toBe<Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
   expect(host.remove).type.not.toBeCallableWith(handle)
@@ -87,7 +87,7 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(found.e).type.toBe<UnknownRealm>()
   expect(realm.remove).type.toBeCallableWith("a")
   expect(realm.remove).type.not.toBeCallableWith({ id: "a", realm: "default" })
-  expect(effectOf(realm.lease({ log: Log })).e).type.toBe<ServiceUnavailable | KeyMismatch | UnknownRealm>()
+  expect(effectOf(realm.lease({ log: Log })).e).type.toBe<ServiceUnavailable | KeyMismatch | ResolutionRefused | UnknownRealm>()
   expect(effectOf(realm.install(Plugin.group("suite", []))).e).type.toBe<InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>()
   expect(effectOf(host.install(Plugin.group("suite", []))).e).type.toBe<Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | Refusal>()
   // One way to name a realm: the thing that was given for it.
@@ -113,7 +113,7 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
   expect<Effect.Error<ReturnType<typeof host.replace>>>().type.toBe<Stop | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>()
   expect(effectOf(host.reconfigure("a", NextConfig.value({ port: 1 }))).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
-  expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract | WouldDeadlock | HostClosed>()
+  expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract | WouldDeadlock | HostClosed>()
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
   expect(effectOf(host.abort("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | HostClosed>()
   expect(effectOf(host.retryCleanup("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>()
@@ -131,7 +131,8 @@ test("an operation fails only with what its row of the legality tables allows", 
   // The entries alone are what the host is given.
   expect(host.reconcile).type.not.toBeCallableWith(Desired.overlay([], []))
   expect(host.reconcile).type.toBeCallableWith(Desired.overlay([], []).entries)
-  expect(effectOf(host.shutdown()).e).type.toBe<Exclude<Refusal, AuditUnavailable | OperationRejected> | WouldDeadlock>()
+  // The gate is asked only about one that a plugin asks for.
+  expect(effectOf(host.shutdown()).e).type.toBe<Exclude<Refusal, AuditUnavailable> | WouldDeadlock>()
   expect<Effect.Error<ReturnType<typeof host.acknowledgeAuditDegraded>>>().type.toBe<Refusal | HostClosed>()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith()
   expect(host.acknowledgeAuditDegraded).type.not.toBeCallableWith({})

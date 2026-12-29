@@ -1,21 +1,26 @@
 // The plugins that a plugin mounts: how a child comes, and how it goes before its parent does (references/core behaviour 14). `fateOf` says whether it has to go, and `Stops` stops it.
 import { Effect, Scope, Stream } from "effect"
+import { decidedChild, type AccessPolicyShape } from "./AccessPolicy.js"
 import { correlated, correlation, following, type OperationContext, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf } from "./Configuration.js"
-import { HostClosed, UnknownPlugin, UnknownRealm, WouldDeadlock, type Conflict, type InstallError } from "./Errors.js"
+import { ChildNotAllowed, HostClosed, UnknownPlugin, UnknownRealm, WouldDeadlock, type Conflict, type InstallError } from "./Errors.js"
 import type { ChildHandle, PluginHandle } from "./Handle.js"
+import type { HostLink } from "./HostLink.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { onItsOwn } from "./internal/rescued.js"
 import { reasonOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
+import { policyWithin } from "./Policy.js"
 import { conflict, isBusy, isOver, leakOf, nameOf, type Owner, type Registration } from "./Registration.js"
+import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
 import { checkInstall, closesAfter, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
-import type { Revisions } from "./Revisions.js"
+import type { Revisions, UnderLock, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
+import type { PluginId } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
 import { identified } from "./Telemetry.js"
 import type { Transitions } from "./Transitions.js"
@@ -24,7 +29,9 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
-export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register } }: {
+export const makeChildren = ({ access, builds, handleOf, link, nextId, nextRecordId, refusalList, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register, turnAway } }: {
+  readonly access: AccessPolicyShape | undefined
+  readonly refusalList: RefusalListShape | undefined
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -34,31 +41,59 @@ export const makeChildren = ({ builds, handleOf, nextId, nextRecordId, registry,
   readonly nextId: Effect.Effect<string>
   /** Nothing when nobody records. */
   readonly nextRecordId: Effect.Effect<string | undefined>
+  readonly link: HostLink
   readonly handleOf: (r: Registration) => PluginHandle
 }): Children => {
-  const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id } = {}) => Effect.uninterruptible(Effect.gen(function* () {
+  /** Why a plugin may not mount one that its code calls `id`, and the host `child`, if it may not. */
+  const forbids = (owner: Owner, id: string, child: Plugin.Any, childRealm: string): Effect.Effect<string | undefined> => {
+    const { def: { manifest }, policy } = owner.registration
+    if (!policy.allowChildren) return Effect.succeed("allowChildren: false")
+    if (manifest && !manifest.mounts?.includes(id)) return Effect.succeed("undeclared child")
+    if (!access) return Effect.undefined
+    const definition = { ...only("version", child.meta?.version), ...only("digest", child.meta?.digest) }
+    return Effect.map(decidedChild(access, owner, { childId: child.id, childRealm, definition }), (decision) => decision === "allow" ? undefined : decision.deny)
+  }
+  const refused = ({ report }: UnderLock, parentId: PluginId, childId: PluginId, reason: string, told: (w: Writer) => void = () => {}) => Effect.gen(function* () {
+    yield* Effect.logWarning(`Bridger: plugin ${parentId.id} may not mount ${childId.id}`).pipe(identified(parentId))
+    yield* report((w) => {
+      told(w)
+      w.event({ type: "child-refused", plugin: parentId, childId })
+    })
+    return yield* new ChildNotAllowed({ parentId, childId, reason })
+  })
+  const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, intercept, realm: into = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
     const { registration: parent, running } = owner, { override } = ownOf(config)
     const wraps: Registration["intercept"] = intercept ? { source: "install", list: [...intercept] } : { source: "inherited", list: parent.intercept.list }
+    const policy = policyWithin(parent.policy, own)
     const mounted: Origin = { correlationId: cause.correlationId, recordId: yield* nextRecordId }
     // Before it is there: it has to go also when the news of its mount is lost.
     let child: Registration | undefined
     yield* Scope.addFinalizer(yield* Effect.scope, Effect.suspend(() => child ? unmounted(child) : Effect.void))
-    const { handle, r } = yield* following(mounted)(revisions.commit((w): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, InstallError | Conflict | HostClosed> => {
+    const { handle, r } = yield* following(mounted)(revisions.locked((under): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, InstallError | Conflict | HostClosed | ChildNotAllowed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       if (isOver(owner)) {
         // One that is gone keeps the status of its last stop.
         const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
-        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why))
+        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" || why === "refused-digest" ? "activation-over" : why))
       }
       const realm = registry.realms.get(into)
       if (!realm) return Effect.fail(new UnknownRealm({ id: into }))
-      const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkDefinition(def) ?? checkInstall(registry, { realm, parent: owner }, named, disabled)
+      const invalid = checkDefinition(def)
+      if (invalid) return Effect.fail(invalid)
+      const named = { ...def, id: `${parent.def.id}/${def.id}` }, error = checkInstall(registry, { realm, parent: owner }, named, disabled)
       if (error) return Effect.fail(error)
-      const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
-      note(w, "system-start", r, cause, {}, mounted.recordId)
-      child = r
-      register(w, r)
-      return Effect.succeed({ handle: handleOf(r), r })
+      return Effect.flatMap(forbids(owner, def.id, named, realm.id), (forbidden) => {
+        if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
+        const digestRefused = refusalOf(refusalList, { def: named, realm: realm.id })
+        if (digestRefused !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, refusedDigest(digestRefused), (w) => { turnAway(w, { def: named, realm }, digestRefused, cause) })
+        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, intercept: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
+        return under.commit((w) => Effect.sync(() => {
+          note(w, "system-start", r, cause, {}, mounted.recordId)
+          child = r
+          register(w, r)
+          return { handle: handleOf(r), r }
+        }))
+      })
     }))
     return { ...handle, awaitActive: (options) => builds.leave(owner)(handle.awaitActive(options)), unmount: unmount(r) }
   }))

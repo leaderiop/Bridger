@@ -3,8 +3,7 @@ import { expect } from "@effect/vitest"
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
 import { NextConfig, Bridger, Contract, Interception, Plugin } from "../src/index.js"
 import { mismatchOf, providedBy, requiredBy } from "../src/Contract.js"
-import { checkDefinition } from "../src/internal/definition.js"
-import { closable, containing, entry, errorOf, failureOf, id, loaded, matching, settle, the, untyped } from "./support.js"
+import { closable, containing, entry, errorOf, failureOf, id, loaded, matching, problemOf, settle, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 interface AuditShape { readonly append: (line: string) => Effect.Effect<number> }
@@ -38,7 +37,7 @@ it.effect("BEH-BR-225: a contract is the key it was made for, with what it says 
 it("BEH-BR-225, 227, 234: what is wrong with a contract, or with where it stands, refuses the definition and throws nothing", () => {
   const key = (serviceId: string) => Context.Service<Audit, AuditShape>(serviceId), sound = audit("2.3.0", ["read"])
   const of = (serviceId: string, version = "2.0.0", methods: Contract.Methods = { append: text }) => Contract.makeUnchecked(key(serviceId), { version, methods })
-  const said = (given: Partial<Plugin.Any>) => checkDefinition(loaded(given))?.reason
+  const said = (given: Partial<Plugin.Any>) => problemOf(loaded(given))
   const wrong: ReadonlyArray<readonly [Contract.Contract<Audit, AuditShape>, string]> = [
     [of("test/Audit"), "does not end with"], [of("@2"), "does not end with"], [of("test/Audit@02", "2.0.0"), "does not end with"], [of("test/Audit@3"), "not of the major"],
     [of("test/Audit@2", "2.0"), "not a version"], [of("test/Audit@2", "2.0.0-rc.1"), "not a version"], [of("test/Audit@2", "2.01.0"), "not a version"], [of("test/Audit@2", "2.0.0", {}), "no methods"],
@@ -225,7 +224,7 @@ it.effect("BEH-BR-232: inspect tells of the versions of a plugin, and of no plai
 it.effect("BEH-BR-151, 229: an interception meets the service whatever version it is asked for with", () => Effect.gen(function* () {
   const { host } = yield* closable(), seen: Array<string> = []
   yield* host.install(provider(audit("2.0.0")))
-  yield* host.install(consumer(audit("2.0.0")), { intercept: [Interception.make({ key: Audit, wrap: (service, { pluginId }) => { seen.push(pluginId); return service } })] })
+  yield* host.install(consumer(audit("2.0.0")), { intercept: [Interception.make({ key: Audit, wrap: (service, { id }) => { seen.push(id); return service } })] })
   yield* host.awaitIdle()
   expect(seen).toEqual(["consumer"])
 }))

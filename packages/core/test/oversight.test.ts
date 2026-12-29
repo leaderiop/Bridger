@@ -6,17 +6,17 @@ import { GateRefused, Conflict, Superseded, type AuditRecord } from "../src/inde
 import type { OperationGate } from "../src/OperationGate.js"
 import { done, makeOversight } from "../src/Oversight.js"
 import type { Outcome } from "../src/Registration.js"
-import type { Life } from "../src/Resolver.js"
+import type { Life, Registry } from "../src/Resolver.js"
 import { by, failureOf, fork, id, pass, settle, the } from "./support.js"
 
 const make = ({ authorize = () => Effect.void, take = () => Effect.void }: { readonly authorize?: OperationGate["Service"]["authorize"]; readonly take?: (r: AuditRecord) => Effect.Effect<void> } = {}) => Effect.gen(function* () {
   const steps: Array<string> = [], records: Array<AuditRecord> = [], begun = yield* Deferred.make<void>()
   let ids = 0
-  const registry: { life: Life } = { life: { state: "open", over: begun } }
+  const registry: { life: Life; readonly catalog: Registry["catalog"] } = { catalog: new Map(), life: { state: "open", over: begun } }
   const nextId = Effect.sync(() => `id-${++ids}`)
   const audit = yield* makeAuditWriter({ hostId: "h", nextId, timeout: 10_000, sink: { record: (r) => Effect.andThen(take(r), Effect.sync(() => { records.push(r); steps.push(r.phase) })) } })
   const oversight = makeOversight({
-    attribution: {}, audit, gate: { authorize: (request) => Effect.andThen(Effect.sync(() => { steps.push("gate") }), authorize(request)) }, fingerprinter: undefined, nextId, redacted: (_tag) => ({ _tag, message: "redacted" }),
+    attribution: {}, audit, gate: { authorize: (request) => Effect.andThen(Effect.sync(() => { steps.push("gate") }), authorize(request)) }, fingerprinter: undefined, refusalList: undefined, nextId, redacted: (_tag) => ({ _tag, message: "redacted" }),
     controls: { auditTimeout: Duration.seconds(10), gateTimeout: Duration.seconds(60) }, registry
   })
   const change = <E = never>(outcome: Outcome<string, E> = done("changed")) => () => Effect.sync(() => { steps.push("change"); return outcome })

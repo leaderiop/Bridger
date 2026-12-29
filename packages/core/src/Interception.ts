@@ -1,9 +1,10 @@
-// What a plugin gets in place of a service that it uses (references/core behaviour 17).
+// What somebody gets in place of a service that they use (references/core behaviours 17 and 28).
 import { Brand, type Context } from "effect"
+import type { PluginId, PrincipalRef } from "./Snapshot.js"
 
 interface Made extends Brand.Brand<"@bridger/core/Interception"> {}
 const made = Brand.nominal<Made>()({})
-interface Given<S> {
+export interface Wrapper<S, For> {
   /** What `inspect` calls it. */
   readonly id?: string
   /** As the provider declares the service: under another key object of the same id, or for a version that the provider does not have, the plugin does not get it. */
@@ -13,16 +14,46 @@ interface Given<S> {
    * the plugin does not get the service: it does not start, or that use of it fails.
    */
   // A method, so that one list can hold those of different services: `key` says which is which.
-  wrap(service: S, consumer: { readonly pluginId: string; readonly realm: string }): S
+  wrap(service: S, consumer: For): S
 }
+/** What the compiler checks where one is made: that `wrap` takes and gives the service of `key`, which a list of several could not. */
+interface Fitting<S, For> { readonly id?: string; readonly key: Context.Key<unknown, S>; readonly wrap: (...args: Parameters<Wrapper<NoInfer<S>, For>["wrap"]>) => NoInfer<S> }
+const fitted = <S, For>(given: Fitting<S, For>): Wrapper<S, For> => ({ ...(given.id !== undefined && { id: given.id }), key: given.key, wrap: (service, consumer) => given.wrap(service, consumer) })
+
 /**
  * Gives one plugin its own view of a service, such as a logger that names it or a client that is slowed down. It adapts, and
- * protects nothing: what `wrap` returns may expose the service itself, and `Host.use`, `useAll` and `lease` always give that.
+ * protects nothing: a plugin that mounts another can leave it away there, and `Host.use`, `useAll` and `lease` give the service without it.
  */
-export interface Interception<S> extends Given<S>, Made {}
+export interface Interception<S> extends Wrapper<S, PluginId>, Made {}
+
+/** Who gets a service: a plugin, whoever provides it, or code of the application that calls the host on `realm`. */
+export type Consumer = { readonly kind: "plugin"; readonly principal: PrincipalRef } | { readonly kind: "application"; readonly realm: string }
+interface Imposed extends Brand.Brand<"@bridger/core/MandatoryInterception"> {}
+const imposed = Brand.nominal<Imposed>()({})
+interface Reach {
+  /** "all", the default: also for the application's own `Host.use`, `useAll` and `lease`. "plugins": for plugins alone. */
+  readonly appliesTo?: "plugins" | "all"
+}
+/**
+ * A policy on a service, such as a log of who reads what. Given to a host, to a realm or with an installation, it is around every
+ * other interception, also for the plugins that are mounted, and nobody can leave it away: only the end of the installation ends it.
+ *
+ * It covers what the host hands out. A service that a layer of the application reads by itself is for the application to wrap, and
+ * what `wrap` returns must not expose the service.
+ */
+export interface MandatoryInterception<S> extends Wrapper<S, Consumer>, Reach, Imposed {}
+/** One that a list for `Host.reconcile` can name. */
+export interface NamedInterception<S> extends MandatoryInterception<S> { readonly id: string }
+
+function mandatory<S>(given: Fitting<S, Consumer> & Reach & { readonly id: string }): NamedInterception<S>
+function mandatory<S>(given: Fitting<S, Consumer> & Reach): MandatoryInterception<S>
+function mandatory<S>(given: Fitting<S, Consumer> & Reach): MandatoryInterception<S> {
+  return { ...fitted(given), ...(given.appliesTo !== undefined && { appliesTo: given.appliesTo }), ...imposed }
+}
+/** The only ways to one. */
 export const Interception = {
-  /** The only way to one: here the compiler checks that `wrap` takes and gives the service of `key`, which a list of several could not. */
-  make: <S>(given: { readonly id?: string; readonly key: Context.Key<unknown, S>; readonly wrap: (...args: Parameters<Given<NoInfer<S>>["wrap"]>) => NoInfer<S> }): Interception<S> =>
-    ({ ...(given.id !== undefined && { id: given.id }), key: given.key, wrap: (service, consumer) => given.wrap(service, consumer), ...made })
+  make: <S>(given: Fitting<S, PluginId>): Interception<S> => ({ ...fitted(given), ...made }),
+  mandatory
 }
 export type Interceptions = ReadonlyArray<Interception<unknown>>
+export type MandatoryInterceptions = ReadonlyArray<MandatoryInterception<unknown>>

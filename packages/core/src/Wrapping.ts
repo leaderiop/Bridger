@@ -1,0 +1,63 @@
+// What wraps a service on its way to whoever uses it, and in which order (references/core BEH-BR-151, 260, 261 and 262).
+import { Context, Effect } from "effect"
+import { Annotation } from "./Annotations.js"
+import type { Consumer, Interception, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
+import { isService, runningAs, viewOf, type Work } from "./internal/members.js"
+import type { Keys } from "./Plugin.js"
+import { refOf } from "./Principal.js"
+import type { Realm } from "./Realm.js"
+import { nameOf, type Owner, type Registration } from "./Registration.js"
+import type { Registry } from "./Resolver.js"
+
+/** The services that they wrap, each once. */
+export const serviceIdsOf = (mandatory: MandatoryInterceptions): ReadonlyArray<string> => [...new Set(mandatory.map(({ key }) => key.key))].sort()
+
+type Mandatory = Pick<Registry, "mandatory">
+type Ordinary = { readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }
+type Layer = Ordinary | { readonly source: "mandatory"; readonly interception: MandatoryInterception<unknown> }
+
+const ordinaryOf = ({ intercept, realm }: Registration): ReadonlyArray<Ordinary> => [
+  ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })), ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
+]
+/** Those that reach a plugin which asks on `realm`: one that asks on another than its own is held to both. */
+const mandatoryOf = ({ mandatory }: Mandatory, { policy, realm: own }: Registration, realm: Realm): MandatoryInterceptions =>
+  [...policy.mandatory, ...own.mandatory, ...(realm === own ? [] : realm.mandatory), ...mandatory]
+/** All that may wrap a service for `r`, the innermost first. */
+export const interceptionsOf = (registry: Mandatory, r: Registration): ReadonlyArray<Layer> => [...ordinaryOf(r), ...mandatoryOf(registry, r, r.realm).map((interception) => ({ source: "mandatory" as const, interception }))]
+
+const isFor = <S, For>(wrapper: Wrapper<unknown, For>, { key }: Context.Key<unknown, S>): wrapper is Wrapper<S, For> => wrapper.key.key === key
+const wrapped = <S, For>(all: ReadonlyArray<Wrapper<unknown, For>>, consumer: For, key: Context.Key<unknown, S>, service: S): S =>
+  all.reduce<S>((inner, wrapper) => isFor(wrapper, key) ? wrapper.wrap(inner, consumer) : inner, service)
+const consumerOf = ({ running }: Owner): Consumer => ({ kind: "plugin", principal: refOf(running.principal) })
+
+/**
+ * What a plugin provides, as everybody gets it, itself aside: while a method runs, `Annotation.Via` names the plugin whose code that is (BEH-BR-282). On
+ * whose behalf it runs stays as it was. What a method returns is not looked into, and neither is a service that is a plain value.
+ */
+export const offered = ({ running }: Pick<Owner, "running">, provides: Keys, services: Context.Context<never>): Context.Context<never> => {
+  const { revision: _, ...provider } = refOf(running.principal), named = (run: Work) => Annotation.add(Annotation.Via, [provider])(run)
+  const marked = <S>(service: S): S => !isService(service) ? service : viewOf(service, {
+    method: (_name, method) => (args) => {
+      const made = Reflect.apply(method, service, args)
+      return Effect.isEffect(made) ? runningAs(made, named(made)) : made
+    },
+    work: named
+  })
+  return Context.merge(services, Context.mergeAll(...provides.map((key) => Context.make(key, marked(Context.getUnsafe(services, key))))))
+}
+
+/** All that the provider has to do for when they use the service: their own key, and that of each wrapper, whose `wrap` is given the service too. */
+const keysOf = (all: ReadonlyArray<Wrapper<unknown, never>>, key: Context.Key<unknown, unknown>): Keys => [key, ...all.flatMap((wrapper) => isFor(wrapper, key) ? [wrapper.key] : [])]
+/** Who gets services, and everything that wraps those for them. `wrap` throws what one of these throws. */
+export interface Recipient { readonly consumer: Consumer; readonly keysFor: (key: Context.Key<unknown, unknown>) => Keys; readonly wrap: <S>(key: Context.Key<unknown, S>, service: S) => S }
+/** A plugin that requires a service, or lists it as optional. */
+export const toPlugin = (registry: Mandatory, owner: Owner): Recipient => {
+  const { registration: r } = owner, consumer = consumerOf(owner), ordinary = ordinaryOf(r).map(({ interception }) => interception), mandatory = mandatoryOf(registry, r, r.realm)
+  return { consumer, keysFor: (key) => keysOf([...ordinary, ...mandatory], key), wrap: (key, service) => wrapped(mandatory, consumer, key, wrapped(ordinary, nameOf(r), key, service)) }
+}
+/** Whoever asks the host itself on `realm`: only what is mandatory reaches them. `caller` is the plugin whose code asks, if one does. */
+export const toCaller = (registry: Mandatory, caller: Owner | undefined, realm: Realm): Recipient => {
+  const consumer: Consumer = caller ? consumerOf(caller) : { kind: "application", realm: realm.id }
+  const mandatory = caller ? mandatoryOf(registry, caller.registration, realm) : [...realm.mandatory, ...registry.mandatory].filter(({ appliesTo }) => appliesTo !== "plugins")
+  return { consumer, keysFor: (key) => keysOf(mandatory, key), wrap: (key, service) => wrapped(mandatory, consumer, key, service) }
+}

@@ -1,18 +1,21 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, type Types } from "effect"
+import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, HashSet, Option, Scope, type Duration, type Types } from "effect"
+import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import type { HostEvent } from "./Events.js"
+import { HostLink } from "./HostLink.js"
+import type { EventMode } from "./internal/eventMode.js"
 import { isCount } from "./internal/isCount.js"
-import { holdingAs, leasing, noLeases, revoke } from "./Lease.js"
+import { HeldPlugins, holdingAs, leasing, noLeases, revoke, ScopedPlugins } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Held, type Owner } from "./Registration.js"
+import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Owner } from "./Registration.js"
+import { hears } from "./Realm.js"
 import { DEFAULT } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
-/** How an event is dispatched. Its key fixes it, so that no listener waits for a style that nobody uses. */
-export type EventMode = "emit" | "parallel" | "check" | "ask" | "waterfall"
+export type { EventMode } from "./internal/eventMode.js"
 
 /** What a dispatch passes to each listener: one payload, or nothing. */
 export type EventArgs = [] | [payload: unknown]
@@ -180,20 +183,25 @@ export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "host
 /** What the bus reads of a key that it does not have to call. */
 interface Declared { readonly id: string; readonly mode: EventMode; readonly realm?: unknown }
 /** Whether the listener hears a dispatch that concerns `realm`, or, when that is undefined, every realm. */
-const isConcerned = ({ owner }: Listener, realm: string | undefined) => {
-  const own = owner?.registration.realm.id ?? DEFAULT
-  return realm === undefined || own === realm || own === DEFAULT
-}
+const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurrency, scope, tell }: {
+export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, policy, scope, tell }: {
+  readonly policy: AccessPolicyShape | undefined
+  readonly link: HostLink
+  /** Told of every dispatch, for the plugins that it wakes. */
+  readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
   readonly drainTimeout: Duration.Duration
   readonly isRealm: (id: string) => boolean
   readonly scope: Scope.Scope
   readonly tell: Tell
-}): EventBus => {
+}): {
+  readonly bus: EventBus
+  /** Has the listeners that the run has now hear an event which came before them, as an `emit` that nobody made. Nothing when it has none. */
+  readonly deliver: (running: Activation, event: HeldEvent) => Effect.Effect<void> | undefined
+} => {
   const listeners = new Map<string, ReadonlyArray<Listener>>(), declared = new Map<string, { readonly mode: EventMode; readonly ofRealm: boolean }>()
   let registered = 0
 
@@ -222,6 +230,7 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "check", "ask"] : ["waterfall"])
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
+    yield* permitted(policy, { kind: "listen", event: key.id, style: used })
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
     const listener = make({
       id: String(n), event: key.id, owner, priority, rank: prepend ? -n : n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
@@ -254,17 +263,20 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
     const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
     claim(key, `\`${mode}\``, [mode])
-    const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
+    yield* permitted(policy, { kind: "emit", event: key.id, mode })
     const realm = key.realm?.(...args)
     if (realm !== undefined && !isRealm(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
-    return { dispatch, listeners: of(key.id).filter((listener) => isConcerned(listener, realm)) }
+    const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
+    const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
+    yield* dispatched({ id: key.id, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
+    return { dispatch, listeners }
   })
   /** One call of a listener, `awaited` by the dispatcher or not. Dies with `Removed` when it is gone, or has to go before it is done. */
   const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, awaited = true): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId } = dispatch
     const held = { of: { kind: "listener" as const, id: listener.event }, ...(owner && { plugin: nameOf(owner.registration) }) }
     const work = Effect.suspend(call).pipe(
-      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", owner, awaited, annotations, correlationId }))
+      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", link, owner, awaited, annotations, correlationId }))
     return leasing(() => !admits(listener) ? gone : {
       on: new Map<Held, typeof held>([[listener, held], ...(owner ? [[owner.running, held] as const] : [])]),
       use: (runLeased) => Effect.flatMap(runLeased(work, Fiber.await), ({ end }) => end.state === "ended" ? end.exit : gone)
@@ -291,7 +303,16 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
     })), scope, { startImmediately: true })
   })
 
-  return {
+  const deliver = (running: Activation, { annotations, args, correlationId, id }: HeldEvent) => {
+    const heard = of(id).filter((x): x is On<ReadonlyArray<unknown>, unknown, unknown> => x.by === "on" && x.owner?.running === running)
+    if (heard.length === 0) return undefined
+    const dispatch: Dispatch = { chain: [id], annotations, correlationId }
+    // It runs in the fiber context of whatever woke the plugin, which waits for none of this.
+    return Effect.forEach(heard, (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true }).pipe(
+      Effect.provideService(HeldPlugins, HashSet.empty()), Effect.provideService(ScopedPlugins, HashSet.empty()))
+  }
+
+  const bus: EventBus = {
     on: <Args extends EventArgs, Result, E, Mode extends Exclude<EventMode, "waterfall">>(event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]) =>
       register(event, "on", (registered) => ({ ...registered, by: "on", run: (args: Args) => listener(...args) }), options),
     around: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, next: Effect.Effect<Result, E>]) => Effect.Effect<Result, E>>, options?: AwaitedOptions) =>
@@ -348,4 +369,5 @@ export const makeBus = ({ drainTimeout, emitDepthCap, isRealm, listenerConcurren
       return yield* Effect.onExit(from(0), (exit) => Effect.forEach(observers, (listener) => start(dispatch, listener, () => listener.run(args, exit)), { discard: true }))
     })
   }
+  return { bus, deliver }
 }

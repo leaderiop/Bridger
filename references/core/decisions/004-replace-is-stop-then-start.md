@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-29): The options of the stop; a `rollback` that the caller names (CCR-BR-107)<br>0.3 (2026-11-08): References cite ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-11-08): In-memory state can cross a replace through a declared handoff (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.4 (2026-12-29): The options of the stop; a `rollback` that the caller names (CCR-BR-110)<br>0.3 (2026-11-08): References cite ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-11-08): In-memory state can cross a replace through a declared handoff (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context

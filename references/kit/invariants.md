@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Runtime Invariants                                           |
-> | Change History | 0.5 (2026-12-29): INV-KT-001: `packages/kit/src/definePlugin.ts` exists, with one form (CCR-KT-025) (CCR-BR-112)<br>0.4 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.3 (2026-11-09): INV-KT-006: identity claims reach a handler only when the host's link discloses them (F-07) (CCR-KT-004)<br>0.2 (2026-11-08): INV-KT-007 covers `countersign` and the loader's `StatementSigner` (round 2: recheck items 11, 17) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.5 (2026-12-29): INV-KT-001: `packages/kit/src/definePlugin.ts` exists, with one form (CCR-KT-027) (CCR-BR-115)<br>0.4 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.3 (2026-11-09): INV-KT-006: identity claims reach a handler only when the host's link discloses them (F-07) (CCR-KT-004)<br>0.2 (2026-11-08): INV-KT-007 covers `countersign` and the loader's `StatementSigner` (round 2: recheck items 11, 17) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 

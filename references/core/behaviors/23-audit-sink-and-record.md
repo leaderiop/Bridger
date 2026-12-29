@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.44                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-111), and a dropped configuration names every field given since the source last counted (CCR-BR-107); BEH-BR-201, 202: `list` (CCR-BR-109); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -48,9 +48,7 @@ with `packages/core/src/Oversight.ts` for the records of a call,
 for what a transition is recorded as. They implement
 this file for the operations and transitions that exist. Without a meaning
 yet, and so absent from the type: `cold`,
-`trigger`, `onBehalfOf`,
-`error.causes`, the state "dormant" and the transitions "lazy-triggered",
-"lazy-idle", "handoff" and "start-refused". The order in which a call is
+`error.causes` and the transition "handoff". The order in which a call is
 checked, gated and recorded is [BEH-BR-188](./22-attributable-operations.md)
 in 22 — Attributable Operations; sequence numbers and time are in
 [24 — Time, Identifiers and Sequence](./24-time-ids-and-sequence.md).
@@ -313,8 +311,8 @@ failed to hand over, which it could not see before (URS gap G54). (7) The
 `SystemTransition` value "leak-acknowledged" (CCR-BR-041) was added in
 revision 0.20 on the same pre-release ground: `schemaVersion` stays 1. (8)
 `error.refusedBy` (CCR-BR-083) was added in revision 0.37 on the same
-pre-release ground: `schemaVersion` stays 1. (9) `configFrom` (CCR-BR-111)
-and `list` (CCR-BR-109) were added in revision 0.42 on the same pre-release
+pre-release ground: `schemaVersion` stays 1. (9) `configFrom` (CCR-BR-114)
+and `list` (CCR-BR-112) were added in revision 0.42 on the same pre-release
 ground: `schemaVersion` stays 1.
 
 ## BEH-BR-196: What each field records
@@ -577,7 +575,7 @@ REQUIREMENT: A `reconfigure` or a `replace` with `NextConfig.source` drops
              settings again and so recorded no path. It MUST carry no
              `fingerprints`. When no override is stored, `configChange` MUST
              be absent. Core MUST NOT compare against, or record anything
-             derived from, the configuration source (CCR-BR-107).
+             derived from, the configuration source (CCR-BR-110).
 ```
 
 ```
@@ -588,7 +586,7 @@ REQUIREMENT: `configFrom` MUST be present on every record of a `replace` or a
              from when the call was checked, and `after` where it comes from
              with the change: "caller" when a call gave it, "source" when it
              is left to the source, "none" when the definition takes no
-             configuration (CCR-BR-111).
+             configuration (CCR-BR-114).
 ```
 
 A path tells a reviewer *that* `db.password` changed and *who* changed it,
@@ -803,7 +801,7 @@ REQUIREMENT: When a parked operator intent is ended — by an `abort`, by a
              stop of the child parked outside its parent's stop, before the
              parent's stop has begun (14 — Children and Groups, BEH-BR-121,
              BEH-BR-126) — and when a call ran out of time and its own stop
-             is undone (08 — Operation Legality, BEH-BR-074; CCR-BR-106)
+             is undone (08 — Operation Legality, BEH-BR-074; CCR-BR-109)
              —
              the host MUST create,
              in the revision in which the intent ends, one record with:
@@ -1034,7 +1032,7 @@ REQUIREMENT: Every record of the `reconcile` itself — its `requested` record
              BEH-BR-153), also when the call named neither. The records of
              its entry and undo actions MUST NOT carry it: they lead to it
              by `causationId`. No other record MAY carry `list`
-             (CCR-BR-109).
+             (CCR-BR-112).
 ```
 
 ```
@@ -1074,7 +1072,7 @@ REQUIREMENT: The fallback of a failed `replace` (07 — Replacement and
              from with the one brought back. Their `configChange.paths` MUST
              be the paths that the call had changed, with the fingerprints
              stored with the override brought back for those paths
-             (CCR-BR-111).
+             (CCR-BR-114).
 ```
 
 The shared `correlationId` groups the batch; the `causationId` on each entry

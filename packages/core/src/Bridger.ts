@@ -1,13 +1,18 @@
 // How a host comes into existence (references/core behaviour 02).
 import { Brand, ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, Struct, type Scope } from "effect"
+import { AccessPolicy } from "./AccessPolicy.js"
 import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
 import { AuditSink } from "./Audit.js"
 import { ConfigFingerprinter } from "./ConfigFingerprinter.js"
 import { makeAuditWriter, showing, type AuditWriter } from "./AuditWriter.js"
+import { CallLog } from "./CallLog.js"
+import { makeCallLogWriter, QUEUE, type CallLogWriter } from "./CallLogWriter.js"
+import { CapabilityPolicy } from "./Capability.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
+import type { MandatoryInterceptions, NamedInterception } from "./Interception.js"
 import { isPositiveFinite, limitOf } from "./internal/duration.js"
 import { keysProblem } from "./internal/definition.js"
 import { isCount } from "./internal/isCount.js"
@@ -15,8 +20,12 @@ import { OperationGate } from "./OperationGate.js"
 import type { ConfigSource } from "./Configuration.js"
 import type { IdentifiersOf, Keys } from "./Plugin.js"
 import { HOST_SERVICE } from "./Realm.js"
+import { RefusalList } from "./RefusalList.js"
 import { withService, type BaseServices } from "./Resolver.js"
 import { Mutation, type CloseReport } from "./Snapshot.js"
+
+/** Of this package. A manifest can ask for a range of it. */
+export { VERSION as version } from "./internal/version.js"
 
 /** The key of the host, and its type: `yield* Bridger.Host` gives a `Bridger.Host`. */
 export const Host = Context.Service<HostInterface>(HOST_SERVICE)
@@ -52,6 +61,12 @@ export interface BridgerOptions<EBase = never> {
    * Default: anything may be provided there.
    */
   readonly shared?: Keys
+  /** Around every service that the host gives to anybody, outside all else that wraps it. */
+  readonly mandatory?: MandatoryInterceptions
+  /** Those that an entry of a list for `Host.reconcile` can name in `mandatoryInterceptions`. They apply only where they are named. */
+  readonly mandatoryCatalog?: ReadonlyArray<NamedInterception<unknown>>
+  /** Refuses every definition without `meta.digest`, also as a child, as a `RefusalList` cannot name one. Default false. */
+  readonly requireDigest?: boolean
   /** Where plugins' configuration comes from: a provider read under each plugin's id, or a function of the id. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
   /** Concurrent builds; stops are not limited. Default 4. */
@@ -77,6 +92,10 @@ export interface BridgerOptions<EBase = never> {
   readonly gateTimeout?: Duration.Input | "forever"
   /** How long the configuration fingerprinter may take for one call; after that the call fails. Default 5 seconds. */
   readonly fingerprintTimeout?: Duration.Input
+  /** How long the capability policy may take for one service; after that it has refused. Default 5 seconds. */
+  readonly resolutionTimeout?: Duration.Input
+  /** How long the call log may take for one entry, and a closing host waits for what is left. Default 1 second. */
+  readonly callLogTimeout?: Duration.Input
   /** Rewrites every text that a plugin's own failure puts into an audit record, which may quote a secret. Default: as it is. */
   readonly auditMessage?: (message: string) => string
   /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
@@ -91,9 +110,10 @@ export interface BridgerOptions<EBase = never> {
   readonly stallWarning?: Duration.Input | "never"
 }
 
-type Limits = Required<Omit<BridgerOptions, "base" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "base" | "mandatory" | "mandatoryCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
+  requireDigest: [(v) => typeof v === "boolean", "true or false"],
   buildTimeout: [isPositiveFinite, "a positive finite duration"],
   closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   drainTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
@@ -101,6 +121,8 @@ const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits
   auditTimeout: [isPositiveFinite, "a positive finite duration"],
   gateTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
   fingerprintTimeout: [isPositiveFinite, "a positive finite duration"],
+  resolutionTimeout: [isPositiveFinite, "a positive finite duration"],
+  callLogTimeout: [isPositiveFinite, "a positive finite duration"],
   staleFailureLimit: [isCount, "a positive integer"],
   eventBuffer: [isCount, "a positive integer"],
   listenerConcurrency: [isCount, "a positive integer"],
@@ -114,6 +136,11 @@ const checkOptions = (options: BridgerOptions<unknown>) => Effect.suspend(() => 
   for (const name of Struct.keys(DOMAINS)) if (isWrong(name, options)) return Effect.die(new Error(`BridgerOptions.${name} must be ${DOMAINS[name][1]}`))
   const broken = options.base && keysProblem("provides", options.base.provides)
   if (broken !== undefined) return Effect.die(new Error(`BridgerOptions.base: ${broken}`))
+  const named = new Set<string>()
+  for (const { id } of options.mandatoryCatalog ?? []) {
+    if (typeof id !== "string" || id === "" || named.has(id)) return Effect.die(new Error(`BridgerOptions.mandatoryCatalog must have an id of its own for each entry, and ${JSON.stringify(id)} is none`))
+    named.add(id)
+  }
   // A misspelt name would switch the control off without a word.
   const unknown = options.attribution?.requireReason?.find((name) => !Mutation.literals.includes(name))
   if (unknown !== undefined) return Effect.die(new Error(`BridgerOptions.attribution.requireReason names ${JSON.stringify(unknown)}, which is not an operation`))
@@ -131,7 +158,7 @@ const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices,
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect.Effect<Host, EBase, Scope.Scope> => Effect.gen(function* () {
   yield* checkOptions(options)
-  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter)
+  const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), refusalList = yield* Effect.serviceOption(RefusalList), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter), capabilities = yield* Effect.serviceOption(CapabilityPolicy), callLog = yield* Effect.serviceOption(CallLog)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
   const nextId = Effect.catchCause(next, (cause) => Effect.andThen(Effect.logError("Bridger: the IdGenerator failed; the default gives this identifier", cause), defaultIdGenerator.next))
@@ -141,13 +168,22 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
   let audit: AuditWriter | undefined
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, showing(audit, "lastNumbered", "lastWritten")))
   if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: sink.value, hostId, nextId, timeout: Duration.toMillis(auditTimeout) })
+  let calls: CallLogWriter | undefined
+  if (Option.isSome(callLog)) {
+    const { onFailure = "drop", queue = QUEUE } = callLog.value
+    if (onFailure !== "drop" && onFailure !== "refuse") return yield* Effect.die(new Error(`CallLog.onFailure must be "drop" or "refuse"`))
+    if (!isCount(queue)) return yield* Effect.die(new Error("CallLog.queue must be a positive integer"))
+    calls = yield* makeCallLogWriter({ log: callLog.value, nextId, timeout: Duration.fromInputUnsafe(options.callLogTimeout ?? "1 second") })
+  }
   const own = yield* buildBase(options.base ?? base({ provides: [], build: Layer.empty }))
   const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => withService(own, Host, host),
+    mandatory: [...options.mandatory ?? []],
+    catalog: new Map((options.mandatoryCatalog ?? []).map((interception) => [interception.id, interception])),
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
     concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
@@ -159,6 +195,12 @@ export const make = <EBase = never>(options: BridgerOptions<EBase> = {}): Effect
     attribution: options.attribution ?? {},
     audit,
     gate: Option.getOrUndefined(gate),
+    access: Option.getOrUndefined(access),
+    refusalList: Option.getOrUndefined(refusalList),
+    capabilities: Option.getOrUndefined(capabilities),
+    callLog: calls,
+    resolutionTimeout: Duration.fromInputUnsafe(options.resolutionTimeout ?? "5 seconds"),
+    requireDigest: options.requireDigest ?? false,
     fingerprinter: Option.getOrUndefined(fingerprinter),
     auditMessage: options.auditMessage ?? ((message) => message),
     onClose: options.onClose ?? (() => Effect.void),

@@ -7,12 +7,16 @@ interface DesiredFields<Raw = unknown> {
   readonly config?: Raw
   /** Installed, but not running. */
   readonly disabled?: boolean
+  /** With what the plugin is installed: of `BridgerOptions.mandatoryCatalog`, by id, the innermost first. Default: nothing. An entry that wants something else than the plugin has is refused (`PolicyMismatch`). */
+  readonly mandatoryInterceptions?: ReadonlyArray<string>
+  /** As for `Host.install`, and refused like the above. */
+  readonly allowChildren?: boolean
   /** A list is that of one realm: hand the entries of each to `reconcile` of its `RealmHandle`. */
   readonly realm?: never
 }
 /** `Raw` is the encoded form of the plugin's configuration. An entry has the id of its plugin. One kept elsewhere, as in a row of a table, is for the reader of that table to compare. */
 export interface DesiredPlugin<Raw = unknown> extends DesiredFields<NoInfer<Raw>> {
-  readonly plugin: Plugin.Configured<Raw>
+  readonly plugin: Plugin.Configured<Raw> | Plugin.Lazy
   readonly id?: never
 }
 /** Changes the entry of that name, whatever its plugin. */

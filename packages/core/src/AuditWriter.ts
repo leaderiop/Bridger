@@ -2,13 +2,14 @@
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
-import { frozen } from "./internal/wellFormed.js"
+import { asApplication } from "./internal/principal.js"
+import { storable } from "./internal/wellFormed.js"
 import type * as Plugin from "./Plugin.js"
 
 /** A record before it has an identity and a number. The writer adds what only it knows. */
 export type RecordDraft = Omit<AuditRecord, "schemaVersion" | "recordId" | "hostId" | "auditSeq" | "timestamp" | "auditDropped" | "droppedSinceAck" | "sanitized">
 /** What a record tells of a definition. */
-export const versionOf = (def: Plugin.Any | undefined) => ({ ...only("version", def?.meta?.version), ...only("digest", def?.meta?.digest) })
+export const versionOf = (def: Plugin.Declared | undefined) => ({ ...only("version", def?.meta?.version), ...only("digest", def?.meta?.digest) })
 /** What waits behind a sink that does not answer. */
 const CAPACITY = 1024
 
@@ -70,8 +71,8 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     add: (make, given) => Effect.gen(function* () {
       const recordId = given ?? (yield* options.nextId), timestamp = new Date(yield* Clock.currentTimeMillis).toISOString()
       const draft = make(), acknowledges = draft.operation === "acknowledgeAuditDegraded"
-      const raw = { schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...draft, ...only("droppedSinceAck", acknowledges ? droppedSinceAck : undefined) }, content = frozen(raw)
-      const pending: Pending = { content: JSON.stringify(content) === JSON.stringify(raw) ? content : Object.freeze({ ...content, sanitized: true as const }), written: Deferred.makeUnsafe() }
+      const content = storable({ schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...draft, ...only("droppedSinceAck", acknowledges ? droppedSinceAck : undefined) })
+      const pending: Pending = { content, written: Deferred.makeUnsafe() }
       if (unwritten.size > CAPACITY) {
         dropped++
         droppedSinceAck++
@@ -112,7 +113,8 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     unwritten.delete(pending)
     Deferred.doneUnsafe(pending.written, Exit.void)
   })
-  const loop = yield* Effect.forkDetach(Effect.forever(Effect.flatMap(Queue.take(queue), write)))
+  // Also when it is a plugin that makes the host.
+  const loop = yield* Effect.forkDetach(asApplication(Effect.forever(Effect.flatMap(Queue.take(queue), write))))
 
   yield* Effect.addFinalizer(() => Effect.gen(function* () {
     if (last) yield* Effect.timeoutOption(Deferred.await(last), options.timeout)

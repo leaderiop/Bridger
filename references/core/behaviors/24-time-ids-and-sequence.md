@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-24                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.20 (2026-12-29): BEH-BR-212: `CloseTail` is one state with its numbers (CCR-BR-081)<br>0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.10 (2026-11-11): BEH-BR-212 `HostControlsData`, `HostControls` without `closed`, the data-only projection a serialized report embeds (for the GxP companion's and the kit's reports, G1); BEH-BR-212 and BEH-BR-213 a terminal, `rejected` or system record lost in the close flush, numbered or not, sets `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
+> | Change History | 0.22 (2026-12-29): `callLog` and the ports of 29 exist (CCR-BR-108)<br>0.21 (2026-12-29): BEH-BR-212: the ports of 28 and 29 are in `wired`, and `mandatory` beside it (CCR-BR-107)<br>0.20 (2026-12-29): BEH-BR-212: `CloseTail` is one state with its numbers (CCR-BR-081)<br>0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
 
 ---
 
@@ -38,7 +38,7 @@ file owns BEH-BR-209–216 and uses all eight.
 
 Source: `packages/core/src/IdGenerator.ts`, and `packages/core/src/Controls.ts`
 for `HostControls` with the fields `hostId`, `buildTimeout`,
-`staleFailureLimit`, `idGenerator`, `wired.audit`, `wired.gate`, `wired.fingerprinter`, `attribution`,
+`staleFailureLimit`, `idGenerator`, the ports in `wired`, `callLog`, `mandatory`, `attribution`,
 `auditTimeout`, `gateTimeout`, `fingerprintTimeout`, `auditPosition` (present only with a sink) and `closed`; each
 other field arrives with the port or the option it reports (CCR-BR-048).
 `verifyAuditSequence` is in `packages/core/src/Audit.ts`. The writer that
@@ -271,7 +271,8 @@ interface HostControls {
   readonly wired: {
     readonly audit: boolean                            // an AuditSink was resolved (02, BEH-BR-015)
     readonly gate: boolean                             // an OperationGate was resolved
-    readonly fingerprinter: boolean                    // a ConfigFingerprinter was resolved
+        readonly fingerprinter: boolean                    // a ConfigFingerprinter was resolved
+    // accessPolicy, refusalList, capabilityPolicy and callLog: 28, BEH-BR-265
   }
   readonly attribution: { readonly require: boolean; readonly requireReason: readonly Operation[] }
   readonly auditTimeout: Duration.Duration
@@ -286,7 +287,7 @@ interface HostControls {
   }
   readonly closed: Effect.Effect<CloseTail>            // resolves after the host scope has closed and the
                                                        // audit writer's final flush has ended (12, BEH-BR-108)
-  readonly policy: { /* access, refusal, capability, callLog wiring and mandatory service ids — 28, BEH-BR-265 */ }
+  readonly mandatory: readonly { readonly realm?: string; readonly serviceIds: readonly ServiceId[] }[]   // 28, BEH-BR-265
   readonly callLog: {                                  // 29, BEH-BR-276, BEH-BR-279
     readonly failed: number                            // record calls that failed, died or timed out
     readonly dropped: number                           // entries dropped (full queue, host closing)
@@ -299,7 +300,8 @@ interface HostControls {
 // (CCR-BR-039): every Duration as its number of milliseconds (Duration.toMillis), "forever" kept as the string
 interface HostControlsData {
   readonly hostId: string
-  readonly wired: { readonly audit: boolean; readonly gate: boolean; readonly fingerprinter: boolean }
+  readonly wired: { readonly audit: boolean; readonly gate: boolean; readonly fingerprinter: boolean; readonly accessPolicy: boolean;
+                    readonly refusalList: boolean; readonly capabilityPolicy: boolean; readonly callLog: boolean }
   readonly attribution: { readonly require: boolean; readonly requireReason: readonly Operation[] }
   readonly auditTimeout: number                        // milliseconds
   readonly gateTimeout: number | "forever"             // milliseconds, or "forever"
@@ -308,11 +310,7 @@ interface HostControlsData {
   readonly staleFailureLimit: number                   // BEH-BR-039
   readonly idGenerator: "default" | "provided"
   readonly auditPosition?: { readonly lastWritten: number; readonly lastNumbered: number }
-  readonly policy: {                                   // as HostControls.policy (28, BEH-BR-265); ServiceIds as strings
-    readonly access: "wired" | "unwired"; readonly refusal: "wired" | "unwired"
-    readonly capability: "wired" | "unwired"; readonly callLog: "wired" | "unwired"
-    readonly mandatory: readonly { readonly scope: "host" | `realm:${string}`; readonly serviceIds: readonly string[] }[]
-  }
+  readonly mandatory: readonly { readonly realm?: string; readonly serviceIds: readonly string[] }[]   // 28, BEH-BR-265
   readonly callLog: { readonly failed: number; readonly dropped: number; readonly refused: number;
                       readonly onFailure: "drop" | "refuse"; readonly queue: number }
 }

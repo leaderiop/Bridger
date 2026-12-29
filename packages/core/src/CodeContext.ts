@@ -1,7 +1,9 @@
-// What a plugin's code sees of whoever caused it to run (references/core BEH-BR-036, 083, 088, 131, 144, 187 and 292). Nothing else sets this.
+// What a plugin's code sees of whoever caused it to run (references/core BEH-BR-036, 083, 088, 131, 144, 187, 250 and 292). Nothing else sets this.
 import { Context, Effect, HashSet, Option } from "effect"
 import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { Actor, Correlation, CurrentActor } from "./Attribution.js"
+import { HostLink } from "./HostLink.js"
+import { Carried } from "./internal/principal.js"
 import { closedContext } from "./internal/closedContext.js"
 import { HeldPlugins, ScopedPlugins } from "./Lease.js"
 import { ActivePlugin, nameOf, type Owner, type Registration } from "./Registration.js"
@@ -17,26 +19,30 @@ export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, heldBy)
 export type Run =
   | { readonly kind: "build"; readonly owner: Owner }
   /** The read of a configuration for `reconfigure`. That for a build is part of the build. */
-  | { readonly kind: "config"; readonly plugin: PluginId }
+  | { readonly kind: "config"; readonly of: Registration }
   /** A finalizer made with Effect's `addFinalizer` sees of this only the correlation: it brings along the context that it was made in. */
-  | { readonly kind: "finalizers"; readonly of: Registration }
+  | { readonly kind: "finalizers"; readonly owner: Owner }
   /** `background` and `whenAvailable`. */
   | { readonly kind: "beside"; readonly owner: Owner }
   | { readonly kind: "health"; readonly owner: Owner }
-  /** An implementation that `Proposals.collect` asks, whoever contributed it. */
-  | { readonly kind: "participant" }
+  /** An implementation that `Proposals.collect` asks; `owner` contributed it. */
+  | { readonly kind: "participant"; readonly owner: Owner | undefined }
   /** `awaited`: by the dispatcher, whose own step then waits for it. */
-  | { readonly kind: "listener"; readonly owner: Owner | undefined; readonly awaited: boolean; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
+  | { readonly kind: "listener"; readonly link: HostLink; readonly owner: Owner | undefined; readonly awaited: boolean; readonly annotations: Annotations; readonly correlationId: Option.Option<string> }
 
 /** Every field is stated for every kind. Neither the services nor the actor are among them: a plugin's code never has those of its caller. */
 interface Sees {
+  /** Whose name whatever it registers gets. */
   readonly owner: Option.Option<Owner>
+  /** On whose behalf it acts. */
+  readonly actsFor: Owner | undefined
   readonly step: Option.Option<PluginId>
   readonly held: HashSet.HashSet<PluginId>
   /** Those of `held` that a scoped lease holds. */
   readonly scoped: HashSet.HashSet<PluginId>
   readonly annotations: Annotations
   readonly correlation: Effect.Effect<Option.Option<string>>
+  readonly link: Option.Option<HostLink>
 }
 const nobody = HashSet.empty<PluginId>()
 const holdsNothing = { held: nobody, scoped: nobody }
@@ -44,28 +50,31 @@ const partOfNothing = { annotations: Annotations.empty, correlation: Effect.succ
 /** Asked each time, as a finalizer keeps the context of its build but belongs to the stop. */
 const partOfItsChange = (r: Registration) => ({ annotations: Annotations.empty, correlation: Effect.sync(() => Option.fromUndefinedOr(r.correlation)) })
 
+const ofRun = (owner: Owner) => ({ actsFor: owner, link: Option.some(owner.registration.link) })
+
 const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
   switch (run.kind) {
-    case "build": return { owner: Option.some(run.owner), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
+    case "build": return { ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
     // Whoever asked waits for the read, so what it holds, or whose code it runs, cannot stop until that is done.
-    case "config": return { owner: Option.none(), step: Option.some(run.plugin), held: heldBy(Context.get(caller, CurrentTransition), Context.get(caller, HeldPlugins)), scoped: Context.get(caller, ScopedPlugins), ...partOfNothing }
-    case "finalizers": return { owner: Option.none(), step: Option.some(nameOf(run.of)), ...holdsNothing, ...partOfItsChange(run.of) }
+    case "config": return { link: Option.some(run.of.link), actsFor: undefined, owner: Option.none(), step: Option.some(nameOf(run.of)), held: heldBy(Context.get(caller, CurrentTransition), Context.get(caller, HeldPlugins)), scoped: Context.get(caller, ScopedPlugins), ...partOfNothing }
+    case "finalizers": return { ...ofRun(run.owner), owner: Option.none(), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
     case "beside": {
       // A service may start it as it answers a call, which it then outlives: what the caller holds for that call is not its concern.
       const scoped = Context.get(caller, ScopedPlugins)
-      return { owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
+      return { ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
     }
-    case "health": return { owner: Option.some(run.owner), step: Option.none(), held: HashSet.make(nameOf(run.owner.registration)), scoped: nobody, ...partOfNothing }
+    case "health": return { ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: HashSet.make(nameOf(run.owner.registration)), scoped: nobody, ...partOfNothing }
     // Whoever asks waits for the answer, so it carries what they hold.
     case "participant": return {
-      owner: Option.none(), step: Context.get(caller, CurrentTransition), held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins),
-      annotations: Annotations.filter(Context.get(caller, CurrentAnnotations), "events"), correlation: Effect.succeedNone
+      owner: Option.none(), actsFor: run.owner, step: Context.get(caller, CurrentTransition), held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins),
+      annotations: Annotations.filter(Context.get(caller, CurrentAnnotations), "events"), correlation: Effect.succeedNone,
+      link: Context.get(caller, HostLink.reference)
     }
     case "listener": {
       const { annotations, awaited, correlationId, owner } = run, held = Context.get(caller, HeldPlugins)
       return {
-        owner: Option.fromUndefinedOr(owner), step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
-        held: owner ? HashSet.add(held, nameOf(owner.registration)) : held, scoped: Context.get(caller, ScopedPlugins), annotations, correlation: Effect.succeed(correlationId)
+        owner: Option.fromUndefinedOr(owner), actsFor: owner, step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
+        held: owner ? HashSet.add(held, nameOf(owner.registration)) : held, scoped: Context.get(caller, ScopedPlugins), annotations, correlation: Effect.succeed(correlationId), link: Option.some(run.link)
       }
     }
   }
@@ -73,8 +82,8 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
 
 /** Runs a plugin's code as the kind of run it is. It needs nothing from outside, as it would not get it: what it may use is provided inside. */
 export const runAs = (run: Run) => <A, E>(code: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.updateContext(code, (caller: Context.Context<never>) => {
-  const { annotations, correlation, held, owner, scoped, step } = seenBy(run, caller)
+  const { actsFor, annotations, correlation, held, link, owner, scoped, step } = seenBy(run, caller)
   return closedContext(caller).pipe(
-    Context.add(ActivePlugin, owner), Context.add(CurrentTransition, step), Context.add(HeldPlugins, held), Context.add(ScopedPlugins, scoped),
-    Context.add(CurrentActor, Actor.unattributed), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation))
+    Context.add(ActivePlugin, owner), Context.add(Carried, Option.map(Option.fromUndefinedOr(actsFor), ({ running }) => running.principal)), Context.add(CurrentTransition, step), Context.add(HeldPlugins, held), Context.add(ScopedPlugins, scoped),
+    Context.add(CurrentActor, Actor.unattributed), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation), Context.add(HostLink.reference, link))
 })

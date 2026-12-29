@@ -1,11 +1,15 @@
 // The run-time rules of a definition (BEH-BR-003 a to h, j and k). They repeat what the compiler checks because an untyped loader
-// can hand over anything. Rule (i) comes with handoffs (34).
+// can hand over anything. Rule (i) comes with handoffs (34). A lazy definition is checked by what its manifest says (27).
 import { Context, Predicate, SchemaAST, Struct, type Schema } from "effect"
-import { referenceProblem, type Position } from "../Contract.js"
-import { InvalidDefinition } from "../Errors.js"
-import type * as Plugin from "../Plugin.js"
+import { isRange, providedBy, referenceProblem, requiredBy, satisfies, type Position } from "../Contract.js"
+import { IncompatibleEngine, InvalidDefinition } from "../Errors.js"
+import * as Plugin from "../Plugin.js"
+import { byCodeUnit } from "./byCodeUnit.js"
+import { declaredIn } from "./declared.js"
 import { isPositiveFinite } from "./duration.js"
 import { isCount } from "./isCount.js"
+import { engineOf, LISTS, manifestProblem, type PluginManifest } from "./manifest.js"
+import { VERSION } from "./version.js"
 
 const fieldsOf = (config: Schema.Codec<unknown, unknown>): ReadonlyArray<PropertyKey> => {
   if (Predicate.hasProperty(config, "fields") && Predicate.isObjectOrArray(config.fields)) return Object.keys(config.fields)
@@ -30,8 +34,8 @@ export const keysProblem = (list: Position, keys: unknown): string | undefined =
   }
   return undefined
 }
-const problem = (def: Plugin.Any): string | undefined => {
-  if (typeof def.id !== "string" || def.id === "" || def.id.trim() !== def.id) return "id is empty, not a string, or has surrounding whitespace"
+const isName = (id: unknown) => typeof id === "string" && id !== "" && id.trim() === id
+const listsProblem = (def: Plugin.Declared): string | undefined => {
   const lists = { requires: def.requires, provides: def.provides, optional: def.optional ?? [] }
   for (const list of Struct.keys(lists)) {
     const broken = keysProblem(list, lists[list])
@@ -40,6 +44,10 @@ const problem = (def: Plugin.Any): string | undefined => {
   const idsOf = (keys: Plugin.Keys) => new Set(keys.map(({ key }) => key)), ids = { requires: idsOf(lists.requires), provides: idsOf(lists.provides), optional: idsOf(lists.optional) }
   for (const [a, b] of [["requires", "provides"], ["requires", "optional"], ["provides", "optional"]] as const)
     for (const id of ids[a]) if (ids[b].has(id)) return `${id} is in both ${a} and ${b}`
+  return undefined
+}
+/** Of what only the code says. */
+const codeProblem = (def: Plugin.Any): string | undefined => {
   if (def.volatile !== undefined) {
     if (def.config === undefined) return "volatile is declared without config"
     const fields = fieldsOf(def.config)
@@ -55,7 +63,50 @@ const problem = (def: Plugin.Any): string | undefined => {
   return undefined
 }
 
-export const checkDefinition = (def: Plugin.Any): InvalidDefinition | undefined => {
-  const reason = problem(def)
-  return reason === undefined ? undefined : new InvalidDefinition({ id: typeof def.id === "string" ? def.id : "", reason })
+/** What a manifest says of the key where it stands, in one text. */
+const told = (key: Context.Key<unknown, unknown>, list: (typeof LISTS)[number]) => {
+  const required = list === "provides" ? undefined : requiredBy(key), contract = required?.contract ?? providedBy(key)
+  return JSON.stringify([key.key, required?.range, contract?.version, contract?.methods])
+}
+/** The first field in which a definition is not what the manifest says. `id` is what the manifest calls it. */
+const disagreementOf = (def: Plugin.Declared, id: string, manifest: PluginManifest, digest: "of the manifest" | { readonly is: string | undefined }): string | undefined => {
+  if (id !== manifest.id) return "id"
+  if (def.meta?.version !== manifest.version) return "version"
+  if (digest === "of the manifest" ? manifest.digest !== undefined && def.meta.digest !== manifest.digest : def.meta.digest !== digest.is) return "digest"
+  const declared = declaredIn(manifest)
+  return LISTS.find((list) => {
+    const [theirs, ours] = [def[list] ?? [], declared[list]].map((keys) => keys.map((key) => told(key, list)).sort(byCodeUnit))
+    return JSON.stringify(theirs) !== JSON.stringify(ours)
+  })
+}
+/** A child has the id of its parent before its own, which its manifest does not know. */
+const ownId = (id: string, parentId: string | undefined, known: string) => parentId !== undefined && id === `${parentId}/${known}` ? known : id
+const lazyProblem = ({ holdTimeout, idle, manifest, meta }: Plugin.Lazy): string | undefined => {
+  if (manifest.digest !== undefined && meta.digest !== manifest.digest) return "manifest: digest is not the one given beside it"
+  if (idle !== undefined && !isPositiveFinite(idle)) return "idle is not a positive finite duration"
+  return isPositiveFinite(holdTimeout) ? undefined : "holdTimeout is not a positive finite duration"
+}
+const problem = (def: Plugin.Installable, parentId: string | undefined): string | undefined => {
+  if (!isName(def.id)) return "id is empty, not a string, or has surrounding whitespace"
+  const { manifest } = def, broken = manifest === undefined ? undefined : manifestProblem(manifest)
+  if (broken !== undefined) return broken
+  const wrong = listsProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
+  if (wrong !== undefined || !manifest) return wrong
+  const field = Plugin.isLazy(def) ? undefined : disagreementOf(def, ownId(def.id, parentId, manifest.id), manifest, "of the manifest"), range = engineOf(manifest)
+  if (field !== undefined) return `manifest: ${field} is not that of the definition`
+  return range === undefined || isRange(range) ? undefined : `manifest: engines["@bridger/core"] is not a range`
+}
+/** `parentId`: of one that is there as a child, or takes the place of one. */
+export const checkDefinition = (def: Plugin.Installable, parentId?: string): InvalidDefinition | IncompatibleEngine | undefined => {
+  const reason = problem(def, parentId), range = reason === undefined && def.manifest ? engineOf(def.manifest) : undefined
+  if (reason !== undefined) return new InvalidDefinition({ id: typeof def.id === "string" ? def.id : "", reason })
+  return range === undefined || satisfies(VERSION, range) ? undefined : new IncompatibleEngine({ id: def.id, engine: "@bridger/core", range, actual: VERSION })
+}
+/** What is wrong with the code that a lazy definition has loaded, if it is a definition at all. */
+export const checkLoaded = (code: Plugin.Any, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
+  if (Plugin.isLazy(code)) return { differsIn: "lazy" }
+  const breaks = isName(code.id) ? listsProblem(code) ?? codeProblem(code) : "id is empty, not a string, or has surrounding whitespace"
+  if (breaks !== undefined) return { breaks }
+  const differsIn = disagreementOf(code, code.id, manifest, { is: meta.digest })
+  return differsIn === undefined ? undefined : { differsIn }
 }

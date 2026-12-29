@@ -29,7 +29,7 @@ def walk(base, ext, skip=()):
             if f.endswith(ext): yield os.path.join(d, f)
 
 fails = []
-MODES = ("emit", "parallel", "check", "ask", "serial", "waterfall")   # `serial`: only the prototype still has it (CCR-BR-108)
+MODES = ("emit", "parallel", "check", "ask", "serial", "waterfall")   # `serial`: only the prototype still has it (CCR-BR-111)
 MAKE = re.compile(r'Event\.make<.*?>\(\)\(\s*"([^"]+)"\s*(?:,\s*\{([^}]*)\})?\s*\)')
 BYMODE = re.compile(r'\bEvent\.(emit|parallel|check|ask|waterfall)(?:<(?:[^<>]|=>|<(?:[^<>]|=>|<(?:[^<>]|=>)*>)*>)*>)?\(\s*"([^"]+)"(?:[^()]|\([^()]*\))*\)')
 def modes_of(t):

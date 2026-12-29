@@ -229,7 +229,7 @@ it.effect("BEH-BR-119, 163, 165, 168: what a plugin adds names it, there and in 
   yield* menu.add("app", "of the application")
   const { close, host } = yield* installed([contributor("sales", ["orders", "quotes"], log)], { base: based(Menu, menu) })
   expect((yield* menu.view).entries.map((x) => [x.id, x.owner])).toEqual([["app", undefined], ["orders", id("sales")], ["quotes", id("sales")]])
-  expect((yield* host.inspect("sales")).contributions).toEqual([{ registry: "menu", id: "orders" }, { registry: "menu", id: "quotes" }])
+  expect((yield* host.inspect("sales")).contributions).toEqual([{ registry: "menu", id: "orders", policed: false }, { registry: "menu", id: "quotes", policed: false }])
   // A restart may add the same ids again.
   yield* host.restart("sales")
   yield* host.awaitIdle()
@@ -254,7 +254,7 @@ it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and 
     yield* Scope.provide(items.add("offer", "2"), scope)
   })) })], { base: based(Menu, menu) })
   yield* Scope.close(scope, Exit.void)
-  expect([(yield* host.inspect("sales")).contributions, yield* ids(menu)]).toEqual([[{ registry: "registry", id: "orders" }], ["orders"]])
+  expect([(yield* host.inspect("sales")).contributions, yield* ids(menu)]).toEqual([[{ registry: "registry", id: "orders", policed: false }], ["orders"]])
 }))
 
 it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => Effect.gen(function* () {

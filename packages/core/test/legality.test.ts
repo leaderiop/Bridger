@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "@effect/vitest"
 import { Schema, Struct } from "effect"
-import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
-import { become, type Request } from "../src/Registration.js"
+import { isLeaving, letsStart, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
+import { become, OFF, type Request } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service, the } from "./support.js"
 import { ask, drive, everywhere, PUT, stop, unlocked, world, type Standing } from "./world.js"
@@ -37,6 +37,7 @@ const given = (standing: Standing, inFlight?: Request["operation"], value?: unkn
 
 /** What the ledger calls "proceed", said more closely. */
 const FOLLOWS: Readonly<Record<string, Readonly<Record<string, Verdict["kind"]>>>> = {
+  dormant: { remove: "forgets", replace: "replaces", reconfigure: "stores", disable: "disables" },
   waiting: { remove: "forgets", replace: "replaces", reconfigure: "stores", disable: "disables" },
   starting: { remove: "awaits build", replace: "awaits build", restart: "awaits build", reconfigure: "awaits build", disable: "awaits build" },
   active: { remove: "stops", replace: "stops", restart: "stops", reconfigure: "stops", disable: "stops" },
@@ -71,10 +72,10 @@ const outcomeOf = ({ r, registry }: ReturnType<typeof given>, asked: string, val
 
 describe("BEH-BR-071", () => {
   const STANDINGS: Readonly<Record<string, ReadonlyArray<Standing>>> = {
-    waiting: ["waiting", "queued"], starting: ["building", "clearing"], active: ["active"], failed: ["broken"], "failed-cleanup": ["leaked"], disabled: ["disabled"], stopping: ["draining", "closing"]
+    dormant: ["dormant"], waiting: ["waiting", "queued"], starting: ["building", "clearing"], active: ["active"], failed: ["broken"], "failed-cleanup": ["leaked"], disabled: ["disabled"], stopping: ["draining", "closing"]
   }
-  // `dormant` does not exist yet. Of `unknown` only `install` is asked here: for the others there is no plugin to ask about, and operations.test.ts sees the host refuse them.
-  for (const { cells, name } of rows("rows")) if (name !== "unknown" && name !== "dormant") for (const [asked, expected] of cells) for (const standing of the(STANDINGS[name]))
+  // Of `unknown` only `install` is asked here: for the others there is no plugin to ask about, and operations.test.ts sees the host refuse them.
+  for (const { cells, name } of rows("rows")) if (name !== "unknown") for (const [asked, expected] of cells) for (const standing of the(STANDINGS[name]))
     it(`${asked} of a plugin that is ${standing}`, () => {
       expect(outcomeOf(given(standing), asked)).toBe(expected === "proceed" ? the(FOLLOWS[name])[asked] : expected)
     })
@@ -117,7 +118,7 @@ it("BEH-BR-125: of a child that goes with its parent, only a removal takes up th
   expect(verdictOnAbort(registry, child)).toEqual({ kind: "refused", pending: "remove" })
   expect(isLeaving(registry, child)).toBe(true)
   // At rest it stays as long as the stop of its parent can be undone, and cannot start.
-  become(unlocked, child, { state: "disabled" })
+  become(unlocked, child, OFF)
   for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "forgets" : "going")
 })
 
@@ -131,6 +132,29 @@ it("BEH-BR-074: abort names the provider that stops, and else says who comes bac
   become(unlocked, a, provider)
   const parked = stop(b, own, { phase: "parked" })
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "returns", back: new Map([[b, parked]]) })
+})
+
+it("BEH-BR-071: a plugin that the refusal list keeps off may be turned off by a call; all else is as for one that a call turned off", () => {
+  const all = [...STOPS, ...STARTS], cells = (standing: Standing) => Object.fromEntries(all.map((asked) => [asked, outcomeOf(given(standing), asked)]))
+  expect(cells("refused")).toEqual({ ...cells("disabled"), disable: "disables" })
+})
+
+it("BEH-BR-267: a call lets something start unless it is refused, joins another one or changes nothing", () => {
+  const starting = (standing: Standing, inFlight?: Request["operation"]) => [...STOPS, ...STARTS].filter((name) => {
+    const { r, registry } = given(standing, inFlight, "same"), asked = askedOf(name, "same")
+    return letsStart(r, asked, verdictOn(registry, r, asked))
+  })
+  const stops = ["replace", "restart", "reconfigure"]
+  const EXPECTED: Readonly<Record<Standing, ReadonlyArray<string>>> = {
+    dormant: ["replace"], waiting: ["replace"], queued: ["replace"], building: stops, clearing: stops, active: stops, broken: [...stops, "retry"], leaked: [], disabled: ["enable"], refused: ["replace", "enable"],
+    // What waits for a stop of the host's own meets what that leaves; after a cleanup the plugin stays off.
+    draining: [...stops, "enable", "retry"], ending: [...stops, "enable", "retry"], closing: [...stops, "enable", "retry"], parked: stops, cleaning: []
+  }
+  for (const standing of Struct.keys(EXPECTED)) expect([standing, starting(standing)]).toEqual([standing, EXPECTED[standing]])
+  for (const standing of ["building", "draining", "parked"] as const) {
+    expect(starting(standing, "restart")).toEqual(["replace"])
+    for (const last of ["disable", "remove"] as const) expect(starting(standing, last)).toEqual([])
+  }
 })
 
 it("BEH-BR-077, 154: only a removal in flight makes a plugin one that is leaving", () => {

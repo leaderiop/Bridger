@@ -9,6 +9,13 @@ const Service = { serviceId: Schema.String }
 const named = ({ id, realm }: PluginId) => realm === DEFAULT ? `plugin ${id}` : `plugin ${id} of realm ${realm}`
 const dependentName = (dependent: PluginId | { readonly registry: string }) => "registry" in dependent ? `registry ${dependent.registry}` : named(dependent)
 const providerName = (provider: PluginId | "base" | "application") => typeof provider === "string" ? `the ${provider}` : named(provider)
+const doing = (kind: "listen" | "emit" | "contribute") => {
+  switch (kind) {
+    case "listen": return "listen to"
+    case "emit": return "emit"
+    case "contribute": return "contribute"
+  }
+}
 /** What kept a plugin from stopping in time. */
 const heldUpBy = (leases: number) => {
   if (leases === 0) return "was still starting or stopping"
@@ -42,6 +49,8 @@ export class AuditUnavailable extends Schema.TaggedError<AuditUnavailable>()("Au
  */
 const Refused = Schema.Union([
   Schema.Struct({ by: Schema.Literal("gate"), reason: Schema.String }),
+  /** "refused-digest: " and what the list says. */
+  Schema.Struct({ by: Schema.Literal("refusal-list"), reason: Schema.String }),
   Schema.Struct({ by: Schema.Literal("host"), reason: Schema.Literals(["gate-timeout", "gate-defect", "caller-interrupted", "definition-changed", "config-changed"]) })
 ])
 export type Refused = typeof Refused.Type
@@ -55,9 +64,13 @@ export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | Operati
 /** The configuration fingerprinter gave no usable answer; `message` says why, without its own words. Nothing changed. */
 export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Mutation, message: Schema.String }) {}
 
-/** The definition breaks a rule of BEH-BR-003, or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>"); `reason` names the rule. Nothing was registered. */
+/** The definition breaks a rule of BEH-BR-003, or its manifest is none or says something else ("manifest: …"), or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>"); `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `the definition of plugin ${this.id} is refused: ${this.reason}` }
+}
+/** The manifest asks for another version of the host's own package, `engine`: that is at `actual`. Nothing was registered. */
+export class IncompatibleEngine extends Schema.TaggedError<IncompatibleEngine>()("IncompatibleEngine", { id: Schema.String, engine: Schema.String, range: Schema.String, actual: Schema.String }) {
+  override get message() { return `plugin ${this.id} is for ${this.engine} ${this.range}, and this is ${this.actual}` }
 }
 /** The id is taken, whatever the state of the plugin that has it. */
 export class DuplicatePlugin extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", Plugin) {
@@ -90,6 +103,14 @@ export class IncompatibleContract extends Schema.TaggedError<IncompatibleContrac
     return `${dependentName(this.dependent)} requires ${this.serviceId} ${this.required}, but ${providerName(this.provider)} provides ${provided}`
   }
 }
+/** The plugin `parentId` may not mount the plugin that would have been `childId`; `reason` says who says so. Nothing was registered. */
+export class ChildNotAllowed extends Schema.TaggedError<ChildNotAllowed>()("ChildNotAllowed", { parentId: PluginId, childId: PluginId, reason: Schema.String }) {
+  override get message() { return `${named(this.parentId)} may not mount ${named(this.childId)}: ${this.reason}` }
+}
+/** The list wants something else for a plugin than it was installed with, in what nothing can change while it is installed. Nothing was done to it: remove it first. */
+export class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatch", { ...Plugin, fields: Schema.Array(Schema.Literals(["mandatoryInterceptions", "allowChildren"])) }) {
+  override get message() { return `${named(this)} was installed with another ${this.fields.join(" and ")}: remove it first` }
+}
 /** No plugin of that name is installed. */
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", Plugin) {
   override get message() { return `${named(this)} is not installed` }
@@ -106,10 +127,10 @@ export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("Duplic
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `realm ${this.id} is refused: ${this.reason}` }
 }
-export type InstallError = UnknownRealm | InvalidDefinition | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
+export type InstallError = UnknownRealm | InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
 /** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
 export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
-  ...Plugin, cause: Schema.Union([InvalidDefinition, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract])
+  ...Plugin, cause: Schema.Union([InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract])
 }) {
   override get message() { return `${named(this)} is not replaced: ${this.cause.message}` }
 }
@@ -154,7 +175,7 @@ export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeo
  * is installed that provides it to the realm of the caller, whatever other realms have, and when the host closes.
  */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", {
-  ...Service, provider: Schema.optionalKey(Schema.Struct({ ...Plugin, state: Schema.Literals(["waiting", "starting", "stopping", "failed", "disabled"]) }))
+  ...Service, provider: Schema.optionalKey(Schema.Struct({ ...Plugin, state: Schema.Literals(["dormant", "waiting", "starting", "stopping", "failed", "disabled"]) }))
 }) {
   override get message() { return `${this.serviceId} is not available${this.provider ? `: ${named(this.provider)}, which provides it, is ${this.provider.state}` : ""}` }
 }
@@ -195,7 +216,7 @@ export class ContributionUnavailable extends Schema.TaggedError<ContributionUnav
 }
 
 /** Why there is no lease. */
-export type LeaseError = ServiceUnavailable | KeyMismatch
+export type LeaseError = ServiceUnavailable | KeyMismatch | ResolutionRefused
 /** Why a callback did not run, or not to its end. */
 export type UseError = LeaseError | LeaseRevoked | LeaseTimeout
 
@@ -229,9 +250,34 @@ export type StopError = RemoveError | Conflict | Superseded
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
 export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
 
-/** A defect: the plugin may not do this. `subject` is "<registry>/<id>" for what it wanted to add. */
-export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literal("contribute"), subject: Schema.String, reason: Schema.String }) {
-  override get message() { return `may not ${this.kind} ${this.subject}: ${this.reason}` }
+/** The code does not run for a plugin. */
+export class NoPluginPrincipal extends Schema.TaggedError<NoPluginPrincipal>()("NoPluginPrincipal", {}) {
+  override get message() { return "this code runs for no plugin" }
+}
+/** A defect: the code claims to run for the plugin `id`, and no host has said so. */
+export class PrincipalForged extends Schema.TaggedError<PrincipalForged>()("PrincipalForged", { id: Schema.String }) {
+  override get message() { return `code claims to run for plugin ${this.id}, which no host has said` }
+}
+/** A defect: the code still acts for a run of the plugin `id` that is over. */
+export class PrincipalRetired extends Schema.TaggedError<PrincipalRetired>()("PrincipalRetired", { id: Schema.String }) {
+  override get message() { return `code acts for a run of plugin ${this.id} that is over` }
+}
+/** A defect: the caller may not do this. `subject` is the event, or "<registry>/<id>" for what it wanted to add; `principal` the plugin that it runs for. */
+export class AccessDenied extends Schema.TaggedError<AccessDenied>()("AccessDenied", { kind: Schema.Literals(["listen", "emit", "contribute"]), subject: Schema.String, principal: Schema.optionalKey(Schema.String), reason: Schema.String }) {
+  override get message() { return `${this.principal === undefined ? "the application" : `plugin ${this.principal}`} may not ${doing(this.kind)} ${this.subject}: ${this.reason}` }
+}
+const Refusal = { serviceId: Schema.String, /** "plugin:<id>@<realm>" or "application@<realm>". */ consumer: Schema.String }
+/** Whoever asked does not get the service. What was to run with it did not. From a policy, only `reason` counts: the host fills in the rest. */
+export class ResolutionRefused extends Schema.TaggedError<ResolutionRefused>()("ResolutionRefused", { ...Refusal, reason: Schema.String }) {
+  override get message() { return `resolution refused: ${this.serviceId} for ${this.consumer}: ${this.reason}` }
+}
+/** A defect: the consumer called a member that was not granted to it. */
+export class CapabilityDenied extends Schema.TaggedError<CapabilityDenied>()("CapabilityDenied", { ...Refusal, member: Schema.String }) {
+  override get message() { return `${this.serviceId}.${this.member} is not granted to ${this.consumer}` }
+}
+/** What a companion fails with that asked `AccessPolicy.ask` and was denied. */
+export class AccessRefused extends Schema.TaggedError<AccessRefused>()("AccessRefused", { kind: Schema.Literals(["listen", "emit"]), subject: Schema.String, reason: Schema.String }) {
+  override get message() { return `may not ${doing(this.kind)} ${this.subject}: ${this.reason}` }
 }
 
 /**

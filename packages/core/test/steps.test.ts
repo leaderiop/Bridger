@@ -5,13 +5,13 @@ import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceError, ReplaceR
 import type { OperationError } from "../src/Errors.js"
 import { defaultRealm, realmOf } from "../src/Realm.js"
 import { makeReconcile, type Hosting } from "../src/Reconcile.js"
-import { become, incoming, type Request } from "../src/Registration.js"
+import { become, incoming, OFF, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
 import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
 import { ask, drive, origin, stop, unlocked, world } from "./world.js"
 
 const ours = { scope: "default" }
-const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
+const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
 /** `becomes` is what follows from an operation, by its name; `mayGoOn` is asked before each and after the last. */
 const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unknown, OperationError> = () => Effect.void, mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable> = Effect.void, realm = defaultRealm) => {
   const calls: Array<string> = [], given: Array<unknown> = []
@@ -54,7 +54,7 @@ it("BEH-BR-154: what an operation in flight will still make of a plugin counts, 
 
 it("BEH-BR-154, 156: off first and on last; what stops goes before what comes, dependents first and then providers first", () => {
   const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [A], ours), c = add("c", C, [B], ours), d = add("d", D, [], ours)
-  become(unlocked, d, { state: "disabled" })
+  become(unlocked, d, OFF)
   expect(planned(registry, [])).toEqual({ calls: ["remove c", "remove b", "remove a", "remove d"] })
   expect(planned(registry, [listing(a.def, { config: 1, disabled: true }), listing(b.def, { disabled: true }), listing(c.def), listing(d.def, { config: 1 })]))
     .toEqual({ calls: ["disable b", "disable a", "reconfigure a", "reconfigure d", "enable d"], unchanged: ["c"] })
@@ -91,7 +91,7 @@ it.effect("BEH-BR-155: whose a plugin is, is asked again at each action", () => 
 
 it.effect("BEH-BR-157: what goes wrong with one plugin ends the changes to that one, with the cause of a failed replace", () => Effect.gen(function* () {
   const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [], ours), cause = new InvalidDefinition({ id: "a", reason: "r" })
-  become(unlocked, a, { state: "disabled" })
+  become(unlocked, a, OFF)
   const { calls, reconcile } = making(registry, (call): Effect.Effect<void, OperationError> => call === "replace a" ? Effect.fail(new ReplaceError({ ...id("a"), cause })) : Effect.void)
   const report = yield* reconcile([listing(service("a", A, [])), listing(b.def, { config: 1 })])
   expect(calls).toEqual(["replace a", "reconfigure b"])
@@ -126,7 +126,7 @@ it.effect("BEH-BR-153, 155: the list is read at the call, and each step that sto
   expect(given).toEqual([
     { request: { operation: "remove" }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
     { request: { operation: "reconfigure", config: { override: { raw: { port: 1 } } } }, options: { drain: "1 second", onDrainTimeout: "revoke" } },
-    { config: { port: 1 }, disabled: false, scope: "default" }
+    { config: { port: 1 }, disabled: false, mandatory: [], allowChildren: true, scope: "default" }
   ])
 }))
 

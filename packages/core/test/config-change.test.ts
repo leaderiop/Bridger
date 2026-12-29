@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Option, Schema, SubscriptionRef } from "effect"
 import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, NextConfig, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
-import { become, type Registration, type Status } from "../src/Registration.js"
+import { become, define, type Registration, type Status } from "../src/Registration.js"
 import { A, id, stamp } from "./support.js"
 import { drive, PUT, stop, unlocked, world } from "./world.js"
 
@@ -31,7 +31,7 @@ it("BEH-BR-197: a dropped change names its own fields, with the fingerprints of 
 /** `a` runs with `{ n: 1 }` from the source, and can take `n` over while it does; a fingerprint is made of every field. */
 const running = Effect.gen(function* () {
   const a = world().add("a", A), field = Schema.optionalKey(Schema.Number)
-  a.def = { ...a.def, config: Schema.Struct({ n: Schema.Number, m: field }), volatile: ["n"] }
+  define(unlocked, a, { ...a.def, config: Schema.Struct({ n: Schema.Number, m: field }), volatile: ["n"] })
   if (a.status.state === "active") yield* SubscriptionRef.set(a.status.built.config, { n: 1 })
   const of = makeConfigurations({ source: () => Effect.succeed({ n: 1 }), buildTimeout: Duration.seconds(1), fingerprintTimeout: Duration.seconds(1), fingerprinter: { forChange: () => Effect.succeed(() => (value) => Effect.succeed(stamp(value))) } })
   return { a, of }
@@ -58,7 +58,7 @@ it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and app
 it.effect("BEH-BR-188: a configuration is read again for another definition, unless its fingerprints were made for the first", () => Effect.gen(function* () {
   const { a, of } = yield* running, plain = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2 })) } as const
   const found = yield* of.prepare(a, plain)
-  a.def = { ...a.def }
+  define(unlocked, a, { ...a.def })
   expect(of.settle(a, asFound(plain, found), found.read, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
   const settled = of.settle(a, plain, undefined, false)
   expect(settled.kind === "unread" && of.settle(a, plain, yield* settled.read, false).kind).toBe("in place")
@@ -87,7 +87,7 @@ it.effect("BEH-BR-101, 102: when it is decided a configuration is kept, taken ov
 it.effect("BEH-BR-050, 054: a replace has the source read only for a plugin with a run to lose", () => Effect.gen(function* () {
   const w = world(), of = makeConfigurations({ source: () => Effect.fail("gone"), buildTimeout: Duration.seconds(1), fingerprintTimeout: Duration.seconds(1), fingerprinter: undefined })
   const next = { ...w.add("next", A).def, config: Schema.Struct({ n: Schema.Number }) }
-  const isRefused = (r: Registration, def: Plugin.Any = next) => Effect.map(Effect.exit(of.prepare(r, { operation: "replace", def, config: ownOf(undefined) })), Exit.isFailure)
+  const isRefused = (r: Registration, def: Plugin.Installable = next) => Effect.map(Effect.exit(of.prepare(r, { operation: "replace", def, config: ownOf(undefined) })), Exit.isFailure)
   const refused: Array<string> = []
   for (const [name, put] of Object.entries<(r: Registration) => Status>(PUT)) {
     const r = w.add(name, A)

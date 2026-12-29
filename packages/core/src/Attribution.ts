@@ -85,6 +85,8 @@ export const CurrentOrigin = Context.Reference<Omit<Origin, "correlationId">>("@
 /** Of a change: the host runs each under an id. */
 export const correlation = Effect.map(CurrentCorrelation.get, Option.getOrThrow)
 export const origin: Effect.Effect<Origin> = Effect.zipWith(correlation, CurrentOrigin, (correlationId, rest) => ({ ...rest, correlationId }))
+/** That of the fiber which had this context, for code that is no effect. */
+export const originIn = (context: Context.Context<never>): Origin => Effect.runSync(Effect.provideContext(origin, context))
 export const following = ({ correlationId, ...rest }: Origin) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   CurrentCorrelation.with(correlationId)(Effect.provideService(effect, CurrentOrigin, rest))
 /** The call that the fiber works for, if it asked for this of `plugin` itself, or of the whole host: what it brings about for another plugin is a consequence. */

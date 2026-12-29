@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-29): the brand is Effect's `Brand` (CCR-KT-025) (CCR-BR-112)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.2 (2026-12-29): the brand is Effect's `Brand` (CCR-KT-027) (CCR-BR-115)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 

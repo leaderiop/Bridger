@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-112); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-106, CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.27 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-115); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-109, CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList`, `principal` and `asSelf` exist (CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -28,8 +28,9 @@ Source: `packages/core/src/PluginRuntime.ts`, with
 `packages/core/src/CodeContext.ts` for what the work sees, implements `background`
 (BEH-BR-090), `plugin` and the health checks (BEH-BR-092, 093), and
 `packages/core/src/Builds.ts` the runtime failure transition (BEH-BR-091, 094 to
-096). `whenAvailable` (15) and `install` (14) exist too. Not
-implemented: every other member of `Plugin.Runtime`, and the `RefusalList`.
+096). `packages/core/src/RefusalList.ts` is asked before a restart. `whenAvailable`
+(15), `install` (14), `principal` and `asSelf` (28) exist too. Not
+implemented: every other member of `Plugin.Runtime`.
 
 The other `Plugin.Runtime` members are specified where they belong:
 `whenAvailable` in
@@ -162,7 +163,7 @@ plugin start from a clean runtime rather than inheriting fibers from a
 closed scope. A definition cannot know its own name: it runs in several realms
 and as a child under several parents. So a plugin that names itself, in a log,
 a table or a contribution, reads `plugin` and does not repeat its `id`
-(CCR-BR-112).
+(CCR-BR-115).
 
 **Settled here (CCR-BR-020).** `entitled` is a domain-free seam requested by
 the entitlement companion ([references/entitlement/](../../entitlement/README.md),
@@ -298,7 +299,7 @@ wrapper inside it could react.
 
 **Settled here.** (1) `onFailure` names the policy and nothing else, and
 `schedule` stands beside it. The type allows a `schedule` only with "restart",
-so that none can be given which no policy uses (CCR-BR-112). Without one a
+so that none can be given which no policy uses (CCR-BR-115). Without one a
 default schedule is applied that is bounded (finite
 attempts) and spaced (non-zero delay): five restarts, after 1, 2, 4, 8 and 16
 seconds (CCR-BR-053). (2) When a restart schedule is exhausted, the final failure is

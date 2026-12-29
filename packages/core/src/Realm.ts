@@ -1,5 +1,5 @@
 // Which provider a service means, by where it is asked for (references/core behaviour 17).
-import type { Interceptions } from "./Interception.js"
+import type { Interceptions, MandatoryInterceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
 import { DEFAULT, type PluginId } from "./Snapshot.js"
 
@@ -20,6 +20,8 @@ export interface RealmOptions {
   readonly provideNonIsolated?: "allow" | "refuse"
   /** For every plugin of this realm, in this order, before those that came with its installation. */
   readonly interceptors?: Interceptions
+  /** For whoever gets a service on this realm, around all that came with an installation. */
+  readonly mandatory?: MandatoryInterceptions
 }
 /** Fixed when it is defined. */
 export interface Realm {
@@ -27,9 +29,10 @@ export interface Realm {
   readonly isolated: ReadonlySet<string>
   readonly provideNonIsolated: "allow" | "refuse"
   readonly interceptors: Interceptions
+  readonly mandatory: MandatoryInterceptions
 }
 /** Read at once, so that it stays what it was whatever becomes of the caller's object. */
-export const realmOf = (id: string, { interceptors = [], isolate, provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptors: [...interceptors] })
+export const realmOf = (id: string, { interceptors = [], isolate, mandatory = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptors: [...interceptors], mandatory: [...mandatory] })
 /** The one that every host has. All that its plugins provide is for every realm. */
 export const defaultRealm = realmOf(DEFAULT, { isolate: [], provideNonIsolated: "allow" })
 
@@ -40,3 +43,5 @@ export const sharesSlot = (a: Realm, b: Realm, serviceId: string): boolean => sc
 
 /** A plugin's name as one string. No separator would do: neither part has a grammar that keeps it out (BEH-BR-147). */
 export const keyOf = ({ id, realm }: PluginId): string => JSON.stringify([realm, id])
+/** Whether what concerns the realm `concerned`, or every realm when that is undefined, is for a plugin of the realm `own`. */
+export const hears = (own: string, concerned: string | undefined): boolean => concerned === undefined || own === concerned || own === DEFAULT

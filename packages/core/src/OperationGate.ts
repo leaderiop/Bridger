@@ -4,19 +4,30 @@ import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.j
 import type { Actor } from "./Attribution.js"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import type { Refused } from "./Errors.js"
+import type { PluginManifest } from "./internal/manifest.js"
 import { detached } from "./internal/detached.js"
-import type { Mutation, PluginId } from "./Snapshot.js"
+import { asApplication } from "./internal/principal.js"
+import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** What a gate is asked about, in the words of the audit record that follows. It holds no configuration value. */
 export interface OperationRequest {
-  readonly operation: Exclude<Mutation, "shutdown" | "reconcile">
+  /** "shutdown" only when it is asked for on behalf of a plugin. */
+  readonly operation: Exclude<Mutation, "reconcile">
   /** Absent when the change concerns the whole host. */
   readonly target?: PluginId
   readonly actor: Actor
   readonly reason?: string
   readonly correlationId: string
+  /** The plugin whose code asks, if one does. The host says so, and no caller can: unlike `actor` it is no claim. */
+  readonly onBehalfOf?: PrincipalRef
   /** With a `target`: what `install` and `replace` bring, for any other operation what is installed. Empty when that declares neither. */
-  readonly definition?: { readonly version?: string; readonly digest?: string }
+  readonly definition?: { readonly version?: string; readonly digest?: string; readonly manifest?: PluginManifest }
+  /** With a `target`, but for `defineRealm`: whether the plugin may mount others. For `install` as it would be. */
+  readonly allowChildren?: boolean
+  /** Likewise: the services around which its installation, or that of a parent, puts something, the innermost first. `id` only of one from `BridgerOptions.mandatoryCatalog`. */
+  readonly mandatoryInterceptions?: ReadonlyArray<{ readonly serviceId: string; readonly id?: string }>
+  /** Of a `replace`: that of the definition which is replaced, so that `Manifest.consentDiff` can tell what the new one asks for besides. */
+  readonly previousManifest?: PluginManifest
   /** The fields of the configuration that would change, with the fingerprints that a `ConfigFingerprinter` gave. */
   readonly configChange?: ConfigChange
   /** Of a `replace` and a `reconfigure`: where the configuration comes from now, and where it would. */
@@ -33,7 +44,7 @@ export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused"
 }
 
 /**
- * Approves or refuses every operation that changes something, except `shutdown`, each time and before anything is changed.
+ * Approves or refuses every operation that changes something, except a `shutdown` by the application, each time and before anything is changed.
  * Of a `reconcile` it is asked about each change, never about the list.
  * Optional, and there is no default. What the host does as a consequence is not asked about.
  *
@@ -58,7 +69,7 @@ export const ask = (gate: OperationGate["Service"], request: OperationRequest, {
   // Nobody's deadline keeps the host from taking back what it began.
   const limit = yield* withinDeadline(request.undo ? Annotations.empty : request.annotations, timeout)
   if (limit === "past") return host("gate-timeout")
-  const decided = Effect.raceFirst(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations), Effect.as(closing, "host-closed" as const))
+  const decided = Effect.raceFirst(asApplication(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations)), Effect.as(closing, "host-closed" as const))
   const answer = yield* Effect.exit(waits(Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed(host("gate-timeout")) })))
   if (Exit.isFailure(answer)) return host("caller-interrupted")
   if (!Exit.isExit(answer.value)) return answer.value

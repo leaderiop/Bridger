@@ -162,7 +162,7 @@ it.effect("BEH-BR-039: a build that keeps failing while its provider comes and g
     yield* Deferred.fail(gate, "late")
     yield* Fiber.join(removing)
     gate = yield* Deferred.make<void, string>()
-    expect(yield* entry(host, "x")).toEqual({ ...id("x"), requires: ["test/A"], optional: [], provides: [], state: "waiting", missingServiceIds: ["test/A"], ...(round === 2 && { flapping: { discardedFailures: 2 } }) })
+    expect(yield* entry(host, "x")).toEqual({ ...id("x"), requires: ["test/A"], optional: [], provides: [], allowChildren: true, mandatoryServiceIds: [], state: "waiting", missingServiceIds: ["test/A"], ...(round === 2 && { flapping: { discardedFailures: 2 } }) })
   }
   yield* settle
   expect(seen.map(brief).filter((e) => e.startsWith("build-f"))).toEqual(["build-finished a success", "build-finished x failure stale 1", "build-finished a success", "build-finished x failure stale 2", "build-flapping x 2"])

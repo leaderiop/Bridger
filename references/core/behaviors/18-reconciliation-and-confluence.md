@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.26                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-109)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>0.16 (2026-11-11): Round 9 second pass (cleanest design): BEH-BR-153 `ReconcileOptions.pruneAcknowledgeLeaks`; BEH-BR-155 a prune or undo `remove` whose own target's cleanup fails ends, with the option, in the system acknowledgement of 06, BEH-BR-047, its entry still in `rejected` with `CleanupError` (SPEC-AUDIT-09 C11) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)<br>0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)<br>0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)<br>0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -28,9 +28,7 @@ Source: `packages/core/src/Desired.ts` (the entries and `Desired.overlay`),
 `packages/core/src/Reconcile.ts` (the whole call: its turn, the diff with its
 order and its validation, the steps and the report), `packages/core/src/Host.ts` (`install`) and
 `packages/core/src/Operations.ts` (the other operations that the steps are). Not implemented: the options
-`pruneAcknowledgeLeaks`, `expect`, `atomic` and `settle` (32), `cold` (34), and
-`mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and
-`PolicyMismatch` (28), lazy definitions (27) and contract ranges (26). Without
+`pruneAcknowledgeLeaks`, `expect`, `atomic` and `settle` (32), and `cold` (34). Without
 `pruneAcknowledgeLeaks`, a plugin whose cleanup failed in a prune stays
 `failed` and the next run lets it go. The individual operations
 `reconcile` issues are specified in [03 — Installation](./03-installation.md),
@@ -239,7 +237,7 @@ later wins, `config` merged deeply"). It is specified above: patches are
 matched by id, as a list is that of one realm; a patch that addresses no entry
 becomes a new entry only if it
 is a `DesiredPlugin`, since a `DesiredChange` has nothing to install, and is
-handed back otherwise (CCR-BR-109). (4) A desired list is
+handed back otherwise (CCR-BR-112). (4) A desired list is
 data — read from a file, a database or a federation authority, shown in a
 plan, compared with `expect` — so an entry names its mandatory interceptions
 by catalog id and never carries the `wrap` function itself. The functions
@@ -250,7 +248,7 @@ desired-state half of gap G40; the gate request half is in
 [25 — Operation Gate](./25-operation-gate.md) and
 [28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md).
 
-**Settled here (CCR-BR-109).** Entries used to name their realm, so one list
+**Settled here (CCR-BR-112).** Entries used to name their realm, so one list
 could speak for several. Then the one that a caller forgot to name ran in the
 default realm, for everybody, and a list for one tenant could prune the
 plugins of another. A list now speaks for the realm it is given to, and an
@@ -457,7 +455,7 @@ than silently adopted. Adoption would let a list take over a plugin an
 operator installed deliberately, which is the conflict ownership exists to
 prevent.
 
-**Settled here (CCR-BR-109).** The limits were those of prune removals only,
+**Settled here (CCR-BR-112).** The limits were those of prune removals only,
 so a `replace` of the same list stopped its plugin under others. A plugin
 drains for the same reason whatever stops it, so one pair of options serves
 all. The list as a whole is not undone when one step runs out of time: its
@@ -598,7 +596,7 @@ reconciles may overlap. Overlapping reconciles would each diff against a
 state the other is changing; serializing them removes that race
 without touching ordinary operations. It is per realm, since a list reads and
 changes one realm only: a tenant whose list waits for an approval or a drain
-does not hold up the others (CCR-BR-109).
+does not hold up the others (CCR-BR-112).
 
 **Settled here.** A `reconcile` has no linearization point of its own: it is
 not addressed to one plugin, and each entry action meets the linearization
@@ -876,12 +874,13 @@ REQUIREMENT: A trigger (27 — Manifest and Lazy Activation, BEH-BR-245) is
              history: two histories ending in the same installed set MAY
              differ in whether a registration of a lazy definition is
              loaded. For the comparison of this behaviour, the state of each
-             such registration MUST be read through one map — `dormant` and
-             `active` are one class, every other state stands for itself —
-             and under that map the states of all registrations MUST be
-             equal once idle. The states of registrations of eager
-             definitions MUST be equal without the map. For a lazy
-             registration in that class, its `lazy.loaded` flag, its
+             such registration that rests in `dormant` MUST be read as the
+             state that the function of the installed set gives it, `active`
+             or `waiting`; every other state stands for itself. Read so, the
+             states of all registrations MUST be equal once idle
+             (CCR-BR-106: a woken plugin whose requirement is missing
+             rests in `waiting`, one that nobody woke in `dormant`). The states of registrations of eager
+             definitions MUST be equal without the map. For a lazy registration, its `lazy.loaded` flag, its
              principal and the services and contributions it publishes MUST
              NOT be compared (CCR-BR-028).
 ```

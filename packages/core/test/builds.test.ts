@@ -1,16 +1,20 @@
 // How a plugin starts, and what becomes of a build that nobody wants any more (BEH-BR-034, 039), without a host: what an operation wants is only noted.
 import { expect } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Layer, Option } from "effect"
+import { Cause, Context, Deferred, Duration, Effect, Exit, Layer, Option } from "effect"
 import { Plugin } from "../src/index.js"
+import { makeCaptures } from "../src/Captures.js"
 import { CurrentCorrelation, CurrentOrigin } from "../src/Attribution.js"
 import { makeBuilds, type Builds } from "../src/Builds.js"
+import { HostLink } from "../src/HostLink.js"
 import type { Fail } from "../src/PluginRuntime.js"
+import { UNBOUND } from "../src/Policy.js"
 import { defaultRealm, keyOf } from "../src/Realm.js"
-import { awaitBuild, isUnderway, nameOf, type Registration } from "../src/Registration.js"
 import { nothingInjected } from "../src/Injection.js"
+import { awaitBuild, isUnderway, nameOf, OFF, type Registration } from "../src/Registration.js"
 import { atOnce } from "../src/Scheduler.js"
 import { A, B, C, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
+import { toPlugin } from "../src/Wrapping.js"
 import { limits, wired } from "./wired.js"
 import { drive, flight } from "./world.js"
 
@@ -20,21 +24,23 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
     complete: (w) => Effect.andThen(Effect.map(CurrentOrigin, ({ recordId }) => { causes.push(recordId) }), builds.startReady(w)), follows: (w, r, status) => { builds.follows(w, r, status) },
     fulfil: ({ move }, log, w, r, { kind }) => {
       log.push(`${r.def.id} ${kind}`)
-      if (kind === "disables") move(w, r, { state: "disabled" }, { trigger: "operator" })
+      if (kind === "disables") move(w, r, OFF, { trigger: "operator" })
       else builds.land(w, r, "operator")
       return Exit.void
     }
   })
+  const { deliveryTo } = makeCaptures({ policy: undefined, log: undefined, resolutionTimeout: Duration.seconds(5), nextId: Effect.succeed("id"), tell: () => Effect.void })
   const builds: Builds = makeBuilds({
-    registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined, layerOf: nothingInjected.layerOf,
-    staleFailureLimit: 5, stallWarning: "never", nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
-    runtimeOf: ({ registration }, _cause, fail) => {
+    deliveryTo: (owner) => deliveryTo(toPlugin(registry, owner)),
+    registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined, injection: nothingInjected,
+    staleFailureLimit: 5, stallWarning: "never", refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
+    runtimeOf: ({ registration, running }, _cause, { fail }) => {
       failOf.set(registration.def.id, fail)
-      return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void })
+      return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, install: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {
-    const r: Registration = { def, realm: defaultRealm, intercept: { source: "install", list: [] }, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
+    const r: Registration = { def, realm: defaultRealm, intercept: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0, status: builds.firstStatus(defaultRealm, def, false) }
     plugins.set(keyOf(nameOf(r)), r)
     return r
   })), (r) => Effect.as(settle, r))

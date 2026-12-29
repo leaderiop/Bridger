@@ -1,6 +1,6 @@
 // What becomes of an operation on an installed plugin (references/core behaviour 08): by the operation in flight on it (BEH-BR-072), else by what it does (BEH-BR-071, 073, 074). Reads the registry; the host carries out what this says.
 import type { Conflict } from "./Errors.js"
-import { configOf, isParked, isQueued, isSameConfig, joinedBy, pendingOf, type Active, type Building, type Clearing, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Status, type Stopping } from "./Registration.js"
+import { configOf, isParked, isQueued, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Status, type Stopping, type TurnedOff } from "./Registration.js"
 import { isBoundToGo, isParkedForGood, lossOf, returnsWith, type Registry } from "./Resolver.js"
 import type { Operation, StopLeft } from "./Snapshot.js"
 
@@ -57,6 +57,14 @@ const UNBUILT: Row = { remove: forgets, replace: replaces, restart: nothing, rec
 /** Its last run is over. */
 const ENDED: Row = { ...UNBUILT, restart: starts, reconfigure: starts, retry: starts }
 const DISABLED: Row = { ...UNBUILT, restart: refused("disabled"), disable: nothing, enable: { kind: "enables" }, retry: refused("disabled") }
+/** The refusal list has turned it off: another definition may start, and a call may turn it off for good. */
+const REFUSED: Row = { ...DISABLED, disable: disables }
+const rowOf = ({ by }: TurnedOff): Row => {
+  switch (by) {
+    case "operator": return DISABLED
+    case "refusal-list": return REFUSED
+  }
+}
 const kept = refused("cleanup-failure")
 const LEAKED: Row = { remove: forgets, replace: kept, restart: kept, reconfigure: kept, disable: kept, enable: kept, retry: kept }
 const by = (row: Row, asked: Asked): AtRest => {
@@ -100,8 +108,9 @@ export const verdictOn = (registry: Registry, r: Registration, asked: Asked): Ve
   if (asked.operation !== "remove" && isBoundToGo(registry, r)) return { kind: "going" }
   if (pending) return verdictInFlight(status, pending, asked)
   switch (status.state) {
-    case "waiting": return by(UNBUILT, asked)
-    case "disabled": return by(DISABLED, asked)
+    // What starts a dormant one is a need for it, and no operation.
+    case "dormant": case "waiting": return by(UNBUILT, asked)
+    case "disabled": return by(rowOf(status), asked)
     // To what stops nothing, a build or a run is as good as a start to come.
     case "starting": return isStop(asked) && !isQueued(status) ? { kind: "awaits build", request: asked, status } : by(UNBUILT, asked)
     case "active": return isStop(asked) ? { kind: "stops", request: asked, status } : by(UNBUILT, asked)
@@ -116,13 +125,33 @@ export const verdictOn = (registry: Registry, r: Registration, asked: Asked): Ve
   }
 }
 
+/** It ends with a start of its own, unless something else comes. */
+const startsAfresh = ({ operation }: Asked): boolean => {
+  switch (operation) {
+    case "replace": case "restart": case "reconfigure": case "enable": case "retry": return true
+    case "remove": case "disable": case "retryCleanup": return false
+  }
+}
+/** Whether the call would have a definition start, now or later, that would not without it: only then the refusal list is asked about it (BEH-BR-267). */
+export const letsStart = ({ status }: Registration, asked: Asked, verdict: Verdict): boolean => {
+  switch (verdict.kind) {
+    case "going": case "refused": case "nothing": case "forgets": case "disables": case "stores": case "joins": case "cleans": return false
+    case "starts": case "enables": return true
+    case "replaces": return turnedOffBy(status) !== "operator"
+    // After a cleanup it stays off.
+    case "waits": return verdict.status.state === "stopping" && startsAfresh(asked)
+    case "resumes": return verdict.met?.kind !== "joins" && startsAfresh(asked)
+    case "stops": case "awaits build": case "overtakes": return startsAfresh(asked)
+  }
+}
+
 /** What an operation comes to when all it waited for is over. `status` is still that of the run it has ended itself, or what a stop of the host has left (BEH-BR-074). */
 export const verdictAfter = (request: Request, status: Status): AtRest => {
   switch (status.state) {
-    case "waiting": return by(UNBUILT, request)
+    case "dormant": case "waiting": return by(UNBUILT, request)
     case "starting": case "active": case "stopping": return by(ENDED, request)
     case "failed": return by(status.phase === "broken" ? ENDED : LEAKED, request)
-    case "disabled": return by(DISABLED, request)
+    case "disabled": return by(rowOf(status), request)
   }
 }
 

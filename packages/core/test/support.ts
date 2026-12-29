@@ -3,6 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Predicate, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
 import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
+import { checkDefinition } from "../src/internal/definition.js"
 import { closeAfter } from "./watched.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
@@ -139,4 +140,9 @@ export const told = (r: AuditRecord) => [r.operation, r.target?.id, r.phase === 
 export const logged = () => {
   const lines: Array<string> = []
   return { lines, layer: Logger.layer([Logger.make(({ logLevel, message }) => { if (logLevel !== "Info") lines.push(`${logLevel} ${String(message)}`) })]) }
+}
+/** What is wrong with a definition by itself. */
+export const problemOf = (def: Plugin.Installable): string | undefined => {
+  const error = checkDefinition(def)
+  return error && (error._tag === "InvalidDefinition" ? error.reason : `needs ${error.engine} ${error.range}`)
 }

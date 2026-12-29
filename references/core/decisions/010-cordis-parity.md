@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-12-29): `check` and `ask` for the `serial` of Cordis; what the drain limit does (CCR-BR-106, CCR-BR-108)<br>0.2 (2026-11-10): Status names ADR-BR-032, which amends this ADR, pairing its "amends" (Low) (CCR-BR-035)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.3 (2026-12-29): `check` and `ask` for the `serial` of Cordis; what the drain limit does (CCR-BR-109, CCR-BR-111)<br>0.2 (2026-11-10): Status names ADR-BR-032, which amends this ADR, pairing its "amends" (Low) (CCR-BR-035)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -67,7 +67,7 @@ Bridger covers each Cordis capability with an Effect-native form (SPEC.md "API d
 
 - The core surface is larger than a minimal host, with more behaviour to specify, test and keep consistent.
 - Authors porting Cordis plugins that use `mixin` or `accessor` must restructure them around service keys.
-- A `serial` listener of Cordis has no single counterpart: its author decides whether the event is a rule (`check`) or a question (`ask`). An earlier `serial` mode of the bus kept that choice hidden, and a rule that returned a value ended the chain (CCR-BR-108).
+- A `serial` listener of Cordis has no single counterpart: its author decides whether the event is a rule (`check`) or a question (`ask`). An earlier `serial` mode of the bus kept that choice hidden, and a rule that returned a value ended the chain (CCR-BR-111).
 
 **Trade-off accepted**: a larger core, in exchange for parity features that are correct with respect to removal order and leases, and no dynamic features that would undercut static typing.
 

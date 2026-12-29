@@ -1,0 +1,88 @@
+// Seeing the members of a service, and standing in front of them, whatever kind of object it is (references/core BEH-BR-275, 276 and 282).
+import { Effect, Exit } from "effect"
+
+/** An effect of which nothing more is known. What it needs is for whoever runs it. */
+export type Work = Effect.Effect<unknown, unknown, unknown>
+export type Method = (...args: ReadonlyArray<unknown>) => unknown
+const isMethod = (value: unknown): value is Method => typeof value === "function"
+/** An effect that is no function: a key of `Context` is both, and somebody who gets one wants the key. */
+const isWork = (value: unknown): value is Work => typeof value === "object" && Effect.isEffect(value)
+/** A method, and no key of `Context`, which is a function too. */
+const isCallable = (value: unknown): value is Method => isMethod(value) && !Effect.isEffect(value)
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null
+/** A member that cannot be read has no value yet. */
+const read = (from: object, name: PropertyKey): unknown => { try { return Reflect.get(from, name) } catch { return undefined } }
+
+const chainOf = (service: object): ReadonlyArray<object> => {
+  const chain: Array<object> = []
+  for (let x: object | null = service; x !== null && x !== Object.prototype; x = Reflect.getPrototypeOf(x)) chain.push(x)
+  return chain
+}
+/** What a service has, by name: its own and what its classes give it, private to nobody but a symbol. A service that is a function, or no object at all, has none. */
+export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : chainOf(service).flatMap((x) => Object.getOwnPropertyNames(x)).filter((name) => name !== "constructor"))
+/** Whether anything of it can be called or run. What the language itself has, such as a list or a map, is a value and no service: some of it would not work through a view. */
+export const isService = (value: unknown): boolean => isMethod(value) || (isObject(value) && !Effect.isEffect(value) && Object.prototype.toString.call(value) === "[object Object]"
+  && [...membersOf(value)].some((name) => { const member = read(value, name); return isMethod(member) || isWork(member) }))
+/** Those of them that can be called. */
+export const methodsOf = (service: object): ReadonlyMap<string, Method> => new Map([...membersOf(service)].flatMap((name) => {
+  const member = read(service, name)
+  return isCallable(member) ? [[name, member] as const] : []
+}))
+
+/** `method` in every respect, but that a call goes through `call`. */
+const calledBy = (method: Method, call: (args: ReadonlyArray<unknown>) => unknown): Method => new Proxy(method, { apply: (_method, _self, args: ReadonlyArray<unknown>) => call(args) })
+
+const RUNS = Object.freeze(["args", "evaluate", "identifier", "successCont", "failureCont", "ensureCont"].map((x) => `~effect/Effect/${x}`))
+/** What the effects of the library itself have, and nobody would miss. */
+const PLAIN = new Set(chainOf(Effect.suspend(() => Effect.void)).flatMap((x) => Reflect.ownKeys(x))), plain = new WeakMap<object, boolean>()
+const isPlain = (effect: object): boolean => {
+  const kind = Reflect.getPrototypeOf(effect)
+  if (kind === null) return false
+  const known = plain.get(kind) ?? chainOf(kind).every((x) => Reflect.ownKeys(x).every((name) => PLAIN.has(name)))
+  plain.set(kind, known)
+  return known
+}
+/** `run`, in the form of `effect`: one can be more than an effect, such as a statement that can also be a part of another, or an error. */
+export const runningAs = (effect: Work, run: Work): Work => {
+  // An `Exit` is read by those who combine it, and not run.
+  if (Exit.isExit(effect) || isPlain(effect)) return run
+  const ways = Effect.suspend(() => run), form: unknown = Object.create(effect, Object.fromEntries(RUNS.map((name) => [name, { value: read(ways, name) }])))
+  return isWork(form) ? form : run
+}
+
+/** Stands in front of a member. What it leaves alone it returns. */
+export interface Around {
+  readonly method: (name: string, method: Method) => (args: ReadonlyArray<unknown>) => unknown
+  /** One that is itself an effect. */
+  readonly work?: (work: Work) => Work
+}
+const isLike = <S>(service: S, view: unknown): view is S => typeof view === typeof service
+/**
+ * `service` for all who use it, down to its class and its symbols, but that its methods and effects go through `around`. It keeps
+ * no state of its own, and its methods run on the service itself: they do not come here for each other. A service that is itself a
+ * function is a method named "", and what else it has is left alone.
+ */
+export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
+  if (isCallable(service)) {
+    const view = calledBy(service, around("", service))
+    return isLike(service, view) ? view : service
+  }
+  if (!isObject(service)) return service
+  const seen = new WeakMap<object, unknown>(), target: object = service
+  /** The same for the same, or `x.f === x.f` would be false. */
+  const once = (value: object, make: () => unknown) => {
+    if (!seen.has(value)) seen.set(value, make())
+    return seen.get(value)
+  }
+  const shown = (name: PropertyKey, value: unknown): unknown => {
+    if (isWork(value)) return work ? once(value, () => runningAs(value, work(value))) : value
+    if (!isCallable(value)) return value
+    return once(value, () => calledBy(value, typeof name === "string" ? around(name, value) : (args) => Reflect.apply(value, target, args)))
+  }
+  const names = [...membersOf(service), ...chainOf(service).flatMap((x) => Object.getOwnPropertySymbols(x)).filter((name) => isMethod(read(service, name)))]
+  const view: unknown = Object.create(target, Object.fromEntries(names.map((name) => [name, {
+    enumerable: Object.prototype.propertyIsEnumerable.call(target, name), configurable: true,
+    get: () => shown(name, Reflect.get(target, name)), set: (value: unknown) => { Reflect.set(target, name, value) }
+  }])))
+  return isLike(service, view) ? view : service
+}

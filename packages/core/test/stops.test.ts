@@ -4,7 +4,7 @@ import { Deferred, Duration, Effect, Exit, Fiber, Option, type Scope } from "eff
 import { TestClock } from "effect/testing"
 import { DrainTimeout, Superseded } from "../src/index.js"
 import { leasing } from "../src/Lease.js"
-import { pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
+import { OFF, pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
 import { A, B, id, pass, settle, the } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
@@ -13,7 +13,7 @@ import { drive, flight, origin } from "./world.js"
 const made = Effect.gen(function* () {
   const { add, log, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
     log.push(`${r.def.id} ${kind}`)
-    move(w, r, { state: "disabled" }, { trigger: "operator" })
+    move(w, r, OFF, { trigger: "operator" })
     return Exit.void
   } })
   const asked = (r: Registration, request: Request, limit: Duration.Input, more: Partial<Pick<Flight, "onDrainTimeout">> = {}): Flight => flight(r, request, { ...drive(), expiry: Effect.sleep(limit), ...more })

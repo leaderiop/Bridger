@@ -1,7 +1,7 @@
 import type { Effect, Scope } from "effect"
 import { Context, Layer, Schema } from "effect"
 import { describe, expect, it } from "tstyche"
-import type { ChildHandle, CleanupError, Conflict, Host, HostClosed, InstallError, UnknownPlugin, WouldDeadlock } from "../../src/index.js"
+import type { ChildNotAllowed, ChildHandle, CleanupError, Conflict, Host, HostClosed, InstallError, UnknownPlugin, WouldDeadlock } from "../../src/index.js"
 import { Plugin } from "../../src/index.js"
 
 declare const runtime: Plugin.RuntimeShape
@@ -13,7 +13,7 @@ const tuned = Plugin.define({ id: "tuned", requires: [], provides: [], config: S
 
 describe("children", () => {
   it("are mounted in a scope, and refused like any plugin", () => {
-    expect(runtime.install(kid)).type.toBe<Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed, Scope.Scope>>()
+    expect(runtime.install(kid)).type.toBe<Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>>()
     expect(runtime.install).type.toBeCallableWith(tuned, { config: { port: "1" }, disabled: true })
     expect(runtime.install).type.not.toBeCallableWith(tuned, { config: { port: 1 } })
     expect(runtime.install).type.not.toBeCallableWith(kid, { config: { port: "1" } })
@@ -27,7 +27,7 @@ describe("children", () => {
 })
 describe("group", () => {
   it("is a plugin that provides nothing", () => {
-    expect(Plugin.group("suite", [kid])).type.toBe<Plugin.Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed, void>>()
+    expect(Plugin.group("suite", [kid])).type.toBe<Plugin.Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void>>()
     expect(host.install).type.toBeCallableWith(Plugin.group("suite", [kid, Plugin.group("inner", [])]))
   })
   it("takes only what went through define", () => {

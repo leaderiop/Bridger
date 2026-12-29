@@ -2,15 +2,22 @@
 import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedule, Stream } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
-import { ServiceUnavailable } from "./Errors.js"
+import { ResolutionRefused, ServiceUnavailable } from "./Errors.js"
 import { optionalServicesOf } from "./internal/servicesOf.js"
 import { leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
-import { isUp, keysFor, nameOf, wrappedFor, type Activation, type Background, type Registration } from "./Registration.js"
+import { actingAs } from "./Principal.js"
+import { isUp, nameOf, type Activation, type Background, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
+/** What the host does about the plugin's own work. */
+export interface Watch {
+  readonly fail: Fail
+  /** Asked before each run that follows a failed one. When it says no, the plugin stops. */
+  readonly mayRunAgain: Effect.Effect<boolean>
+}
 /** Tells the host that the activation can no longer do its work. The cause goes to the log, the message to whoever watches. */
 export type Fail = (message: string, cause: Cause.Cause<unknown>) => Effect.Effect<void>
 
@@ -18,19 +25,24 @@ const messageOf = (cause: Cause.Cause<unknown>) => messagesOf(Exit.failCause(cau
 /** 1, 2, 4, 8 and 16 seconds after a failure; the sixth is the plugin's. */
 const RESTARTS = Schedule.upTo(Schedule.exponential("1 second"), { times: 5 })
 
+/** How a run of `whenAvailable` has ended: a service has left, or was not given by the capability policy and nothing ran, or it failed. */
+type RunEnd = { readonly state: "left" } | { readonly state: "refused" } | { readonly state: "failed"; readonly cause: Cause.Cause<unknown> }
+const LEFT: RunEnd = { state: "left" }, REFUSED: RunEnd = { state: "refused" }
+
 /** What a build gets for one key of `optional`. */
-const optionalOf = <S>(registration: Registration, leases: Leases, key: Context.Key<unknown, S>): Plugin.OptionalService<S> => ({
+const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.OptionalService<S> => ({
   key,
-  isThere: Effect.sync(() => leases.available(keysFor(registration, key))),
+  isThere: leases.isThere(key),
   use: (run, options) => Effect.suspend(() => {
-    // `run` may itself fail because some other service is not there.
+    // `run` may itself fail because it does not get some other service.
     let granted = false
-    return Effect.catchIf(Effect.asSome(leases.useAll(keysFor(registration, key), (get) => { granted = true; return run(wrappedFor(registration, key, get(key))) }, options)), (error): error is ServiceUnavailable => !granted && error instanceof ServiceUnavailable, () => Effect.succeedNone)
+    return Effect.catchIf(Effect.asSome(leases.useAll("optional", [key], (taking) => Effect.flatMap(taking, (get) => { granted = true; return run(get(key)) }), options)),
+      (error): error is ServiceUnavailable | ResolutionRefused => !granted && (error instanceof ServiceUnavailable || error instanceof ResolutionRefused), () => Effect.succeedNone)
   })
 })
 
 /** The host's services for one activation: `Plugin.Runtime`, and `Plugin.Optional` for each key of `optional`. */
-export const makeRuntime = (registration: Registration, running: Activation, fail: Fail, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
+export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
   /** Runs `work` until it ends, or this scope or the activation does. */
   const beside = <E>(work: Effect.Effect<void, E>) => Effect.gen(function* () {
     const fiber = yield* Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
@@ -53,11 +65,11 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
     return Effect.void
   })
 
-  const optionals = (def.optional ?? []).map((key) => optionalOf(registration, leases, key))
+  const optionals = (def.optional ?? []).map((key) => optionalOf(leases, key))
   let registered = 0
 
   const runtime: Plugin.RuntimeShape = {
-    plugin: nameOf(registration), install,
+    plugin: nameOf(registration), install, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
     background: (name, effect, { onFailure: policy = "fail-plugin", schedule = RESTARTS } = {}) => {
       const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
@@ -69,7 +81,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
           work.state = "running"
           const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, messagesOf(end)))))
           work.state = "between restarts"
-          if (Exit.isSuccess(exit) || !(yield* handle(exit.cause))) return
+          if (Exit.isSuccess(exit) || !(yield* handle(exit.cause)) || !(yield* mayRunAgain)) return
           work.restarts++
         }
       }).pipe(Effect.ensuring(Effect.sync(() => { work.state = "over" })))
@@ -80,7 +92,7 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
       })
     },
     whenAvailable: (given, run, { name, onFailure: policy = "fail-plugin" } = {}) => Effect.gen(function* () {
-      const named = { ...given }, services = Object.values(named), keys = services.flatMap(({ key }) => keysFor(registration, key))
+      const named = { ...given }, services = Object.values(named), keys = services.map(({ key }) => key)
       // One of another plugin or of an earlier run: this plugin would use what its definition does not say.
       const foreign = services.find((service) => !optionals.includes(service))
       if (foreign) return yield* Effect.die(new Error(`plugin ${def.id}: whenAvailable was given ${foreign.key.key} of another activation`))
@@ -93,36 +105,48 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
       const once = Effect.gen(function* () {
         // Asked before the lease is: if a provider is exchanged in between, the run ends early instead of holding the old one.
         const left = leases.leaving(keys)
-        const failure = yield* leases.useAll(keys, (get) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
-          work.running = true
+        const end = yield* leases.useAll("whenAvailable", keys, (taking) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+          // `run` may itself fail because it does not get some other service.
+          let isRefused = false
+          const given = Effect.tapError(taking, () => Effect.sync(() => { isRefused = true }))
           const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(
-            Effect.suspend(() => run(optionalServicesOf(named, (key) => wrappedFor(registration, key, get(key))))), Effect.never)))
+            Effect.flatMap(given, (get) => { work.running = true; return run(optionalServicesOf(named, get)) }), Effect.never)))
           const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { messages = messagesOf(exit) })
           const exit = yield* Effect.onInterrupt(restore(Effect.raceFirst(Fiber.await(fiber), Effect.as(left, undefined))), () => end)
           if (exit === undefined) yield* end
-          return exit && Exit.isFailure(exit) ? exit.cause : undefined
+          return isRefused ? REFUSED : exit && Exit.isFailure(exit) ? { state: "failed" as const, cause: exit.cause } : LEFT
         })).pipe(Effect.ensuring(Effect.sync(() => { work.running = false })))).pipe(
           Effect.catchTags({
             // It is there, and what the plugin wants to do with it cannot be done: as when `run` fails.
-            KeyMismatch: (error) => Effect.succeed(Cause.fail(error)),
+            KeyMismatch: (error) => Effect.succeed<RunEnd>({ state: "failed", cause: Cause.fail(error) }),
             // Never granted, or taken back at the limit of a stop: the service has left.
-            ServiceUnavailable: () => Effect.void, LeaseRevoked: () => Effect.void,
-            // Never: no timeout is given.
-            LeaseTimeout: () => Effect.void
+            ServiceUnavailable: () => Effect.succeed(LEFT), LeaseRevoked: () => Effect.succeed(LEFT),
+            // Never: no timeout is given, and a refusal ends the run above.
+            LeaseTimeout: () => Effect.succeed(LEFT), ResolutionRefused: () => Effect.succeed(REFUSED)
           }))
-        return { failure, left }
+        return { end, left }
       })
       yield* beside(Effect.gen(function* () {
         const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(RESTARTS), () => restarts)
+        let isRepeat = false
         while (true) {
           yield* Stream.runHead(Stream.filter(changes, () => leases.available(keys)))
-          const { failure, left } = yield* once
+          if (isRepeat && !(yield* mayRunAgain)) return
+          isRepeat = false
+          const { end, left } = yield* once
           yield* logUnclean(what, messages)
           messages = []
-          if (failure === undefined) continue
-          if (yield* handle(failure)) restarts++
-          else if (policy === "ignore") yield* left
-          else return
+          switch (end.state) {
+            case "left": break
+            // Asked again when it comes back.
+            case "refused": yield* left; break
+            case "failed":
+              if (yield* handle(end.cause)) {
+                restarts++
+                isRepeat = true
+              } else if (policy === "ignore") yield* left
+              else return
+          }
         }
       }).pipe(Effect.onInterrupt(() => unclean(what, messages))))
     })

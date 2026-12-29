@@ -1,21 +1,28 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
 import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
+import type { Annotations } from "./Annotations.js"
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { CleanupError, Conflict, type Leased, type OperationError } from "./Errors.js"
 import type { OnDrainTimeout } from "./Handle.js"
-import type { Interception, Interceptions } from "./Interception.js"
+import type { HostLink } from "./HostLink.js"
+import type { Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
+import type { LazyTrigger } from "./internal/manifest.js"
+import type { PluginPrincipal } from "./internal/principal.js"
 import type { Placed } from "./Places.js"
 import { isSameKey } from "./Contract.js"
-import type * as Plugin from "./Plugin.js"
+import * as Plugin from "./Plugin.js"
+import type { Policy } from "./Policy.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
-import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot.js"
+import type { CleanupFailure, Health, PluginFailure, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
   readonly leases: Set<Lease>
+  /** Hears each time that the last lease ends. */
+  freed?: () => void
 }
 /** What a lease uses of a thing, and the plugin whose that is. */
 export interface LeasedOn { readonly of: Leased; readonly plugin?: PluginId }
@@ -63,9 +70,9 @@ export type Request =
 export interface Replacing {
   readonly operation: "replace"
   /** What it puts in place. */
-  readonly def: Plugin.Any
+  readonly def: Plugin.Installable
   /** What takes its place again should it fail. Made once for each call, so that it tells one `replace` from another by the same definition. */
-  readonly fallback?: { readonly def: Plugin.Any }
+  readonly fallback?: { readonly def: Plugin.Installable }
   readonly config: Own
 }
 /** The configuration that the plugin gets with it; nothing when it keeps the one it has. */
@@ -123,6 +130,7 @@ export interface Background {
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation extends Held {
   readonly number: number
+  readonly principal: PluginPrincipal
   /** By service id, as captured when the build began; they do not change during the activation (BEH-BR-035). */
   readonly providers: ReadonlyMap<string, Provider>
   readonly scope: Scope.Closeable
@@ -134,7 +142,7 @@ export interface Activation extends Held {
   /** What it listens to, as `inspect` shows it. */
   readonly listeners: Set<{ readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** What it has added to registries, until that is removed. A registry shows it while the run lasts, and is told by `refresh` when that begins or ends. */
-  readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly refresh: Effect.Effect<void> }>
+  readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
   background: ReadonlyArray<Background>
   health: Health
   /** In a row. */
@@ -143,18 +151,35 @@ export interface Activation extends Held {
   reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
+  /** What the refusal list has said when work of the plugin was to run again: it stops for that as soon as it is active. */
+  refused?: string
 }
 
 /** The latest decoded configuration of a run. */
 export type RunConfig = SubscriptionRef.SubscriptionRef<unknown>
 /** What a build has made. */
 export interface Built {
-  /** What it provides. */
+  /** What it provides, for its own use. */
   readonly services: Context.Context<never>
+  /** The same for all others. */
+  readonly offered: Context.Context<never>
   /** The services it requires, as it was given them: wrapped for it. */
   readonly captured: Context.Context<unknown>
   readonly config: RunConfig
 }
+
+/** Where a stop leads. */
+export type Course =
+  /** Where the operation wants the plugin, or whatever else stops it: `reasonOf` and `verdictOnEnd` say. */
+  | { readonly kind: "asked" }
+  /** It broke while it ran. */
+  | { readonly kind: "broken"; readonly failure: PluginFailure }
+  /** Nobody has used or required it for so long that it becomes `dormant` again (BEH-BR-252). `woken`: what starts it anew once it is. */
+  | { readonly kind: "idle"; readonly woken?: Woken }
+  /** The refusal list did not let its own work run again. */
+  | { readonly kind: "refused"; readonly reason: string }
+/** Why a dormant plugin starts, and the change that this follows from: one without a record for a root. */
+export interface Woken { readonly trigger: LazyTrigger; readonly cause: Origin; /** Of a root: for which plugin somebody asked. */ readonly onBehalfOf?: PrincipalRef }
 
 export interface Stopping {
   readonly state: "stopping"
@@ -172,16 +197,16 @@ export interface Stopping {
   readonly seq: number
   /** Begun because a provider left. An operation that took it up is decided only when it is over (BEH-BR-073). */
   readonly system: boolean
-  /** The plugin broke while it ran: where it goes. Such a stop takes the leases back at its limit, so it never parks (BEH-BR-095). */
-  readonly failure?: PluginFailure
+  /** All but "asked" are the host's own: such a stop takes the leases back at its limit, so it never parks (BEH-BR-095). */
+  readonly course: Course
   /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
   readonly drive: Drive
   /** Of a build that was discarded: the operation that has waited for it. Any other has its stop run under itself, as its `drive`. */
   readonly awaitedBy?: Flight | undefined
 }
 
-/** `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
-export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; madeReadyIn?: Context.Context<never> }
+/** `revision` is that of the first snapshot that shows it. `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
+export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; readonly revision: number; madeReadyIn?: Context.Context<never> }
 export interface Building extends Placed {
   readonly state: "starting"
   readonly phase: "building"
@@ -215,12 +240,19 @@ export interface Active {
 
 /** It did not start, or broke while it ran. It holds nothing. */
 export interface Broken { readonly state: "failed"; readonly phase: "broken"; readonly failure: PluginFailure }
-/** Its cleanup failed: `leaks` is what it may still hold, never empty. */
-export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
+/** Its cleanup failed: `leaks` is what the run `of` it may still hold, never empty. */
+export interface Leaked { readonly state: "failed"; readonly phase: "leaked"; readonly of: Activation; readonly failure: CleanupFailure; readonly leaks: ReadonlyArray<Leak> }
+
+/** It does not start until a call says so. `reason` is what the refusal list has said. */
+export type TurnedOff = { readonly state: "disabled"; readonly by: "operator" } | { readonly state: "disabled"; readonly by: "refusal-list"; readonly reason: string }
+export const OFF: TurnedOff = { state: "disabled", by: "operator" }
 
 /** `state` is what a snapshot shows, `phase` what the host has to tell apart within it. */
 export type Status =
-  | { readonly state: "waiting" }
+  /** Known by its manifest alone. `woken` is there only within a change, whose end starts it (`Lazy`). */
+  | { readonly state: "dormant"; readonly woken?: Woken }
+  /** `since`: the record of what woke it, if it has waited from then on. Its start follows from that. */
+  | { readonly state: "waiting"; readonly since?: Origin }
   | Queued
   | Building
   | Clearing
@@ -229,21 +261,40 @@ export type Status =
   | Broken
   | Leaked
   /** What failed in its cleanup runs again. `over` tells only that this has ended; every other operation waits for it. */
-  | { readonly state: "failed"; readonly phase: "cleaning"; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
-  | { readonly state: "disabled" }
+  | { readonly state: "failed"; readonly phase: "cleaning"; readonly of: Activation; readonly failure: CleanupFailure; readonly over: Deferred.Deferred<void> }
+  | TurnedOff
 
 /** Whether a child lives as long as the run that mounted it, or the host removes it before. */
 export type Bond =
   | { readonly state: "kept" }
   | { readonly state: "leaving"; readonly by: "sub-scope" | "unmount"; readonly drive: Drive }
 
+/** The event that woke a plugin, until its listeners are there. Its content is for them alone: nothing that the host tells may show it. */
+export interface HeldEvent {
+  readonly id: string
+  readonly args: ReadonlyArray<unknown>
+  /** The one that it concerns, if it says so. */
+  readonly realm: string | undefined
+  readonly annotations: Annotations
+  readonly correlationId: Option.Option<string>
+}
+
 export interface Registration {
-  def: Plugin.Any
+  /** What it was installed with. Written by `define` alone. */
+  readonly def: Plugin.Installable
+  /** The code of a lazy `def`, from its load until it is idle for too long. Written by `define` and `load` alone. */
+  readonly loaded?: Plugin.Any
   readonly realm: Realm
+  /** That of the host. */
+  readonly link: HostLink
+  /** At most one, and only on the way from `dormant` to `active`. */
+  held?: HeldEvent
   /** Of a child: the run of the plugin that mounted it, and the record of that. */
   readonly parent?: Owner & { readonly mounted: Origin; bond: Bond }
   /** Given with its own installation, or with that of the plugin that mounted it. */
   readonly intercept: { readonly source: "install" | "inherited"; readonly list: Interceptions }
+  /** Given with its installation, and with those of the plugins that it is a part of. */
+  readonly policy: Policy
   /** Of one that a `reconcile` installed: the scope of that. */
   readonly scope?: string
   override?: Override
@@ -269,10 +320,32 @@ export const become = (lock: Locked, r: { status: Status }, status: Status) => {
   r.status = status
 }
 
+/** Puts a definition in place; of a lazy one the code is not there yet. The same definition gives its code back. */
+export const define = (lock: Locked, r: { def: Plugin.Installable; loaded?: Plugin.Any }, def: Plugin.Installable) => {
+  lock.assertLocked()
+  r.def = def
+  delete r.loaded
+}
+/** As part of a commit, as a snapshot shows it. */
+export const load = (lock: Locked, r: { loaded?: Plugin.Any }, code: Plugin.Any) => {
+  lock.assertLocked()
+  r.loaded = code
+}
+/** What can be built. Nothing for a lazy plugin whose code is not loaded, of which only the manifest is known. */
+export const codeOf = ({ def, loaded }: Pick<Registration, "def" | "loaded">): Plugin.Any | undefined => Plugin.isLazy(def) ? loaded : def
+
 /** Lets an operation wait for a build that goes on. In place, as the build itself holds on to its status. */
 export const awaitBuild = (lock: Locked, build: { awaitedBy?: Flight | undefined }, flight: Flight) => {
   lock.assertLocked()
   build.awaitedBy = flight
+}
+
+/** Who has turned the plugin off, if it is. A call that turns off, replaces or lists a plugin treats one that only the refusal list keeps off like one that is on. */
+export const turnedOffBy = (status: Status): TurnedOff["by"] | undefined => {
+  switch (status.state) {
+    case "disabled": return status.by
+    case "dormant": case "waiting": case "starting": case "active": case "stopping": case "failed": return undefined
+  }
 }
 
 /** One run of one plugin. */
@@ -285,16 +358,18 @@ export const isOver = ({ registration: { status }, running }: Owner): boolean =>
   switch (status.state) {
     case "starting": return status.phase !== "building" || status.running !== running
     case "active": return status.running !== running
-    case "waiting": case "stopping": case "failed": case "disabled": return true
+    case "dormant": case "waiting": case "stopping": case "failed": case "disabled": return true
   }
 }
 /** Active in this very run: what fails now is no part of a build or of a stop. */
 export const isUp = ({ registration: { status }, running }: Owner) => status.state === "active" && status.running === running
+/** Code may still run for it: it is not over before its scope has closed, and what failed of that may run again. */
+export const mayAct = ({ registration: { status }, running }: Owner) => !Deferred.isDoneUnsafe(running.ended) || (status.state === "failed" && status.phase === "cleaning" && status.of === running)
 /** The build of this very run, while it lasts. */
 export const buildOf = ({ registration: { status }, running }: Owner): Building | undefined => {
   switch (status.state) {
     case "starting": return status.phase === "building" && status.running === running ? status : undefined
-    case "waiting": case "active": case "stopping": case "failed": case "disabled": return undefined
+    case "dormant": case "waiting": case "active": case "stopping": case "failed": case "disabled": return undefined
   }
 }
 export const isQueued = (status: Status): status is Queued => status.state === "starting" && status.phase === "queued"
@@ -311,7 +386,7 @@ export const canReturn = (status: Status): status is Returnable => {
       case "draining": case "parked": return true
       case "ending": case "closing": return false
     }
-    case "waiting": case "starting": case "active": case "failed": case "disabled": return false
+    case "dormant": case "waiting": case "starting": case "active": case "failed": case "disabled": return false
   }
 }
 export const isCleaning = (status: Status) => status.state === "failed" && status.phase === "cleaning"
@@ -321,7 +396,7 @@ export const isBusy = (status: Status): boolean => {
     case "starting": return true
     case "stopping": return !isParked(status)
     case "failed": return isCleaning(status)
-    case "waiting": case "active": case "disabled": return false
+    case "dormant": case "waiting": case "active": case "disabled": return false
   }
 }
 /** What `r` goes under, and with it all that goes with it. Nothing for one that is up, builds or is at rest. */
@@ -329,7 +404,7 @@ export const driveOf = ({ status }: Registration): Drive | undefined => {
   switch (status.state) {
     case "stopping": return status.drive
     case "starting": return status.phase === "clearing" ? status.drive : undefined
-    case "waiting": case "active": case "failed": case "disabled": return undefined
+    case "dormant": case "waiting": case "active": case "failed": case "disabled": return undefined
   }
 }
 export const isFlight = (drive: Drive): drive is Flight => "outcome" in drive
@@ -339,14 +414,14 @@ export const pendingIn = (r: Registration, status: Status | Omit<Stopping, "seq"
     case "starting": return status.phase === "queued" ? undefined : status.awaitedBy
     // Else it stops for another plugin, or for the host.
     case "stopping": return status.awaitedBy ?? (isFlight(status.drive) && status.drive.target === r ? status.drive : undefined)
-    case "waiting": case "active": case "failed": case "disabled": return undefined
+    case "dormant": case "waiting": case "active": case "failed": case "disabled": return undefined
   }
 }
 export const pendingOf = (r: Registration) => pendingIn(r, r.status)
 /** It has no scope, and no code of it runs: it can be forgotten in one step. */
 export const isAtRest = (status: Status): boolean => {
   switch (status.state) {
-    case "waiting": case "disabled": return true
+    case "dormant": case "waiting": case "disabled": return true
     case "starting": return isQueued(status)
     case "failed": return !isCleaning(status)
     case "active": case "stopping": return false
@@ -367,7 +442,7 @@ export type AtClose =
   | { readonly kind: "keeps" }
 export const verdictOnClose = (status: Status): AtClose => {
   switch (status.state) {
-    case "waiting": case "disabled": return { kind: "forgets" }
+    case "dormant": case "waiting": case "disabled": return { kind: "forgets" }
     case "starting": switch (status.phase) {
       case "queued": return { kind: "forgets" }
       case "building": case "clearing": return { kind: "lets end" }
@@ -396,7 +471,7 @@ export type AtRemoval =
   | { readonly kind: "lets end" }
 export const verdictOnRemoval = (status: Status): AtRemoval => {
   switch (status.state) {
-    case "waiting": case "disabled": return { kind: "forgets" }
+    case "dormant": case "waiting": case "disabled": return { kind: "forgets" }
     case "starting": return status.phase === "queued" ? { kind: "forgets" } : { kind: "waits", running: status.running }
     case "active": return { kind: "stops", status }
     case "stopping": return { kind: "waits", running: status.running }
@@ -406,7 +481,7 @@ export const verdictOnRemoval = (status: Status): AtRemoval => {
 /** Until its scope has closed (`ended` tells), or what had failed in its cleanup has run again (`cleanAgain` tells). */
 export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
   switch (status.state) {
-    case "waiting": case "disabled": return Effect.void
+    case "dormant": case "waiting": case "disabled": return Effect.void
     case "starting": return status.phase === "queued" ? Effect.void : Deferred.await(status.running.ended)
     case "active": case "stopping": return Deferred.await(status.running.ended)
     case "failed": return status.phase === "cleaning" ? Deferred.await(status.over) : Effect.void
@@ -416,11 +491,13 @@ export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
 export const stopOf = ({ status }: Registration): Stopping | undefined => {
   switch (status.state) {
     case "stopping": return status
-    case "waiting": case "starting": case "active": case "failed": case "disabled": return undefined
+    case "dormant": case "waiting": case "starting": case "active": case "failed": case "disabled": return undefined
   }
 }
 /** Its stop is the host's: an operation that took it up is decided only when it is over (BEH-BR-074). */
 export const isHostStop = (r: Registration): boolean => stopOf(r)?.system === true
+/** It stops only as nothing has needed it, and is `dormant` next. */
+export const isIdling = (r: Registration): boolean => stopOf(r)?.course.kind === "idle"
 /** The run that has not ended yet, one that is stopping included. */
 export const runOf = ({ status }: Registration): Activation | undefined => "running" in status ? status.running : undefined
 /** The configuration that its run has; nothing when there is no run, or its build has not read it. */
@@ -428,10 +505,10 @@ export const runConfigOf = ({ status }: Registration): RunConfig | undefined => 
   switch (status.state) {
     case "starting": return status.phase === "queued" ? undefined : status.config
     case "active": case "stopping": return status.built.config
-    case "waiting": case "failed": case "disabled": return undefined
+    case "dormant": case "waiting": case "failed": case "disabled": return undefined
   }
 }
-export const nameOf = ({ def, realm }: Pick<Registration, "def" | "realm">): PluginId => ({ id: def.id, realm: realm.id })
+export const nameOf = ({ def, realm }: Pick<Registration, "realm"> & { readonly def: Pick<Plugin.Declared, "id"> }): PluginId => ({ id: def.id, realm: realm.id })
 
 /** Why it could not be cleaned up, if that is so. */
 export const leakOf = (r: Registration): CleanupError | undefined => {
@@ -448,18 +525,6 @@ export const incoming = (r: Registration): Replacing | undefined => {
   const request = pendingOf(r)?.request
   return request?.operation !== "replace" || isHostStop(r) ? undefined : request
 }
-
-/** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
-export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [
-  ...realm.interceptors.map((interception) => ({ source: "realm" as const, interception })),
-  ...intercept.list.map((interception) => ({ source: intercept.source, interception }))
-]
-const isFor = <S>(interception: Interception<unknown>, { key }: Context.Key<unknown, S>): interception is Interception<S> => interception.key.key === key
-/** All that the provider has to do for when `r` uses the service: the key of `r`, and that of each interception, whose `wrap` is given the service too. */
-export const keysFor = (r: Registration, key: Context.Key<unknown, unknown>): Plugin.Keys => [key, ...interceptionsOf(r).flatMap(({ interception }) => isFor(interception, key) ? [interception.key] : [])]
-/** The service as `r` gets it. Throws what a `wrap` throws. */
-export const wrappedFor = <S>(r: Registration, key: Context.Key<unknown, S>, service: S): S => interceptionsOf(r).reduce((inner, { interception }) =>
-  isFor(interception, key) ? interception.wrap(inner, { pluginId: r.def.id, realm: r.realm.id }) : inner, service)
 
 export interface Provider {
   /** `running` and `leaving` are those of the time it was found. */

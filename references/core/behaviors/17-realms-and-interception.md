@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.25                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-29): BEH-BR-147: `reconcile` and `awaitSettled` act in the realm they are called on, and a list names no realm (CCR-BR-109); BEH-BR-150: an event may say which realm it concerns (CCR-BR-108); BEH-BR-151 and 152: the key of an interception is compared with that of the provider (CCR-BR-110)<br>0.21 (2026-12-29): `IncompatibleContract` has its `PluginId` (CCR-BR-105)<br>0.20 (2026-12-29): `EntryOwner` is gone (CCR-BR-103)<br>0.19 (2026-12-29): BEH-BR-146: `BridgerOptions.shared` limits what the default realm may hold (CCR-BR-087)<br>0.18 (2026-12-29): BEH-BR-145, 147: `defineRealm` and `Host.realm` give a `RealmHandle`, which replaces the `realm` options (CCR-BR-086)<br>0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)<br>0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.15 (2026-12-29): BEH-BR-151: `Interception.make` checks what `wrap` returns (CCR-BR-076)<br>0.14 (2026-12-28): Source: `Registration.ts` (CCR-BR-070)<br>0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)<br>0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)<br>0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)<br>0.10 (2026-12-27): `Resolver.ts` exists, without realms (CCR-BR-046)<br>0.9 (2026-11-22): BEH-BR-151 `Interception.id`, and a note that restriction belongs to mandatory interception (BEH-BR-262), never to ordinary interception (report 02 R4, D-04)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.25 (2026-12-29): BEH-BR-147: `reconcile` and `awaitSettled` act in the realm they are called on, and a list names no realm (CCR-BR-112); BEH-BR-150: an event may say which realm it concerns (CCR-BR-111); BEH-BR-151 and 152: the key of an interception is compared with that of the provider (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-151: `isThere` asks a `CapabilityPolicy` (CCR-BR-108)<br>0.23 (2026-12-29): The `consumer` of a `wrap` is a `PluginId`; `mandatory` exists; Source: `Wrapping.ts` (CCR-BR-107)<br>0.22 (2026-12-29): `DeclaredContribution` has its `PluginId` (CCR-BR-106)<br>0.21 (2026-12-29): `IncompatibleContract` has its `PluginId` (CCR-BR-105)<br>0.20 (2026-12-29): `EntryOwner` is gone (CCR-BR-103)<br>0.19 (2026-12-29): BEH-BR-146: `BridgerOptions.shared` limits what the default realm may hold (CCR-BR-087)<br>0.18 (2026-12-29): BEH-BR-145, 147: `defineRealm` and `Host.realm` give a `RealmHandle`, which replaces the `realm` options (CCR-BR-086)<br>0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)<br>0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.15 (2026-12-29): BEH-BR-151: `Interception.make` checks what `wrap` returns (CCR-BR-076)<br>0.14 (2026-12-28): Source: `Registration.ts` (CCR-BR-070)<br>0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)<br>0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)<br>0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -30,11 +30,11 @@ Source: `packages/core/src/Realm.ts` (what a realm is, `scopeOf` and the
 canonical key), `packages/core/src/Resolver.ts` (the provider of a service, the
 slots and the cycle check) and `packages/core/src/Host.ts` (`defineRealm`,
 `realm`, `RealmHandle` and the snapshot) implement BEH-BR-145 to 150.
-`packages/core/src/Interception.ts` (the type), `packages/core/src/Registration.ts`
+`packages/core/src/Interception.ts` (the type), `packages/core/src/Wrapping.ts`
 (what applies to a plugin, and in which order),
 `packages/core/src/Lifecycle.ts` (required services) and
 `packages/core/src/PluginRuntime.ts` (optional ones) implement BEH-BR-151 and
-152. The option `mandatory` and `retireRealm` are not implemented. How `defineRealm` is attributed, gated and audited is in
+152. `retireRealm` is not implemented. How `defineRealm` is attributed, gated and audited is in
 [22 — Attributable Operations](./22-attributable-operations.md),
 [23 — Audit Sink and Record](./23-audit-sink-and-record.md) and
 [25 — Operation Gate](./25-operation-gate.md).
@@ -284,9 +284,7 @@ REQUIREMENT: A plugin's identity MUST be the pair (id, realm). Installing an
 ```
 REQUIREMENT: An interface of a behaviour not yet implemented that names a
              plugin by `pluginId` beside `realm` — `ActivePlugin` (13),
-             the `consumer` of `Interception.wrap`,
-             `DeclaredContribution` (27), the owners of 28 and 31, the steps
-             of 21 — MUST change to a `PluginId` in the step that implements
+             the owners of 31, the steps of 21 — MUST change to a `PluginId` in the step that implements
              it, together with the companions that read it (CCR-BR-047).
 ```
 
@@ -317,7 +315,7 @@ REQUIREMENT: Every plugin-addressed operation of `Host` MUST take a
              resolve their keys with scopeOf of that same realm. None of the
              six takes a `realm` option (CCR-BR-086), nor does an entry of
              the list that `reconcile` takes name a realm (18 —
-             Reconciliation and Confluence, BEH-BR-153; CCR-BR-109).
+             Reconciliation and Confluence, BEH-BR-153; CCR-BR-112).
 ```
 
 ```
@@ -343,7 +341,7 @@ realm's slot.
 call that forgot it acted on the default realm without a word: `remove("ledger")`,
 meant for a tenant, removed the default ledger. With a handle there is nothing to
 forget: code that serves one tenant is given that tenant's handle, not the host.
-A desired list follows the same rule (CCR-BR-109): it is the list of one realm,
+A desired list follows the same rule (CCR-BR-112): it is the list of one realm,
 that of the handle it is given to, so a tenant's list cannot reach another
 tenant. Data still names realms by id: a snapshot's plugins, and the `PluginId`
 that `Host` takes, which is what a snapshot or an event says. The helper that is about one realm only, `Plugin.Runtime.install`, keeps its
@@ -437,7 +435,7 @@ REQUIREMENT: Plugins in different realms share one process, one host scope,
 ```
 REQUIREMENT: Events MUST NOT stay in a realm by themselves: every realm hears
              a dispatch, unless the key of the event says which realm a
-             dispatch concerns (16 — Event Bus, BEH-BR-140; CCR-BR-108).
+             dispatch concerns (16 — Event Bus, BEH-BR-140; CCR-BR-111).
 ```
 
 The failure this prevents is a tenant-separation argument built on the word
@@ -457,11 +455,11 @@ word `isolate` in `RealmOptions` names the resolution rule, nothing more.
 interface Interception<S> {
   readonly id?: string                       // names it in `inspect` (13, BEH-BR-118); an id only
   readonly key: Context.Key<any, S>
-  wrap(service: S, consumer: { readonly pluginId: string; readonly realm: string }): S   // a method, so that one list can hold those of several keys
+  wrap(service: S, consumer: PluginId): S   // a method, so that one list can hold those of several keys
 }   // branded in the types only: `Interception.make` is the one way to have one
 declare const Interception: {
   readonly make: <S>(options: { readonly id?: string; readonly key: Context.Key<any, S>;
-    readonly wrap: (service: S, consumer: { readonly pluginId: string; readonly realm: string }) => NoInfer<S> }) => Interception<S>
+    readonly wrap: (service: S, consumer: PluginId) => NoInfer<S> }) => Interception<S>
 }
 ```
 
@@ -474,7 +472,8 @@ REQUIREMENT: When the host captures a provider's service for a consumer
              check alike, and optional keys at each `OptionalService.use` and each
              run of `whenAvailable`. `OptionalService.isThere` hands out no
              service (15, BEH-BR-130), so it captures and wraps nothing
-             (CCR-BR-068).
+             (CCR-BR-068); a `CapabilityPolicy` is asked all the same (29,
+             BEH-BR-274).
 ```
 
 ```
@@ -492,7 +491,7 @@ REQUIREMENT: The `key` of an interception MUST be compared with the one under
              Under another key object of the same `ServiceId`, or for a
              contract version that the provider does not have, `wrap` MUST
              NOT be called and the consumer MUST NOT get the service, wrapped
-             or not (BEH-BR-152; CCR-BR-110).
+             or not (BEH-BR-152; CCR-BR-113).
 ```
 
 ```
@@ -566,7 +565,7 @@ first realm's decoration into the second (URS gap G24, CCR-BR-010). (5) `wrap`
 is given the service itself, so an interception from a second copy of a
 package is as unsafe as a plugin from one. To leave it out in silence would
 be worse: the limit or the label it adds would be missing, and nothing would
-say so (CCR-BR-110).
+say so (CCR-BR-113).
 
 ## BEH-BR-152: An interception changes neither leases nor other consumers
 
@@ -595,7 +594,7 @@ REQUIREMENT: A `wrap` that throws or dies on a capture made at activation —
              `key` is another key object than the provider's MUST fail it
              with code "KeyMismatch", and one for a contract version that
              the provider does not have with code "InterceptionFailed"
-             (CCR-BR-110).
+             (CCR-BR-113).
 ```
 
 ```
@@ -619,7 +618,7 @@ REQUIREMENT: On an optional or reactive capture, an interception under
              `KeyMismatch` and a `whenAvailable` run fail under its
              `onFailure` policy; with one for a contract version that the
              provider does not have, the service MUST count as not there
-             (15, BEH-BR-131, BEH-BR-134; CCR-BR-110).
+             (15, BEH-BR-131, BEH-BR-134; CCR-BR-113).
 ```
 
 ```

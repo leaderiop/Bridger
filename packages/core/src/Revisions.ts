@@ -1,5 +1,6 @@
 // How a change of the host becomes visible: one at a time, as one revision, in one order (references/core behaviours 04 and 13).
-import { Clock, Effect, PubSub, Semaphore, Stream, SubscriptionRef, Fiber } from "effect"
+import { Clock, type Context, Effect, PubSub, Semaphore, Stream, SubscriptionRef, Fiber } from "effect"
+import { originIn, type Origin } from "./Attribution.js"
 import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import type { HostEvent } from "./Events.js"
 import { onItsOwn } from "./internal/rescued.js"
@@ -22,6 +23,8 @@ export interface Writer extends Locked {
   readonly event: (draft: Draft) => number
   /** The events that are not published yet, those of this change last. */
   readonly events: ReadonlyArray<Numbered>
+  /** What the change follows from. Only for one that is part of something: a change that starts a plugin always is. */
+  readonly origin: () => Origin
   /** For the audit trail, if there is one. `make` runs once the whole change is made. */
   readonly record: (make: () => RecordDraft, recordId?: string) => void
   /** Sets something going once the change is published, in a fiber of the host: no caller can interrupt it. */
@@ -71,7 +74,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   const notLocked = () => new Error("Bridger: a change by a fiber that does not have the lock")
   const assertLocked = () => { if (!holder || Fiber.getCurrent() !== holder) throw notLocked() }
   /** Runs `change` with a writer of its own, and takes back what it wrote if it fails. */
-  const written = <A, E>(change: (w: Writer) => Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.suspend(() => {
+  const written = <A, E>(change: (w: Writer) => Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.contextWith((context: Context.Context<never>) => {
     let isOpen = true
     const put = <X>(list: Array<X>, x: X) => {
       if (!isOpen) throw new Error("Bridger: this change has been made already, and can tell nothing more")
@@ -80,6 +83,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
     const lengths = [events, records, work].map((list) => ({ list, length: list.length }))
     return change({
       assertLocked,
+      origin: () => originIn(context),
       events,
       event: (draft) => { put(events, { ...draft, seq: ++seq }); return seq },
       record: (make, recordId) => { if (audit) put(records, [make, recordId]) },

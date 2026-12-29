@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-29): A service under another key object fails with `KeyMismatch` (CCR-BR-110)<br>0.3 (2026-12-29): Reverses the rule for an undeclared optional key: it does not compile, and fails an untyped build; `Plugin.Optional` replaces `Runtime.optional` and `useOptional` (CCR-BR-080)<br>0.2 (2026-11-22): Non-goal stated: no "required at install, tolerate later loss" form (report 02 X3, D-11)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.4 (2026-12-29): A service under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.3 (2026-12-29): Reverses the rule for an undeclared optional key: it does not compile, and fails an untyped build; `Plugin.Optional` replaces `Runtime.optional` and `useOptional` (CCR-BR-080)<br>0.2 (2026-11-22): Non-goal stated: no "required at install, tolerate later loss" form (report 02 X3, D-11)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -32,7 +32,7 @@ Two forms cover soft dependencies, and neither ever gates activation.
 - A key listed in both `requires` and `optional` is an `InvalidDefinition`.
 - `yield* Plugin.Optional(key)` gives a build an `OptionalService`, the way to that service, for a key its definition lists in `optional`. Any other key does not compile, and fails the build with `UndeclaredAccess` where the compiler was bypassed (CCR-BR-080).
 - Its `isThere` says whether the service is there at that moment and does not track later changes; the service is reached only through `use`, inside its lease (report 01, R8).
-- Its `use(run)` runs the callback under a lease and returns `None` when the service is unavailable. A service whose provider declares it under another key object is not unavailable: `use` fails with `KeyMismatch`, and a `whenAvailable` run fails under its `onFailure` policy, because `None` would hide a package that is bundled twice ([ADR-BR-011](../decisions/011-serviceid-is-key-identity.md); CCR-BR-110). A lease on an optional provider delays that provider's removal like any lease; it never stops the optional consumer.
+- Its `use(run)` runs the callback under a lease and returns `None` when the service is unavailable. A service whose provider declares it under another key object is not unavailable: `use` fails with `KeyMismatch`, and a `whenAvailable` run fails under its `onFailure` policy, because `None` would hide a package that is bundled twice ([ADR-BR-011](../decisions/011-serviceid-is-key-identity.md); CCR-BR-113). A lease on an optional provider delays that provider's removal like any lease; it never stops the optional consumer.
 
 **`whenAvailable(services, run)`** is the reactive form, for a record of `OptionalService`s. Inside an activation it runs `run` in a child scope while *all* of them are available: it takes a scoped lease, runs `run`, and when any provider starts leaving it interrupts the run, closes the child scope (finalizers run) and releases the lease; when they return it runs `run` again.
 

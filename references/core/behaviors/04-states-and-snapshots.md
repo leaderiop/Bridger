@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-04                                               |
-> | Revision       | 0.38                                                         |
+> | Revision       | 0.40                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.38 (2026-12-29): BEH-BR-026 and 027: at its drain limit a stop is undone, or is parked where the call asks for it or a provider or the parent stops too, all of a call in one revision; a parked stop that a cascade took up does not park again (CCR-BR-106, CCR-BR-107); BEH-BR-026 and 031: `retryCleanup` leaves a cleanup failure too<br>0.37 (2026-12-29): BEH-BR-028: `audit` is one state with its counts (CCR-BR-081)<br>0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
+> | Change History | 0.40 (2026-12-29): BEH-BR-026 and 027: at its drain limit a stop is undone, or is parked where the call asks for it or a provider or the parent stops too, all of a call in one revision; a parked stop that a cascade took up does not park again (CCR-BR-109, CCR-BR-110); BEH-BR-026 and 031: `retryCleanup` leaves a cleanup failure too<br>0.39 (2026-12-29): BEH-BR-028: the code "ResolutionRefused" (CCR-BR-108)<br>0.38 (2026-12-29): `dormant`, `loading`, `lazy` and the stop reason "idle" exist (CCR-BR-106)<br>0.37 (2026-12-29): BEH-BR-028: `audit` is one state with its counts (CCR-BR-081)<br>0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
 
 ---
 
@@ -30,10 +30,9 @@ BEH-BR-025–032 and uses all eight.
 Source: `packages/core/src/Snapshot.ts`, `packages/core/src/Registration.ts` (what
 a plugin is doing), `packages/core/src/Observation.ts` (a snapshot of it) and
 `packages/core/src/Revisions.ts` (what a new revision publishes, and in which order).
-Six of the seven states exist (`dormant` does not), and a snapshot carries only the
-fields that the implemented behaviours give a meaning. The reasons
-"idle" and "refused-digest" of a stop, and its destination "dormant", do not
-exist yet. `audit`, `parentId`, `scope` and `realms` do.
+A snapshot carries only the
+fields that the implemented behaviours give a meaning. The reason
+"refused-digest" of a stop does not exist yet. `audit`, `parentId`, `scope` and `realms` do.
 
 ## BEH-BR-025: A registered plugin is in exactly one of seven states
 
@@ -192,7 +191,7 @@ type PluginSnapshot = PluginCommon & (
 )
 type FailureCode =
   | "LoadFailed" | "ManifestMismatch" | "InvalidDefinition"           // phase "load" (27)
-  | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "NotProvided"   // phase "activation" (05, 11, 17)
+  | "ConfigInvalid" | "KeyMismatch" | "InterceptionFailed" | "ResolutionRefused" | "NotProvided"   // phase "activation" (05, 11, 17, 29)
   | "BuildFailed" | "BuildTimeout" | "UndeclaredAccess"               // phase "build" (05)
   | "RuntimeFailed"                                                   // phase "runtime", or "activation" when signalled while `starting` (10)
   | "CleanupFailed"                                                   // phase "cleanup" (06)

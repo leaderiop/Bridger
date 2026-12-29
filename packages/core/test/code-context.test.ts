@@ -1,7 +1,7 @@
 // What the host lets a plugin's code see of whoever caused it to run, for each kind of run (BEH-BR-036, 088, 131, 144, 187, 292).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Layer, Option, Schema, Scope } from "effect"
-import { NextConfig, Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentTransition, Event, HeldPlugins, Plugin } from "../src/index.js"
+import { NextConfig, Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentTransition, Event, HeldPlugins, Plugin } from "../src/index.js"
 import { ActivePlugin } from "../src/Registration.js"
 import { A, B, C, ann, closable, pass, service, settle } from "./support.js"
 import { it } from "./watched.js"
@@ -20,6 +20,7 @@ const seeing = (seen: Seen, run: string) => Effect.gen(function* () {
   seen[run] ??= [
     `outside ${Option.isSome(yield* Effect.serviceOption(Outside)) ? "seen" : "-"}`,
     `owner ${Option.match(yield* ActivePlugin, { onNone: () => "-", onSome: ({ registration }) => registration.def.id })}`,
+    `acts for ${Option.match(yield* CurrentPlugin.get, { onNone: () => "-", onSome: ({ id }) => id })}`,
     `step ${Option.match(yield* CurrentTransition, { onNone: () => "-", onSome: ({ id }) => id })}`,
     `held ${orNone([...(yield* HeldPlugins)].map(({ id }) => id).sort())}`,
     `actor ${(yield* CurrentActor).id.replace("bridger:", "")}`, `labels ${orNone(labels)}`,
@@ -78,24 +79,24 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
   yield* close
   expect(seen).toMatchInlineSnapshot(`
     {
-      "background, from a build": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a build: finalizer": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a call": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a call: finalizer": "outside -, owner p, step -, held -, actor unattributed, labels -, part of -",
-      "build": "outside -, owner p, step p, held -, actor unattributed, labels -, part of install",
-      "config, for a build": "outside -, owner p, step p, held -, actor unattributed, labels -, part of install",
-      "config, for reconfigure": "outside -, owner -, step p, held -, actor unattributed, labels -, part of -",
-      "emit": "outside -, owner p, step -, held holder+p, actor unattributed, labels shared, part of request",
-      "emit, from a build": "outside -, owner p, step -, held p, actor unattributed, labels -, part of install",
-      "finalizer": "outside -, owner p, step p, held -, actor unattributed, labels -, part of reconfigure",
-      "finalizer, by hand": "outside -, owner -, step p, held -, actor unattributed, labels -, part of reconfigure",
-      "health check": "outside -, owner p, step -, held p, actor unattributed, labels -, part of -",
-      "parallel": "outside -, owner p, step -, held holder+p, actor unattributed, labels shared, part of request",
-      "parallel, from a build": "outside -, owner p, step p, held p, actor unattributed, labels -, part of install",
-      "waterfall": "outside -, owner p, step -, held holder+p, actor unattributed, labels shared, part of request",
-      "waterfall: final": "outside seen, owner -, step -, held holder+p, actor u-1, labels private+shared, part of request",
-      "whenAvailable, from a build": "outside -, owner p, step -, held b, actor unattributed, labels -, part of -",
-      "whenAvailable, from a call": "outside -, owner p, step -, held b, actor unattributed, labels -, part of -",
+      "background, from a build": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+      "background, from a build: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+      "background, from a call": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+      "background, from a call: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+      "build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install",
+      "config, for a build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install",
+      "config, for reconfigure": "outside -, owner -, acts for -, step p, held -, actor unattributed, labels -, part of -",
+      "emit": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
+      "emit, from a build": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of install",
+      "finalizer": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure",
+      "finalizer, by hand": "outside -, owner -, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure",
+      "health check": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of -",
+      "parallel": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
+      "parallel, from a build": "outside -, owner p, acts for p, step p, held p, actor unattributed, labels -, part of install",
+      "waterfall": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
+      "waterfall: final": "outside seen, owner -, acts for -, step -, held holder+p, actor u-1, labels private+shared, part of request",
+      "whenAvailable, from a build": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -",
+      "whenAvailable, from a call": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -",
     }
   `)
 }))

@@ -6,6 +6,7 @@ import type { ConfigChange } from "./Audit.js"
 import { ConfigFingerprintUnavailable } from "./Errors.js"
 import { copied } from "./internal/copied.js"
 import { detached } from "./internal/detached.js"
+import { asApplication } from "./internal/principal.js"
 import type { PluginId } from "./Snapshot.js"
 
 /** The change that fingerprints are wanted for. */
@@ -61,7 +62,7 @@ export const describeChange = (port: ConfigFingerprinter["Service"] | undefined,
       Effect.flatMap((fingerprint) => isFingerprint(fingerprint) ? Effect.succeed({ path, fingerprint }) : refused("malformed answer"))), { concurrency: "unbounded" })
     return { paths, fingerprints }
   // It sees values, so it does not learn whose they are.
-  })).pipe(Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""))
+  })).pipe(Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""), asApplication)
   return Effect.flatMap(Effect.timeoutOption(answer, timeout), (ended): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
     if (Option.isNone(ended)) return refused("timeout")
     if (Exit.isSuccess(ended.value)) return Effect.succeed(ended.value.value)

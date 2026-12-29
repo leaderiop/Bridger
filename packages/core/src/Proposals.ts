@@ -4,6 +4,7 @@ import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
 import type { ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
+import { contributors } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 
@@ -99,7 +100,7 @@ export const collect = <A, K extends keyof A & string>(registry: ContractRegistr
   const ask = (entry: ImplementationEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
     const asking = registry.use(entry.id, (value) => Effect.flatMap(isStill(entry), (isSame) => isSame ? answerOf(value) : Effect.succeed(failed("withdrawn"))), { timeout })
     // A fiber of its own, which was never given what the caller has.
-    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant" })(Effect.provideService(asking, Collecting, new Set([...collecting, registry]))))
+    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: contributors.get(entry) })(Effect.provideService(asking, Collecting, new Set([...collecting, registry]))))
     const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.fromInputUnsafe(timeout), GRACE))).pipe(
       Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.timeoutOption(Fiber.await(fiber), GRACE))))
     if (Option.isNone(end)) return failed("timeout")

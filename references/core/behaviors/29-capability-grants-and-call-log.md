@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-110)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>0.5 (2026-11-08): BEH-BR-279 capacity judged only at the reservation, before the member runs (G-P18, second half not adopted); INV-BR-052 link retitled; check 72 `Grant.all` keeps a layer when `changes` is declared (G-P13) (CCR-BR-029)<br>0.4 (2026-11-08): BEH-BR-280 `CrossingInfo.epoch` and `RevocationInfo.epoch` are opaque strings; entry kind "dispatch" with `DispatchInfo` for companion dispatches that ran or replayed a stored outcome (G66 closed); BEH-BR-276 `CallEntry.kind` and `dispatch` field; BEH-BR-281 cites `Entitlement.capabilityPolicy`; check 112 (CCR-BR-027)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
+> | Change History | 0.13 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-113)<br>0.12 (2026-12-29): Implemented; what an ungranted member does, which services stay without a layer, an answer that a change overtakes, `isThere`, the outcome of a dispatch (CCR-BR-108)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>0.5 (2026-11-08): BEH-BR-279 capacity judged only at the reservation, before the member runs (G-P18, second half not adopted); INV-BR-052 link retitled; check 72 `Grant.all` keeps a layer when `changes` is declared (G-P13) (CCR-BR-029)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
 
 ---
 
@@ -54,8 +54,13 @@ owns BEH-BR-273–288 and uses BEH-BR-273–282; numbers 283–288 of the block 
 > boundary only where the consumer runs out of process and the remote
 > companion enforces it at the transport.
 
-Planned source: `packages/core/src/Capability.ts` and
-`packages/core/src/CallLog.ts` *(Planned)*. The position of these layers
+Source: `packages/core/src/Capability.ts` (the policy and grants),
+`packages/core/src/Captures.ts` (asks it, on each route and again when it
+changes), `packages/core/src/Calls.ts` (the one layer that narrows and
+records), `packages/core/src/CallLog.ts` (the log and `CurrentCall`),
+`packages/core/src/CallLogWriter.ts` (the queue),
+`packages/core/src/OfferCallEntry.ts`, and `packages/core/src/Wrapping.ts`
+for BEH-BR-282. The position of these layers
 among interceptions is fixed in
 [28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md)
 (BEH-BR-261); the `Consumer` and `PrincipalRef` types are defined there.
@@ -82,13 +87,13 @@ interface ResolutionRequest {
   readonly annotations: Annotations                              // flow "policy" only (30, BEH-BR-292)
 }
 
-interface Grant<S> {
+interface Grant {                                                // the compiler checks the names where the grant is made
   readonly serviceId: ServiceId
-  readonly members: "all" | readonly (keyof S & string)[]
+  readonly members: "all" | readonly string[]
 }
 declare const Grant: {
-  readonly all: <S>(key: Context.Key<any, S>) => Grant<S>
-  readonly of:  <S, const M extends readonly (keyof S & string)[]>(key: Context.Key<any, S>, options: { readonly methods: M }) => Grant<S>
+  readonly all: (key: Context.Key<any, any>) => Grant
+  readonly of:  <S>(key: Context.Key<any, S>, options: { readonly methods: readonly (keyof S & string)[] }) => Grant
 }
 
 class ResolutionRefused extends Schema.TaggedError<ResolutionRefused>()("ResolutionRefused", {
@@ -98,7 +103,7 @@ class ResolutionRefused extends Schema.TaggedError<ResolutionRefused>()("Resolut
 }) {}
 
 class CapabilityPolicy extends Context.Service<CapabilityPolicy, {
-  readonly resolve: (request: ResolutionRequest) => Effect.Effect<Grant<any>, ResolutionRefused>
+  readonly resolve: (request: ResolutionRequest) => Effect.Effect<Grant, ResolutionRefused>
   readonly changes?: Stream.Stream<ResolveAgain>     // optional; live captures to re-resolve (BEH-BR-281)
 }>()("@bridger/core/CapabilityPolicy") {}
 ```
@@ -164,7 +169,9 @@ application allow-lists providers: a plugin that provides the same key at a
 compatible version satisfies `requires` (26, BEH-BR-229 checks compatibility,
 not identity), so a deployment that cares which module serves a key refuses
 the others here, by digest, with `ResolutionRefused`; the consumer then does
-not activate.
+not activate. (3) Of a `ResolutionRefused` that the policy fails with, core
+takes `reason` alone and fills in `serviceId` and `consumer` itself
+(CCR-BR-108).
 
 ## BEH-BR-274: When the policy is consulted, and what a refusal does
 
@@ -186,7 +193,8 @@ REQUIREMENT: When wired, `resolve` MUST be called once per capture, for base
              - `required`: each required key at each activation, after the
                provider is captured and before `wrap`;
              - `optional`: each `OptionalService.isThere` and `OptionalService.use`
-               call, and each optional key captured at activation;
+               call. `isThere` hands out no service: it asks and captures
+               nothing, so no layer is made, and a refusal answers "no";
              - `whenAvailable`: each run, before it starts;
              - `use`, `useAll`, `lease`: each call, after lease admission.
 ```
@@ -197,8 +205,8 @@ REQUIREMENT: The outcome of a refusal MUST depend on the route:
                `activation` and the message "resolution refused:
                <serviceId>: <reason>"; failure is sticky (BEH-BR-031) and
                `retry` consults the policy again;
-             - `optional`: the read MUST return `Option.none()`; the
-               consumer is told the service is absent;
+             - `optional`: `use` MUST return `Option.none()` and `isThere`
+               false; the consumer is told the service is absent;
              - `whenAvailable`: the run MUST NOT start; the policy is
                consulted again at the next availability change of its keys;
              - `use`, `useAll`, `lease`: the call MUST fail with
@@ -219,7 +227,8 @@ REQUIREMENT: A `resolve` that dies, fails with anything other than
 REQUIREMENT: Every refusal MUST be logged at warning level with the
              consumer, the service id and the reason. A refusal on the
              `optional` or `whenAvailable` route MUST also publish a
-             `resolution-refused { id, serviceId, route }` host event, so a
+             `resolution-refused { plugin?, serviceId, route }` host event
+             (no `plugin`: the application), so a
              service silently reported absent can still be explained.
 ```
 
@@ -239,7 +248,9 @@ happens.
 `useAll` and `lease` — unlike `AccessDenied` (28, BEH-BR-264), which is a
 defect — because application code calling `use` under a policy is an
 ordinary caller that should be able to handle "not for you" without a
-crash. An unwired host never produces it.
+crash. An unwired host never produces it. A policy whose `changes` calls for
+an answer that is still on its way is asked once more before anything is
+delivered: the first answer may be the old one (CCR-BR-108).
 
 ## BEH-BR-275: Grant narrowing is a core-built interception
 
@@ -261,10 +272,11 @@ REQUIREMENT: A grant with `members: "all"` MUST add no narrowing layer,
              a frozen plain object whose keys are exactly the member set of
              the object it wraps, in which
              - a granted member is delegated unchanged;
-             - an ungranted function member is replaced by a function that,
-               when called, returns an Effect that dies with
-               `CapabilityDenied` (or throws `CapabilityDenied` when the
-               original member does not return an Effect);
+             - an ungranted function member is replaced by a function that
+               fails with `CapabilityDenied`: where the key is a contract
+               (26) that says that the member returns an Effect or a
+               Stream, it returns one that dies when it runs; in every
+               other case it throws when it is called;
              - an ungranted non-function member is absent.
              The *member set* of a service object MUST be every string key
              of the object and of each object on its prototype chain up to
@@ -274,6 +286,10 @@ REQUIREMENT: A grant with `members: "all"` MUST add no narrowing layer,
              to the original object; a granted accessor MUST be read from
              the original object at each access. The same set MUST decide
              whether a grant names a member the service "has" (BEH-BR-273).
+             A service that is itself a function has one member, named "",
+             which no grant can name: it is granted whole or denied. A
+             function that is itself an Effect, as a key of `Context` is,
+             is a value and no function member.
 ```
 
 ```
@@ -306,7 +322,10 @@ from its cause.
 deployment lets a plugin read `snapshot` and `use` without `remove`: the
 host is a base service and is resolved, and therefore narrowed, like any
 other. Under the same rule a grant on `Bridger.Events` can withhold
-`waterfall`.
+`waterfall`. Core cannot tell what an ungranted member would have returned
+without calling it, so it throws unless a contract says: an Effect in the
+place of an answer would pass for one, and a truthy one (CCR-BR-108). Under
+`Effect.gen` and `Effect.suspend` a throw is the same defect.
 
 ## BEH-BR-276: The CallLog port receives one entry per intercepted call
 
@@ -471,7 +490,7 @@ REQUIREMENT: Core MUST NOT define tokens, expiries, epochs, signatures or
              proxy plugin's service implementation.
 ```
 
-This is the whole of the core's part in per-call tokens. A remote proxy
+This is the whole of core's part in per-call tokens. A remote proxy
 plugin's service runs in the consumer's fiber; reading `CurrentCall` there,
 it knows which consumer called which member under which grant, and can mint
 the short-lived token (actor, plugin id, version, epoch, expiry, and any
@@ -520,7 +539,7 @@ REQUIREMENT: Core documentation MUST NOT describe a grant as a security
 class CallLogUnavailable extends Schema.TaggedError<CallLogUnavailable>()("CallLogUnavailable", {
   serviceId: Schema.String,
   member: Schema.optional(Schema.String),
-  why: Schema.Literal("queue-full", "record-failed", "record-timeout", "host-closing")
+  why: Schema.Literals(["queue-full", "record-failed", "record-timeout", "host-closing"])
 }) {}
 // a defect inside a recorded service call; a typed error of Host.offerCallEntry (BEH-BR-280)
 
@@ -707,7 +726,8 @@ REQUIREMENT: `Host.offerCallEntry` MUST do nothing and succeed when no
              `CallLog` is wired. Otherwise it MUST check that `companion`
              is non-empty and that exactly the info field of `kind` is
              present (`crossing`, `refusal`, `revocation` or `dispatch`),
-             for `dispatch` that `command` is non-empty, and for a
+             for `dispatch` that `command` is non-empty and `outcome` is
+             neither "denied" nor "refused", and for a
              `crossing` with `disclosed` that every name is non-empty and
              none repeats; any other
              entry MUST fail with `InvalidCallEntry` and queue nothing. It
@@ -825,7 +845,12 @@ REQUIREMENT: When the wired policy declares `changes`, the host MUST run it
              that capture (its annotations as captured), and MUST apply the
              answer to that capture's narrowing layer (BEH-BR-275) for every
              call that begins afterwards. Calls in progress keep the grant
-             they began with. Elements MUST be handled in order.
+             they began with. Elements MUST be handled in order. A capture
+             whose first answer is still on its way MUST be asked about
+             again before it is delivered. The captures of one element are
+             asked about at the same time, so a slow answer holds up none of
+             the others, and an `Annotation.Deadline` of the capture, which
+             was that of the call, no longer bounds the answer.
 ```
 
 ```
@@ -840,6 +865,7 @@ REQUIREMENT: A new grant MUST be applied to function members only: a
 REQUIREMENT: A refusal, defect or timeout of a re-resolution MUST be applied
              as a grant of no members, MUST be logged at warning level and
              MUST publish `resolution-refused` with the capture's route. It
+             makes no call-log entry: nobody asked for the service. It
              MUST NOT change the state of the consumer: a required capture
              that is re-resolved to nothing leaves the plugin `active`, and
              its calls die with `CapabilityDenied`.
@@ -900,7 +926,11 @@ REQUIREMENT: The layer MUST NOT change the principal, the actor or the
              a `CapabilityPolicy` being wired: it applies unconditionally.
              It is shallow, as grants are (BEH-BR-275): a member that returns
              neither an `Effect` nor a function returning one is left as it
-             is, and a sub-object a member returns is not wrapped.
+             is, and a sub-object a member returns is not wrapped. A service
+             that is a plain value, an array say, and a member that is
+             itself an Effect and a function, as a key of `Context` is, are
+             delivered as they are, and so is an Effect that is already an
+             `Exit`: nothing runs in it.
 ```
 
 ```

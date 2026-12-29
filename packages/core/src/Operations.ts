@@ -8,10 +8,11 @@ import type { StopOptions } from "./Handle.js"
 import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
-import { isStop, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
+import { isStop, letsStart, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { awaitBuild, become, canReturn, configOf, conflict, leakOf, nameOf, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
+import { awaitBuild, become, canReturn, configOf, conflict, define, leakOf, nameOf, OFF, turnedOffBy, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
+import type { Startable } from "./RefusalList.js"
 import { checkAgain, find, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -27,7 +28,7 @@ export interface Operations {
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, land, lending, registry, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, move }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, letGo, move }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -37,6 +38,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
   readonly undoing: Oversight["undoing"]
   readonly drainTimeout: Duration.Duration
   readonly land: Builds["land"]
+  readonly enter: Builds["enter"]
   /** Runs a wait without the place of the build that the calling fiber is part of, if it is. */
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Operations => {
@@ -45,7 +47,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
   /** Why a definition that it brings cannot take the place of the one that is there. */
   const unfit = (r: Registration, request: Asked) => {
     if (request.operation !== "replace") return undefined
-    const { def, fallback } = request, check = (def: Plugin.Any) => checkAgain(registry, r, def, r.status.state === "disabled")
+    const { def, fallback } = request, check = (def: Plugin.Installable) => checkAgain(registry, r, def, turnedOffBy(r.status) === "operator")
     const cause = check(def) ?? (fallback && (fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback.def)))
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
@@ -55,8 +57,8 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       case "refused": return conflict(r, verdict.pending)
       case "nothing": return undefined
       case "forgets": return (w) => forget(w, r)
-      case "disables": return (w) => move(w, r, { state: "disabled" }, { trigger })
-      case "enables": return checkAgain(registry, r, r.def, false) ?? ((w) => land(w, r, trigger))
+      case "disables": return (w) => move(w, r, OFF, { trigger })
+      case "enables": return checkAgain(registry, r, r.def, false) ?? ((w) => enter(w, r, trigger))
       case "stores": return () => keep(r, verdict.config)
       case "starts": return (w) => {
         if (verdict.config) keep(r, verdict.config)
@@ -66,10 +68,12 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
         const { config, def, fallback } = verdict.request
         if (fallback) r.fallback = { asked: fallback, override: fallback.def === r.def ? r.override : undefined }
         else delete r.fallback
-        r.def = def
+        // What it was woken for was meant for the other one.
+        letGo(w, r, "ended")
+        define(w, r, def)
         r.discardedFailures = 0
         keep(r, config)
-        if (r.status.state !== "disabled") land(w, r, trigger)
+        if (turnedOffBy(r.status) !== "operator") enter(w, r, trigger)
       }
     }
   }
@@ -146,10 +150,10 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       case "goes with the operation": return undefined
     }
   }
-  const cleanupRetried = (lock: UnderLock, { outcome }: Asking, r: Registration, { failure, leaks }: Leaked): Decided => {
+  const cleanupRetried = (lock: UnderLock, { outcome }: Asking, r: Registration, { failure, leaks, of }: Leaked): Decided => {
     const cleaned = Deferred.makeUnsafe<void>()
-    become(lock, r, { state: "failed", phase: "cleaning", failure, over: cleaned })
-    return Effect.as(Effect.forkDetach(cleanAgain(r, leaks, cleaned, outcome)), Deferred.await(outcome))
+    become(lock, r, { state: "failed", phase: "cleaning", of, failure, over: cleaned })
+    return Effect.as(Effect.forkDetach(cleanAgain(r, of, leaks, cleaned, outcome)), Deferred.await(outcome))
   }
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
   const accepted = ({ call, limits, request }: Asking, r: Registration, then: Attempt): Decided => {
@@ -228,10 +232,18 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
     if (refused) return yield* refused
     return yield* Effect.catch(configurations.prepare(r, request), (error) => refuse(revisions.report, r, error))
   })
+  /** What the call would have start, as things are. A value that a run can take over starts nothing. */
+  const startedBy = (find: () => Registration | undefined, given: Asked) => (found: Found): Startable | undefined => {
+    const r = find()
+    if (!r) return undefined
+    const request = asFound(given, found), verdict = verdictOn(registry, r, request)
+    if (!letsStart(r, request, verdict) || configurations.settle(r, request, found.read, false).kind === "in place") return undefined
+    return { def: definitionOf(request) ?? r.def, realm: r.realm.id }
+  }
   /** `ErrorOf` is what the tables of behaviour 08 leave possible for the operation, which the compiler cannot read from them. */
   const operate = <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => {
     const operation: R["operation"] = request.operation, def = definitionOf(request)
-    return lending(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request) }, (call) => decide(call, request, find, target, options))).pipe(failingAs(operation))
+    return lending(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request), starts: startedBy(find, request) }, (call) => decide(call, request, find, target, options))).pipe(failingAs(operation))
   }
   /** Whether it is still open how the first activation has begun. Never of a cleanup that runs again: it had failed before. */
   const isUndecided = (status: Status): boolean => {
@@ -239,7 +251,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       case "starting": return true
       // It was up, or came up only to stop with what it uses, which may stay parked for ever. Any other stop may be that of a build that was discarded, and ends.
       case "stopping": return !canReturn(status)
-      case "waiting": case "active": case "failed": case "disabled": return false
+      case "dormant": case "waiting": case "active": case "failed": case "disabled": return false
     }
   }
   /** What the first activation with this definition comes to: its failure, if it is one. Also ends when the plugin gets another one, or goes. Only right after the swap: begun later, it takes what followed for that. */
@@ -259,7 +271,7 @@ export const makeOperations = ({ configurations, drainTimeout, land, lending, re
       (outcome) => Effect.map(Effect.forkDetach(restOf(r, () => r.def === asked.def)), (rest) => ({ ...outcome, exit: Exit.map(outcome.exit, () => rest) })))
     // A change like any other, as the call that asked for it: else a `replace` that fails on purpose would bring in what no gate has seen.
     const back = yield* Effect.exit(Effect.flatMap(
-      undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.succeed(broughtBack(r, { override }, asked.def)) : Effect.fail(new UnknownPlugin(target))) }, step),
+      undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.succeed(broughtBack(r, { override }, asked.def)) : Effect.fail(new UnknownPlugin(target))), starts: () => ({ def: asked.def, realm: target.realm }) }, step),
       Fiber.join))
     free()
     if (isClosing(registry)) return yield* new HostClosed()

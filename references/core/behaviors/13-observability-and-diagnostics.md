@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-106)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)<br>0.23 (2026-12-28): Source: the events `audit-degraded` and `audit-acknowledged` exist (CCR-BR-057)<br>0.22 (2026-12-28): Source: `pending` of an inspection carries its `correlationId` (CCR-BR-056)<br>0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)<br>0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)<br>0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)<br>0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
+> | Change History | 0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)<br>0.23 (2026-12-28): Source: the events `audit-degraded` and `audit-acknowledged` exist (CCR-BR-057)<br>0.22 (2026-12-28): Source: `pending` of an inspection carries its `correlationId` (CCR-BR-056)<br>0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)<br>0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)<br>0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)<br>0.18 (2026-12-28): Source: `stop-aborted` exists (CCR-BR-051)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
 
 ---
 
@@ -137,7 +137,7 @@ type HostEvent = HostEventCommon & (
   | { readonly type: "plugin-idled" }                                                          // 27, BEH-BR-252
   | { readonly type: "held-event-dropped"; readonly event: string; readonly reason: "no-listener" | "activation-failed" | "ended" | "timeout" } // 27, BEH-BR-251
   | { readonly type: "child-refused"; readonly childId: PluginId }   // 28, BEH-BR-263; plugin = the parent; the child as it would have been
-  | { readonly type: "resolution-refused"; readonly serviceId: ServiceId; readonly route: string } // 29, BEH-BR-274
+  | { readonly type: "resolution-refused"; readonly serviceId: ServiceId; readonly route: Route } // 29, BEH-BR-274; no `plugin` for the application
   | { readonly type: "handoff-imported" }                                                      // 34, BEH-BR-350
   | { readonly type: "handoff-lost"; readonly tag: string }                                    // 34, BEH-BR-350
   | { readonly type: "reconcile-partial"; readonly scope: string; readonly correlationId: string
@@ -222,7 +222,7 @@ REQUIREMENT: A `drain-timeout` event MUST be emitted for each call that
              exactly when the call named another plugin) and `stop` to the
              error's `stop`: what became of the stop, `{ state: "undone" }`
              or `{ state: "parked", because }` (09 — Leases, BEH-BR-085;
-             CCR-BR-106).
+             CCR-BR-109).
 ```
 
 ```
@@ -234,7 +234,7 @@ REQUIREMENT: Such a call lets go of all its stops in one change: with the
              `stop-aborted` MUST also be emitted for each stop that `abort`
              takes back, with `endsIntent` the operation that will now not
              be completed; it is absent for a dependent, whose stop was no
-             operation of its own (CCR-BR-106).
+             operation of its own (CCR-BR-109).
 ```
 
 ```
@@ -299,7 +299,7 @@ with `DrainTimeout` leaves nothing behind: its own stop and each
 dependency-loss stop it started are undone, and each has its `stop-aborted`.
 Where it asked to park, or a stop can no longer be undone, one `drain-timeout`
 can come with several `stop-parked` events, all with the same `target`
-(CCR-BR-106); and a cascade with no caller
+(CCR-BR-109); and a cascade with no caller
 resumes a parked stop with no `drain-timeout` at all. Which operator intent a
 resumption ended is recorded in the audit trail by the `intent-ended` record,
 whose `endsIntentOf` is the `recordId` of the parked call's `requested` record
@@ -457,7 +457,7 @@ it ([NFR-BR-007](../urs.md#nfr-br-007-bounded-memory)).
 
 **Settled here (CCR-BR-055).** The lease wait is that of a stopping plugin for
 its leases to end: of one call it is timed once, for all that the call drains
-together, as nothing closes before all of it has drained (CCR-BR-106). A caller never waits for a lease: it is granted or refused
+together, as nothing closes before all of it has drained (CCR-BR-109). A caller never waits for a lease: it is granted or refused
 at once (09 — Leases, BEH-BR-081). A drain timeout is counted when the limit
 of the stop has consequences: the call is undone, its stops park, or leases
 are revoked. An application

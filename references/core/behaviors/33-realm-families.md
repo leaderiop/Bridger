@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-106, CCR-BR-107, CCR-BR-109)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>0.10 (2026-11-11): BEH-BR-333 a plugin the prune of an idle eviction, `family.evict` or `family.reset` leaves `failed(cleanup)` is removed as BEH-BR-047 allows by a second prune before `retireRealm`, and a parent's children are unregistered by the host at once; BEH-BR-329 and BEH-BR-336 cite it; REQ-BR-085 row (C11); second pass (cleanest design): the second prune removed — every prune a family or ephemeral realm issues to empty a realm passes `pruneAcknowledgeLeaks: true`, so a cleanup failing in it is unregistered by the system acknowledgement of 06, BEH-BR-047 (`leak-acknowledged` record), its `CleanupError` entry not stopping the eviction; a plugin already `failed(cleanup)` is acknowledged by the prune's own `remove` (SPEC-AUDIT-09) (CCR-BR-041)<br>0.9 (2026-11-11): BEH-BR-336 `Realm.ephemeral` checks the segment, given or drawn as is from `IdGenerator`, and the owner actor before any host call, failing with `InvalidRealm`; REQ-BR-086 row (C7) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
+> | Change History | 0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>0.10 (2026-11-11): BEH-BR-333 a plugin the prune of an idle eviction, `family.evict` or `family.reset` leaves `failed(cleanup)` is removed as BEH-BR-047 allows by a second prune before `retireRealm`, and a parent's children are unregistered by the host at once; BEH-BR-329 and BEH-BR-336 cite it; REQ-BR-085 row (C11); second pass (cleanest design): the second prune removed — every prune a family or ephemeral realm issues to empty a realm passes `pruneAcknowledgeLeaks: true`, so a cleanup failing in it is unregistered by the system acknowledgement of 06, BEH-BR-047 (`leak-acknowledged` record), its `CleanupError` entry not stopping the eviction; a plugin already `failed(cleanup)` is acknowledged by the prune's own `remove` (SPEC-AUDIT-09) (CCR-BR-041)<br>0.9 (2026-11-11): BEH-BR-336 `Realm.ephemeral` checks the segment, given or drawn as is from `IdGenerator`, and the owner actor before any host call, failing with `InvalidRealm`; REQ-BR-086 row (C7) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
 
 ---
 
@@ -155,7 +155,7 @@ REQUIREMENT: When the scope given to `Realm.family` closes, the family MUST
              fails during that eviction MUST be handled as BEH-BR-333
              states — unregistered by the system acknowledgement of the
              prune (06 — Removal, BEH-BR-047) — and retirement MUST follow, as for an ephemeral
-             realm (BEH-BR-336) (CCR-BR-041, CCR-BR-107).
+             realm (BEH-BR-336) (CCR-BR-041, CCR-BR-110).
 ```
 
 ```
@@ -215,7 +215,7 @@ REQUIREMENT: Every entry of `plugins(K)` MUST be installed into the member
              realm, as the list is that of its `RealmHandle`. An entry that
              names a realm is refused with `InvalidDefinition` (18,
              BEH-BR-153), and the member is "failed" (`reason: "rejected"`)
-             (CCR-BR-109).
+             (CCR-BR-112).
 ```
 
 ```
@@ -374,7 +374,7 @@ REQUIREMENT: Idle eviction MUST leave `onDrainTimeout` at its default,
              it as incomplete, and MUST re-issue the eviction at its next
              idle check. A `use` before that MUST create the member again,
              which puts back what the eviction has removed already
-             (CCR-BR-106, CCR-BR-107).
+             (CCR-BR-109, CCR-BR-110).
 ```
 
 ```
@@ -443,7 +443,7 @@ later.
 **Settled here.** An eviction that times out is abandoned, not forced:
 "idle" is the family's guess, and a guess must never interrupt a call. Nor may
 it hang half done: a plugin that is still in use at the limit goes on serving,
-as for any call that runs out of time (CCR-BR-106).
+as for any call that runs out of time (CCR-BR-109).
 
 ## BEH-BR-334: A failed member is not recreated by itself
 
@@ -644,7 +644,7 @@ REQUIREMENT: When the caller's scope closes, the ephemeral realm MUST be
              true`, and a plugin whose cleanup fails, or that the prune
              finds already `failed` with phase "cleanup", MUST be handled
              as BEH-BR-333 states, retirement following
-             (CCR-BR-041, CCR-BR-107).
+             (CCR-BR-041, CCR-BR-110).
 ```
 
 ```
