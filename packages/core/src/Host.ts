@@ -21,6 +21,7 @@ import { onItsOwn, rescued } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
 import { done, makeOversight, versionOf, type Ask, type Call, type Found, type ListCall } from "./Oversight.js"
 import { isStop, verdictAfter, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
+import { answerAfterCleanup, hasLeaked, verdictOnCleanup } from "./Ending.js"
 import { awaitWithin, build, type BuildFailure, changedFields, changesBetween, close, closeAgain, keeping, leakedWith, partOfChange, remainsOf, tryConfig, type Remains, type ConfigSource } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
@@ -451,7 +452,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     readonly pending: Flight | undefined
     readonly why: Pick<StateChange, "trigger" | "causeSeq">
   }
-  const hasLeaked = (remains: Remains): remains is Leaked => remains.state === "failed" && remains.phase === "leaked"
   /** Tells whoever asked something of a child that is gone: only a `remove` has got what it wanted (BEH-BR-073). */
   const answerGone = (w: Writer, r: Registration, pending: Flight | undefined, exit: Exit.Exit<void, CleanupError>) => {
     if (pending) settle(w, pending, pending.request.operation === "remove" ? exit : Exit.fail(new UnknownPlugin(nameOf(r))))
@@ -878,33 +878,34 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }
   }
 
-  /** Where a repeated cleanup leaves the plugin; one that was to go meanwhile goes now, however the cleanup ended. */
   const cleaned = (w: Writer, r: Registration, remains: Remains) => {
-    if (hasLeaked(remains)) become(w, r, remains)
-    else if (isClosing(registry)) {
-      stopped.push(nameOf(r))
-      unregister(w, r)
+    const verdict = verdictOnCleanup(registry, r, remains), rests = () => move(w, r, { state: "disabled" }, { trigger: "operator" })
+    switch (verdict.kind) {
+      case "leaks": return become(w, r, verdict.left)
+      case "leaks, then goes":
+        become(w, r, verdict.left)
+        return drop(w, r, verdict.drive.origin)
+      case "goes with the host":
+        stopped.push(nameOf(r))
+        return unregister(w, r)
+      case "rests": return rests()
+      case "rests, then goes":
+        rests()
+        return drop(w, r, verdict.drive.origin)
     }
-    else move(w, r, { state: "disabled" }, { trigger: "operator" })
-    const fate = fateOf(registry, r)
-    if (isGoing(fate)) drop(w, r, fate.drive.origin)
   }
   /** Runs what failed in a cleanup again, in a fiber of the host. */
   const cleanAgain = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit((w) => Effect.sync(() => {
     // Which of them have run again is not known, so none is kept to be tried once more.
     if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
-  }))), Effect.suspend(() => {
-    const leak = leakOf(r)
-    return Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: isClosing(registry) ? Exit.fail(new HostClosed()) : leak ? Exit.fail(leak) : Exit.void }))
-  })))
+  }))), Effect.suspend(() =>
+    Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: answerAfterCleanup(registry, r) })))))
   const cleanOnce = (r: Registration, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
     const left = yield* partOfChange(r)(closeAgain(r, leaks, options.closeTimeout))
-    const remains = remainsOf(undefined, left)
-    const exit = yield* revisions.commit((w): Effect.Effect<Exit.Exit<void, OperationError>> => {
-      const answer = isClosing(registry) ? Exit.fail(new HostClosed()) : hasLeaked(remains) ? Exit.fail(cleanupError(r, remains.failure)) : Exit.void
-      cleaned(w, r, remains)
-      return Effect.succeed(answer)
-    })
+    const exit = yield* revisions.commit((w) => Effect.sync(() => {
+      cleaned(w, r, remainsOf(undefined, left))
+      return answerAfterCleanup(registry, r)
+    }))
     yield* Deferred.succeed(over, undefined)
     yield* Deferred.succeed(outcome, { exit })
   })

@@ -1,12 +1,12 @@
 // The two tables of behaviour 08, checked cell by cell against their single source: no host, no clock and no fibers.
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "@effect/vitest"
-import { Deferred, Schema, Struct } from "effect"
+import { Schema, Struct } from "effect"
 import { isLeaving, verdictAfter, verdictOn, verdictOnAbort, type Asked, type Verdict } from "../src/Legality.js"
-import { become, type Registration, type Request, type Status } from "../src/Registration.js"
+import { become, type Request } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service, the } from "./support.js"
-import { drive, everywhere, flight, stop, unlocked, world } from "./world.js"
+import { drive, everywhere, flight, PUT, stop, unlocked, world, type Standing } from "./world.js"
 
 const ledger = readFileSync(new URL("../../../references/core/transitions.yaml", import.meta.url), "utf8")
 const rows = (part: "rows" | "in-flight") => the(ledger.slice(ledger.indexOf(`\n${part}:\n`) + part.length + 3).split(/\n(?=\S)/)[0]).trim().split("\n").map((line) => {
@@ -17,24 +17,7 @@ const rows = (part: "rows" | "in-flight") => the(ledger.slice(ledger.indexOf(`\n
   }) }
 })
 
-const failure = { phase: "cleanup", code: "CleanupFailed", message: "stuck", causes: [{ message: "stuck" }] } as const, STOPS = ["remove", "replace", "restart", "reconfigure", "disable"] as const
-/** Puts an active plugin in each state that the host tells apart. */
-const PUT = {
-  waiting: () => ({ state: "waiting" }),
-  queued: () => ({ state: "starting", phase: "queued", activation: 1 }),
-  building: (r) => ({ state: "starting", phase: "building", activation: 1, running: runningOf(r), config: undefined, place: { state: "held" } }),
-  clearing: (r) => ({ state: "starting", phase: "clearing", activation: 1, running: runningOf(r), config: undefined, drive: drive() }),
-  active: ({ status }) => status,
-  draining: (r) => stop(r, drive(), { system: true }),
-  closing: (r) => stop(r, drive(), { system: true, phase: "closing" }),
-  parked: (r) => stop(r, drive(), { system: true, phase: "parked" }),
-  broken: () => ({ state: "failed", phase: "broken", failure: { phase: "build", code: "BuildFailed", message: "broken" } }),
-  leaked: () => ({ state: "failed", phase: "leaked", failure, leaks: [{ message: "stuck" }] }),
-  cleaning: () => ({ state: "failed", phase: "cleaning", failure, over: Deferred.makeUnsafe() }),
-  disabled: () => ({ state: "disabled" })
-} satisfies Record<string, (r: Registration) => Status>
-type Standing = keyof typeof PUT
-const runningOf = ({ status }: Registration) => { if (status.state !== "active") throw new Error("it does not run"); return status.running }
+const STOPS = ["remove", "replace", "restart", "reconfigure", "disable"] as const
 const next = service("a", A, [])
 /** The operation of that name; a `reconfigure` brings `value`. */
 const requestOf = (operation: Request["operation"], value?: unknown): Request => {
