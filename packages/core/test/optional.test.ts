@@ -1,6 +1,6 @@
 // Using a service when it is there, without requiring it (references/core behaviour 15).
 import { expect } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { Actor, Bridger, CurrentActor, CurrentTransition, Event, HeldPlugins, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
 import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including } from "./support.js"
 import { it, plants } from "./watched.js"
@@ -197,6 +197,49 @@ it.effect("BEH-BR-134: a run that fails is the plugin's failure, unless it says 
     yield* pass("16 seconds")
     yield* host.awaitIdle()
     expect([runs, yield* entry(host, "ui")]).toMatchObject([6, { state: "failed", failure: { message: "whenAvailable whenAvailable#1, after 5 restarts: no 6" } }])
+  }).pipe(Effect.provide(layer))
+})
+
+/** `test/A` from a second copy of the package that defines it. */
+class CopyOfA extends Context.Service<CopyOfA, string>()("test/A") {}
+
+it.effect("INV-BR-015, BEH-BR-130, 131: an optional service under another key object is there, and its use fails: it is never taken for absent", () => Effect.gen(function* () {
+  const { a, host } = yield* running([service("a", CopyOfA, [])])
+  expect(yield* a.isThere).toBe(true)
+  expect(yield* Effect.flip(a.use(() => Effect.die("ran")))).toMatchObject({ _tag: "KeyMismatch", serviceId: "test/A" })
+  expect(states(yield* host.snapshot)).toEqual({ a: "active", ui: "active" })
+  yield* host.replace(service("a", A, []))
+  yield* host.awaitIdle()
+  expect(yield* a.use(Effect.succeed)).toEqual(Option.some("a"))
+}))
+
+it.effect("INV-BR-015, BEH-BR-134: whenAvailable treats another key object as a failed run", () => {
+  const { layer, lines } = logged()
+  return Effect.gen(function* () {
+    const log: Array<string> = []
+    const lighting = (onFailure?: "restart" | "ignore") => feature(({ a, whenAvailable }) => whenAvailable({ a }, (x) => lit(log)(x.a), onFailure && { onFailure }))
+    const { host } = yield* installed([lighting()])
+    yield* host.install(service("a", CopyOfA, []))
+    yield* settle
+    yield* host.awaitIdle()
+    expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: matching(/^whenAvailable whenAvailable#1: test\/A: .*key object/) } })
+
+    yield* host.replace(lighting("restart"))
+    yield* settle
+    expect(states(yield* host.snapshot)).toEqual({ a: "active", ui: "active" })
+    yield* pass("31 seconds")
+    yield* host.awaitIdle()
+    expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { message: containing("after 5 restarts: test/A") } })
+
+    yield* host.replace(lighting("ignore"))
+    yield* settle
+    yield* pass("1 hour")
+    expect(yield* host.inspect("ui")).toMatchObject({ state: "active", whenAvailable: [{ running: false }] })
+    expect(lines.filter((line) => /ui: whenAvailable whenAvailable#1 failed: test\/A/.test(line) && line.startsWith("Error"))).toHaveLength(1)
+    // It lights up once the right one is there.
+    yield* host.replace(service("a", A, []))
+    yield* settle
+    expect(log).toEqual(["lit a"])
   }).pipe(Effect.provide(layer))
 })
 

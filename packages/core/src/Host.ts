@@ -1,6 +1,6 @@
 // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
 import { Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
-import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, OperationRejected, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseRevoked, type LeaseTimeout, type Refusal, type RemoveError, type ServiceUnavailable, type StopError } from "./Errors.js"
+import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, OperationRejected, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WaitTimeout, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -114,15 +114,15 @@ export interface RealmOperations<Ref, E> {
   readonly retryCleanup: (ref: Ref, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>
   /** Runs the callback with the service of an active plugin, or of the application, which stays open until the callback has ended. */
   readonly use: <I, S, A, F, R>(key: Context.Key<I, S>, run: (service: S) => Effect.Effect<A, F, R>, options?: UseOptions) =>
-    Effect.Effect<A, F | E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
+    Effect.Effect<A, F | E | UseError, R>
   /** `use` for several services, all of them or none: `useAll({ ledger: Ledger, mailer: Mailer }, ({ ledger, mailer }) => …)`. */
   readonly useAll: <const K extends Plugin.NamedKeys, A, F, R>(keys: K, run: (services: Plugin.ServicesOf<K>) => Effect.Effect<A, F, R>, options?: UseOptions) =>
-    Effect.Effect<A, F | E | ServiceUnavailable | LeaseRevoked | LeaseTimeout, R>
+    Effect.Effect<A, F | E | UseError, R>
   /**
    * Holds the services until the scope closes. A stop with "revoke", and a closing host, interrupt the fiber that called
    * this; where that is unacceptable use `use`, which runs its callback in a fiber of its own.
    */
-  readonly lease: <const K extends Plugin.NamedKeys>(keys: K) => Effect.Effect<Plugin.ServicesOf<K>, E | ServiceUnavailable, Scope.Scope>
+  readonly lease: <const K extends Plugin.NamedKeys>(keys: K) => Effect.Effect<Plugin.ServicesOf<K>, E | LeaseError, Scope.Scope>
   /**
    * Makes the plugins of this realm match the list: installs what is missing, replaces and reconfigures what differs, turns on
    * or off, and removes what the list no longer names. It speaks for this realm alone, and there for what a list of the same
@@ -133,6 +133,7 @@ export interface RealmOperations<Ref, E> {
    * `meta.version` and `meta.digest`: without those, a list whose modules are loaded anew replaces every plugin each time.
    * Calls for one realm run one after another. Interrupting the caller does not stop one that has begun. So do not call it from a build or
    * a finalizer of a plugin that a list may stop: the two would wait for each other until `buildTimeout` or `closeTimeout`.
+   * `Raws` are the encoded forms of the configurations, entry by entry; in a list typed as `DesiredPlugin`s each can be anything.
    */
   readonly reconcile: <const Raws extends ReadonlyArray<unknown>>(desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions) => Effect.Effect<ReconcileReport, ReconcileError | E>
   /**

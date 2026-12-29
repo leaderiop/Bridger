@@ -89,10 +89,22 @@ export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupErr
 export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {}
 /** No active plugin provides the service now. */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", Service) {}
+/**
+ * The service is there, but its provider declares it under another key object of the same id: usually a package that is
+ * bundled twice, whose copies may differ in type. Not known of a service of `BridgerOptions.base`, which keeps no key objects.
+ */
+export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch", Service) {
+  override get message() { return `${this.serviceId}: the provider declares it under another key object of the same id; is a package bundled twice?` }
+}
 /** The host interrupted the callback because the provider had to stop. What the callback did outside the program is not undone. */
 export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", Service) {}
 /** The callback was interrupted after `timeout` milliseconds. `serviceId` is absent when the call had asked for no service. */
 export class LeaseTimeout extends Schema.TaggedError<LeaseTimeout>()("LeaseTimeout", { serviceId: Schema.optionalKey(Schema.String), timeout: Schema.Finite }) {}
+
+/** Why there is no lease. */
+export type LeaseError = ServiceUnavailable | KeyMismatch
+/** Why a callback did not run, or not to its end. */
+export type UseError = LeaseError | LeaseRevoked | LeaseTimeout
 
 export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {}) {}
 export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, failure: Failure }) {

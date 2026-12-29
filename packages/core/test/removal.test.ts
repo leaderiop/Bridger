@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type RemoveOptions, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, brief, C, chain, closable, D, diamond, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
+import { A, audit, B, brief, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching } from "./support.js"
 import { it } from "./watched.js"
 
 // ---- removal (behaviour 06)
@@ -190,6 +190,23 @@ it.effect("BEH-BR-042, 081: a running callback keeps its provider open, while ne
   yield* Fiber.join(removing)
   expect(log).toEqual(["b closed before a", "callback done", "a closed"])
   expect(yield* Fiber.join(using)).toEqual(Exit.succeed("a"))
+}))
+
+it.effect("INV-BR-015: a call with another key object than the provider's gets no lease, whichever of its keys that is", () => Effect.gen(function* () {
+  class Copy extends Context.Service<Copy, number>()("test/A") {}
+  class BaseCopy extends Context.Service<BaseCopy, number>()("test/C") {}
+  const { host } = yield* installed(chain(), { base: Context.make(C, "base") })
+  const ran = Effect.die("ran"), mismatch = { _tag: "KeyMismatch", serviceId: "test/A", message: containing("test/A") }
+  for (const call of [
+    host.use(Copy, () => ran), host.useAll({ B, Copy }, () => ran), Effect.scoped(host.lease({ Copy })),
+    // Each key counts, not only the first of its id.
+    host.useAll({ A, Copy }, () => ran), host.useAll({ Copy, A }, () => ran), Effect.scoped(host.lease({ A, Copy }))
+  ]) expect(yield* errorOf(call)).toMatchObject(mismatch)
+  expect([yield* host.inspect("a"), yield* host.inspect("b")]).toMatchObject([{ leases: 0 }, { leases: 0 }])
+  // The known limit: the application's `Context` keeps no key objects to compare with.
+  expect(yield* host.use(BaseCopy, Effect.succeed)).toBe("base")
+  yield* host.remove("a")
+  expect(yield* errorOf(host.use(Copy, () => ran))).toMatchObject({ _tag: "ServiceUnavailable" })
 }))
 
 it.effect("BEH-BR-082: useAll leases all or none, once per plugin, and hands services over by name", () => Effect.gen(function* () {

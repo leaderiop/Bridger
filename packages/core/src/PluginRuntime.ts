@@ -103,8 +103,14 @@ export const makeRuntime = (registration: Registration, running: Activation, fai
           if (exit === undefined) yield* end
           return exit && Exit.isFailure(exit) ? exit.cause : undefined
         })).pipe(Effect.ensuring(Effect.sync(() => { work.running = false })))).pipe(
-          // Never granted, or taken back at the limit of a stop: the service has left.
-          Effect.catch(() => Effect.void))
+          Effect.catchTags({
+            // It is there, and what the plugin wants to do with it cannot be done: as when `run` fails.
+            KeyMismatch: (error) => Effect.succeed(Cause.fail(error)),
+            // Never granted, or taken back at the limit of a stop: the service has left.
+            ServiceUnavailable: () => Effect.void, LeaseRevoked: () => Effect.void,
+            // Never: no timeout is given.
+            LeaseTimeout: () => Effect.void
+          }))
         return { failure, left }
       })
       yield* beside(Effect.gen(function* () {

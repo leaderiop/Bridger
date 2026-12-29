@@ -1,5 +1,5 @@
 import { Struct, type Context, type Duration, type Effect, type Option } from "effect"
-import type { LeaseRevoked, LeaseTimeout } from "../Errors.js"
+import type { KeyMismatch, LeaseRevoked, LeaseTimeout } from "../Errors.js"
 
 /** Keys, each under the name that its service is handed over by. */
 export type NamedKeys = Readonly<Record<string, Context.Key<unknown, unknown>>>
@@ -19,8 +19,8 @@ export interface OptionalService<out S> {
   readonly key: Context.Key<unknown, S>
   /** Whether it is there now. It may be gone by the next step: to use it, call `use`. */
   readonly isThere: Effect.Effect<boolean>
-  /** `Host.use`, but none, without running `run`, when the service is not there. */
-  readonly use: <A, E, R>(run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E | LeaseRevoked | LeaseTimeout, R>
+  /** `Host.use`, but none, without running `run`, when the service is not there. One under another key object is there: that fails with `KeyMismatch`. */
+  readonly use: <A, E, R>(run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E | KeyMismatch | LeaseRevoked | LeaseTimeout, R>
 }
 export type NamedOptionals = Readonly<Record<string, OptionalService<unknown>>>
 /** `Read`, by way of `Plugin.Optional`; the same caution applies. */

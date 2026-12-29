@@ -448,3 +448,5 @@ export interface Provider {
   /** What it provides, this service among it. */
   readonly services: Context.Context<never>
 }
+/** Whether the service was declared under another key object than this one of the same id, so that its type may be another (ADR-BR-011). Of a base service nobody can tell. */
+export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => declared !== undefined && declared !== key

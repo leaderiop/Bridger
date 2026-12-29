@@ -44,7 +44,8 @@ export interface RuntimeShape {
   /**
    * Runs `run` with `services`, each got from `Plugin.Optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
-   * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`.
+   * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`. A service that is there under
+   * another key object of the same id (`KeyMismatch`) counts as a failure of `run`.
    */
   readonly whenAvailable: <const K extends NamedOptionals, A, E>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
