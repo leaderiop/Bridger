@@ -51,7 +51,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       let emitted = 0, asked = 0
       yield* events.on(Emitted, () => look(++emitted === 1 ? "emit, from a build" : "emit"))
       yield* events.on(Asked, () => look(++asked === 1 ? "parallel, from a build" : "parallel"))
-      yield* events.around(Wrapped, (next) => Effect.andThen(look("waterfall"), next), { role: "observe" })
+      yield* events.around(Wrapped, (next) => Effect.andThen(look("waterfall"), next))
       yield* events.emit(Emitted)
       yield* events.parallel(Asked)
       yield* work("a build", b)

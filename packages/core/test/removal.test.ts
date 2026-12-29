@@ -720,7 +720,8 @@ it.effect("INV-BR-005, 006, 009: whatever order things happen in, nothing closes
         yield* events.on(Told, () => hears, { maxInFlight: 1 + pick(3), serialised: pick(2) === 0 })
         yield* events.on(Asked, () => hears)
         yield* events.on(Found, () => hears)
-        yield* events.around(Wrapped, (next) => pick(5) === 0 ? hears : Effect.andThen(hears, Effect.ensuring(next, hears)), { role: "observe" })
+        yield* events.around(Wrapped, (next) => pick(5) === 0 ? hears : Effect.andThen(hears, Effect.ensuring(next, hears)))
+        yield* events.observe(Wrapped, () => hears, { maxInFlight: 1 + pick(3), serialised: pick(2) === 0 })
         const runtime = yield* Plugin.Runtime
         yield* runtime.background("loop", Effect.ensuring(
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),

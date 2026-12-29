@@ -1,5 +1,5 @@
 // What the compiler must allow and refuse of the event bus.
-import { Context, Effect, Option, Scope } from "effect"
+import { Context, Effect, Exit, Option, Scope } from "effect"
 import { expect, test } from "tstyche"
 import { Event, type Answered, type EventBus, type EventKey, type ListenerOptions } from "../../src/index.js"
 
@@ -78,10 +78,17 @@ test("code that is generic in the payload can declare and dispatch", () => {
   expect(ask("a/b")).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
   expect(Event.emit<string | undefined>("a/b")).type.toBe<EventKey<[payload: string | undefined], unknown, unknown, "emit">>()
 })
-test("around is for waterfall, and says its role", () => {
-  expect(events.around(Wrapped, ({ id }, next) => { expect(id).type.toBe<string>(); expect(next).type.toBe<Effect.Effect<number, "no">>(); return next }, { role: "observe" })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
-  expect(events.around(Bare, (next) => { expect(next).type.toBe<Effect.Effect<void>>(); return next }, { role: "decide" })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
-  expect(events.around).type.not.toBeCallableWith(Wrapped, () => Effect.succeed(1))
-  expect(events.around).type.not.toBeCallableWith(Wrapped, () => Effect.succeed(1), { priority: 1 })
-  expect(events.around).type.not.toBeCallableWith(Asked, () => Effect.succeed(1), { role: "decide" })
+test("around and observe are for waterfall", () => {
+  expect(events.around(Wrapped, ({ id }, next) => { expect(id).type.toBe<string>(); expect(next).type.toBe<Effect.Effect<number, "no">>(); return next })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
+  expect(events.around(Bare, (next) => { expect(next).type.toBe<Effect.Effect<void>>(); return next }, { priority: 1 })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
+  expect(events.around).type.not.toBeCallableWith(Wrapped, () => Effect.succeed("one"))
+  expect(events.around).type.not.toBeCallableWith(Wrapped, () => Effect.succeed(1), { maxInFlight: 1 })
+  expect(events.around).type.not.toBeCallableWith(Asked, () => Effect.succeed(1))
+  expect(events.observe(Wrapped, ({ id }, exit) => { expect(id).type.toBe<string>(); expect(exit).type.toBe<Exit.Exit<number, "no">>(); return Effect.void })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
+  expect(events.observe(Bare, (exit) => { expect(exit).type.toBe<Exit.Exit<void>>(); return Effect.fail("mail down") }, { serialised: true })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
+  // Either may leave out what comes after the payload.
+  expect(events.around(Wrapped, ({ id }) => { expect(id).type.toBe<string>(); return Effect.fail("no" as const) })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
+  expect(events.observe(Wrapped, ({ id }) => { expect(id).type.toBe<string>(); return Effect.void })).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
+  expect(events.observe).type.not.toBeCallableWith(Wrapped, () => Effect.asVoid(Db))
+  expect(events.observe).type.not.toBeCallableWith(Asked, () => Effect.void)
 })
