@@ -157,10 +157,12 @@ it.effect("BEH-BR-199: a parked operation that will not happen ends on record, b
     yield* pass("1 second")
     yield* Fiber.join(end)
     const seen = yield* next(records)
+    // The stop of a provider ends it only once that can no longer be undone.
+    if (how === "cascade") expect(told(the(seen.splice(1, 1)[0]))).toBe("lease-revoked b >stopping")
     expect(seen.map(told).slice(0, 2), how).toEqual([`${how === "cascade" ? "remove a" : how === "abort" ? "abort b" : "shutdown"} requested`, `intent-ended b >${how === "abort" ? "active" : "stopping"} {n}`])
     expect(seen[1]).toMatchObject({ endsIntentOf: the(parked).recordId, causationId: the(seen[0]).recordId, correlationId: "two", actor: { id: "bridger:system" } })
     expect(seen.slice(2).map(told)).toEqual({
-      abort: ["abort b completed"], cascade: ["lease-revoked b >stopping", "system-stop b >waiting", "system-stop a", "remove a completed"], shutdown: ["lease-revoked b >stopping", "system-stop b", "system-stop a", "shutdown completed"]
+      abort: ["abort b completed"], cascade: ["system-stop b >waiting", "system-stop a", "remove a completed"], shutdown: ["lease-revoked b >stopping", "system-stop b", "system-stop a", "shutdown completed"]
     }[how])
   }
 }))

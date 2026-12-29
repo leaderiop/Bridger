@@ -33,7 +33,7 @@ export const reasonOf = (registry: Registry, r: Registration, stopping: Omit<Sto
 const nextOf = (registry: Registry, r: Registration, { drive, failure, system }: Stopping): StopNext => {
   const fate = fateOf(registry, r)
   switch (fate.kind) {
-    case "host-closes": case "parent-ends": return "gone"
+    case "host-closes": case "parent-stops": case "parent-ends": return "gone"
     // The removal may still wait for a stop that somebody else began, which goes on for that one.
     case "removed": if (fate.drive === drive || (r.parent !== undefined && isOver(r.parent))) return "gone"; break
     case "stays": break
@@ -97,8 +97,8 @@ export const isUnsettled = (registry: Registry) => {
     switch (x.status.state) {
       case "starting": return true
       case "stopping": return !isParked(x.status)
-      // One service that nobody brings is enough for it to stay, whatever becomes of the others.
-      case "waiting": return missing(registry, x.realm, x.def).every((serviceId) => {
+      // A child also waits for a stop of its parent to be undone. One service that nobody brings is enough for it to stay, whatever becomes of the others.
+      case "waiting": return (!x.parent || !isOver(x.parent) || isComing(x.parent.registration)) && missing(registry, x.realm, x.def).every((serviceId) => {
         const provider = holderOf(registry, x.realm, serviceId, keyOf(nameOf(x)))
         return provider !== undefined && isComing(provider)
       })
@@ -121,7 +121,7 @@ export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (
     if (asked.has(x)) return false
     asked.add(x)
     switch (x.status.state) {
-      case "waiting": return Array.from(registry.plugins.values()).some((provider) => isRequiredBy(provider, x) && isUpHeld(provider))
+      case "waiting": return (x.parent !== undefined && isOver(x.parent) && isUpHeld(x.parent.registration)) || Array.from(registry.plugins.values()).some((provider) => isRequiredBy(provider, x) && isUpHeld(provider))
       case "starting": return HashSet.has(held, nameOf(x))
       case "stopping": return isStopHeld(x)
       // Only a group waits for more once it is active.

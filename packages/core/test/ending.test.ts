@@ -4,12 +4,12 @@ import { Effect, Exit, Struct, SubscriptionRef } from "effect"
 import { verdictOnConfig } from "../src/Configuration.js"
 import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
 import { leakedWith, remainsOf } from "../src/Lifecycle.js"
-import { become, driveOf, isAtRest, runOf, verdictOnClose, verdictOnRemoval, type AtClose, type AtRemoval, type Flight, type Request } from "../src/Registration.js"
+import { become, driveOf, isAtRest, runOf, stopOf, verdictOnClose, verdictOnRemoval, type AtClose, type AtRemoval, type Flight, type Request } from "../src/Registration.js"
 import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
 import { ask, drive, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
 
-const FATES = ["stays", "host-closes", "removed", "parent-ends"] as const satisfies ReadonlyArray<Fate["kind"]>
+const FATES = ["stays", "host-closes", "removed", "parent-stops", "parent-ends"] as const satisfies ReadonlyArray<Fate["kind"]>
 /** The child `kid`, in a state and with a fate; `going` is what it goes under, should it have to. */
 const given = (standing: Standing, fate: Fate["kind"]) => {
   const { add, registry } = world(), app = add("app", A), kid = add("kid", B, [], { parent: app }), going = drive()
@@ -18,7 +18,8 @@ const given = (standing: Standing, fate: Fate["kind"]) => {
     case "stays": break
     case "host-closes": registry.life = { state: "closing", origin }; break
     case "removed": the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }; break
-    case "parent-ends": stop(app, going); break
+    case "parent-stops": stop(app, going); break
+    case "parent-ends": stop(app, going, { phase: "ending" }); break
   }
   return { registry, app, kid, going }
 }
@@ -32,7 +33,8 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
     become(unlocked, kid, PUT.building(kid))
     if (fate === "host-closes") registry.life = { state: "closing", origin: theirs }
     if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }
-    if (fate === "parent-ends") stop(app, going, { seq: 7 })
+    if (fate === "parent-stops") stop(app, going, { seq: 7 })
+    if (fate === "parent-ends") stop(app, going, { seq: 7, phase: "ending" })
     return { registry, a, app, kid, running, going, verdict: () => verdictOnBuild(registry, kid, running, mine) }
   }
   const own = (origin: typeof mine) => ({ kind: "own", origin })
@@ -62,9 +64,19 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
     const { going, verdict } = building("removed"), found = verdict()
     expect(found.kind === "discarded" && found.unwanted.under.kind === "removal" && found.unwanted.under.drive).toBe(going)
   })
+  it("joins the stop of its parent or its provider while that can be undone, but not one that has lost another", () => {
+    const { a, app, kid, verdict } = building("parent-stops"), status = the(stopOf(app))
+    expect(verdict()).toEqual({ kind: "joins the stop", loss: { kind: "may return", of: app, status } })
+    stop(a, drive(), { phase: "ending" })
+    expect(verdict()).toMatchObject({ kind: "discarded" })
+    const other = building("stays"), parked = stop(other.a, drive(), { phase: "parked" })
+    expect(other.verdict()).toEqual({ kind: "joins the stop", loss: { kind: "may return", of: other.a, status: parked } })
+    ask(kid, { operation: "disable" })
+    expect(verdict()).toMatchObject({ kind: "discarded", unwanted: { system: false } })
+  })
   it("a lost provider is named by its stop, and one at rest by nothing: then it follows what began the build", () => {
     const { a, verdict } = building("stays")
-    stop(a, { ...drive(), origin: theirs }, { seq: 9 })
+    stop(a, { ...drive(), origin: theirs }, { seq: 9, phase: "ending" })
     expect(verdict()).toEqual({ kind: "discarded", unwanted: { why: { trigger: "dependency-loss", causeSeq: 9 }, system: true, under: own(theirs) } })
     become(unlocked, a, { state: "waiting" })
     expect(driveOf(a)).toBeUndefined()
@@ -74,7 +86,7 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
 
 describe("BEH-BR-074, 106, 126: a cleanup that ran again", () => {
   const EXPECTED = {
-    stays: ["rests", "leaks"], "host-closes": ["goes with the host", "leaks"], removed: ["rests, then goes", "leaks, then goes"], "parent-ends": ["rests, then goes", "leaks, then goes"]
+    stays: ["rests", "leaks"], "host-closes": ["goes with the host", "leaks"], removed: ["rests, then goes", "leaks, then goes"], "parent-stops": ["rests", "leaks"], "parent-ends": ["rests, then goes", "leaks, then goes"]
   } as const satisfies Record<Fate["kind"], readonly [string, string]>
   for (const fate of FATES) it(`of a plugin whose fate is "${fate}"`, () => {
     const { going, kid, registry } = given("cleaning", fate), [whenClean, whenLeaked] = EXPECTED[fate], under = whenClean === "rests, then goes" ? { drive: going } : {}
@@ -159,7 +171,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       const { kid, registry } = given("clearing", fate), on = (remains: typeof left | typeof broke) => ({ operation: "system-start", failure: remains.state === "failed" ? remains.failure : undefined })
       expect(verdictOnEnd(registry, kid, clean).record).toBeUndefined()
       expect(verdictOnEnd(registry, kid, left).record).toEqual(on(left))
-      expect(verdictOnEnd(registry, kid, broke).record).toEqual(fate === "stays" ? on(broke) : undefined)
+      expect(verdictOnEnd(registry, kid, broke).record).toEqual(fate === "stays" || fate === "parent-stops" ? on(broke) : undefined)
       ask(kid, restart)
       expect(verdictOnEnd(registry, kid, left).record).toEqual(on(left))
       expect(verdictOnEnd(registry, kid, broke).record).toBeUndefined()
@@ -178,7 +190,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
 
 describe("BEH-BR-105, 106: a close of the host", () => {
   const EXPECTED: Readonly<Record<Standing, AtClose["kind"]>> = {
-    waiting: "forgets", queued: "forgets", building: "lets end", clearing: "lets end", active: "stops", draining: "takes over", parked: "resumes", closing: "lets close",
+    waiting: "forgets", queued: "forgets", building: "lets end", clearing: "lets end", active: "stops", draining: "takes over", ending: "takes over", parked: "resumes", closing: "lets close",
     broken: "forgets", leaked: "keeps", cleaning: "lets end", disabled: "forgets"
   }
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} a plugin that is ${standing}`, () => {
@@ -189,7 +201,7 @@ describe("BEH-BR-105, 106: a close of the host", () => {
 
 describe("BEH-BR-121: the removal of a child", () => {
   const EXPECTED: Readonly<Record<Standing, AtRemoval["kind"]>> = {
-    waiting: "forgets", queued: "forgets", building: "waits", clearing: "waits", active: "stops", draining: "waits", parked: "waits", closing: "waits",
+    waiting: "forgets", queued: "forgets", building: "waits", clearing: "waits", active: "stops", draining: "waits", ending: "waits", parked: "waits", closing: "waits",
     broken: "forgets", leaked: "forgets", cleaning: "lets end", disabled: "forgets"
   }
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} one that is ${standing}`, () => {
@@ -231,7 +243,7 @@ describe("BEH-BR-102: a configuration that fits", () => {
 
 describe("BEH-BR-091: a run that reports itself broken", () => {
   const EXPECTED: Readonly<Record<Standing, AfterSignal["kind"]>> = {
-    waiting: "ignored", queued: "ignored", building: "fails the build", clearing: "fails the build", active: "breaks down", draining: "is kept", parked: "is kept", closing: "is kept",
+    waiting: "ignored", queued: "ignored", building: "fails the build", clearing: "fails the build", active: "breaks down", draining: "is kept", ending: "is kept", parked: "is kept", closing: "is kept",
     broken: "ignored", leaked: "ignored", cleaning: "ignored", disabled: "ignored"
   }
   for (const standing of Struct.keys(EXPECTED)) it(`${EXPECTED[standing]} when the plugin is ${standing}, and never for another run, a second time or once it is gone`, () => {

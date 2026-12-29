@@ -8,7 +8,7 @@ import { reasonOf } from "./Observation.js"
 import type { Subject } from "./Oversight.js"
 import { keyOf } from "./Realm.js"
 import { become, leakOf, nameOf, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
-import { fateOf, isInstalled, type Registry } from "./Resolver.js"
+import { isInstalled, type Registry } from "./Resolver.js"
 import type { Why, Writer } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -90,11 +90,6 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     follows(w, r, r.status)
   }
   const unregister = (w: Writer, r: Registration) => {
-    // A parent that has lost a child to its own stop cannot be taken back (`abort`).
-    if (r.parent && fateOf(registry, r).kind === "parent-ends") {
-      const { status } = r.parent.registration
-      if (status.state === "stopping") status.childGone = true
-    }
     plugins.delete(keyOf(nameOf(r)))
     w.event({ type: "plugin-removed", ...about(r) })
   }

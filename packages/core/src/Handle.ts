@@ -20,14 +20,16 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions {
 
 /**
  * What a call does when `drain` has passed and leases are still held. "abort" and "park" fail with `DrainTimeout`, and nobody is interrupted.
- * "abort": the stop is undone as `Host.abort` does it, in the same step; where that is impossible the plugin is parked, and the error says why.
+ * By then nothing has closed: what stops for the call closes only once none of it is in use any more.
+ * "abort": the stop is undone as `Host.abort` does it, in the same step, with all that stopped for it. Only where its provider or its
+ * parent stops too the plugin is parked, and the error says why.
  * "park": the plugin stays "stopping" and refuses new callers, so that the next call has less to wait for. "revoke": the call
  * goes on: it interrupts whoever still holds a lease. What they did outside the program is not undone.
  */
 export type OnDrainTimeout = "abort" | "park" | "revoke"
 
 export interface StopOptions extends OperationOptions {
-  /** How long each plugin that has to stop may wait for its leases. Default: the host's `drainTimeout`. */
+  /** How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. Default: the host's `drainTimeout`. */
   readonly drain?: Duration.Input | "forever"
   /** Default: "abort". */
   readonly onDrainTimeout?: OnDrainTimeout

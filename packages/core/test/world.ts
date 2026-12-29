@@ -46,7 +46,7 @@ export const ask = (r: Registration, request: Request, of: Drive = drive()): Fli
 export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
   if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)
   const { built, running } = r.status
-  const status: Stopping = { state: "stopping", running, built, phase: "draining", system: false, drive: of, childGone: false, seq: 1, ...more }
+  const status: Stopping = { state: "stopping", running, built, phase: "draining", system: false, drive: of, seq: 1, ...more }
   become(unlocked, r, status)
   return status
 }
@@ -60,6 +60,7 @@ export const PUT = {
   clearing: (r) => ({ state: "starting", phase: "clearing", activation: 1, running: runningOf(r), config: undefined, drive: drive() }),
   active: ({ status }) => status,
   draining: (r) => stop(r, drive(), { system: true }),
+  ending: (r) => stop(r, drive(), { system: true, phase: "ending" }),
   closing: (r) => stop(r, drive(), { system: true, phase: "closing" }),
   parked: (r) => stop(r, drive(), { system: true, phase: "parked" }),
   broken: () => ({ state: "failed", phase: "broken", failure: { phase: "build", code: "BuildFailed", message: "broken" } }),

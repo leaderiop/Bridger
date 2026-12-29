@@ -13,7 +13,7 @@ import type * as Plugin from "./Plugin.js"
 import { watchHealth, type Fail } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
 import { become, buildOf, isBuilding, isQueued, isUnderway, isUp, nameOf, pendingOf, type Activation, type Active, type Building, type Built, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
-import { find, isClosing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
+import { find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Injection } from "./Injection.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -39,7 +39,7 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, layerOf, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, layerOf, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn, joinStop }, transitions: { failed, move, note } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -112,7 +112,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   const land: Builds["land"] = (w, r, trigger) => {
     // A build that failed and was discarded ends its start; what follows is another one.
     if (isUnderway(r.status)) move(w, r, { state: "waiting" }, { trigger })
-    if (missing(registry, r.realm, r.def).length > 0) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
+    if (!isReady(registry, r)) { if (r.status.state !== "waiting") move(w, r, { state: "waiting" }, { trigger }) }
     else if (r.status.state !== "starting") move(w, r, queued(), { trigger })
   }
   const startReady: Builds["startReady"] = (w) => Effect.gen(function* () {
@@ -121,7 +121,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       const provider = draft.type === "state-changed" && draft.to === "active" ? find(registry, draft.plugin) : undefined
       return provider !== undefined && isRequiredBy(provider, r)
     })
-    for (const r of plugins.values()) if (r.status.state === "waiting" && missing(registry, r.realm, r.def).length === 0)
+    for (const r of plugins.values()) if (r.status.state === "waiting" && isReady(registry, r))
       move(w, r, queued(), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
     const here = yield* Effect.context<never>()
     const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, status: r.status }] : [])
@@ -141,22 +141,31 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
 
   const driveFor = ({ under }: Unwanted): Drive => under.kind === "removal" ? under.drive : alone(under.origin)
 
-  /** It is active with what it has built, or stops at once: then under the drive that this yields. */
-  const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broke" | "active" | Drive> => {
+  /** It is active with what it has built, as far as anybody can still tell, or it is discarded: then it closes at once, under the drive that this yields. */
+  const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin) => revisions.locked(({ commit }): Effect.Effect<"broke" | "built" | Drive> => {
     const verdict = verdictOnBuild(registry, r, running, mine)
     switch (verdict.kind) {
       case "broke": return Effect.succeed("broke")
       case "discarded": return commit((w) => Effect.sync(() => {
         const { system, why } = verdict.unwanted, drive = driveFor(verdict.unwanted)
         buildFinished(w, r, "success", durationMs, true)
-        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, childGone: false, awaitedBy: pendingOf(r) }, why)
+        move(w, r, { state: "stopping", running, built, phase: "closing", system, drive, awaitedBy: pendingOf(r) }, why)
         return drive
       }))
       case "goes up": return commit((w) => Effect.sync(() => {
         buildFinished(w, r, "success", durationMs, false)
         note(w, "system-start", r, mine)
         move(w, r, up(running, built), { trigger: "system" })
-        return "active"
+        return "built"
+      }))
+      // Discarded, a child would be lost to a parent that comes back.
+      case "joins the stop": return commit((w) => Effect.sync(() => {
+        const active = up(running, built)
+        buildFinished(w, r, "success", durationMs, false)
+        note(w, "system-start", r, mine)
+        move(w, r, active, { trigger: "system" })
+        joinStop(w, r, active, verdict.loss)
+        return "built"
       }))
     }
   })
@@ -186,7 +195,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)
-    if (outcome === "active") return
+    if (outcome === "built") return
     yield* outcome === "broke" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine) : endUnborn(r, running, { kind: "built", drive: outcome })
   })
   const activate = (r: Registration, building: Building): Effect.Effect<void> => rescued(buildOnce(r, building), Effect.suspend(() => {

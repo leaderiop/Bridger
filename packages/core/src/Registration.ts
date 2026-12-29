@@ -16,8 +16,6 @@ import type { CleanupFailure, Health, PluginFailure, PluginId } from "./Snapshot
 /** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
   readonly leases: Set<Lease>
-  /** Done when the last lease ends, if somebody waits for that. */
-  drained?: Deferred.Deferred<void>
 }
 /** What a lease uses of a thing, and the plugin whose that is. */
 export interface LeasedOn { readonly of: Leased; readonly plugin?: PluginId }
@@ -25,12 +23,16 @@ export interface LeasedOn { readonly of: Leased; readonly plugin?: PluginId }
 export interface Lease {
   /** With what it uses of each: of a plugin, the first service by id. */
   readonly on: Map<Held, LeasedOn>
+  /** The run whose own code holds it, if one does: it ends with that run at the latest. */
+  readonly by: Option.Option<Owner>
   /** Ends the holder's work, finalizers included. */
   readonly interrupt: Effect.Effect<void>
   /** Set once the host has taken the lease back: what had to go. */
   revoked?: Leased
   /** Ends its measurement. */
   over?: () => void
+  /** Done when it ends, if somebody waits for that. */
+  ended?: Deferred.Deferred<void>
 }
 
 /** One operation, or the shutdown: under its limits its own stop and those of all dependents run (BEH-BR-079). */
@@ -160,10 +162,12 @@ export interface Stopping {
   /** It provides this again if the stop is aborted. */
   readonly built: Built
   /**
-   * "draining": waits for its dependents and leases. "parked": waits for a call, a provider's stop or the shutdown to take it up
-   * again (BEH-BR-074). "closing": the scope has begun to close, so the stop can neither park nor be taken over.
+   * "draining": admits nobody, until all that stops for the same call has drained. "parked": the same, but nobody waits for that: a
+   * call, a provider's stop or the shutdown takes it up again (BEH-BR-074). In both nothing has closed, so the stop can be undone,
+   * and its drive is a `Flight`. "ending": it can not any more. It closes once its dependents have and its leases have ended. A stop
+   * that nobody could undo begins here. "closing": the scope has begun to close, so nobody can take the stop over either.
    */
-  readonly phase: "draining" | "parked" | "closing"
+  readonly phase: "draining" | "parked" | "ending" | "closing"
   /** The `seq` of the event that told of it. */
   readonly seq: number
   /** Begun because a provider left. An operation that took it up is decided only when it is over (BEH-BR-073). */
@@ -172,8 +176,6 @@ export interface Stopping {
   readonly failure?: PluginFailure
   /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
   readonly drive: Drive
-  /** It has removed a child, so it can no longer be taken back. */
-  childGone: boolean
   /** Of a build that was discarded: the operation that has waited for it. Any other has its stop run under itself, as its `drive`. */
   readonly awaitedBy?: Flight | undefined
 }
@@ -301,6 +303,17 @@ export const isUnderway = (status: Status): status is Building | Clearing => sta
 export const isBuilding = (status: Status): status is Building => status.state === "starting" && status.phase === "building"
 /** Its stop waits for somebody to take it up again. */
 export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
+/** Nothing of it has closed, nor of what goes with it: its stop can be undone. */
+export type Returnable = Stopping & { readonly phase: "draining" | "parked" }
+export const canReturn = (status: Status): status is Returnable => {
+  switch (status.state) {
+    case "stopping": switch (status.phase) {
+      case "draining": case "parked": return true
+      case "ending": case "closing": return false
+    }
+    case "waiting": case "starting": case "active": case "failed": case "disabled": return false
+  }
+}
 export const isCleaning = (status: Status) => status.state === "failed" && status.phase === "cleaning"
 /** Something of it still runs that ends by itself. */
 export const isBusy = (status: Status): boolean => {
@@ -361,7 +374,7 @@ export const verdictOnClose = (status: Status): AtClose => {
     }
     case "active": return { kind: "stops", status }
     case "stopping": switch (status.phase) {
-      case "draining": return { kind: "takes over", status }
+      case "draining": case "ending": return { kind: "takes over", status }
       case "parked": return { kind: "resumes", status }
       case "closing": return { kind: "lets close", status }
     }

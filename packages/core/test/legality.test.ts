@@ -116,17 +116,19 @@ it("BEH-BR-125: of a child that goes with its parent, only a removal takes up th
   for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "resumes" : "going")
   expect(verdictOnAbort(registry, child)).toEqual({ kind: "refused", pending: "remove" })
   expect(isLeaving(registry, child)).toBe(true)
+  // At rest it stays as long as the stop of its parent can be undone, and cannot start.
+  become(unlocked, child, { state: "disabled" })
+  for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "forgets" : "going")
 })
 
-it("BEH-BR-074: abort names the provider that stops before the child that is gone, and else says who comes back", () => {
+it("BEH-BR-074: abort names the provider that stops, and else says who comes back", () => {
   const { add, registry } = world(), a = add("a", A), b = add("b", B, [A])
-  stop(b, drive(), { phase: "parked", childGone: true })
+  stop(b, drive(), { phase: "parked" })
   const own = ask(b, { operation: "restart" })
   const provider = a.status
   stop(a, drive())
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "provider-stopping" })
   become(unlocked, a, provider)
-  expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "child-removed" })
   const parked = stop(b, own, { phase: "parked" })
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "returns", back: new Map([[b, parked]]) })
 })
