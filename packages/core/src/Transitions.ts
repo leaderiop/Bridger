@@ -31,6 +31,8 @@ export interface Transitions {
    * ends. A new `phase` within a state is written where it begins.
    */
   readonly move: (w: Writer, r: Registration, next: Next, why: Why) => void
+  /** Puts it among the plugins of the host, in the state that it has. */
+  readonly register: (w: Writer, r: Registration) => void
   /** Takes a plugin that holds nothing out of the host. */
   readonly unregister: (w: Writer, r: Registration) => void
   /** The same for one whose cleanup may have failed: it leaves a leak behind, which the log keeps (BEH-BR-047). */
@@ -40,7 +42,7 @@ export interface Transitions {
 }
 export const makeTransitions = ({ follows, plugins, redacted, registry, revision }: {
   readonly registry: Registry
-  /** Those of the registry, to take one out. */
+  /** Those of the registry, to put one in and to take one out. */
   readonly plugins: Map<string, Registration>
   readonly revision: () => number
   /** Makes a text of the plugin's own fit for a record. */
@@ -79,6 +81,11 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     if (from.state === "active") Deferred.doneUnsafe(from.leaving, Exit.void)
     follows(w, r, status)
   }
+  const register = (w: Writer, r: Registration) => {
+    plugins.set(keyOf(nameOf(r)), r)
+    w.event({ type: "plugin-installed", ...about(r), state: r.status.state })
+    follows(w, r, r.status)
+  }
   const unregister = (w: Writer, r: Registration) => {
     // A parent that has lost a child to its own stop cannot be taken back (`abort`).
     if (r.parent && fateOf(registry, r).kind === "parent-ends") {
@@ -98,5 +105,5 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && redacted("CleanupError", leak.message)))
     forget(w, r)
   }
-  return { installedAs, note, failed, move, unregister, forget, drop }
+  return { installedAs, note, failed, move, register, unregister, forget, drop }
 }

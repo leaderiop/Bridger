@@ -6,19 +6,21 @@ import { GateRefused, Conflict, Superseded, type AuditRecord } from "../src/inde
 import type { OperationGate } from "../src/OperationGate.js"
 import { done, makeOversight } from "../src/Oversight.js"
 import type { Outcome } from "../src/Registration.js"
+import type { Life } from "../src/Resolver.js"
 import { by, failureOf, fork, id, pass, settle, the } from "./support.js"
 
 const make = ({ authorize = () => Effect.void, take = () => Effect.void }: { readonly authorize?: OperationGate["Service"]["authorize"]; readonly take?: (r: AuditRecord) => Effect.Effect<void> } = {}) => Effect.gen(function* () {
   const steps: Array<string> = [], records: Array<AuditRecord> = [], begun = yield* Deferred.make<void>()
-  let ids = 0, closing = false
+  let ids = 0
+  const registry: { life: Life } = { life: { state: "open", over: begun } }
   const nextId = Effect.sync(() => `id-${++ids}`)
   const audit = yield* makeAuditWriter({ hostId: "h", nextId, timeout: 10_000, sink: { record: (r) => Effect.andThen(take(r), Effect.sync(() => { records.push(r); steps.push(r.phase) })) } })
   const oversight = makeOversight({
     attribution: {}, audit, gate: { authorize: (request) => Effect.andThen(Effect.sync(() => { steps.push("gate") }), authorize(request)) }, fingerprinter: undefined, nextId, redacted: (_tag) => ({ _tag, message: "redacted" }),
-    controls: { auditTimeout: Duration.seconds(10), gateTimeout: Duration.seconds(60) }, isClosing: () => closing, closeBegun: Deferred.await(begun)
+    controls: { auditTimeout: Duration.seconds(10), gateTimeout: Duration.seconds(60) }, registry
   })
   const change = <E = never>(outcome: Outcome<string, E> = done("changed")) => () => Effect.sync(() => { steps.push("change"); return outcome })
-  const close = Effect.suspend(() => { closing = true; return Deferred.succeed(begun, undefined) })
+  const close = Effect.suspend(() => { registry.life = { state: "closing", origin: { correlationId: "close", recordId: undefined } }; return Deferred.succeed(begun, undefined) })
   return { audit, oversight, steps, records, change, close }
 })
 const conflict = new Conflict({ ...id("a"), pending: "remove" }), other = { correlationId: "other", recordId: "r-other" }

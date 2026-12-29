@@ -26,9 +26,9 @@ export interface Registry {
   /** That of the host. Only `Close` changes it. */
   readonly life: Life
 }
-export const isClosing = ({ life }: Registry) => life.state !== "open"
+export const isClosing = ({ life }: Pick<Registry, "life">) => life.state !== "open"
 /** Until the close of the host has begun. */
-export const untilClosing = (registry: Registry): Effect.Effect<void> => Effect.suspend(() => registry.life.state === "open" ? Deferred.await(registry.life.over) : Effect.void)
+export const untilClosing = (registry: Pick<Registry, "life">): Effect.Effect<void> => Effect.suspend(() => registry.life.state === "open" ? Deferred.await(registry.life.over) : Effect.void)
 
 /** Whether the application itself provides the service to that realm. */
 const isBase = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(realm, serviceId) === DEFAULT && base.mapUnsafe.has(serviceId)

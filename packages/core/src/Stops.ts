@@ -5,6 +5,7 @@ import { hasLeaked, answerAfterCleanup, lostTo, verdictOnCleanup, verdictOnEnd, 
 import { DrainTimeout, HostClosed, Superseded, UnknownPlugin, type CleanupError, type OperationError } from "./Errors.js"
 import { takenBack } from "./Configuration.js"
 import { only } from "./internal/only.js"
+import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import { noLeases, revoke } from "./Lease.js"
 import type { AtRest } from "./Legality.js"
@@ -12,6 +13,7 @@ import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type 
 import { awaitBuild, become, cleanupError, configOf, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, pendingOf, runOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Drive, type Flight, type Leak, type Leaked, type Outcome, type Registration, type Request, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions, Why, Writer } from "./Revisions.js"
+import type { Scheduler } from "./Scheduler.js"
 import type { PluginFailure, PluginId } from "./Snapshot.js"
 import { identified, traced, type Telemetry } from "./Telemetry.js"
 import { about, up, type Transitions } from "./Transitions.js"
@@ -57,9 +59,10 @@ export interface Stops {
   /** What the report of the close needs and the last snapshot does not show. `overran`: with the leases that were still in use. */
   readonly told: { readonly stopped: ReadonlyArray<PluginId>; readonly overran: ReadonlyMap<Registration, number>; readonly forced: ReadonlySet<Registration> }
 }
-export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, registry, revisions, telemetry, transitions: { drop, failed, move, note, unregister } }: {
+export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, registry, revisions, scheduler, telemetry, transitions: { drop, failed, move, note, unregister } }: {
   readonly registry: Registry
   readonly revisions: Revisions
+  readonly scheduler: Scheduler
   readonly transitions: Transitions
   readonly telemetry: Pick<Telemetry, "time">
   readonly drainTimeout: Duration.Duration
@@ -248,29 +251,31 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     settle(w, drive, Exit.fail(new DrainTimeout({ ...nameOf(who), leases: leases.size, ...other(who) })))
     return Effect.void
   }))
-  /** Until the dependent has closed, or `drive` is settled, which whoever waits has to look at. Its stop may run under this drive, under another, or under none, parked (BEH-BR-079, 080). */
-  const awaitDependent = (d: Registration, running: Activation, drive: Drive): Effect.Effect<void> => Effect.suspend(() => {
+  /** Until the dependent has closed, or `drive` is settled, which whoever waits has to look at: `waiter`, which stops or lets it go. Its stop may run under this drive, under another, or under none, parked (BEH-BR-079, 080). */
+  const awaitDependent = (d: Registration, running: Activation, drive: Drive, waiter: Registration): Effect.Effect<void> => Effect.suspend(() => {
     if (Deferred.isDoneUnsafe(running.ended) || drive.settled) return Effect.void
-    const { status } = d
-    if (status.state === "stopping" && status.drive === drive) return Effect.raceFirst(Deferred.await(running.ended), Deferred.await(drive.over))
+    const { status } = d, waits = (wait: Effect.Effect<void>) => scheduler.waits(nameOf(d), nameOf(waiter), wait)
+    if (status.state === "stopping" && status.drive === drive) return waits(Effect.raceFirst(Deferred.await(running.ended), Deferred.await(drive.over)))
     const step = isParked(status)
-      ? revisions.commit((w) => { if (d.status === status && !drive.settled) resume(w, d, status, { asked: "cascade", drive }); return Effect.void })
-      : within(stepOf(d, running), d, running, drive)
-    return Effect.andThen(step, awaitDependent(d, running, drive))
+      // It has nothing to wait for, but whoever steps the host decides when the cascade takes the stop up.
+      ? Effect.andThen(waits(Effect.void), revisions.commit((w) => { if (d.status === status && !drive.settled) resume(w, d, status, { asked: "cascade", drive }); return Effect.void }))
+      : waits(within(stepOf(d, running), d, running, drive))
+    return Effect.andThen(step, awaitDependent(d, running, drive, waiter))
   })
 
+  const awaitChild = (child: Registration, waiter: Registration) => scheduler.waits(nameOf(child), nameOf(waiter), untilAtRest(child))
   /** Until all that goes before `r` has gone, or `drive` is settled. */
-  const alongside = (r: Registration, drive: Drive) => Effect.all([
-    ...dependentsOf(registry, r).map((x) => awaitDependent(x.d, x.running, drive)),
-    ...childrenOf(registry, r).filter(({ status }) => isCleaning(status)).map(untilAtRest)
-  ], { concurrency: "unbounded", discard: true })
+  const alongside = (r: Registration, drive: Drive) => Effect.suspend(() => Effect.all([
+    ...dependentsOf(registry, r).map((x) => awaitDependent(x.d, x.running, drive, r)),
+    ...childrenOf(registry, r).filter(({ status }) => isCleaning(status)).map((child) => awaitChild(child, r))
+  ], { concurrency: "unbounded", discard: true }))
   /** Removes the children of a run that goes without having been active, before it closes. */
   const clear = (r: Registration, drive: Drive) => Effect.gen(function* () {
     if (childrenOf(registry, r).length === 0) return
     yield* revisions.locked(({ commit }) => isClosing(registry) ? Effect.void : commit((w) => Effect.sync(() => { cascade(w, r, drive) })))
     yield* orClosing(alongside(r, drive))
     // The shutdown has begun to stop them, under a limit of its own.
-    for (const child of childrenOf(registry, r)) yield* untilAtRest(child)
+    for (const child of childrenOf(registry, r)) yield* awaitChild(child, r)
   })
   const orClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, untilClosing(registry))
 
@@ -282,7 +287,8 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
       overran.set(r, running.leases.size)
       return noLeases(running)
     })
-    const ready = alongside(r, drive).pipe(
+    const ready = scheduler.begins("stop", nameOf(r)).pipe(
+      Effect.andThen(alongside(r, drive)),
       Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(within(drained, r, running, drive), Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
     const isOwn = yield* revisions.locked((lock) => Effect.sync(() => {
@@ -336,7 +342,7 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     switch (verdict.kind) {
       case "forgets": return drop(w, child, drive.origin)
       case "stops": return beginStop(w, child, verdict.status, drive, true, { trigger: "system" })
-      case "waits": return w.after(orClosing(awaitDependent(child, verdict.running, drive)))
+      case "waits": return w.after(orClosing(awaitDependent(child, verdict.running, drive, present(child.parent, "the parent of a child").registration)))
       case "lets end": return
     }
   }

@@ -15,6 +15,7 @@ import type { Realm } from "./Realm.js"
 import { become, buildOf, isBuilding, isQueued, isUnderway, isUp, nameOf, pendingOf, type Activation, type Active, type Building, type Built, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { find, isClosing, isInstalled, isRequiredBy, missing, resolve, verdictOnSignal, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
+import type { Scheduler } from "./Scheduler.js"
 import type { Health, PluginFailure } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
 import { identified } from "./Telemetry.js"
@@ -37,11 +38,12 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, isRecorded, nextId, nextRecordId, registry, revisions, runtimeOf, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concurrency, config, nextId, nextRecordId, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn }, transitions: { failed, move, note } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
   readonly stops: Stops
+  readonly scheduler: Scheduler
   /** What the build of a run gets of the host. `cause` is what the build follows from, `fail` how its code reports the run broken. */
   readonly runtimeOf: (owner: Owner, cause: Origin, fail: Fail) => Context.Context<Plugin.Runtime>
   /** The scope of each run is one of these. */
@@ -56,8 +58,6 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   readonly nextId: Effect.Effect<string>
   /** Nothing when nobody records. */
   readonly nextRecordId: Effect.Effect<string | undefined>
-  /** Whether somebody records. */
-  readonly isRecorded: boolean
 }): Builds => {
   const { plugins } = registry
   let activations = 0
@@ -81,7 +81,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     })) : Effect.void)
     // Only getting worse is on record, as the root of what may follow.
     const degraded = correlated(undefined, nextId)(Effect.flatMap(correlation, (correlationId) => show("degraded", (w) => { note(w, "health-degraded", r, { correlationId }) })))
-    return watchHealth(r, check, running, Context.merge(built.services, built.captured), leaving, { show: (health) => health === "degraded" && isRecorded ? degraded : show(health, () => {}), fail: signal(r, running) })
+    return watchHealth(r, check, running, Context.merge(built.services, built.captured), leaving, { show: (health) => health === "degraded" ? degraded : show(health, () => {}), fail: signal(r, running) })
   }
   const buildFinished = (w: Writer, r: Registration, outcome: "success" | "failure" | "interrupted", durationMs: number, stale: boolean) => {
     r.lastBuildMs = durationMs
@@ -132,7 +132,8 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
       become(w, r, building)
       w.event({ type: "build-started", ...about(r) })
-      w.after(Effect.updateContext(correlated(undefined, nextId)(activate(r, building)), () => madeReadyIn))
+      const activated: Effect.Effect<void> = Effect.updateContext(correlated(undefined, nextId)(activate(r, building)), () => madeReadyIn)
+      w.after(Effect.andThen(scheduler.begins("build", nameOf(r)), activated))
     }))
   })
 
