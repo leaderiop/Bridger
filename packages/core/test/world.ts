@@ -3,7 +3,7 @@ import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
 import { keeping } from "../src/Lifecycle.js"
 import { DEFAULT, defaultRealm, keyOf, type Realm } from "../src/Realm.js"
-import { become, type Activation, type Drive, type Flight, type Registration, type Request, type Stopping } from "../src/Registration.js"
+import { become, type Activation, type Drive, type Flight, type Registration, type Request, type Status, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
 import type { Locked } from "../src/Revisions.js"
 import { service, the } from "./support.js"
@@ -41,3 +41,22 @@ export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): 
   become(unlocked, r, status)
   return status
 }
+
+const failure = { phase: "cleanup", code: "CleanupFailed", message: "stuck", causes: [{ message: "stuck" }] } as const
+/** Puts an active plugin in each state that the host tells apart. */
+export const PUT = {
+  waiting: () => ({ state: "waiting" }),
+  queued: () => ({ state: "starting", phase: "queued", activation: 1 }),
+  building: (r) => ({ state: "starting", phase: "building", activation: 1, running: runningOf(r), config: undefined, place: { state: "held" } }),
+  clearing: (r) => ({ state: "starting", phase: "clearing", activation: 1, running: runningOf(r), config: undefined, drive: drive() }),
+  active: ({ status }) => status,
+  draining: (r) => stop(r, drive(), { system: true }),
+  closing: (r) => stop(r, drive(), { system: true, phase: "closing" }),
+  parked: (r) => stop(r, drive(), { system: true, phase: "parked" }),
+  broken: () => ({ state: "failed", phase: "broken", failure: { phase: "build", code: "BuildFailed", message: "broken" } }),
+  leaked: () => ({ state: "failed", phase: "leaked", failure, leaks: [{ message: "stuck" }] }),
+  cleaning: () => ({ state: "failed", phase: "cleaning", failure, over: Deferred.makeUnsafe() }),
+  disabled: () => ({ state: "disabled" })
+} satisfies Record<string, (r: Registration) => Status>
+export type Standing = keyof typeof PUT
+const runningOf = ({ status }: Registration) => { if (status.state !== "active") throw new Error("it does not run"); return status.running }

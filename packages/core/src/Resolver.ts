@@ -146,6 +146,26 @@ export const leavingProvider = ({ parent }: Registration, { providers }: Activat
   return parent && isOver(parent) ? parent.registration : undefined
 }
 
+/** What it comes to that a run reports itself broken (BEH-BR-091). */
+export type AfterSignal =
+  /** It is not the first time, or the run is over and speaks for nobody. */
+  | { readonly kind: "ignored" }
+  /** Also one that is being cleared already, where it changes nothing more. */
+  | { readonly kind: "fails the build" }
+  | { readonly kind: "breaks down" }
+  /** Another stop runs. The plugin breaks down after all if that is aborted. */
+  | { readonly kind: "is kept" }
+export const verdictOnSignal = (registry: Registry, { registration: r, running }: Owner): AfterSignal => {
+  if (running.signal || !isInstalled(registry, r) || runOf(r) !== running) return { kind: "ignored" }
+  switch (r.status.state) {
+    case "starting": return { kind: "fails the build" }
+    case "active": return { kind: "breaks down" }
+    case "stopping": return { kind: "is kept" }
+    // Without a run.
+    case "waiting": case "failed": case "disabled": return { kind: "ignored" }
+  }
+}
+
 /** What follows from the end of a child's bond, of its parent's run or of the host. */
 export type Fate =
   | { readonly kind: "stays" }

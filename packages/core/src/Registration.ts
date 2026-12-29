@@ -312,6 +312,39 @@ export const isAtRest = (status: Status): boolean => {
     case "active": case "stopping": return false
   }
 }
+/** What a close of the host does with a plugin. Whatever it leaves alone it waits for, but for a leak (BEH-BR-105). */
+export type AtClose =
+  | { readonly kind: "stops"; readonly status: Active }
+  /** Its stop goes on under the limit of the close. */
+  | { readonly kind: "takes over"; readonly status: Stopping }
+  | { readonly kind: "resumes"; readonly status: Stopping }
+  /** Its scope closes already, which nobody can begin again. */
+  | { readonly kind: "lets close"; readonly status: Stopping }
+  | { readonly kind: "forgets" }
+  /** A build, or a cleanup that runs again, ends by itself. */
+  | { readonly kind: "lets end" }
+  /** Its leak is still unresolved, so it stays visible. */
+  | { readonly kind: "keeps" }
+export const verdictOnClose = (status: Status): AtClose => {
+  switch (status.state) {
+    case "waiting": case "disabled": return { kind: "forgets" }
+    case "starting": switch (status.phase) {
+      case "queued": return { kind: "forgets" }
+      case "building": case "clearing": return { kind: "lets end" }
+    }
+    case "active": return { kind: "stops", status }
+    case "stopping": switch (status.phase) {
+      case "draining": return { kind: "takes over", status }
+      case "parked": return { kind: "resumes", status }
+      case "closing": return { kind: "lets close", status }
+    }
+    case "failed": switch (status.phase) {
+      case "broken": return { kind: "forgets" }
+      case "leaked": return { kind: "keeps" }
+      case "cleaning": return { kind: "lets end" }
+    }
+  }
+}
 /** Until its scope has closed (`ended` tells), or what had failed in its cleanup has run again (`cleanAgain` tells). */
 export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
   switch (status.state) {
@@ -321,6 +354,15 @@ export const untilAtRest = ({ status }: Registration): Effect.Effect<void> => {
     case "failed": return status.phase === "cleaning" ? Deferred.await(status.over) : Effect.void
   }
 }
+/** The stop that has begun and not ended, parked or not. */
+export const stopOf = ({ status }: Registration): Stopping | undefined => {
+  switch (status.state) {
+    case "stopping": return status
+    case "waiting": case "starting": case "active": case "failed": case "disabled": return undefined
+  }
+}
+/** Its stop is the host's: an operation that took it up is decided only when it is over (BEH-BR-074). */
+export const isHostStop = (r: Registration): boolean => stopOf(r)?.system === true
 /** The run that has not ended yet, one that is stopping included. */
 export const runOf = ({ status }: Registration): Activation | undefined => "running" in status ? status.running : undefined
 /** The configuration that its run has; nothing when there is no run, or its build has not read it. */
@@ -344,8 +386,8 @@ export const leakOf = (r: Registration): CleanupError | undefined => {
 }
 export const cleanupError = (r: Registration, { causes, message }: CleanupFailure) => new CleanupError({ ...nameOf(r), message, causes })
 /** The `replace` that will put its definition in place, unless it waits for a stop that is not its own (BEH-BR-074). */
-export const incoming = ({ pending, status }: Registration): Replacing | undefined =>
-  pending?.request.operation !== "replace" || (status.state === "stopping" && status.system) ? undefined : pending.request
+export const incoming = (r: Registration): Replacing | undefined =>
+  r.pending?.request.operation !== "replace" || isHostStop(r) ? undefined : r.pending.request
 
 /** All that may wrap a service for `r`, the innermost first (BEH-BR-151). */
 export const interceptionsOf = ({ intercept, realm }: Registration): ReadonlyArray<{ readonly source: "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }> => [

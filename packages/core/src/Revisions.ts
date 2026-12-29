@@ -7,6 +7,8 @@ import type { HostSnapshot } from "./Snapshot.js"
 
 /** An event as its change writes it down: its number comes with that, and what every event of one change shares when it is published. */
 export type Draft = HostEvent extends infer E ? E extends HostEvent ? Omit<E, "hostId" | "seq" | "timestamp" | "revision"> : never : never
+/** Why a plugin changes its state, and the event that this follows from. */
+export type Why = Pick<Extract<Draft, { readonly type: "state-changed" }>, "trigger" | "causeSeq">
 type Numbered = Draft & { readonly seq: number }
 
 /** Proof that the lock is held, for what may change only then. */
