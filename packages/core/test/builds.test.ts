@@ -1,7 +1,8 @@
 // How a plugin starts, and what becomes of a build that nobody wants any more (BEH-BR-034, 039), without a host: what an operation wants is only noted.
 import { expect } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Layer, Option } from "effect"
+import { Cause, Context, Deferred, Duration, Effect, Exit, Layer, Option } from "effect"
 import { Plugin } from "../src/index.js"
+import { makeCaptures } from "../src/Captures.js"
 import { CurrentCorrelation, CurrentOrigin } from "../src/Attribution.js"
 import { makeBuilds, type Builds } from "../src/Builds.js"
 import { HostLink } from "../src/HostLink.js"
@@ -12,6 +13,7 @@ import { awaitBuild, isUnderway, nameOf, OFF, type Registration } from "../src/R
 import { atOnce } from "../src/Scheduler.js"
 import { A, B, C, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
+import { toPlugin } from "../src/Wrapping.js"
 import { limits, wired } from "./wired.js"
 import { drive, flight } from "./world.js"
 
@@ -26,7 +28,9 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
       return Exit.void
     }
   })
+  const { deliveryTo } = makeCaptures({ policy: undefined, log: undefined, resolutionTimeout: Duration.seconds(5), nextId: Effect.succeed("id"), tell: () => Effect.void })
   const builds: Builds = makeBuilds({
+    deliveryTo: (owner) => deliveryTo(toPlugin(registry, owner)),
     registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined,
     staleFailureLimit: 5, stallWarning: "never", refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration, running }, _cause, { fail }) => {

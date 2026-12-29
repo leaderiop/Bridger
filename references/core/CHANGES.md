@@ -23,6 +23,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.71 (2026-12-29): CCR-BR-076 registered (CCR-BR-076)
+- 0.70 (2026-12-29): CCR-BR-075 registered (CCR-BR-075)
+- 0.69 (2026-12-29): CCR-BR-074 registered (CCR-BR-074)
 - 0.68 (2026-12-29): CCR-BR-073 registered (CCR-BR-073)
 - 0.67 (2026-12-28): CCR-BR-072 registered (CCR-BR-072)
 - 0.66 (2026-12-28): CCR-BR-071 registered (CCR-BR-071)
@@ -180,6 +183,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.63 (2026-12-29): CCR-BR-073 row (CCR-BR-073)
+- 0.62 (2026-12-28): CCR-BR-072 row (CCR-BR-072)
+- 0.61 (2026-12-28): CCR-BR-071 row (CCR-BR-071)
 - 0.60 (2026-12-28): CCR-BR-070 row (CCR-BR-070)
 - 0.59 (2026-12-28): CCR-BR-069 row (CCR-BR-069)
 - 0.58 (2026-12-28): CCR-BR-068 row (CCR-BR-068)
@@ -386,6 +392,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/04-states-and-snapshots.md`
 
+- 0.19 (2026-11-21): the edges of the diagram are held in the transition ledger `transitions.yaml` and checked against it (improvement report 01, R10)
 - 0.18 (2026-11-21): the `stopping --> active` edge of an aborted parked stop (improvement report 01, R5)
 - 0.17 (2026-11-21): `activation` on `starting` and `active`; `providerIds` entries carry the captured `activation` (improvement report 01, R3)
 - 0.16 (2026-11-11): "The parent's stop has begun" also counts from the parent's activation failing while `starting` (C6) (SPEC-AUDIT-09) (CCR-BR-041)
@@ -627,6 +634,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.8 (2026-11-22): BEH-BR-145 `RealmOptions.provideNonIsolated`; BEH-BR-146 `"refuse"` fails the install of a non-isolated provide with `InvalidDefinition` "non-isolated-provide-in-realm" (report 02 R6, D-08)
 - 0.7 (2026-11-11): `InvalidRealm` comment names the `Realm.ephemeral` segment and owner-actor reasons beside the host-owned `ServiceId` (CL8) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.6 (2026-11-11): BEH-BR-147 the structured fields of errors, reports and snapshots name a plugin as `{ id, realm }` (or `id` and `realm` side by side); the canonical key only where one string is required, map keys included (C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.5 (2026-11-10): BEH-BR-147 a plugin named by one string outside a `PluginRef` (`HeldPlugins`, `CurrentTransition`) uses the canonical key `JSON.stringify([realm, id])`, not a separator join (C1); BEH-BR-151 ordinary interception never applies to `Host.use`, `useAll` or `lease`, from plugin code included, as BEH-BR-262 states, Settled (3) (CL9) (CCR-BR-036)
@@ -659,6 +667,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.7 (2026-11-11): BEH-BR-163 a registry the event bus keeps a listener list in reports nothing (CL9); `ActivePlugin` may also give an `IncompatibleContract` its `providerId` (CL10) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.6 (2026-11-10): BEH-BR-163 and BEH-BR-168 a registry reports a contribution by calling `ActivePlugin.report` in the scope of `add` and reaches the host only through that value (C12) (CCR-BR-036)
 - 0.5 (2026-11-10): BEH-BR-167 `HoldRevoked.seq`, gap-free per registry, so lost notices show (audit round 2, Low) (CCR-BR-034)
 - 0.4 (2026-11-08): BEH-BR-163 and BEH-BR-165 view entries carry the contributing plugin as `owner` (G67 closed); BEH-BR-167 `Registry.revocations` feed of `HoldRevoked` notices when a removal revokes holders (G68 closed); BEH-BR-166 prose names both holds of a UI renderer (CCR-BR-027)
@@ -757,6 +766,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/24-time-ids-and-sequence.md`
 
+- 0.10 (2026-11-11): BEH-BR-212 `HostControlsData`, `HostControls` without `closed`, the data-only projection a serialized report embeds (for the GxP companion's and the kit's reports, G1); BEH-BR-212 and BEH-BR-213 a terminal, `rejected` or system record lost in the close flush, numbered or not, sets `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-11): BEH-BR-212 `HostControls.closed` and `CloseTail`, `auditPosition.lastNumbered`, Settled note (C3, C5); BEH-BR-213 limits restated with `CloseTail` (C5); BEH-BR-210 the ephemeral realm segment is checked, never altered (C7) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-213 a record mid-retry when the host closes holds its number and leaves no gap, rather than "was never numbered" (CL7); a record unwritten at close is signalled by the error log and `auditPosition`, not `CloseReport.auditDegraded` (C5) (CCR-BR-036)
 - 0.7 (2026-11-10): The GxP companion is cited as a Draft, not as specified later (C20) (CCR-BR-034)
@@ -958,3 +968,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 - 0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)
 - 0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)
+
+## BRIDGER-BEH-30
+
+`core/behaviors/30-operation-context-annotations.md`
+
+- 0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)
+- 0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019)

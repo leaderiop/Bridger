@@ -153,8 +153,10 @@ export interface Activation extends Held {
 export type RunConfig = SubscriptionRef.SubscriptionRef<unknown>
 /** What a build has made. */
 export interface Built {
-  /** What it provides. */
+  /** What it provides, for its own use. */
   readonly services: Context.Context<never>
+  /** The same for all others. */
+  readonly offered: Context.Context<never>
   /** The services it requires, as it was given them: wrapped for it. */
   readonly captured: Context.Context<unknown>
   readonly config: RunConfig

@@ -55,7 +55,7 @@ export const resolve = (registry: Registry, realm: Realm, serviceId: string): Pr
     if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue
     // By the key object of the code, for whoever asks with that very one (`isSameKey`).
     const key = present(codeOf(registration), "the code of an active plugin").provides.find((k) => k.key === serviceId)
-    if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.built.services }
+    if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.built.offered }
   }
   return undefined
 }

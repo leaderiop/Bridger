@@ -3,7 +3,7 @@ import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Stru
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
 import { asApplication } from "./internal/principal.js"
-import { frozen } from "./internal/wellFormed.js"
+import { storable } from "./internal/wellFormed.js"
 import type * as Plugin from "./Plugin.js"
 
 /** A record before it has an identity and a number. The writer adds what only it knows. */
@@ -71,8 +71,8 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     add: (make, given) => Effect.gen(function* () {
       const recordId = given ?? (yield* options.nextId), timestamp = new Date(yield* Clock.currentTimeMillis).toISOString()
       const draft = make(), acknowledges = draft.operation === "acknowledgeAuditDegraded"
-      const raw = { schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...draft, ...only("droppedSinceAck", acknowledges ? droppedSinceAck : undefined) }, content = frozen(raw)
-      const pending: Pending = { content: JSON.stringify(content) === JSON.stringify(raw) ? content : Object.freeze({ ...content, sanitized: true as const }), written: Deferred.makeUnsafe() }
+      const content = storable({ schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...draft, ...only("droppedSinceAck", acknowledges ? droppedSinceAck : undefined) })
+      const pending: Pending = { content, written: Deferred.makeUnsafe() }
       if (unwritten.size > CAPACITY) {
         dropped++
         droppedSinceAck++

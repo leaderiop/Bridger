@@ -11,3 +11,8 @@ export const frozen = <A extends object>(value: A): A => {
   Object.freeze(copy)
   return copy
 }
+/** The same, which says so when a text had to be changed. */
+export const storable = <A extends object>(raw: A): A & { readonly sanitized?: true } => {
+  const copy = frozen(raw)
+  return JSON.stringify(copy) === JSON.stringify(raw) ? copy : Object.freeze({ ...copy, sanitized: true as const })
+}

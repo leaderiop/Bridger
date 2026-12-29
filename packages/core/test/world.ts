@@ -26,7 +26,7 @@ export const world = () => {
     }
     const r: Registration = {
       def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), intercept: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0,
-      status: { state: "active", running, built: { services: Context.make(key, name), captured: Context.mergeAll<Array<unknown>>(), config: Effect.runSync(SubscriptionRef.make<unknown>(undefined)) }, leaving: Deferred.makeUnsafe() },
+      status: { state: "active", running, built: { services: Context.make(key, name), offered: Context.make(key, name), captured: Context.mergeAll<Array<unknown>>(), config: Effect.runSync(SubscriptionRef.make<unknown>(undefined)) }, leaving: Deferred.makeUnsafe() },
       ...(parent?.status.state === "active" && { parent: { registration: parent, running: parent.status.running, mounted: origin, bond: { state: "kept" } } })
     }
     plugins.set(keyOf({ id: name, realm: realm.id }), r)
