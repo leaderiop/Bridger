@@ -5,6 +5,7 @@ import type { PluginId } from "./Snapshot.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, Predicate, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
 import { declaredIn } from "./internal/declared.js"
+import { OPTIONAL } from "./internal/optional.js"
 import type { IsWork, Whole } from "./internal/work.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { FromJson, PluginManifest } from "./internal/manifest.js"
@@ -128,18 +129,8 @@ export const Config = <C, Volatile extends FieldOf<C> = never>(): Context.Key<Co
 declare const OptionalTypeId: unique symbol
 /** The identifier of a plugin's way to the optional service `I`. */
 export interface Optional<in out I> { readonly [OptionalTypeId]: (_: I) => I }
-const OPTIONAL = "@bridger/core/Plugin.Optional:"
 /** `yield* Plugin.Optional(Db)` in a build. `define` refuses a `Db` that the definition does not list in `optional`. Not with `Effect.serviceOption`, which fails the build: the service comes and goes, so it is never in the context. */
 export const Optional = <I, S>(key: Context.Key<I, S>): Context.Key<Optional<I>, OptionalService<S>> => Context.Service<Optional<I>, OptionalService<S>>(`${OPTIONAL}${key.key}`)
-/** Why a build may not have the service with this key, which it asked for all the same. */
-export const undeclared = (key: string): string => key.startsWith(OPTIONAL)
-  ? `uses ${key.slice(OPTIONAL.length)}, which its definition does not list in \`optional\`` : `uses ${key}, which its definition does not require`
-/** A plugin looked in its context for a service that it lists in `optional`. Thrown where it looked. */
-export class OptionalLookup extends Error {
-  constructor(pluginId: string, serviceId: string) {
-    super(`plugin ${pluginId} looks for ${serviceId} in its context, where an optional service never is: use \`yield* Plugin.Optional(key)\``)
-  }
-}
 /** Distributive, as `IdentifiersOf`. */
 type OptionalsOf<K extends Keys> = K[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? Optional<I> : never) : never
 
@@ -202,15 +193,6 @@ export interface Any extends Defined, Declared {
 /** Any plugin that is configured with a `Raw`: `never` for one without a schema, `unknown` where only `Any` is known. */
 export interface Configured<Raw> extends Any { readonly config?: Schema.Codec<unknown, Raw> }
 
-/**
- * A plugin from a `Layer` that is there already. It checks at compile time that `build` needs only what `requires` and `optional`
- * declare and yields all that `provides` declares, and returns the definition unchanged. `provides` is a list here: a layer
- * has its services by their keys, so a name for each would say nothing. `define` writes the layer for you.
- */
-export const fromLayer = <const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optionals extends Keys = readonly [], const Volatile extends string = never>(
-  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optionals, Volatile>
-): Plugin<Requires, Provides, E, NoInfer<C>, Raw, Optionals, NoInfer<Volatile>> => Object.assign(definition, defined) // adds nothing but the type. NoInfer: inside `install(...)`, C comes from `config` alone, and Volatile from `volatile`
-
 // ---- a plugin whose services a function returns
 /** The services that a plugin provides, each under the name by which `make` returns it. */
 type Provided = Readonly<Record<string, Keys[number]>>
@@ -260,7 +242,10 @@ type Reasons<A, S, Id extends string> =
 /** What is left when no reason applies. */
 type Otherwise<A, S> = [A, S] extends [(...args: never) => unknown, (...args: never) => unknown] ? "returns another type"
   : [A, S] extends [Effect.Effect<unknown, unknown, unknown>, Effect.Effect<unknown, unknown, unknown>] ? "succeeds with another type" : "has another type"
-type Reason<A, S, Id extends string> = [Reasons<A, S, Id>] extends [never] ? Otherwise<A, S> : Reasons<A, S, Id>
+type IsUnknown<X> = 0 extends 1 & X ? true : [unknown] extends [X] ? true : false
+/** One that TypeScript could not work out, mostly for an error elsewhere. */
+type Unclear<A> = true extends IsUnknown<A> | IsUnknown<NeedsOf<Returned<A>>> | IsUnknown<ErrorsOf<Returned<A>>> ? true : false
+type Reason<A, S, Id extends string> = Unclear<A> extends true ? "has a type that is not known: correct the other errors first" : [Reasons<A, S, Id>] extends [never] ? Otherwise<A, S> : Reasons<A, S, Id>
 /** The members of `S` that `A` lacks, or has and why they do not fit. */
 type Faults<A, S, Id extends string> = S extends object
   ? { [N in keyof S]-?: N extends keyof A ? [A[N], GivesWork<A[N], S[N]>] extends [S[N], false] ? never : `${Text<N>} ${Reason<A[N], S[N], Id>}` : Record<never, never> extends Pick<S, N> ? never : `${Text<N>} is missing` }[keyof S]
@@ -328,6 +313,30 @@ export function define({ provides = {}, requires = [], volatile, ...rest }: Plug
   const plugin = fromLayer({ ...rest, requires, provides: Object.values(provides), build })
   // `Fields` names no field, so the names can only be added to what is defined already.
   return volatile ? { ...plugin, volatile } : plugin
+}
+
+/** A definition for `fromLayer`: as `PluginDefinition`, without the lists that are empty. */
+export interface LayerSpec<Id extends string, Requires extends Keys, Provides extends Keys, C, Raw, Optionals extends Keys, Volatile extends string>
+  extends Omit<PluginDefinition<Requires, Provides, unknown, C, Raw, Optionals, Volatile>, "id" | "requires" | "provides" | "build"> {
+  readonly id: Id
+  /** Default: none. */
+  readonly requires?: Requires
+  /** The keys of what `build` yields. Default: none. */
+  readonly provides?: Provides
+}
+/** Nothing, for a layer that fits. Else what is wrong, in place of the type that the layer should have. */
+type Fitting<Id extends string, A, R, Provides extends Keys, Uses> = [R, IdentifiersOf<Provides>] extends [Uses, A] ? unknown
+  : [R] extends [Uses] ? `${Id}: build does not yield ${Named<Exclude<IdentifiersOf<Provides>, A>>}, which provides lists` : `${Id}: build uses ${Undeclared<Exclude<R, Uses>, Uses>}`
+/**
+ * A plugin from a `Layer` that is there already. It checks at compile time that `build` needs only what `requires` and `optional`
+ * declare and yields all that `provides` declares. `provides` is a list here: a layer
+ * has its services by their keys, so a name for each would say nothing. `define` writes the layer for you.
+ */
+export function fromLayer<const Id extends string, A, E, R, const Requires extends Keys = readonly [], const Provides extends Keys = readonly [], C = void, Raw = never, const Optionals extends Keys = readonly [], const Volatile extends string = never>(
+  definition: LayerSpec<Id, Requires, Provides, C, Raw, Optionals, Volatile> & { readonly build: Layer.Layer<A, E, R> & Fitting<Id, A, R, NoInfer<Provides>, IdentifiersOf<NoInfer<Requires>> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<NoInfer<Optionals>>> }
+): Plugin<Given<Requires>, Given<Provides>, E, NoInfer<C>, Raw, Given<Optionals>, NoInfer<Volatile>>
+export function fromLayer({ provides = [], requires = [], ...rest }: LayerSpec<string, Keys, Keys, Fields, unknown, Keys, never> & { readonly build: Layer.Layer<never, unknown, unknown> }): Any {
+  return { ...rest, requires, provides, ...defined }
 }
 
 /** A plugin whose code is loaded when something needs it. The host knows it by its manifest, and by `meta` whether it is another one. */

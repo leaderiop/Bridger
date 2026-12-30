@@ -559,14 +559,14 @@ it.effect("BEH-BR-101, 103: a value that does not fit, or a source that fails, c
   const { host } = yield* closable({ config: () => source, buildTimeout: "5 seconds" })
   yield* host.install(tunable(built), { config: { port: 7, level: "own" } })
   const before = yield* host.awaitIdle(), seen = yield* recorder(host)
-  expect(yield* Effect.flip(host.reconfigure("a", NextConfig.value({ port: "s3cret", level: "info" })))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), message: matching(/^port: /) })
+  expect(yield* Effect.flip(host.reconfigure("a", NextConfig.value({ port: "s3cret", level: "info" })))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), reason: matching(/^port: /) })
   source = Effect.fail("s3cret")
-  expect(yield* Effect.flip(host.reconfigure("a", NextConfig.source))).toMatchObject({ _tag: "ConfigInvalid", message: "the source failed" })
+  expect(yield* Effect.flip(host.reconfigure("a", NextConfig.source))).toMatchObject({ _tag: "ConfigInvalid", reason: "the source failed" })
   source = Effect.never
   const waiting = yield* Effect.forkChild(Effect.flip(host.reconfigure("a", NextConfig.source)))
   yield* settle
   yield* TestClock.adjust("5 seconds")
-  expect(yield* Fiber.join(waiting)).toMatchObject({ _tag: "ConfigInvalid", message: "the source did not answer in 5000 ms" })
+  expect(yield* Fiber.join(waiting)).toMatchObject({ _tag: "ConfigInvalid", reason: "the source did not answer in 5000 ms" })
   yield* settle
   expect([yield* host.snapshot, seen.map(brief)]).toEqual([before, ["config-rejected a", "config-rejected a", "config-rejected a"]])
   expect(JSON.stringify(seen)).not.toContain("s3cret")
@@ -579,7 +579,7 @@ it.effect("BEH-BR-054, 101: a replace gives the new definition its configuration
   const built: Array<string> = [], { host } = yield* closable({ config: () => Effect.succeed(port(1)) })
   yield* host.install(tunable(built), { config: port(7) })
   const before = yield* host.awaitIdle(), seen = yield* recorder(host)
-  expect(yield* Effect.flip(host.replace(tunable(built), { config: NextConfig.value({ port: "s3cret", level: "info" }) }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), message: matching(/^port: /) })
+  expect(yield* Effect.flip(host.replace(tunable(built), { config: NextConfig.value({ port: "s3cret", level: "info" }) }))).toMatchObject({ _tag: "ConfigInvalid", ...id("a"), reason: matching(/^port: /) })
   yield* settle
   expect([yield* host.snapshot, seen.map(brief)]).toEqual([before, ["config-rejected a"]])
   expect(JSON.stringify(seen)).not.toContain("s3cret")
@@ -605,7 +605,7 @@ it.effect("BEH-BR-050, 054: what the source holds is checked for the new definit
   yield* host.install(old, { config: port(7) })
   yield* host.install(service("b", B, [A]))
   const before = yield* host.awaitIdle(), seen = yield* recorder(host)
-  const refused = (message: string) => ({ _tag: "ConfigInvalid", ...id("a"), message })
+  const refused = (reason: string) => ({ _tag: "ConfigInvalid", ...id("a"), reason })
   expect(yield* Effect.flip(host.replace(next, { config: NextConfig.source }))).toMatchObject(refused("the source failed"))
   // Nothing has stopped, so there is nothing to roll back.
   expect(yield* Effect.flip(host.replace(next, { config: NextConfig.source, rollback: old }))).toMatchObject(refused("the source failed"))
@@ -682,7 +682,7 @@ it.effect("BEH-BR-097, 101, 103: a field that the schema does not know is a mist
   const built: Array<unknown> = [], pooled = (): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Pool, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Pool.Type>(), ({ value }) => { built.push(value); return "x" })) })
   const { host } = yield* closable({ config: () => Effect.succeed({ pool: { max: 1, later: "version" }, more: true }) })
   yield* host.install(pooled())
-  const before = yield* host.awaitIdle(), refused = (message: string) => ({ _tag: "ConfigInvalid", ...id("a"), message })
+  const before = yield* host.awaitIdle(), refused = (reason: string) => ({ _tag: "ConfigInvalid", ...id("a"), reason })
   expect([built, before]).toMatchObject([[{ pool: { max: 1 } }], { plugins: [{ state: "active" }] }])
   expect(yield* Effect.flip(host.reconfigure("a", NextConfig.value({ poll: "s3cret" })))).toMatchObject(refused("poll: Unknown field"))
   expect(yield* Effect.flip(host.replace(pooled(), { config: NextConfig.value({ pool: { mxa: "s3cret" } }) }))).toMatchObject(refused("pool.mxa: Unknown field"))
@@ -693,7 +693,7 @@ it.effect("BEH-BR-097, 101, 103: a field that the schema does not know is a mist
 }))
 
 it.effect("BEH-BR-097, 101: a plugin without a schema refuses a configuration instead of dropping it", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, [])]), refused = { _tag: "ConfigInvalid", ...id("a"), message: "the plugin takes no configuration" }
+  const { host } = yield* installed([service("a", A, [])]), refused = { _tag: "ConfigInvalid", ...id("a"), reason: "the plugin takes no configuration" }
   const before = yield* host.snapshot
   expect(yield* Effect.flip(host.reconfigure("a", NextConfig.value({ n: 1 })))).toMatchObject(refused)
   expect(yield* Effect.flip(host.replace(service("a", A, []), { config: NextConfig.value({ n: 1 }) }))).toMatchObject(refused)
@@ -886,7 +886,7 @@ it.effect("BEH-BR-049, 050: a failed new build brings the old definition back, w
 
 it.effect("BEH-BR-050, 054: a definition to roll back to that does not take the plugin's configuration is refused before anything stops", () => Effect.gen(function* () {
   const back = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ port: Schema.Boolean }), build: Layer.succeed(A, "old") })
-  const refused = (why: string) => ({ _tag: "ConfigInvalid", ...id("a"), message: `the definition to roll back to does not take the plugin's configuration: ${why}` })
+  const refused = (why: string) => ({ _tag: "ConfigInvalid", ...id("a"), reason: `the definition to roll back to does not take it: ${why}` })
   // With an audit sink it is found out before the request is recorded, without one when the call is decided.
   for (const { host } of [yield* closable(), yield* audit().wired(closable())]) {
     yield* host.install(tunable(), { config: port(9), ...by("x") })

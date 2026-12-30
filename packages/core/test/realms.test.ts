@@ -461,7 +461,7 @@ describe("BEH-BR-145: the host that code of a realm has acts in that realm", () 
   }))
 })
 
-it.effect("BEH-BR-316: the handle of a realm shows that realm alone, and its feed tells only what changes there, until it is gone", () => Effect.gen(function* () {
+it.effect("BEH-BR-149: the handle of a realm shows that realm alone, and its feed tells only what changes there, until it is gone", () => Effect.gen(function* () {
   const { host } = yield* closable(), one = yield* host.defineRealm("one", { isolate: [A] }), two = yield* host.defineRealm("two", { isolate: [A] }), seen: Array<ReadonlyArray<string>> = []
   const feed = yield* Effect.forkChild(Stream.runForEach(one.changes, ({ plugins }) => Effect.sync(() => { seen.push(plugins.map((x) => `${x.id}@${x.realm} ${x.state}`)) })))
   yield* settle

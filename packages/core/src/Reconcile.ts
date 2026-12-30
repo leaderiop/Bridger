@@ -10,6 +10,7 @@ import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
+import { ordered, reachable, waitsAmong } from "./internal/ordered.js"
 import { notOneOf, unknownName, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { isLeaving, verdictOn, type Asked } from "./Legality.js"
@@ -137,27 +138,6 @@ const mismatched = ({ policy }: Registration, { allowChildren = true, mandatoryI
 
 /** By what the definitions declare: the ones that provide what `x` requires, as it means it in its realm. */
 const providersAmong = <X extends Defined>(all: ReadonlyArray<X>) => (x: Defined): ReadonlyArray<X> => all.filter((provider) => isRequiredBy(provider, x))
-/** All that `next` leads to from there, however far. */
-const reachable = <X>(from: X, next: (x: X) => ReadonlyArray<X>): ReadonlySet<X> => {
-  const found = new Set(next(from))
-  // Grows as it goes.
-  for (const x of found) for (const y of next(x)) found.add(y)
-  return found
-}
-/** Which of them go before each. Those on a cycle do not wait for each other. */
-const waitsAmong = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyMap<X, ReadonlyArray<X>> => new Map(items.map((x) => [x, before(x).filter((y) => !reachable(y, before).has(x))]))
-/** Each after those that go before it, and otherwise as they were. */
-const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyArray<X> => {
-  const waitsFor = waitsAmong(items, before), left = new Set(items), result: Array<X> = []
-  while (left.size > 0) for (const x of left) if (!present(waitsFor.get(x), "an item to order").some((y) => left.has(y))) {
-    left.delete(x)
-    result.push(x)
-    // One that comes earlier in the list may have waited for this one.
-    break
-  }
-  return result
-}
-
 /** Runs `run` for all at the same time, but for those that need one of the others: each goes once all that need it have ended, however that went. */
 const usersFirst = <X, A, E>(items: ReadonlyArray<X>, usersOf: (x: X) => ReadonlyArray<X>, run: (x: X) => Effect.Effect<A, E>): Effect.Effect<Array<A>, E> => Effect.suspend(() => {
   const waitsFor = waitsAmong(items, usersOf), ended = new Map(items.map((x) => [x, Deferred.makeUnsafe<void>()])), endOf = (x: X) => present(ended.get(x), "an item to run")

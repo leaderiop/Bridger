@@ -1,5 +1,5 @@
 // What the compiler must allow and refuse of the event bus.
-import { Context, Effect, Exit, Option, Scope } from "effect"
+import { Context, Effect, Exit, Option, Schema, Scope } from "effect"
 import { expect, test } from "tstyche"
 import { Event, type EventBus, type EventKey, type ListenerOptions, type RuleMissing } from "../../src/index.js"
 
@@ -115,4 +115,14 @@ test("a rule refuses by failing: one that returns a value does not compile", () 
   // Of the other kinds nothing changes.
   expect(events.on).type.toBeCallableWith(Asked, () => Effect.succeed(1))
   expect(events.on).type.not.toBeCallableWith(Asked, () => look)
+})
+
+test("an event that says its version has the types of its schemas", () => {
+  const paid = Event.emit("a/paid", { version: "1.0.0", payload: Schema.Struct({ id: Schema.String }) })
+  expect(paid).type.toBeAssignableTo<EventKey<[payload: { readonly id: string }], unknown, unknown, "emit">>()
+  const rate = Event.parallel("a/rate", { version: "1.0.0", payload: Schema.String, success: Schema.Number, error: Schema.Literal("no") })
+  expect(events.parallel(rate, "x")).type.toBe<Effect.Effect<ReadonlyArray<number>, "no">>()
+  expect(events.parallel).type.not.toBeCallableWith(rate, 1)
+  // A listener that gives another answer than the schema says.
+  expect(events.on).type.not.toBeCallableWith(rate, () => Effect.succeed("x"))
 })

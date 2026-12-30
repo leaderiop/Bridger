@@ -41,7 +41,7 @@ it.effect("BEH-BR-178: a test that waits for what it has to step itself is told 
     const waiting = yield* fork(handle.requireActive())
     yield* TestClock.withLive(Effect.sleep("4.5 seconds"))
     expect(waiting.pollUnsafe()).toBeUndefined()
-    expect(lines).toEqual([containing("the test has stepped nothing for 2000 ms, and this is held until it does: build:a. Call runUntilIdle or step")])
+    expect(lines).toEqual([containing("the test has stepped nothing for 1000 ms, and this is held until it does: build:a. Call runUntilIdle or step")])
     yield* host.runUntilIdle
     expect(Exit.isSuccess(yield* Fiber.join(waiting))).toBe(true)
     // Nothing is held any more, so there is nothing to say.

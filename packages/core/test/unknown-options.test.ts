@@ -38,13 +38,13 @@ describe("an option that does not exist", () => {
     expect(states(yield* host.awaitIdle())).toEqual({ a: "active" })
   }))
   it.effect("fails the making of a host, also where it would switch attribution off", () => Effect.gen(function* () {
-    expect(yield* said(Bridger.make({ ...misspelt }))).toMatch(/^Error: BridgerOptions: the option "tiemout" is none of attribution, /)
+    expect(yield* said(Bridger.make({ ...misspelt }))).toMatch(/^Error: BridgerOptions: the option "tiemout" is none of arrange, attribution, /)
     const attribution: object = { requre: true }
     expect(yield* said(Bridger.make({ attribution }))).toBe('Error: BridgerOptions.attribution: the option "requre" is none of require, requireReason')
   }))
   it.effect("is refused in an event, a listener, a contribution and what a plugin starts", () => Effect.gen(function* () {
     const guard: object = { requireFrom: ["limits"] }, Told = Event.emit<number>("test/told")
-    expect(() => Event.check<number>("test/rule", guard)).toThrow('event test/rule: the option "requireFrom" is none of realm, requiredFrom')
+    expect(() => Event.check<number>("test/rule", guard)).toThrow('event test/rule: the option "requireFrom" is none of digest, error, payload, realm, requiredFrom, success, version')
     const host = yield* Bridger.make(), menu = yield* ContributionRegistry.make<string>({ name: "menu" })
     expect(yield* said(host.use(Bridger.Events, (events) => Effect.scoped(events.on(Told, () => Effect.void, misspelt))))).toContain("a listener of test/told: the option")
     expect(yield* said(Effect.scoped(menu.add("x", "X", misspelt)))).toContain("registry menu, x: the option")

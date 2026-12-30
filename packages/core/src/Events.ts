@@ -50,6 +50,8 @@ export const HostEvent = Schema.Union([
   /** Once for each time the plugin waits longer than `stallWarning`. */
   /** `missingServiceIds`: what it requires itself. `waitsFor`: what keeps it waiting in the end, which may be the provider of its provider. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String), waitsFor: Schema.Array(Blocker) }),
+  /** A plugin has been active for `stallWarning`, and has not added what its manifest says that it contributes: the name of the registry or the id may be another in its code. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("contributions-missing"), contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String })) }),
   /** A call gave up waiting for the leases, or the running build, of `plugin`. `target`: the plugin the call named, when another. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }),
   /** One for each stop that call left unfinished. */

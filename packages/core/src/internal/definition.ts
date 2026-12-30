@@ -7,6 +7,7 @@ import * as Plugin from "../Plugin.js"
 import { byCodeUnit } from "./byCodeUnit.js"
 import { declaredIn } from "./declared.js"
 import { isPositiveFinite } from "./duration.js"
+import { idProblem } from "./idProblem.js"
 import { engineOf, LISTS, manifestProblem, triggersOf, type PluginManifest } from "./manifest.js"
 import { notOneOf, unknownName, type Names } from "./options.js"
 import { VERSION } from "./version.js"
@@ -34,8 +35,6 @@ export const keysProblem = (list: Position, keys: unknown): string | undefined =
   }
   return undefined
 }
-/** What is wrong with the id of a plugin or a realm, if anything. */
-export const idProblem = (id: unknown): string | undefined => typeof id === "string" && id !== "" && id.trim() === id ? undefined : "id is empty, not a string, or has surrounding whitespace"
 const listsProblem = (def: Plugin.Declared): string | undefined => {
   const lists = { requires: def.requires, provides: def.provides, optional: def.optional ?? [] }
   for (const list of Struct.keys(lists)) {

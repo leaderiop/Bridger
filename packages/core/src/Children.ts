@@ -96,7 +96,7 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
         if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
         const digestRefused = refusalOf(refusalList, { def: named, realm: realm.id })
         if (digestRefused !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, refusedDigest(digestRefused), (w) => { turnAway(w, { def: named, realm }, digestRefused, cause) })
-        if (Option.isSome(misfit)) return Effect.fail(new ConfigInvalid({ ...nameOf({ def: named, realm }), message: `child ${childId}: ${misfit.value.message}` })) // the parent's failure shows no more than this
+        if (Option.isSome(misfit)) return Effect.fail(new ConfigInvalid({ ...nameOf({ def: named, realm }), reason: misfit.value.reason }))
         const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, interceptions: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
         return under.commit((w) => Effect.sync(() => {
           note(w, "system-start", r, cause, {}, mounted.recordId)

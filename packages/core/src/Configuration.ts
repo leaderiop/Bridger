@@ -85,7 +85,7 @@ export const readConfig = ({ def, override, realm }: Pick<Registration, "realm">
   return Effect.flatten(detached(read)).pipe(
     Effect.catchCause((cause) => {
       const error = Cause.squash(cause)
-      if (error === NOT_GIVEN) return Effect.fail(`no configuration was given for plugin ${id}: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`)
+      if (error === NOT_GIVEN) return Effect.fail(`no configuration was given: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`)
       return Effect.fail(Schema.isSchemaError(error)
         ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
         : "the source failed")
@@ -227,7 +227,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
     readConfig({ def, override, realm: r.realm }, source, buildTimeout).pipe(runAs({ kind: "config", of: r }), identified(nameOf(r)), Effect.exit, Effect.map((result) => ({ def, override, result })))
   /** The code whose schema the value has to fit. Nothing while that is not loaded: then the build finds out, as after an `install` (BEH-BR-247). */
   const schemaOf = (r: Registration, request: Bringing) => codeOf(request.operation === "replace" ? { def: request.def } : r)
-  const misfit = (r: Coming, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), message: Option.getOrThrow(Exit.findErrorOption(result)) })
+  const misfit = (r: Coming, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), reason: Option.getOrThrow(Exit.findErrorOption(result)) })
   const fits: Configurations["fits"] = (coming, { override }) => override === undefined || Plugin.isLazy(coming.def) ? Effect.void
     : Effect.flatMap(read(coming, coming.def, override), ({ result }) => Exit.isFailure(result) ? Effect.fail(misfit(coming, result)) : Effect.void)
   /** What a rollback would bring back, if that has to be checked: the very definition that has a configuration has taken it before, and of code that is not loaded the build finds out. */
@@ -238,7 +238,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
   }
   const readBack = (r: Registration, { def, override }: { readonly def: Plugin.Any; readonly override: Override }) => read(r, def, override)
   const misfitBack = (r: Registration, result: Exit.Failure<unknown, string>) =>
-    new ConfigInvalid({ ...nameOf(r), message: `the definition to roll back to does not take the plugin's configuration: ${misfit(r, result).message}` })
+    new ConfigInvalid({ ...nameOf(r), reason: `the definition to roll back to does not take it: ${misfit(r, result).reason}` })
   return {
     fits,
     ofInstall: (coming, own) => own.override === undefined ? Effect.succeed({}) : Effect.andThen(fits(coming, own),

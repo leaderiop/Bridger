@@ -10,7 +10,7 @@ import { optionalServicesOf } from "./internal/servicesOf.js"
 import { holdingNothing, leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
-import { actingAs } from "./Principal.js"
+import { actingAs, callingOwner } from "./Principal.js"
 import { buildOf, isUp, nameOf, type Activation, type Background, type HealthCheck, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -33,16 +33,22 @@ type RunEnd = { readonly state: "left" } | { readonly state: "refused" } | { rea
 const LEFT: RunEnd = { state: "left" }, REFUSED: RunEnd = { state: "refused" }
 
 /** What a build gets for one key of `optional`. */
-const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.OptionalService<S> => ({
-  key,
-  isThere: leases.isThere(key),
-  use: (run, options) => Effect.suspend(() => {
+const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.OptionalService<S> => {
+  const use: Plugin.OptionalService<S>["use"] = (run, options) => Effect.suspend(() => {
     // `run` may itself fail because it does not get some other service.
     let granted = false
     return Effect.catchIf(Effect.asSome(leases.useAll("optional", [key], (taking) => Effect.flatMap(taking, (get) => { granted = true; return run(get(key)) }), options)),
       (error): error is ServiceUnavailable | ResolutionRefused => !granted && (error instanceof ServiceUnavailable || error instanceof ResolutionRefused), () => Effect.succeedNone)
   })
-})
+  return {
+    key, isThere: leases.isThere(key), use,
+    // What `run` answers comes as a value, a failure too: any error beside that is about the service.
+    attempt: (run, options) => Effect.matchEffect(use((service) => Effect.result(run(service)), options), {
+      onFailure: (error) => error._tag === "KeyMismatch" ? Effect.die(error) : Effect.succeedNone,
+      onSuccess: Option.match({ onNone: () => Effect.succeedNone, onSome: (answered) => Effect.asSome(Effect.fromResult(answered)) })
+    })
+  }
+}
 
 /** The host's services for one activation: `Plugin.Runtime`, and `Plugin.Optional` for each key of `optional`. */
 /** `Plugin.RuntimeShape` refuses any other. */
@@ -56,10 +62,10 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   /** Runs `work` until it ends, or the activation does. */
   const besideUntilStop = <E>(work: Effect.Effect<void, E>) => Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
   /** The same, until this scope ends. */
-  const beside = <E>(work: Effect.Effect<void, E>) => Effect.gen(function* () {
+  const beside = <E>(work: Effect.Effect<void, E>, onCutShort: Effect.Effect<void> = Effect.void) => Effect.gen(function* () {
     const fiber = yield* besideUntilStop(work)
     // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
-    yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Fiber.interrupt(fiber)), { startImmediately: true })
+    yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Effect.andThen(fiber.pollUnsafe() ? Effect.void : onCutShort, Fiber.interrupt(fiber))), { startImmediately: true })
     return fiber
   })
   /** What a failed run leads to: true when it is to run again, once its time has come. */
@@ -70,6 +76,9 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
     if (Exit.isSuccess(yield* Effect.exit(next(Cause.squash(cause))))) return true
     return yield* Effect.as(fail(`${what}, after ${restarts()} restarts: ${messageOf(cause)}`, cause), false)
   })
+  /** For work of a method, which runs for its caller: whoever closes a scope at the end of a call, as `Effect.scoped` does, ends it there. */
+  const lost = (name: string) => Effect.suspend(() => isUp({ registration, running })
+    ? identified(nameOf(registration))(Effect.logWarning(`Bridger: plugin ${def.id}: background ${name} was cut short by the end of the call that started it: use Plugin.Runtime.start for work that outlives a call`)) : Effect.void)
   const logUnclean = (what: string, messages: ReadonlyArray<string>) => Effect.forEach(messages, (message) => identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: ${what}: a finalizer failed: ${message}`)), { discard: true })
   /** What failed as work was made to end: a part of the cleanup when the plugin itself ends, and not when a scope inside it does. */
   const unclean = (what: string, messages: ReadonlyArray<string>) => Effect.suspend(() => {
@@ -82,7 +91,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   let registered = 0
 
   /** `run` says how long the work goes on at most. */
-  const backgroundWith = <R>(run: (work: Effect.Effect<void>) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, unknown>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
+  const backgroundWith = <R>(run: (work: Effect.Effect<void>, name: string) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, unknown>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
     const { onFailure: policy = "fail-plugin", schedule = RESTARTS } = options
     checkNames(`plugin ${def.id}, background ${name}`, BACKGROUND, options)
     const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
@@ -102,7 +111,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
       running.background = [...running.background.filter((x) => x.state !== "over" || x.name !== name), work]
       // Not a finalizer of the work: a scope that has ended already has it end before it begins. Uninterruptible, so that work which was started is always observed.
-      return Effect.uninterruptible(Effect.map(run(supervise), (fiber) => { fiber.addObserver(() => { work.state = "over" }) }))
+      return Effect.uninterruptible(Effect.map(run(supervise, name), (fiber) => { fiber.addObserver(() => { work.state = "over" }) }))
     })
   }
 
@@ -119,7 +128,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       if (running.healthCheck) throw new Error(`${what}: the plugin has a check already, which can look at several things`)
       running.healthCheck = { check: alone(check), every, failureThreshold, timeout }
     }),
-    background: backgroundWith(beside), start: backgroundWith(besideUntilStop),
+    background: backgroundWith((work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start: backgroundWith(besideUntilStop),
     whenAvailable: (given, run, options = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options
       checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)

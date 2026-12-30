@@ -287,6 +287,6 @@ it.effect.prop("BEH-BR-164, 160: whatever plugins came and went, in whatever ord
 }), { arbitrary: { runs: 40, size: 14 } })
 
 it("BEH-BR-162: it is a value like any other, and needs no host", () => {
-  expect(Object.keys(ContributionRegistry).sort()).toEqual(["listing", "make"])
+  expect(Object.keys(ContributionRegistry).sort()).toEqual(["arrangement", "listing", "make"])
   expect(Bridger).not.toHaveProperty("ContributionRegistry")
 })

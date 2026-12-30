@@ -14,6 +14,7 @@ import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import { watchedContext } from "./internal/watchedContext.js"
+import { OptionalLookup, undeclared } from "./internal/optional.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, isUnderOtherKey, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
 import { accepts } from "./Resolver.js"
@@ -135,7 +136,7 @@ export const build = (
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
   const missed = new Set<string>(), optional = new Set(def.optional?.map(({ key }) => key))
   const miss = (id: string) => {
-    if (optional.has(id)) throw new Plugin.OptionalLookup(def.id, id)
+    if (optional.has(id)) throw new OptionalLookup(def.id, id)
     missed.add(id)
   }
   const fiber = yield* Layer.buildWithMemoMap(options.injection.layerOf(nameOf(registration), def), finalizers.memoMap, scope).pipe(
@@ -162,9 +163,9 @@ export const build = (
     const failed = (code: PluginFailure["code"], message: string) => fail({ phase: "build", code, message }, (clear) => Effect.as(clear, leaks), cause)
     if (first === undefined) return yield* failed("BuildFailed", "the build was interrupted")
     if (Cause.isFailReason(first)) return yield* failed("BuildFailed", messageOf(first.error))
-    if (first.defect instanceof Plugin.OptionalLookup) return yield* failed("UndeclaredAccess", first.defect.message)
+    if (first.defect instanceof OptionalLookup) return yield* failed("UndeclaredAccess", first.defect.message)
     const message = messageOf(first.defect), missing = /^Service not found: (.+)$/.exec(message)?.[1]
-    return yield* missing ? failed("UndeclaredAccess", `plugin ${def.id} ${Plugin.undeclared(missing)}`) : failed("BuildFailed", message)
+    return yield* missing ? failed("UndeclaredAccess", `plugin ${def.id} ${undeclared(missing)}`) : failed("BuildFailed", message)
   }
   const services = inTime.value.value, recovered = running.failed.splice(0)
   // The plugin itself went on without the layer that failed, so this is no failure of the plugin.

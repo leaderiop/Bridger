@@ -45,6 +45,7 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
           return say(`went from ${from} to ${to} (${trigger})`)
         }
         case "plugin-stalled": return identified(event.plugin)(Effect.logWarning(`Bridger: plugin ${event.plugin.id} still ${whyInactive({ ...event.plugin, state: "waiting", waitsFor: event.waitsFor })}`))
+        case "contributions-missing": return identified(event.plugin)(Effect.logWarning(`Bridger: plugin ${event.plugin.id} is active, and has not added what its manifest says that it contributes: ${event.contributions.map(({ id, registry }) => `${id} to ${registry}`).join(", ")}`))
         case "build-finished": Metric.withAttributes(builds, { outcome: event.outcome }).updateUnsafe(Duration.millis(event.durationMs), context); return Effect.void
         case "drain-timeout": Metric.withAttributes(drains, { outcome: event.stop.state }).updateUnsafe(1, context); return Effect.void
         case "lease-revoked": Metric.withAttributes(drains, { outcome: "revoked" }).updateUnsafe(1, context); return Effect.void

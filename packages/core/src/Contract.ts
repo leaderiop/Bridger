@@ -49,9 +49,14 @@ export interface Contract<out Self, out Shape, out M extends Members = Members> 
   readonly local: boolean
   /** The rule that it breaks: no plugin that names it can be installed. */
   readonly invalid?: string
-  /** For `requires` and `optional`: any version of that range will do. Call only what its lowest version has, which nobody can check for you. */
-  readonly range: (range: ContractRange) => ContractRequirement<Self, Shape>
+  /**
+   * For `requires` and `optional`: any version of that range will do. List in `sometimes` what its lowest version does not have: those
+   * members are then optional, so that the compiler has you look whether they are there. Ask for the service with what this gives.
+   */
+  readonly range: <const Sometimes extends ReadonlyArray<keyof Shape & string> = readonly []>(range: ContractRange, options?: { readonly sometimes: Sometimes }) => ContractRequirement<Self, WithSome<Shape, Sometimes[number]>>
 }
+/** `Shape`, of which these members may be missing. */
+export type WithSome<Shape, Names extends PropertyKey> = [Names] extends [never] ? Shape : Omit<Shape, Names> & { readonly [K in keyof Shape & Names]?: Shape[K] }
 /** A contract at any version of a range. */
 export interface ContractRequirement<out Self, out Shape> extends Context.Key<Self, Shape> {
   readonly [REFERENCE]: "requirement"
@@ -342,4 +347,26 @@ export const extensionMismatch = (mine: ContractDescriptor | undefined, theirs: 
   }
   const mismatchedMethods = members.filter((member) => !fits(member))
   return mismatchedMethods.length > 0 ? { ...undeclared, provided: mine.version, mismatchedMethods } : undefined
+}
+
+// ---- what an event says with schemas
+/** What an event carries, so that two packages which each declare it can be compared. */
+export interface EventDescriptor { readonly version: ContractVersion; readonly schemas: MethodSchemas }
+/** What tells an event: its id, and what it carries if it says so. */
+export interface EventIdentity { readonly id: string; readonly described?: EventDescriptor }
+/** What is wrong with it, in place of a descriptor. */
+export const eventDescriptor = (version: ContractVersion, spec: Omit<MethodSpec, "stream" | "timeout">): EventDescriptor | string => {
+  if (!partsOf(version)) return `${JSON.stringify(version)} is not a version`
+  const schemas = schemasOf("event", spec)
+  return schemas ? { version, schemas } : "its schemas have no JSON Schema, so nothing can be compared: give a digest"
+}
+/**
+ * Whether whoever dispatches with one and listens with the other mean the same, whichever of them is the later: of one major, a later version may add
+ * optional fields to the payload. What a listener answers has to be the same, as either side may be the one that reads it.
+ */
+export const isSameEvent = (a: EventDescriptor, b: EventDescriptor): boolean => {
+  if (partsOf(a.version)?.[0] !== partsOf(b.version)?.[0]) return false
+  if (a.schemas.digest === b.schemas.digest) return true
+  const [x, y] = [a.schemas.shapes, b.schemas.shapes], answersOf = (shapes: typeof x) => JSON.stringify([shapes?.success, shapes?.error ?? null])
+  return x !== undefined && y !== undefined && answersOf(x) === answersOf(y) && speakTheSame({ ...a.schemas, shapes: { ...x, success: y.success } }, b.schemas, { mine: a.version, theirs: b.version })
 }

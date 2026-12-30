@@ -23,7 +23,7 @@ const shown = (...of: Parameters<typeof ids>) => ({ ...ids(...of), allowChildren
 const failureOf = (s: HostSnapshot, id: string) => { const p = s.plugins.find((x) => x.id === id); return p?.state === "failed" ? p.failure : undefined }
 
 /** What a plugin fails with that needs a configuration and gets none. */
-const noConfig = (plugin: string) => `no configuration was given for plugin ${plugin}: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`
+const noConfig = `no configuration was given: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`
 
 it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts once all it requires is active", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
@@ -355,7 +355,7 @@ it.effect("BEH-BR-098: a realm can have a source of its own, which counts in pla
   }
   expect(seen).toEqual([25, 2, 5, 25].map((port) => [port, "s3cret", true, "Some"]))
   // What the realm's source lacks is not looked for in that of the host.
-  expect(yield* empty.inspect("p")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: noConfig("p") } })
+  expect(yield* empty.inspect("p")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: noConfig } })
   // A value of the plugin's own still comes first, and dropping it leads back to the realm's source.
   yield* acme.reconfigure("p", NextConfig.value({ ...raw, port: 9 }))
   yield* host.awaitIdle()
@@ -397,14 +397,14 @@ it.effect("BEH-BR-097, 103: a source that fails or a value that does not decode 
   yield* TestClock.adjust("5 seconds")
   const s = yield* host.awaitIdle(), other = yield* provided.awaitIdle()
   expect(Object.fromEntries(s.plugins.map(({ id }) => [id, failureOf(s, id)?.message]))).toEqual({
-    fails: "the source failed", dies: "the source failed", hangs: "the source did not answer in 5000 ms", absent: noConfig("absent")
+    fails: "the source failed", dies: "the source failed", hangs: "the source did not answer in 5000 ms", absent: noConfig
   })
   // What a call brings has to fit before anything is installed.
-  expect(refused).toEqual({ bad: "ConfigInvalid port: Expected number; key: Missing key", quotes: "ConfigInvalid key: Expected <filter>", whole: "ConfigInvalid the value: Expected number" })
+  expect(refused).toEqual({ bad: "ConfigInvalid the configuration of plugin bad is refused: port: Expected number; key: Missing key", quotes: "ConfigInvalid the configuration of plugin quotes is refused: key: Expected <filter>", whole: "ConfigInvalid the configuration of plugin whole is refused: the value: Expected number" })
   expect(failureOf(other, "p")).toMatchObject({ phase: "activation", code: "ConfigInvalid", message: matching(/^p\.port: /) })
   const empty = yield* Bridger.make({ config: ConfigProvider.fromUnknown({}) })
   yield* empty.install(configured("p", seen))
-  expect(failureOf(yield* empty.awaitIdle(), "p")).toMatchObject({ code: "ConfigInvalid", message: noConfig("p") })
+  expect(failureOf(yield* empty.awaitIdle(), "p")).toMatchObject({ code: "ConfigInvalid", message: noConfig })
   const events = yield* provided.events.pipe(Stream.takeUntil((e) => e.type === "state-changed"), Stream.runCollect)
   expect(events.map((e) => e.type)).toEqual(["plugin-installed", "build-started", "config-rejected", "build-finished", "state-changed"])
   expect(JSON.stringify([s, other, events])).not.toContain("s3cret")
@@ -617,7 +617,7 @@ it.effect("BEH-BR-118: inspect describes one plugin at one revision, by id or by
   const handle = yield* host.install(a)
   const { revision } = yield* host.awaitIdle()
   const seen = yield* host.inspect("b")
-  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", activation: 2, health: "unknown", providerIds: [{ ...handle.plugin, activation: 1 }], ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, configFrom: "none", interceptions: [], children: [], listeners: [], contributions: [], contracts: { requires: [], provides: [] }, whenAvailable: [], background: [], lastBuildMs: 0, allowChildren: true, mandatoryServiceIds: [] })
+  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", activation: 2, health: "unknown", providerIds: [{ ...handle.plugin, activation: 1 }], ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, configFrom: "none", interceptions: [], children: [], listeners: [], contributions: [], registries: [], contracts: { requires: [], provides: [] }, whenAvailable: [], background: [], lastBuildMs: 0, allowChildren: true, mandatoryServiceIds: [] })
   expect(yield* Schema.decodeUnknownEffect(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   expect(handle.plugin).toEqual({ id: "a", realm: "default" })
   expect(yield* host.inspect(handle.plugin)).toMatchObject({ id: "a", state: "active" })

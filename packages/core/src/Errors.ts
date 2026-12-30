@@ -153,8 +153,10 @@ export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("
 }) {
   override get message() { return `${named(this)} failed ${this.rollback.state === "restored" ? "and was rolled back" : `and could not be rolled back (${this.rollback.message})`}: ${this.failure.message}` }
 }
-/** The configuration does not fit the plugin's schema, or could not be read. `message` names paths and what they expect, never a value. */
-export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, message: Schema.String }) {}
+/** The configuration does not fit the plugin's schema, or could not be read. `reason` names paths and what they expect, never a value. */
+export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, reason: Schema.String }) {
+  override get message() { return `the configuration of ${named(this)} is refused: ${this.reason}` }
+}
 /**
  * Not possible now, and nothing changed. `pending` is what stands in the way: the operation in flight, "disabled",
  * "cleanup-failure" (only `retryCleanup` and `remove` are left) or "dependency-loss" (a stop that belongs to a provider's

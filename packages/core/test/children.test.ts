@@ -1062,7 +1062,7 @@ it.effect("BEH-BR-127: each member is mounted with what the group says of it, an
 it.effect("BEH-BR-127: a member whose configuration does not fit is not mounted, so the group fails and names it", () => Effect.gen(function* () {
   const tuned: Plugin.Any = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number }), build: Layer.empty }), { host } = yield* closable()
   const handle = yield* host.install(Plugin.group({ id: "suite" }, [{ plugin: tuned, config: { port: "x" } }]))
-  expect(yield* Effect.flip(handle.requireActive())).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("suite"), state: "failed" }], message: "plugin suite failed: child suite/tuned: port: Expected number" })
+  expect(yield* Effect.flip(handle.requireActive())).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("suite"), state: "failed" }], message: "plugin suite failed: the configuration of plugin suite/tuned is refused: port: Expected number" })
   expect((yield* host.snapshot).plugins).toHaveLength(1)
 }))
 

@@ -256,6 +256,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   /** What it has added to registries of the application, by the name of each, while it is there or being removed. */
   /** `policed`: whether its registry was made with an `AccessPolicy`. */
   contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String, policed: Schema.Boolean })),
+  /** The names of the registries that it has made itself, for others to add to. One that the application has made is in none. */
+  registries: Schema.Array(Schema.String),
   /** Of its keys that have a version. `bound`: the version it got, while it runs. */
   contracts: Schema.Struct({
     requires: Schema.Array(Schema.Struct({ serviceId: Schema.String, range: Schema.String, bound: Schema.optionalKey(Schema.String) })),

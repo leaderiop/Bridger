@@ -56,14 +56,14 @@ export const Fault = {
 const injected = (kind: Fault["kind"]) => new Error(`injected fault: ${kind}`)
 
 /**
- * The host of production, except that nothing goes on by itself: a call records what it wants, and every build, stop and wait
+ * The host of production, except that, unless `steps` is "automatic", nothing goes on by itself: a call records what it wants, and every build, stop and wait
  * that follows is held until the test steps it. So a call that waits for a stop has to be forked, stepped, and joined.
  *
  * `step`, `pending` and `runUntilIdle` first let the host settle: until its revision and the held steps have not changed for 64
  * turns of the fiber scheduler. Work that needs real time, or that waits for the `TestClock`, is not seen until that has passed.
  *
  * All time is that of the `Clock`, so run it under `TestClock`. `awaitIdle` waits for steps like any call: in the test's own
- * fiber it never ends, where `runUntilIdle` does, and after two seconds of real time a warning names what is held. Once the scope closes all goes on without steps; but its limits are still those of
+ * fiber it never ends, where `runUntilIdle` does, and after a second or two of real time a warning names what is held. Once the scope closes all goes on without steps; but its limits are still those of
  * the clock, so a lease that is held then holds up the end of the test.
  */
 export interface TestHost extends Host {
@@ -88,14 +88,25 @@ export interface TestHost extends Host {
 interface Held { readonly step: PendingStep; readonly canGoOn: () => boolean; readonly goOn: Deferred.Deferred<void> }
 
 const shown = ({ step: { kind, plugin } }: Held) => `${kind}:${plugin.id}`
-const HINT_AFTER = 2000
+const HINT_AFTER = 1000
 /** That of the machine: the one of a test stands still. */
 const sleepReally = (ms: number) => Effect.provideService(Effect.sleep(ms), Clock.Clock, Clock.Clock.defaultValue())
 
+/**
+ * "manual": nothing goes on until the test steps it, for a test of an order, or of what happens in the middle of something. "automatic": all goes on by itself as in
+ * production, and only the faults and the stand-ins are those of a test, so `awaitIdle` is all that it needs.
+ */
+export type Steps = "manual" | "automatic"
+const STEPS: Readonly<Record<Steps, true>> = { manual: true, automatic: true }
+export interface TestHostOptions<EBase = never, Requires extends ReadonlyArray<Bridger.Port> = readonly []> extends Bridger.BridgerOptions<EBase, Requires> {
+  /** Who decides when a build, a stop or a wait goes on. Default "manual". */
+  readonly steps?: Steps
+}
+
 /** Holds what a host hands it. */
-const makeSteps = () => {
+const makeSteps = (steps: Steps) => {
   const held: Array<Held> = []
-  let isHolding = true, stepped = 0
+  let isHolding = steps === "manual", stepped = 0
   const drop = (item: Held) => { const at = held.indexOf(item); if (at >= 0) held.splice(at, 1) }
   const letGo = (item: Held) => Effect.suspend(() => { stepped++; drop(item); return Deferred.succeed(item.goOn, undefined) })
   /** Listed for as long as `run` takes. */
@@ -185,13 +196,14 @@ const makeFaults = () => {
   return { injection, within }
 }
 
-const make = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>): Effect.Effect<TestHost, EBase, Scope.Scope | Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator>> => Effect.gen(function* () {
-  const { endHolding, held, hint, letGo, scheduler } = makeSteps(), { injection, within } = makeFaults()
+const make = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>({ steps = "manual", ...options }: TestHostOptions<EBase, Requires> = {}): Effect.Effect<TestHost, EBase, Scope.Scope | Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator>> => Effect.gen(function* () {
+  if (!Object.hasOwn(STEPS, steps)) throw new Error(`TestHost: steps must be "manual" or "automatic", and is ${JSON.stringify(steps)}`)
+  const { endHolding, held, hint, letGo, scheduler } = makeSteps(steps), { injection, within } = makeFaults()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
   const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentScheduler, scheduler), Effect.provideService(CurrentInjection, injection), Effect.provideService(IdGenerator, ids))
   // Added after those of the host, so it runs before them: nobody can step the end of a scope.
   yield* Effect.addFinalizer(() => endHolding)
-  yield* Effect.forkScoped(hint)
+  if (steps === "manual") yield* Effect.forkScoped(hint)
 
   const sight = Effect.map(host.snapshot, ({ revision }) => ({ revision, held: held.map((item) => ({ item, canGoOn: item.canGoOn() })) }))
   const settled = Effect.gen(function* () {
@@ -238,7 +250,7 @@ export interface TestHostTools {
   /** Uses the `IdGenerator` that the test provides, else a counter of its own: "test-1", which is the host's id, "test-2" and so on. */
   readonly make: typeof make
   /** The same as `Bridger.Host`, for code that asks for that, and as `TestHost`, for the test that steps it. */
-  readonly layer: <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Layer.Layer<Host | TestHost, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
+  readonly layer: <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: TestHostOptions<EBase, Requires>) => Layer.Layer<Host | TestHost, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
   /**
    * `prefix` and 1, 2, 3, ... in the order of the calls. Two hosts with one prefix draw the same values: give each its own when
    * they write to one sink, or when their records are compared as one trail. Never for production. Dies on an empty prefix,
