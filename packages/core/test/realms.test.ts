@@ -12,6 +12,20 @@ const tenant = (id: string) => ({ id, realm: "tenant" })
 const where = (s: HostSnapshot) => Object.fromEntries(s.plugins.map((p) => [`${p.id}@${p.realm}`, p.state]))
 const value = <X>(x: X) => Effect.succeed(x)
 
+it.effect("BEH-BR-145: the id of a realm is a name, as that of a plugin is", () => Effect.gen(function* () {
+  const { host } = yield* closable(), before = yield* host.snapshot
+  for (const id of ["", " ", " acme", "acme\n"]) expect(yield* Effect.flip(host.defineRealm(id, { isolate: [] }))).toMatchObject({ _tag: "InvalidRealm", id, reason: "id is empty, not a string, or has surrounding whitespace" })
+  expect(yield* host.snapshot).toBe(before)
+  yield* host.defineRealm("acme/north 1", { isolate: [] })
+}))
+
+it.effect("BEH-BR-145: what is given in the wrong one of the two options of `defineRealm` is refused, not passed over", () => Effect.gen(function* () {
+  const { host } = yield* closable(), realm = { isolate: [], ...by("ada") }, operation = { ...by("ada"), provideNonIsolated: "allow" }
+  expect(String(failureOf(yield* Effect.exit(host.defineRealm("acme", realm))))).toBe('Error: defineRealm: the option "context" is none of config, interceptions, isolate, mandatoryInterceptions, provideNonIsolated')
+  expect(String(failureOf(yield* Effect.exit(host.defineRealm("acme", { isolate: [] }, operation))))).toBe('Error: defineRealm: the option "provideNonIsolated" is none of context')
+  expect(yield* Effect.flip(host.realm("acme"))).toMatchObject({ _tag: "UnknownRealm" })
+}))
+
 it.effect("BEH-BR-145, 147: one definition runs once in each realm that isolates its services, each on its own provider", () => Effect.gen(function* () {
   const { close, host } = yield* closable()
   for (const realm of ["one", "two"]) {

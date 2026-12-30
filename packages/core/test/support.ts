@@ -75,9 +75,9 @@ export const installed = (plugins: ReadonlyArray<Plugin.Any>, options?: Bridger.
 export const holding = <I>(host: Bridger.Host, key: Context.Key<I, string>, gate: Deferred.Deferred<void>, log: Array<string> = []) =>
   Effect.forkChild(Effect.exit(host.use(key, (x) => Effect.as(Deferred.await(gate), x).pipe(Effect.onExit((exit) => Effect.sync(() => { log.push(Exit.isSuccess(exit) ? "callback done" : "callback interrupted") }))))))
 export const failureOf = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
-/** What a call fails with, whichever call it is. */
 /** The ids of the plugins that the fiber still holds. */
 export const heldIds = Effect.map(HeldPlugins, (holds) => Array.from(stillHeld(holds), ({ id }) => id).sort())
+/** What a call fails with, whichever call it is. */
 export const errorOf = (call: Effect.Effect<unknown, unknown>) => Effect.flip(call)
 /** What vitest matches in part. Its own functions return `any`. */
 export const containing = (text: string): unknown => expect.stringContaining(text)

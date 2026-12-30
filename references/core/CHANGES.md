@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.109 (2026-12-29): CCR-BR-121 registered (CCR-BR-121)
+- 0.108 (2026-12-29): CCR-BR-120 registered (CCR-BR-120)
 - 0.107 (2026-12-29): CCR-BR-119 registered (CCR-BR-119)
 - 0.106 (2026-12-29): CCR-BR-118 registered (CCR-BR-118)
 - 0.105 (2026-12-29): CCR-BR-117 registered (CCR-BR-117)
@@ -672,6 +674,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)
 - 0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)
@@ -797,6 +800,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.18 (2026-12-29): BEH-BR-145, 147: `defineRealm` and `Host.realm` give a `RealmHandle`, which replaces the `realm` options (CCR-BR-086)
 - 0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)
 - 0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
 - 0.15 (2026-12-29): BEH-BR-151: `Interception.make` checks what `wrap` returns (CCR-BR-076)

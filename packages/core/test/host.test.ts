@@ -22,6 +22,9 @@ const ids = (requires: ReadonlyArray<string>, provides: ReadonlyArray<string>, o
 const shown = (...of: Parameters<typeof ids>) => ({ ...ids(...of), allowChildren: true, mandatoryServiceIds: [] })
 const failureOf = (s: HostSnapshot, id: string) => { const p = s.plugins.find((x) => x.id === id); return p?.state === "failed" ? p.failure : undefined }
 
+/** What a plugin fails with that needs a configuration and gets none. */
+const noConfig = (plugin: string) => `no configuration was given for plugin ${plugin}: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`
+
 it.effect("BEH-BR-017, 033: providers may be installed last; each plugin starts once all it requires is active", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(c)
@@ -352,7 +355,7 @@ it.effect("BEH-BR-098: a realm can have a source of its own, which counts in pla
   }
   expect(seen).toEqual([25, 2, 5, 25].map((port) => [port, "s3cret", true, "Some"]))
   // What the realm's source lacks is not looked for in that of the host.
-  expect(yield* empty.inspect("p")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: "no configuration was given" } })
+  expect(yield* empty.inspect("p")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: noConfig("p") } })
   // A value of the plugin's own still comes first, and dropping it leads back to the realm's source.
   yield* acme.reconfigure("p", NextConfig.value({ ...raw, port: 9 }))
   yield* host.awaitIdle()
@@ -394,14 +397,14 @@ it.effect("BEH-BR-097, 103: a source that fails or a value that does not decode 
   yield* TestClock.adjust("5 seconds")
   const s = yield* host.awaitIdle(), other = yield* provided.awaitIdle()
   expect(Object.fromEntries(s.plugins.map(({ id }) => [id, failureOf(s, id)?.message]))).toEqual({
-    fails: "the source failed", dies: "the source failed", hangs: "the source did not answer in 5000 ms", absent: "no configuration was given"
+    fails: "the source failed", dies: "the source failed", hangs: "the source did not answer in 5000 ms", absent: noConfig("absent")
   })
   // What a call brings has to fit before anything is installed.
   expect(refused).toEqual({ bad: "ConfigInvalid port: Expected number; key: Missing key", quotes: "ConfigInvalid key: Expected <filter>", whole: "ConfigInvalid the value: Expected number" })
   expect(failureOf(other, "p")).toMatchObject({ phase: "activation", code: "ConfigInvalid", message: matching(/^p\.port: /) })
   const empty = yield* Bridger.make({ config: ConfigProvider.fromUnknown({}) })
   yield* empty.install(configured("p", seen))
-  expect(failureOf(yield* empty.awaitIdle(), "p")).toMatchObject({ code: "ConfigInvalid", message: "no configuration was given" })
+  expect(failureOf(yield* empty.awaitIdle(), "p")).toMatchObject({ code: "ConfigInvalid", message: noConfig("p") })
   const events = yield* provided.events.pipe(Stream.takeUntil((e) => e.type === "state-changed"), Stream.runCollect)
   expect(events.map((e) => e.type)).toEqual(["plugin-installed", "build-started", "config-rejected", "build-finished", "state-changed"])
   expect(JSON.stringify([s, other, events])).not.toContain("s3cret")

@@ -169,7 +169,8 @@ too long during the call, and with `KeyMismatch`, when two packages have a key o
 their own for it. A method that calls it declares those errors or handles them.
 Do not use
 `Effect.serviceOption(Mailer)`: the service comes and goes, so it is never in the
-context of a plugin, and the build fails.
+context of a plugin, and the build fails. In a method it does not fail: it tells whether whoever *calls* has
+the service, which is another question.
 
 ## Work that goes on beside the calls
 
@@ -206,6 +207,101 @@ again, and with `"ignore"` the failure is only logged. `host.inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
 with it.
+
+### Telling whether the plugin is well
+
+A plugin that can lose its connection says how to check it, in `health`:
+
+```ts product
+// link.ts
+import { Bridger, Plugin } from "@bridger/core"
+import { Cause, Context, Effect, References, Stream } from "effect"
+
+class Link extends Context.Service<Link, {
+  readonly ping: Effect.Effect<void, string>
+  readonly corrupted: Effect.Effect<void>
+}>()("example/Link") {}
+
+const link = Plugin.define({
+  id: "example/link",
+  provides: { link: Link },
+  health: {
+    check: Effect.flatMap(Link, ({ ping }) => ping),
+    every: "20 millis",
+    timeout: "1 second",
+    failureThreshold: 3
+  }
+}, () => Effect.gen(function* () {
+  const { reportFailure } = yield* Plugin.Runtime
+  let pings = 0
+  return {
+    link: {
+      ping: Effect.suspend(() => ++pings < 3 ? Effect.void : Effect.fail("no answer")),
+      corrupted: reportFailure(Cause.fail("the data is corrupted"))
+    }
+  }
+}))
+
+const program = Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.install(link)
+  yield* host.requireActive(["example/link"])
+  const failed = yield* host.changes.pipe(
+    Stream.flatMap(({ plugins }) => Stream.fromIterable(plugins)),
+    Stream.filter((plugin) => plugin.state === "failed"),
+    Stream.runHead
+  )
+  if (failed._tag === "Some") console.log(failed.value.failure.message)
+}))
+await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "None")))
+```
+
+```text output of link.ts
+health check failed (3 in a row): no answer
+```
+
+The check may use what the plugin requires and what it provides, and nothing
+else that `make` holds. After the first failure the plugin is `degraded` in the
+snapshot and goes on; after `failureThreshold` in a row it stops, with all that
+depend on it, and is `failed` until somebody calls `retry`. A plugin that finds
+out by itself that it can't go on calls `reportFailure`, which does the same at
+once.
+
+### Plugins that a plugin starts
+
+A plugin can bring plugins of its own, such as one for each device it finds.
+`install` of `Plugin.Runtime` starts one, and it is gone when its parent stops:
+
+```ts product
+// devices.ts
+import { Bridger, Plugin } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+
+const device = (name: string) => Plugin.define({ id: name }, () =>
+  Effect.acquireRelease(Console.log(`${name} is on`), () => Console.log(`${name} is off`)))
+
+const devices = Plugin.define({ id: "devices" }, () => Effect.gen(function* () {
+  const { install } = yield* Plugin.Runtime
+  yield* install(device("lamp"))
+}))
+
+const program = Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.install(devices)
+  yield* host.requireActive(["devices", "devices/lamp"])
+  yield* host.remove("devices")
+}))
+await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Error")))
+```
+
+```text output of devices.ts
+lamp is on
+lamp is off
+```
+
+The host knows the child as `devices/lamp`. If it fails, only the child is
+`failed`. It may require what its parent provides, and then starts once the parent
+is active, so `make` must not wait for it.
 
 ## Versions of a service
 
@@ -812,6 +908,28 @@ lists them clause by clause.
 Test a plugin in a host of its own, beside small plugins that provide what it
 requires. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
 has an example that runs.
+
+A listener of an `emit` event runs beside whoever emits, and neither `emit` nor
+`awaitIdle` waits for it. Let the test wait for what the listener does:
+
+```ts product
+// listener.test.ts
+import { Bridger, Event, Plugin } from "@bridger/core"
+import { expect, it } from "@effect/vitest"
+import { Deferred, Effect } from "effect"
+
+const Added = Event.emit<{ readonly title: string }>("example/task-added")
+
+it.effect("hears of a new task", () => Effect.scoped(Effect.gen(function* () {
+  const heard = yield* Deferred.make<string>()
+  const host = yield* Bridger.make()
+  yield* host.install(Plugin.define({ id: "test/log", requires: [Bridger.Events] }, () =>
+    Effect.flatMap(Bridger.Events, (events) => events.on(Added, ({ title }) => Deferred.succeed(heard, title)))))
+  yield* host.requireActive(["test/log"])
+  yield* host.use(Bridger.Events, (events) => events.emit(Added, { title: "a" }))
+  expect(yield* Deferred.await(heard)).toBe("a")
+})))
+```
 
 ## Big or rarely used plugins
 

@@ -24,7 +24,8 @@ import { makeConfigurations, ownAsFound, ownFrom, ownOf, NextConfig, type Found 
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
-import { withNames } from "./internal/options.js"
+import { idProblem } from "./internal/definition.js"
+import { checkNames, withNames } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
 import { onItsOwn } from "./internal/rescued.js"
@@ -205,8 +206,9 @@ export interface Host extends RealmOperations<never> {
   readonly defineRealm: (id: string, options: RealmOptions, operation?: OperationOptions) => Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed | Refusal>
   /**
    * Takes back a realm in which no plugin is installed, in whatever state, so that it is in no snapshot any more. It stops and removes
-   * nothing: remove the plugins first, for a tenant that leaves with `reconcile([])` of its handle for each `scope`. "default" stays.
-   * Afterwards a handle of it fails with `UnknownRealm`, and an event that names it is a defect. The name is free to be defined again.
+   * nothing: remove the plugins first, for a tenant that leaves with `reconcile([])` of its handle for each `scope`, and `remove` for each
+   * that `install` brought. "default" stays. Afterwards a handle of it fails with `UnknownRealm`, or with `UnknownPlugin` where the call is
+   * about one plugin, and an event that names it is a defect. The name is free to be defined again.
    */
   readonly retireRealm: (id: string, operation?: OperationOptions) => Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | Refusal>
   /** What `defineRealm` gave for the realm, for code that was not there. */
@@ -239,7 +241,7 @@ export interface Host extends RealmOperations<never> {
   readonly offerCallEntry: OfferCallEntry
   /** How the host was set up. Also readable after it has closed. */
   readonly controls: Effect.Effect<HostControls>
-  /** The first snapshot in which nothing is starting or stopping. Plugins that wait for a missing provider, that have failed, and parked ones, do not count: whether all is well is for `requireActive`. */
+  /** The first snapshot in which nothing is starting or stopping. Plugins that wait for a missing provider, that have failed, and parked ones, do not count: whether all is well is for `requireActive`. Nor does what listeners of `emit` still do. */
   readonly awaitIdle: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock | HostClosed>
 }
 
@@ -480,12 +482,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     defineRealm: (id, given, asked) => {
       const realm = realmOf(id, given)
       const check = Effect.suspend((): Effect.Effect<void, InvalidRealm | DuplicateRealm> => {
+        const wrong = idProblem(id)
+        if (wrong !== undefined) return Effect.fail(new InvalidRealm({ id, reason: wrong }))
         const owned = [HOST_SERVICE, Events.key].find((serviceId) => realm.isolated.has(serviceId))
         if (owned !== undefined) return Effect.fail(new InvalidRealm({ id, reason: `${owned} belongs to the host: every realm shares it` }))
         return realms.has(id) ? Effect.fail(new DuplicateRealm({ id })) : Effect.void
       })
-      return withNames("defineRealm", { ...REALM, ...OPERATION }, { ...given, ...asked })(oversight.byCaller(asked)("defineRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed> =>
-        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm); return realmHandle(id) }))), done)).pipe(Effect.tap(() => watchMandatory(realm))))
+      return Effect.andThen(Effect.sync(() => { checkNames("defineRealm", REALM, given) }), withNames("defineRealm", OPERATION, asked)(oversight.byCaller(asked)("defineRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed> =>
+        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm); return realmHandle(id) }))), done)).pipe(Effect.tap(() => watchMandatory(realm)))))
     },
     retireRealm: (id, asked) => {
       const check = Effect.flatMap(realmNamed(id), (): Effect.Effect<void, RealmInUse> => {

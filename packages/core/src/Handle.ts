@@ -34,7 +34,7 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions, Install
 export type OnDrainTimeout = "abort" | "park" | "revoke"
 
 export interface StopOptions extends OperationOptions {
-  /** How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. Default: the host's `drainTimeout`. */
+  /** How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. A negative time is none. Default: the host's `drainTimeout`. */
   readonly drain?: Duration.Input | "forever"
   /** Default: "abort". */
   readonly onDrainTimeout?: OnDrainTimeout
