@@ -19,7 +19,7 @@ const made = (config: Effect.Effect<unknown>) => Effect.gen(function* () {
   const ask: Ask = (_operation, _subject, change) => Effect.flatMap(change({ origin, waits: identity }), ({ exit }) => exit)
   const queue: Builds["land"] = (w, r, trigger) => { transitions.move(w, r, { state: "starting", phase: "queued", revision: 1, activation: 2 }, { trigger }) }
   const operations: Operations = makeOperations({
-    registry, revisions, scheduler: atOnce, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, land: queue, enter: queue,
+    registry, revisions, scheduler: atOnce, transitions, stops, drainTimeout: limits.drainTimeout, lending: identity, restAfter: () => Effect.void, land: queue, enter: queue,
     undoing: () => (operation, subject, change) => { log.push(`undoing by ${operation}`); return ask(operation, subject, change) },
     configurations: makeConfigurations({ source: () => config, buildTimeout: limits.buildTimeout, fingerprinter: undefined, fingerprintTimeout: Duration.seconds(5) })
   })

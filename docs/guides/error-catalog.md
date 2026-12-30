@@ -135,7 +135,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `install` with config, also of a child; `reconfigure`; `replace` with config; activation failure cause
 
-- **Cause.** The configuration did not decode; `message` names paths and expected forms.
+- **Cause.** The configuration did not decode, or the definition of `rollback` does not take the one that the plugin has; `message` names paths and expected forms.
 - **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `retries: expected number`.
 - **Fix.** Correct the paths named; values are never shown.
 
