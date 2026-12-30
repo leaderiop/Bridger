@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)<br>0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -44,13 +44,13 @@ first row that fits:
 | the answers of all | `parallel` | fails the dispatch (BEH-BR-142) | nothing |
 | to take part in an operation: adapt its result, or answer in place of it | `waterfall` with `around` | fails the dispatch (BEH-BR-143) | nothing |
 | to know how an operation ended, and change nothing | `waterfall` with `observe` | reported as `listener-failed`; nobody waits for it (BEH-BR-143) | host event only |
-| a decision with registration rules, a deadline, a failure policy and a record of who decided | a hook point ([31](./31-hook-points.md)) | by the point's `onError` (BEH-BR-302, BEH-BR-310) | the decision record (BEH-BR-305) |
+| a decision of several plugins, each named when it refuses, with a time limit for all | `Proposals.decide` ([26](./26-versioned-contracts.md)) | is against it (BEH-BR-237) | the caller records the verdict |
 | to permit or refuse a host lifecycle operation | the `OperationGate` port ([25](./25-operation-gate.md)) | fails closed: a defect, a timeout or a malformed answer refuses (BEH-BR-221) | the operation's audit record |
 
 Three failure vocabularies meet here and must not be confused: the **listener
 failure policy** of this file (isolated, reported, never retried; it has no
-options); `onError` of a hook point (`"deny"` or `"skip"`, per point and per
-contribution, [31](./31-hook-points.md)); and `onFailure` of a forked runtime
+options); `onFailure` of
+`Proposals.collect` (`"refuse"` or `"report"`, [26](./26-versioned-contracts.md)); and `onFailure` of a forked runtime
 fiber (`"fail-plugin"`, `"restart"` or `"ignore"`,
 [10](./10-runtime-failure-and-health.md)). The
 [glossary](../glossary.md) names each.
@@ -218,7 +218,7 @@ REQUIREMENT: Event identifiers SHOULD follow `domain/action`. A breaking
 ```
 
 ```
-REQUIREMENT: Every event key, hook point and `Host.events` tag declared in the
+REQUIREMENT: Every event key and `Host.events` tag declared in the
              repository MUST have a row in
              [the event catalog](../appendices/event-catalog.md), generated
              from the sources by `scripts/verify-events.sh`, which MUST fail
@@ -679,15 +679,15 @@ nor slow the dispatch, and it sees what the dispatcher sees rather than the
 result at its own place in the chain (CCR-BR-111). (3) `next` is once-only rather than memoised: handing the
 second caller the first result would hide a listener that believes it re-ran
 the tail. (4) A decision that must be attributed, timed or refused to some
-owners is not for an `around` listener but for a hook point
-([31 — Hook Points](./31-hook-points.md), BEH-BR-308), which keeps the
-deadline, breaker and decision record; an answer in place of `next` is
+owners is not for an `around` listener but for `Proposals.decide`
+([26 — Versioned Contracts](./26-versioned-contracts.md), BEH-BR-237), which has
+a deadline and names who refused; an answer in place of `next` is
 unrecorded and unbounded, a convenience for middleware. Host operations are not events and
 stay under BEH-BR-144.
 
-`waterfall` is for middleware. A dispatch that needs registration rules, a
-deadline or a record of who decided uses a hook point
-([31 — Hook Points](./31-hook-points.md)).
+`waterfall` is for middleware. A decision that needs a
+deadline or the names of those who refused uses `Proposals.decide`
+([26 — Versioned Contracts](./26-versioned-contracts.md), BEH-BR-237).
 
 ## BEH-BR-144: Dispatch context, and no veto over host operations
 

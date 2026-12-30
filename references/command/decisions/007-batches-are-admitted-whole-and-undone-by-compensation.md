@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-ADR-007                                           |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-08): Admission in three phases; compensations bound into the batch approval; receipts of undone items voided; `long` items refused in a batch; task records through `CommandTaskStore`; the consequences no longer over-claim (round-2 agent review A-01, A-02, A-03, A-08, A-09, A-15) (CCR-CM-003)<br>0.1 (2026-11-08): Initial draft (CCR-CM-003)                 |
+> | Change History | 0.3 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.2 (2026-11-08): Admission in three phases; compensations bound into the batch approval; receipts of undone items voided; `long` items refused in a batch; task records through `CommandTaskStore`; the consequences no longer over-claim (round-2 agent review A-01, A-02, A-03, A-08, A-09, A-15) (CCR-CM-003)<br>0.1 (2026-11-08): Initial draft (CCR-CM-003)                 |
 
 ---
 
@@ -34,7 +34,7 @@ not undo ([BEH-BR-322](../../core/behaviors/32-generic-gate-and-plan.md)–BEH-B
 ## Decision
 
 - **Admission is whole.** `Commands.batch` runs steps 1–6 for every item
-  before any handler, in three phases — gate and floor for all, then hooks
+  before any handler, in three phases — gate and floor for all, then rules
   for all, then receipt claims and breakers for all — so that a rejected,
   vetoed or deferred batch holds no claim; a rejection rejects the batch, a
   deferral defers it as one draft; a `long` item is refused (BEH-CM-049).
@@ -79,7 +79,7 @@ not undo ([BEH-BR-322](../../core/behaviors/32-generic-gate-and-plan.md)–BEH-B
   state is detected before anything runs. Its effects are undone only by an
   atomic batch wrapper or by compensations, and what was not undone is
   reported (BEH-CM-050).
-- Compensations are commands: gated, hooked, logged and idempotent.
+- Compensations are commands: gated, judged, logged and idempotent.
 
 **Negative**:
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-02                                            |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-12-30): `mount` fails with `NotActive` (CCR-KT-035)<br>0.7 (2026-12-29): `mount` reports as core's `Plugin.define` does (CCR-KT-028)<br>0.6 (2026-12-29): BEH-KT-009: the message of a missing provision is a string literal type; `use` fails with core's `UseError`; BEH-KT-013: core's faults reach every plugin of a name (CCR-KT-027) (CCR-BR-115)<br>0.5 (2026-11-22): as-built note: the prototype implements mount, stub, partial, actor, context and it.plugin (improvement report 05 follow-up)<br>0.4 (2026-11-22): BEH-KT-013 the settlement guarantee and the `runUntilIdle` bound are stated in the kit documentation (improvement report 05, DX-10)<br>0.3 (2026-11-11): BEH-KT-011: the close check excludes a "cleanup" entry whose plugin id is listed in `expectFailed` (L5) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.2 (2026-11-08): Core fixtures `scriptedRefusalList` and `memoryCallLog` (`onFailure`, `queue`) re-exported; hook `settle` observed through core (core alignment) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.9 (2026-12-30): core withdrew hook points (CCR-KT-036)<br>0.8 (2026-12-30): `mount` fails with `NotActive` (CCR-KT-035)<br>0.7 (2026-12-29): `mount` reports as core's `Plugin.define` does (CCR-KT-028)<br>0.6 (2026-12-29): BEH-KT-009: the message of a missing provision is a string literal type; `use` fails with core's `UseError`; BEH-KT-013: core's faults reach every plugin of a name (CCR-KT-027) (CCR-BR-115)<br>0.5 (2026-11-22): as-built note: the prototype implements mount, stub, partial, actor, context and it.plugin (improvement report 05 follow-up)<br>0.4 (2026-11-22): BEH-KT-013 the settlement guarantee and the `runUntilIdle` bound are stated in the kit documentation (improvement report 05, DX-10)<br>0.3 (2026-11-11): BEH-KT-011: the close check excludes a "cleanup" entry whose plugin id is listed in `expectFailed` (L5) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.2 (2026-11-08): Core fixtures `scriptedRefusalList` and `memoryCallLog` (`onFailure`, `queue`) re-exported; hook `settle` observed through core (core alignment) (CCR-KT-003)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -222,11 +222,8 @@ REQUIREMENT: `PluginTest` MUST re-export core's testing fixtures for the
              seams of CCR-BR-024–026 unchanged — `scriptedRefusalList` and
              `memoryCallLog` with its `onFailure` and `queue` options (core
              [21 — Testing host](../../core/behaviors/21-testing-host.md),
-             BEH-BR-182) — and MUST NOT define its own refusal list, call
-             log or hook `settle` double. A test of a budgeted hook point
-             observes refunds through the hook point's `settle` step (core
-             BEH-BR-302) and the entitlement companion's usage export, not
-             through a kit-specific hook.
+             BEH-BR-182) — and MUST NOT define its own refusal list or call
+             log.
 ```
 
 ```

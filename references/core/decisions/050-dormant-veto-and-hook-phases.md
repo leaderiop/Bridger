@@ -5,16 +5,18 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-050                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
-> | Status         | Proposed — amends ADR-BR-014, ADR-BR-029, ADR-BR-042, ADR-BR-043 and ADR-BR-046 |
+> | Status         | Proposed — amends ADR-BR-014, ADR-BR-029, ADR-BR-042 and ADR-BR-043; amended by ADR-BR-057 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-12-27): Declarations are read from every registration that is not active, not only lazy ones (CCR-BR-043)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-014, ADR-BR-029, ADR-BR-042, ADR-BR-043 and ADR-BR-046), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-024)                 |
+> | Change History | 0.4 (2026-12-30): amended by ADR-BR-057 (CCR-BR-148)<br>0.3 (2026-12-27): Declarations are read from every registration that is not active, not only lazy ones (CCR-BR-043)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-014, ADR-BR-029, ADR-BR-042, ADR-BR-043 and ADR-BR-046), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-024)                 |
 
 ---
+
+> **Amended** by [ADR-BR-057](./057-decisions-are-asked-of-a-registry.md) (CCR-BR-148): hook points are withdrawn, and with them the wake step, the per-contribution `onError`, the phases, the targets and the policy below. What stays: declarations are readable, those of every inactive owner count, a declared veto that does not run refuses and is woken, the triggering event is held, an idle plugin returns to `dormant`, and a wake names who asked.
 
 ## Context
 

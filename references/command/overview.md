@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-OVW                                               |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.9 (2026-12-27): BEH-CM-065 (CCR-CM-014)<br>0.8 (2026-12-27): `RequestMessage` (CCR-CM-013)<br>0.7 (2026-12-27): `RequestOutbox` and `RequestAuthority` (CCR-CM-012)<br>0.6 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — dispatch option `services` (the caller services of one dispatch); layer option `receiptContext` withdrawn (CCR-CM-011)<br>0.5 (2026-11-09): API surface: `CommandAdmission` and option `admissions` (C-10); options `receiptPartition`, `receiptContext`; port calls take `services` (M-04); command spec field `retryable` (CCR-CM-004)<br>0.4 (2026-11-08): Batch wording no longer claims all-or-nothing effects; reads exempt from the taint floor by declaration; API surface: `CommandReceipts.void`, `CommandTaskStore`, options `receiptGrace`, `taintFloor`, `tasks.store`, `TaskStoreUnavailable` (round-2 agent review A-05, A-08, A-15) (CCR-CM-003)<br>0.3 (2026-11-08): API surface: idempotency key and receipts, handler and batch wrappers, breaker, hook options and `attach`, batches, tasks, typed metadata, envelope, new errors; `DispatchCorrelation` withdrawn for core `CurrentCorrelation` (CCR-CM-003, round 2: recheck items 1–5, 7, 8, 10)<br>0.2 (2026-11-08): API surface: catalog options, gate wrappers, taint floor, `GenerationView`, `ApprovalMismatch`, supplied JSON Schema (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.11 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.10 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.9 (2026-12-27): BEH-CM-065 (CCR-CM-014)<br>0.8 (2026-12-27): `RequestMessage` (CCR-CM-013)<br>0.7 (2026-12-27): `RequestOutbox` and `RequestAuthority` (CCR-CM-012)<br>0.6 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — dispatch option `services` (the caller services of one dispatch); layer option `receiptContext` withdrawn (CCR-CM-011)<br>0.5 (2026-11-09): API surface: `CommandAdmission` and option `admissions` (C-10); options `receiptPartition`, `receiptContext`; port calls take `services` (M-04); command spec field `retryable` (CCR-CM-004)<br>0.4 (2026-11-08): Batch wording no longer claims all-or-nothing effects; reads exempt from the taint floor by declaration; API surface: `CommandReceipts.void`, `CommandTaskStore`, options `receiptGrace`, `taintFloor`, `tasks.store`, `TaskStoreUnavailable` (round-2 agent review A-05, A-08, A-15) (CCR-CM-003)<br>0.3 (2026-11-08): API surface: idempotency key and receipts, handler and batch wrappers, breaker, hook options and `attach`, batches, tasks, typed metadata, envelope, new errors; `DispatchCorrelation` withdrawn for core `CurrentCorrelation` (CCR-CM-003, round 2: recheck items 1–5, 7, 8, 10)<br>0.2 (2026-11-08): API surface: catalog options, gate wrappers, taint floor, `GenerationView`, `ApprovalMismatch`, supplied JSON Schema (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -26,7 +26,7 @@ has the pieces such a path needs — an ordered, scope-bound
 atomic [generations](../core/behaviors/20-generation.md),
 [attribution](../core/behaviors/22-attributable-operations.md), a generic
 [gate](../core/behaviors/32-generic-gate-and-plan.md) and
-[hook points](../core/behaviors/31-hook-points.md) — but no notion of a
+[decisions of several plugins](../core/behaviors/26-versioned-contracts.md) — but no notion of a
 command. `@bridger/command` assembles them into a catalog:
 
 1. **Define** a command as a value: an id, an input and output Schema, an
@@ -34,8 +34,8 @@ command. `@bridger/command` assembles them into a catalog:
    (`permission`, `compensatedBy`, `costClass`, `readOnly`, `long`).
 2. **Contribute** a handler for it from a plugin, for the lifetime of the
    plugin's activation.
-3. **Dispatch** through one function that decodes, attributes, gates, runs the
-   hook points, recognises a retried idempotency key, runs the handler under a
+3. **Dispatch** through one function that decodes, attributes, gates, asks the
+   rules of other plugins, recognises a retried idempotency key, runs the handler under a
    lease inside the application's wrappers, encodes and reports — singly, as
    a batch admitted as one (its effects undone only by an atomic batch
    wrapper or by compensations, a partial result reported), or as a task for
@@ -52,7 +52,7 @@ own tool list.
 
 | Concern | Where it lives |
 | ------- | -------------- |
-| Registry, generation, attribution, gate, hook points, annotations | `@bridger/core` (seams listed in the [README](./README.md#core-seams-this-package-needs)) |
+| Registry, generation, attribution, gate, proposals and decisions, annotations | `@bridger/core` (seams listed in the [README](./README.md#core-seams-this-package-needs)) |
 | Command values, catalog, dispatch path, toolsets, JSON Schema projection | `@bridger/command` (this specification) |
 | MCP server and client | [`@bridger/mcp`](../mcp/README.md) |
 | Agent loop, tasks, taint | [`@bridger/agent`](../agent/README.md) |
@@ -82,8 +82,8 @@ All signatures are illustrative and not type-checked.
 | `Command.make(id, spec)` | value constructor; spec fields include the typed metadata and `retryable` | [BEH-CM-001](./behaviors/01-command-definition.md#beh-cm-001-a-command-is-a-value-with-an-id-and-schemas) |
 | `Command.contribute(command, handler)` | scoped effect | [BEH-CM-003](./behaviors/01-command-definition.md#beh-cm-003-a-handler-is-contributed-for-the-lifetime-of-a-scope) |
 | `CommandCatalog` | base service (`@bridger/command/CommandCatalog`) | [BEH-CM-004](./behaviors/01-command-definition.md#beh-cm-004-the-catalog-exposes-descriptors-never-handlers) |
-| `CommandCatalog.layer(options?)` | layer for the application's base services; options `drainTimeout`, `gateTimeout`, `gateWrappers`, `drafts`, `hooks`, `receipts`, `receiptGrace`, `receiptPartition`, `admissions`, `handlerWrappers`, `batchWrappers`, `breaker`, `versions`, `tasks` (`retain`, `store`), `taintFloor` | [BEH-CM-004](./behaviors/01-command-definition.md#beh-cm-004-the-catalog-exposes-descriptors-never-handlers), [BEH-CM-011](./behaviors/02-dispatch.md#beh-cm-011-the-command-gate-allow-refuse-or-defer) |
-| `CommandCatalog.attach(host)` | effect run once after `Bridger.make`: the host for call-log entries and the `HostLink` for hook dispatches | [BEH-CM-012](./behaviors/02-dispatch.md#beh-cm-012-hook-points-around-the-handler), [BEH-CM-015](./behaviors/02-dispatch.md#beh-cm-015-each-dispatch-is-reported-to-the-call-log-not-to-the-audit-sink) |
+| `CommandCatalog.layer(options?)` | layer for the application's base services; options `drainTimeout`, `gateTimeout`, `gateWrappers`, `drafts`, `rules`, `receipts`, `receiptGrace`, `receiptPartition`, `admissions`, `handlerWrappers`, `batchWrappers`, `breaker`, `versions`, `tasks` (`retain`, `store`), `taintFloor` | [BEH-CM-004](./behaviors/01-command-definition.md#beh-cm-004-the-catalog-exposes-descriptors-never-handlers), [BEH-CM-011](./behaviors/02-dispatch.md#beh-cm-011-the-command-gate-allow-refuse-or-defer) |
+| `CommandCatalog.attach(host)` | effect run once after `Bridger.make`: the host for call-log entries and the bus and the `HostLink` for the rules | [BEH-CM-012](./behaviors/02-dispatch.md#beh-cm-012-rules-before-the-handler-and-an-event-after-it), [BEH-CM-015](./behaviors/02-dispatch.md#beh-cm-015-each-dispatch-is-reported-to-the-call-log-not-to-the-audit-sink) |
 | `CommandCatalog.breakers` | feed of `CommandBreakerRecord` | [BEH-CM-043](./behaviors/06-receipts-wrappers-and-breakers.md#beh-cm-043-a-breaker-per-command-or-per-providing-plugin) |
 | `Commands.dispatch(command, input, options?)` | effect; options `context`, `toolset`, `approval`, `timeout`, `idempotencyKey`, `expectDigest`, `services` (the caller services the receipt port and the handler wrappers receive, 06) | [BEH-CM-009](./behaviors/02-dispatch.md#beh-cm-009-one-dispatch-path-in-a-fixed-order) |
 | `Commands.batch(items, options?)`, `BatchApprovalRef`, `CommandBatchWrapper` | effect, types | [BEH-CM-049](./behaviors/07-batches-and-long-commands.md#beh-cm-049-a-batch-is-admitted-whole-before-any-handler-runs)–[BEH-CM-051](./behaviors/07-batches-and-long-commands.md#beh-cm-051-a-batch-draft-is-approved-all-or-none-and-a-stale-draft-is-re-planned) |
@@ -97,7 +97,7 @@ All signatures are illustrative and not type-checked.
 | `CommandGate` | optional port, a `Gate<CommandRequest>` | [BEH-CM-011](./behaviors/02-dispatch.md#beh-cm-011-the-command-gate-allow-refuse-or-defer) |
 | `CommandGateWrapper`, `ApprovalRef` | types | [BEH-CM-011](./behaviors/02-dispatch.md#beh-cm-011-the-command-gate-allow-refuse-or-defer) |
 | Taint floor, `CommandDraftSource` | built-in step of dispatch; port supplied in the layer options | [BEH-CM-016](./behaviors/02-dispatch.md#beh-cm-016-a-tainted-request-not-declared-read-only-is-never-allowed-on-an-automatic-decision) |
-| `CommandHooks.before`, `CommandHooks.after`, `CommandTarget`, `CommandHookSelector`, `CommandHookOptions` | hook points (enrich and veto; advisory), types | [BEH-CM-012](./behaviors/02-dispatch.md#beh-cm-012-hook-points-around-the-handler) |
+| `CommandRuleShape`, `CommandAdditionShape`, `CommandRuleOptions`; `CommandFinished`, `CommandOutcome` | types; an event and its type | [BEH-CM-012](./behaviors/02-dispatch.md#beh-cm-012-rules-before-the-handler-and-an-event-after-it) |
 | `Toolsets.forPrincipal(principal, selector?)` | scoped effect returning a `GenerationView<Toolset>` (core BEH-BR-169) | [BEH-CM-018](./behaviors/03-toolsets.md#beh-cm-018-a-toolset-per-principal-is-published-as-a-generation) |
 | `Toolsets.pin(principal, selector?)` | scoped effect returning a `PinnedToolset` | [BEH-CM-019](./behaviors/03-toolsets.md#beh-cm-019-pinning-a-toolset-for-a-turn) |
 | `ToolsetSelector`, `Toolsets.defaultSelector` | function type, value | [BEH-CM-021](./behaviors/03-toolsets.md#beh-cm-021-selection-is-the-applications-and-the-default-excludes-regulated-commands) |

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-07                                            |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.10 (2026-12-29): a running task holds its plugin (CCR-CM-016)<br>0.9 (2026-12-27): Link to file 08 (CCR-CM-012)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — BEH-CM-049: `BatchOptions.services`, the batch's caller services; BEH-CM-050: a batch wrapper's `wrap` receives the services in force at its position and passes services to `run`, which become the items' caller services inside the batch wrappers, and a compensation is dispatched with the batch's caller services; BEH-CM-052: a task's steps 7 and 8 run with no caller services (06, BEH-CM-041) (CCR-CM-011)<br>0.7 (2026-11-11): BEH-CM-052: the `Actor.system` of the tasks a layer close cancels cites core BEH-BR-185 (SPEC-AUDIT-07 PL1) (CCR-CM-010)<br>0.6 (2026-11-11): BEH-CM-052: only a wrapper's host call under the retired dispatcher's principal ends the task `failed` "PrincipalRetired"; an admission's settlement that dies so is logged and changes no outcome (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.5 (2026-11-11): BEH-CM-052: only a wrapper's or an admission settlement's host call under the retired dispatcher's principal dies with `PrincipalRetired`; the handler runs under the contributor's principal (BEH-CM-003) and is not affected (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.4 (2026-11-10): BEH-CM-052: the task's fiber carries the dispatching fiber's plugin principal unchanged (none for application code); when that principal's activation ends while the task runs, the task keeps running, a mutating host call, access decision or `asSelf` under the retired principal dies with `PrincipalRetired` (core BEH-BR-257), and the task then ends `failed` with error tag "PrincipalRetired" after its finalizers (T3) (CCR-CM-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-07) |
+> | Change History | 0.11 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.10 (2026-12-29): a running task holds its plugin (CCR-CM-016)<br>0.9 (2026-12-27): Link to file 08 (CCR-CM-012)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — BEH-CM-049: `BatchOptions.services`, the batch's caller services; BEH-CM-050: a batch wrapper's `wrap` receives the services in force at its position and passes services to `run`, which become the items' caller services inside the batch wrappers, and a compensation is dispatched with the batch's caller services; BEH-CM-052: a task's steps 7 and 8 run with no caller services (06, BEH-CM-041) (CCR-CM-011)<br>0.7 (2026-11-11): BEH-CM-052: the `Actor.system` of the tasks a layer close cancels cites core BEH-BR-185 (SPEC-AUDIT-07 PL1) (CCR-CM-010)<br>0.6 (2026-11-11): BEH-CM-052: only a wrapper's host call under the retired dispatcher's principal ends the task `failed` "PrincipalRetired"; an admission's settlement that dies so is logged and changes no outcome (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.5 (2026-11-11): BEH-CM-052: only a wrapper's or an admission settlement's host call under the retired dispatcher's principal dies with `PrincipalRetired`; the handler runs under the contributor's principal (BEH-CM-003) and is not affected (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.4 (2026-11-10): BEH-CM-052: the task's fiber carries the dispatching fiber's plugin principal unchanged (none for application code); when that principal's activation ends while the task runs, the task keeps running, a mutating host call, access decision or `asSelf` under the retired principal dies with `PrincipalRetired` (core BEH-BR-257), and the task then ends `failed` with error tag "PrincipalRetired" after its finalizers (T3) (CCR-CM-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-07) |
 
 ---
 
@@ -71,7 +71,7 @@ REQUIREMENT: `Commands.batch` MUST take a `batchId` from the host's
              before running step 7 for any item:
              (A) steps 1–4 of BEH-CM-009 for every item;
              (B) only when phase A ended with no rejection and no
-                 deferral, step 5 (before-hooks) for every item;
+                 deferral, step 5 (additions and rules) for every item;
              (C) only when phase B ended with no veto, step 6 (receipt
                  claim, breaker and admission policies, BEH-CM-044) for
                  every item.
@@ -123,10 +123,10 @@ person approving part of a plan approves a different plan.
 type stays `Gate<CommandRequest>`, every request is judged on its own data,
 and `batch` tells the gate which batch an item belongs to. (2) Items of one
 batch share one context and one correlation; their idempotency keys are
-their own. (3) The phases put every judgement — gate, floor, hooks — before
+their own. (3) The phases put every judgement — gate, floor, rules — before
 any claim or probe, so a batch that is refused, vetoed or deferred leaves
 nothing behind in the receipt store or the breakers, and its approved
-re-dispatch with the same keys starts from fresh claims. Before-hooks run
+re-dispatch with the same keys starts from fresh claims. The rules are asked
 only for a batch that the gate and the floor admitted whole.
 
 ## BEH-CM-050: Items run in order, and a failure undoes the items before it
@@ -273,7 +273,7 @@ one encloses the batch, through each command's declared compensation when
 not — and report exactly what was and was not undone, never retrying an undo.
 
 **Settled here.** (1) A compensation is a command, dispatched through the
-same path, so it is gated, hooked, logged and idempotent like any other.
+same path, so it is gated, judged, logged and idempotent like any other.
 `compensates` lets a gate recognise the undo of a batch it allowed. For an
 untainted batch that is enough for a gate to allow it without a second
 approval. For a tainted batch the floor allows nothing without an approval
@@ -530,7 +530,7 @@ REQUIREMENT: The task table MUST be held through the `CommandTaskStore`
 ```
 
 A caller that starts a long command keeps nothing open: the gate and the
-hooks answered while it waited, and the work continues in the catalog's scope
+rules answered while it waited, and the work continues in the catalog's scope
 under the same attribution, correlation, lease and timeout it would have had
 in the caller's fiber. A handler does not know whether it runs as a task: the
 same handler serves `dispatch` and `start`.

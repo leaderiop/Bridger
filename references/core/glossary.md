@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GLOSSARY                                             |
-> | Revision       | 0.29                                                         |
+> | Revision       | 0.30                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Glossary                          |
-> | Change History | 0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): The facade is gone: `Plugin.define` is core's (CCR-BR-124)<br>0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
+> | Change History | 0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): The facade is gone: `Plugin.define` is core's (CCR-BR-124)<br>0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
 
 ---
 
@@ -305,8 +305,8 @@ then loaded in its first build step (BEH-BR-244–246).
 A **declared contribution** is a `contributions` entry of a plugin's
 manifest, reported by `Host.declaredContributions` while the plugin is not
 active. The **HostLink** is the narrow view (`declaredContributions`,
-`wake`) a hook point reads it through, carried in the fibers the host runs
-(BEH-BR-250, BEH-BR-309).
+`wake`) `Proposals` reads it through, carried in the fibers the host runs
+(BEH-BR-250, BEH-BR-236).
 
 ### Held event
 
@@ -400,25 +400,16 @@ gate, policy, callLog, audit) may carry it. Core keys: `Annotation.Deadline`
 carried, never enforced by core
 ([30](./behaviors/30-operation-context-annotations.md)).
 
-## Hook points, gates, realm families and handoff
+## Decisions, gates, realm families and handoff
 
-### Hook point, admission rule, breaker, decision record
+### Rule, answer, verdict
 
-A **hook point** is a named extension point over a contribution registry
-whose contributions declare a role (veto, enrich, advisory), are admitted by
-the application's **admission rule** (`who`) over owner, labels and what they
-ask for (failure policy, target), run in three ordered phases — enrich, then
-veto (seeing the enrichments), then advise — in priority-then-id order under
-a per-hook timeout and a per-dispatch deadline, and yield a **decision
-record** naming the deciding contribution — returned and fed, never audited
-by core. A **breaker** is per contribution or per plugin and is hook-level
-state, never plugin failure. Contributions declared by plugins not yet
-loaded are woken or deny ([31](./behaviors/31-hook-points.md)).
-
-### Denied-policy
-
-A hook dispatch denied by the point's `policy` about a veto contribution,
-recorded as such and never as that contribution's veto (BEH-BR-312).
+A **rule** is a contribution to a contract registry that `Proposals.decide`
+asks. Its **answer** is `Allow`, or `Refuse` with a code of a closed set. The
+**verdict** is `Allowed` when every rule allows, or `Refused` with each that
+refuses or has not answered ([26](./behaviors/26-versioned-contracts.md),
+BEH-BR-237). Hook points, which had this task before, are withdrawn
+([ADR-BR-057](./decisions/057-decisions-are-asked-of-a-registry.md)).
 
 ### Selector
 
@@ -492,7 +483,7 @@ being part of the operation: a call joins only an operation with the same
 
 ## Failure policies
 
-Three unrelated "what happens when this fails" vocabularies exist; the names
+Two unrelated "what happens when this fails" vocabularies exist; the names
 are not interchangeable.
 
 ### Listener failure policy
@@ -502,14 +493,6 @@ reported as `listener-failed` and never reaches the emitter, and so is that of a
 listener that observes a waterfall; under `parallel`, `check`, `ask` and
 `waterfall` it fails the dispatch. It has no options and a
 listener is never retried (BEH-BR-141 to 143).
-
-### onError
-
-The failure policy of a hook point (`"deny"` or `"skip"`, or an object naming a
-default and the values a contribution may ask for). It applies to the veto
-role only; enrich and advisory failures are always skipped. A point whose
-`onError` lets a veto fail open also states `allowSkipOnVeto` (BEH-BR-297,
-BEH-BR-310).
 
 ### onFailure
 

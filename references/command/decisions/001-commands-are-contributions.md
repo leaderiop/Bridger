@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-ADR-001                                           |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.2 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -24,7 +24,7 @@ UI, APIs, jobs and agents. Core deliberately knows nothing about domains
 that a registry must not interpret contributed values: "Bridger MUST NOT
 define what a route, command, menu item or handler means" (BEH-BR-162). A
 command catalog could be added to core as a new primitive, or assembled in a
-companion from the registry, generation, attribution, gate and hook seams.
+companion from the registry, generation, attribution, gate and decision seams.
 
 ## Decision
 
@@ -36,8 +36,8 @@ companion from the registry, generation, attribution, gate and hook seams.
   pure; `Command.contribute` registers a handler for a scope and captures the
   contributor's context.
 - **One dispatch path in a fixed order**: lookup, decode, attribution, gate,
-  before-hooks, handler under a contribution lease with a timeout, encode,
-  after-hooks and call-log report (BEH-CM-009). The catalog exposes
+  rules of other plugins, handler under a contribution lease with a timeout, encode,
+  an event and the call-log report (BEH-CM-009). The catalog exposes
   descriptors, never handlers (BEH-CM-004).
 - **Dispatch is not a host operation.** It writes no `AuditSink` record and
   does not pass the `OperationGate`; it consults its own optional

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-027                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-040, ADR-BR-041 and ADR-BR-042 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-29): contracts: schemas of a registered pair are compared (CCR-BR-135)<br>0.3 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.2 (2026-11-08): No-loader bullet amended for contract versions and lazy loading; codecs, wire formats, negotiation and enforcement of manifest labels excluded (CCR-BR-017); policy seams are not enforcement against hostile in-process code; no per-call tokens or call-log storage (CCR-BR-018); no tenant option, plugin-state persistence, gate or approval store (CCR-BR-019); pointers to the companions for out-of-process code, federation, the outbox-based bus, the loader, hash chaining, agent-facing use and developer tooling (CCR-BR-021)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.4 (2026-12-29): contracts: schemas of a registered pair are compared (CCR-BR-135)<br>0.3 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.2 (2026-11-08): No-loader bullet amended for contract versions and lazy loading; codecs, wire formats, negotiation and enforcement of manifest labels excluded (CCR-BR-017); policy seams are not enforcement against hostile in-process code; no per-call tokens or call-log storage (CCR-BR-018); no tenant option, plugin-state persistence, gate or approval store (CCR-BR-019); pointers to the companions for out-of-process code, federation, the outbox-based bus, the loader, hash chaining, agent-facing use and developer tooling (CCR-BR-021)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -56,11 +56,11 @@ The core contains none of the following. Adapters and companions may add them wi
 - No per-call tokens, expiries, epochs or egress control; `CurrentCall` is the seam the remote companion uses ([references/remote/](../../remote/README.md)).
 - No storage of call-log entries; no interpretation of taint or provenance annotations ([ADR-BR-045](./045-operation-context-annotations.md)).
 
-**Added with hook points, gates, realm families and handoff** (CCR-BR-019):
+**Added with gates, realm families and handoff** (CCR-BR-019):
 
 - No tenant option and no data separation: realm families and ephemeral realms are realms ([ADR-BR-048](./048-realm-families-and-retirement.md)).
 - No persistence of plugin state; handoff is in-memory between two activations ([ADR-BR-049](./049-state-handoff-on-replace.md)).
-- No gate, hook rule or approval store implementation ([ADR-BR-046](./046-hook-points.md), [ADR-BR-047](./047-generic-gate-and-plan.md)).
+- No gate, rule of a decision or approval store implementation ([ADR-BR-057](./057-decisions-are-asked-of-a-registry.md), [ADR-BR-047](./047-generic-gate-and-plan.md)).
 
 **Added for agent-facing use** (companions `@bridger/command`, `@bridger/mcp`, `@bridger/agent`; CCR-BR-021):
 

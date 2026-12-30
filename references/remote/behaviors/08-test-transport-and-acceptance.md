@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-RM-BEH-08                                            |
-> | Revision       | 0.14                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-12-29): acceptance check 4: the schemas fit (CCR-RM-019)<br>0.13 (2026-12-27): Checks 52 and 53 (`@bridger/process`, the outbound broker); check 51 listed, as traceability already does (CCR-RM-013)<br>0.12 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — check 41: the `CleanupError` case — record kept only when the unmount began or took over the removal, child unregistered with its leak logged outside shutdown (F3, PL3); check 14: a failed child cleanup still completes the withdrawal and the next session mounts; a take-over waits for the stop step only (F4, PL4) (CCR-RM-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — check 41: a failed revocation unmount's child goes by cause — `WouldDeadlock` by the removal under way or the session's sub-scope close, `HostClosed` by shutdown, `UnknownPlugin` nothing left (PL8) (CCR-RM-010)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — check 41: a failed revocation unmount is logged at warning level, keeps the boundary refusal, records no `unmount-requested`, and the child goes with the parent's stop or shutdown (PL8, R1) (CCR-RM-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — check 30: a provision whose version does not satisfy `"^" + V` is refused "unavailable", as BEH-RM-039 states (F4) (CCR-RM-008)<br>0.7 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — check 4 uses the range `"^" + V` (C9); check 36: a copy refused "placement-refused" holds no claim (PL15) (CCR-RM-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-08) |
+> | Change History | 0.15 (2026-12-30): core withdrew hook points (CCR-RM-020)<br>0.14 (2026-12-29): acceptance check 4: the schemas fit (CCR-RM-019)<br>0.13 (2026-12-27): Checks 52 and 53 (`@bridger/process`, the outbound broker); check 51 listed, as traceability already does (CCR-RM-013)<br>0.12 (2026-11-22): the handshake carries per-method schema digests and refuses a mismatch, as core BEH-BR-228 clause 3b and federation BEH-FD-018/020 do (improvement report 02, R1)<br>0.11 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09) — check 41: the `CleanupError` case — record kept only when the unmount began or took over the removal, child unregistered with its leak logged outside shutdown (F3, PL3); check 14: a failed child cleanup still completes the withdrawal and the next session mounts; a take-over waits for the stop step only (F4, PL4) (CCR-RM-012)<br>0.10 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-07) — check 41: a failed revocation unmount's child goes by cause — `WouldDeadlock` by the removal under way or the session's sub-scope close, `HostClosed` by shutdown, `UnknownPlugin` nothing left (PL8) (CCR-RM-010)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — check 41: a failed revocation unmount is logged at warning level, keeps the boundary refusal, records no `unmount-requested`, and the child goes with the parent's stop or shutdown (PL8, R1) (CCR-RM-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — check 30: a provision whose version does not satisfy `"^" + V` is refused "unavailable", as BEH-RM-039 states (F4) (CCR-RM-008)<br>0.7 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — check 4 uses the range `"^" + V` (C9); check 36: a copy refused "placement-refused" holds no claim (PL15) (CCR-RM-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-rm-beh-08) |
 
 ---
 
@@ -381,8 +381,8 @@ REQUIREMENT: The remote package's test suite MUST contain at least one test,
                  "call-log-unavailable" }` from a `Refused` exit tagged
                  "CallLogUnavailable"; a served call's and a
                  callback's mutating calls carry the caller's correlation;
-                 a hook point dispatched from a served call wakes a dormant
-                 veto contributor instead of "no-host-link"; a method's
+                 a decision taken from a served call with a sleeping
+                 declared veto is refused and wakes its plugin; a method's
                  deadline is the descriptor's timeout when shorter than
                  `callTimeout` (BEH-RM-017, BEH-RM-039, BEH-RM-045,
                  BEH-RM-046).

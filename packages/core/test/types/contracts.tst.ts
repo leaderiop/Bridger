@@ -46,6 +46,17 @@ test("a registry with a contract holds its service, and proposals are typed by i
   expect(Proposals.collect).type.not.toBeCallableWith(registry, "get", 1, { timeout: 1 })
   expect(Proposals.collect).type.not.toBeCallableWith(registry, "get", "x", {})
 })
+test("a decision knows the codes of its rules, and is taken only with a method that gives an answer", () => {
+  interface Rule { readonly judge: (n: number) => Effect.Effect<Proposals.Answer<"low" | "high">>; readonly count: (n: number) => Effect.Effect<number> }
+  const rule = Contract.proposal(Context.Service<Rule>("a/Rule@1"), { version, methods: { judge: Contract.method({ payload: N, success: Proposals.Answer(["low", "high"]) }), count: Contract.method({ payload: N, success: N }) } })
+  const rules = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: rule })))
+  expect(Proposals.decide(rules, "judge", 1, { timeout: 1 })).type.toBe<Effect.Effect<Proposals.Verdict<"low" | "high">>>()
+  expect(Proposals.decide).type.not.toBeCallableWith(rules, "count", 1, { timeout: 1 })
+  expect(Proposals.decide).type.not.toBeCallableWith(rules, "judge", "x", { timeout: 1 })
+  expect(Proposals.decide).type.not.toBeCallableWith(rules, "judge", 1, { timeout: 1, onFailure: "report" })
+  expect(Proposals.refuse("low")).type.toBeAssignableTo<Proposals.Answer<"low" | "high">>()
+  expect(Proposals.refuse("other")).type.not.toBeAssignableTo<Proposals.Answer<"low" | "high">>()
+})
 test("a contribution says what it implements by a contract, and only where the registry has one", () => {
   const registry = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: store }))), plain = Effect.runSync(Effect.scoped(ContributionRegistry.make<Shape>()))
   const shape: Shape = { get: () => Effect.succeed(1), all: () => Stream.empty }

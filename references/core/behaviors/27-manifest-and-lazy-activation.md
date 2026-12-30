@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -37,7 +37,7 @@ source section. It adds a seventh plugin state, `dormant`, and amends files
 04, 08, 13, 18 and 23 as stated in each behaviour below. It owns
 BEH-BR-241–256 and uses BEH-BR-241–253; 254–256 are reserved. BEH-BR-250–253
 (revision 0.3, [ADR-BR-050](../decisions/050-dormant-veto-and-hook-phases.md))
-let a hook point see contributions declared by plugins not yet loaded, hold
+let a decision see contributions declared by plugins not yet loaded, hold
 the event that woke a plugin, return an idle plugin to `dormant`, and record
 on whose behalf a plugin was woken.
 
@@ -108,8 +108,8 @@ const PluginManifest = Schema.Struct({
   activation: Schema.optional(Schema.Array(LazyTrigger)),
   contributions: Schema.optional(Schema.Array(Schema.Struct({
     registry: Schema.String, id: Schema.String,
-    role: Schema.optional(Schema.Literal("veto", "enrich", "advisory")),   // read by hook points only (31, BEH-BR-309)
-    target: Schema.optional(Schema.Unknown)                                 // a hook target selector, carried uninterpreted (31, BEH-BR-312)
+    role: Schema.optional(Schema.Literal("veto", "enrich", "advisory")),   // "veto" is read by `Proposals` (26, BEH-BR-236)
+    target: Schema.optional(Schema.Unknown)                                 // carried uninterpreted
   }))),
   listens: Schema.optional(Schema.Array(Schema.String)),   // event ids the plugin listens to; compared by AccessPolicy.declaredOnly (28, BEH-BR-268)
   emits: Schema.optional(Schema.Array(Schema.String)),     // event ids the plugin may emit; compared by declaredOnly (28, BEH-BR-268)
@@ -205,11 +205,11 @@ of [29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.m
 the port, not core, decides what is granted. (2) Unknown properties are kept,
 not dropped and not an error: a newer manifest read by an older core keeps
 what it does not understand, and `consentDiff` still sees it. (3) A
-`contributions` entry may say which hook role and which target it will
+`contributions` entry may say which role and which target it will
 register with (revision 0.3). Core does not check either against what the
-plugin later registers; it hands both to the hook point named by `registry`
-through `declaredContributions` (BEH-BR-250), which admits the declaration
-by its own rule ([31 — Hook Points](./31-hook-points.md), BEH-BR-309). A
+plugin later registers; it reports both through `declaredContributions`
+(BEH-BR-250), and `Proposals` counts a `"veto"` that does not run as one that
+has not answered (26 — Versioned Contracts, BEH-BR-236). A
 change to either is reported by `consentDiff` as `unclassified`, like any
 change to `contributions`.
 
@@ -617,9 +617,9 @@ something needs it.
 
 **Settled here.** (1) Reads never trigger. A `use` that loaded code would turn
 a read into a lifecycle change with no caller to attribute it to and no
-bound on its latency; the caller that wants a load asks for one. A hook
-point that finds a declared contribution of a plugin not yet loaded is such
-a caller: it calls `wake` itself (31 — Hook Points, BEH-BR-309). (2) The
+bound on its latency; the caller that wants a load asks for one. A
+decision that finds a declared veto of a plugin not yet loaded is such
+a caller: it asks for the wake itself (26 — Versioned Contracts, BEH-BR-236). (2) The
 event that fires `OnEvent` is held — that one event, for the plugin it woke,
 for a bounded time — and delivered once the plugin is `active` (BEH-BR-251).
 Revision 0.2 dropped it, so a lazy consumer always missed the first event it
@@ -939,8 +939,7 @@ interface Host {
 }
 
 interface HostLink {
-  readonly hostId?: string                            // the host's hostId (02, BEH-BR-016); absent on HostLink.none;
-                                                      // a link without hostId counts as HostLink.none at a hook point (31, BEH-BR-309)
+  readonly hostId?: string                            // the host's hostId (02, BEH-BR-016); absent on HostLink.none
   readonly declaredContributions: (registry: string) => Effect.Effect<readonly DeclaredContribution[], HostClosed>
   readonly wake: Host["wake"]
 }
@@ -951,8 +950,8 @@ declare const HostLink: {
   readonly none: HostLink                             // declares nothing; its wake applies nothing
 }
 
-// Application code outside the host's fibers dispatches a hook point with the host's link:
-yield* point.dispatch(input).pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
+// Application code outside the host's fibers takes a decision with the host's link:
+yield* Proposals.decide(rules, "judge", sale, { timeout: "1 second" }).pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
 ```
 
 ```
@@ -990,8 +989,7 @@ REQUIREMENT: `Host.link` MUST be a `HostLink` whose two members are the
              runs plugin or callback code, and in every fiber such a fiber
              forks — among them builds and `load`, finalizers, background
              and `whenAvailable` fibers, health checks, handoff steps, bus
-             listeners, hooks (which inherit the dispatcher's
-             fiber context, 31 — Hook Points, BEH-BR-306), and the callbacks
+             listeners, participants of `Proposals`, and the callbacks
              of `Host.use`, `useAll` and `lease`. `Host.link.hostId` MUST be
              the host's `hostId`. `HostLink.none` MUST have no `hostId`,
              return an empty list and a `WakeReport` with nothing
@@ -1003,24 +1001,21 @@ REQUIREMENT: Documentation MUST state that `HostLink.reference` may be
              provided by any code, and that the link a dispatch reads
              selects which declarations it sees: in-process code can provide
              `HostLink.none` or a link of its own that reports nothing, and
-             a hook point cannot tell such a link from the host's. A link
+             a decision cannot tell such a link from the host's. A link
              grants no more than a read of declarations (data `inspect`
              already returns) and `wake` (which any holder of the `Host` may
              call, and which records the caller's real principal,
-             BEH-BR-253, not one taken from the link); the hook point
-             records which link answered (31 — Hook Points, BEH-BR-305,
-             BEH-BR-309) and treats `HostLink.none` as no link on a point
-             with veto codes unless the point opts in with `allowNoLink`.
-             It MUST also state that declarations are
-             matched to a registry by name, so hook point ids SHOULD be
-             unique within a host.
+             BEH-BR-253, not one taken from the link). It MUST also state that
+             without a link `Proposals` knows of no declaration (26,
+             BEH-BR-236), and that declarations are matched to a registry by
+             name, so the names of registries SHOULD be unique within a host.
 ```
 
-A hook point is a helper outside the host and made before it (it is usually
-passed to `Bridger.make` as a base service), so it cannot hold the host. The
+A registry is made before the host (it is usually passed to `Bridger.make` as a
+base service), so it cannot hold the host. The
 link reaches it the way `HeldPlugins` does: through the fiber of whoever
 dispatches. Plugin code — the usual dispatcher — always has one; application
-code at the edge provides `host.link`; a unit test of a hook point with no
+code at the edge provides `host.link`; a unit test with no
 host provides `HostLink.none` and says so in its code.
 
 **Settled here.** (1) Every registration that is not active is reported. An
@@ -1200,7 +1195,7 @@ REQUIREMENT: A loaded, `active` registration of a lazy definition with
              no `use` or `useAll` callback holds a key it provides or a
              contribution it made to a registry (a user of a contribution
              holds the plugin that made it, 19 — Contribution Registry,
-             BEH-BR-166; CCR-BR-116), hook calls included; no
+             BEH-BR-166; CCR-BR-116); no
              listener of it on `Bridger.Events` is running (16 — Event Bus);
              it has no mounted child (14 — Children and Groups); and no
              registration that is neither `dormant` nor `disabled` has, in
@@ -1280,10 +1275,9 @@ host can see: no dependent would cascade to `waiting`, no call through a
 lease or `use` callback, on a service or on a contribution, and no listener run
 is in progress. A plugin reached only through `Host.use` by application code has no
 dependent to keep it awake and will idle out; its caller must `wake` it, as
-for any lazy provider (BEH-BR-245). Because the stop removes its hook
-contributions and listeners, a hook dispatch finds its declaration — as
-"idling" while the stop runs, "dormant" after it (BEH-BR-250; 31 — Hook
-Points, BEH-BR-309) and a later event wakes it with the
+for any lazy provider (BEH-BR-245). Because the stop removes its
+contributions and listeners, a decision finds its declaration — as
+"idling" while the stop runs, "dormant" after it (BEH-BR-250) — and a later event wakes it with the
 event held (BEH-BR-251).
 
 **Settled here.** (1) The loaded definition is released and the next
@@ -1342,8 +1336,8 @@ REQUIREMENT: The record MUST stay attributed to `Actor.system`;
 Core 28 states that system records carry no `onBehalfOf` (BEH-BR-259),
 because a system transition is a consequence and its cause record names
 the call. A root `lazy-triggered` record has no cause record: before this
-revision, a wake by a command catalog, a hook point (31 — Hook Points,
-BEH-BR-309) or an emitting plugin was recorded as the system's, with nobody
+revision, a wake by a command catalog, a decision (26 — Versioned Contracts,
+BEH-BR-236) or an emitting plugin was recorded as the system's, with nobody
 named (URS gap G39). Recording the caller's principal on exactly those
 records names the plugin that asked, without pretending it was an actor.
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-MC-ADR-001                                           |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-10): Sessions end when the activation scope closes; the server drains nothing of its own (P24) (CCR-MC-005)<br>0.1 (2026-11-08): Initial draft (CCR-MC-001)                 |
+> | Change History | 0.3 (2026-12-30): core withdrew hook points (CCR-MC-013)<br>0.2 (2026-11-10): Sessions end when the activation scope closes; the server drains nothing of its own (P24) (CCR-MC-005)<br>0.1 (2026-11-08): Initial draft (CCR-MC-001)                 |
 
 ---
 
@@ -20,7 +20,7 @@
 
 An MCP server must list tools in a deterministic order, notify clients when
 the list changes and execute calls. A host already has a command catalog with
-toolsets per principal, a dispatch path through the gate and hook points, and
+toolsets per principal, a dispatch path through the gate and the rules of plugins, and
 generation-based publication ([`@bridger/command`](../../command/README.md)).
 A second tool table in the MCP package would be a second path to handlers.
 

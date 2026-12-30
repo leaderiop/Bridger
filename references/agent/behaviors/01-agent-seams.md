@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-AG-BEH-01                                            |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-11-11): BEH-AG-003: the reserved spawn call falls under the taint floor of a command not declared `readOnly` — in a tainted session it runs no subagent and fails `CommandRefused` "tainted-session" — and `parent.context` is the step's dispatch context, carrying the session's taint and the call's provenance (A1); the loop calls `spawnSubagent` in a scope of its own for the call, closed once the outcome settles or the turn ends, and names every `parent` field (PL2); during replay a spawn call runs no subagent (H3); `Agent.spawnTool` is a `ToolDescriptor`, its id outside the command id grammar, and the rule for a command holding the reserved id is dropped (PL1); a step's tool outcomes, spawn outcomes included, reach the next request in `ToolCall` order (H3); second pass (cleanest design): the spawn call's refusals are the agent's own `ToolRefused { tool, reason, issues? }` — "tainted-session" under the same floor as a command not declared `readOnly`, "input-invalid" for an undecodable input in place of the decode error's tag — and a new rule forbids the loop answering a call that is not a command with a dispatch tag (A1) (SPEC-AUDIT-09) (CCR-AG-012)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ag-beh-01) |
+> | Change History | 0.14 (2026-12-30): core withdrew hook points (CCR-AG-014)<br>0.13 (2026-11-11): BEH-AG-003: the reserved spawn call falls under the taint floor of a command not declared `readOnly` — in a tainted session it runs no subagent and fails `CommandRefused` "tainted-session" — and `parent.context` is the step's dispatch context, carrying the session's taint and the call's provenance (A1); the loop calls `spawnSubagent` in a scope of its own for the call, closed once the outcome settles or the turn ends, and names every `parent` field (PL2); during replay a spawn call runs no subagent (H3); `Agent.spawnTool` is a `ToolDescriptor`, its id outside the command id grammar, and the rule for a command holding the reserved id is dropped (PL1); a step's tool outcomes, spawn outcomes included, reach the next request in `ToolCall` order (H3); second pass (cleanest design): the spawn call's refusals are the agent's own `ToolRefused { tool, reason, issues? }` — "tainted-session" under the same floor as a command not declared `readOnly`, "input-invalid" for an undecodable input in place of the decode error's tag — and a new rule forbids the loop answering a call that is not a command with a dispatch tag (A1) (SPEC-AUDIT-09) (CCR-AG-012)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ag-beh-01) |
 
 ---
 
@@ -376,7 +376,7 @@ REQUIREMENT: The loop MUST register each task it starts with
 REQUIREMENT: The loop MUST take one correlation id per task from the host's
              `IdGenerator` and MUST run every step inside core's
              `CurrentCorrelation.with(id)` (BEH-BR-187), so that model
-             calls, tool dispatches, their hooks and handlers, and any host
+             calls, tool dispatches, their rules and handlers, and any host
              call they cause carry it. The loop MUST NOT pass a
              `correlationId` in `OperationContext` for that purpose.
 ```
@@ -560,7 +560,7 @@ REQUIREMENT: A `Failed` outcome MUST NOT carry a cause, a stack or a
              service; only the error tag and message reach the model.
 ```
 
-The runner is a thin wrapper by design: the gate, hook points, timeouts and
+The runner is a thin wrapper by design: the gate, rules, timeouts and
 the call log belong to dispatch, so an agent call and a UI call are judged by
 the same rules. A tool error goes back to the model as data rather than
 failing the task, because the model may recover from it; a `Deferred` stops
@@ -642,7 +642,6 @@ AgentLoop.plugin(options: {
   readonly draftWithdrawal: DraftWithdrawal  // 02, BEH-AG-016; required, no default
   readonly models?: RealmFamily<string>     // core Realm.family, owned by the application; members provide ModelAdapter
   readonly maxSteps?: number
-  readonly evalWho?: AdmissionRule          // 05, BEH-AG-036
   readonly subagents?: {                    // offers the reserved spawn tool when present (BEH-AG-003; 04, BEH-AG-025)
     readonly plugins: ReadonlyArray<Plugin.Any>   // the subagent's ModelAdapter and AgentLoop, as spawnSubagent's `plugins`
     readonly budget?: BudgetShare

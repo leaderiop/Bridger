@@ -124,7 +124,7 @@ entries:
     range: "BEH-BR-289..296"
   - file: "31-hook-points.md"
     id: "BRIDGER-BEH-31"
-    title: "Hook points"
+    title: "Selecting an implementation"
     range: "BEH-BR-297..312"
   - file: "32-generic-gate-and-plan.md"
     id: "BRIDGER-BEH-32"

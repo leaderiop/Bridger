@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-MC-BEH-01                                            |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-11-10): BEH-MC-008 added: the optional `McpTasks` port, provided by `@bridger/agent`'s `McpTaskBridge`, receives every `tasks/*` request and every long command's task of a session that negotiated the tasks extension, with the session's info and bound actor, and a `notify` channel through which the bridge pushes the extension's `notifications/tasks` status notification to that session, for the task ids the session subscribed to through `subscriptions/listen` and the bridge admitted (MCP tasks extension schema, revision 2026-07-28); the extension is advertised only while the port is resolvable; BEH-MC-001 declares it optional and BEH-MC-004 Settled (2) routes through it; with no port, a subscription's task ids are not acknowledged while the rest proceeds (M8) (CCR-MC-006)<br>0.6 (2026-11-10): BEH-MC-001: the server holds no lease, so its removal interrupts in-flight calls instead of draining them; a host tool cannot stop the server serving it (P24) (CCR-MC-005)<br>0.5 (2026-11-09): BEH-MC-001 no entry point takes a contract object, so a local contract (core `Contract.local`) never crosses through this package (core CCR-BR-033) (CCR-MC-004)<br>0.4 (2026-11-08): Resolutions of the round-2 agent review (A-05, A-06, A-07, A-17): what a default (tainted) session can do — declared reads and resources on the gate's decision, writes only through an approval the client never applies; the model-facing text of a result rendered through `Command.envelope` with `maxResultBytes`, `structuredContent` capped by `maxStructuredBytes`; command tasks are MCP tasks when negotiated, a deferred call never; a long command awaited with `timeout: "forever"` (CCR-MC-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-mc-beh-01) |
+> | Change History | 0.8 (2026-12-30): core withdrew hook points (CCR-MC-013)<br>0.7 (2026-11-10): BEH-MC-008 added: the optional `McpTasks` port, provided by `@bridger/agent`'s `McpTaskBridge`, receives every `tasks/*` request and every long command's task of a session that negotiated the tasks extension, with the session's info and bound actor, and a `notify` channel through which the bridge pushes the extension's `notifications/tasks` status notification to that session, for the task ids the session subscribed to through `subscriptions/listen` and the bridge admitted (MCP tasks extension schema, revision 2026-07-28); the extension is advertised only while the port is resolvable; BEH-MC-001 declares it optional and BEH-MC-004 Settled (2) routes through it; with no port, a subscription's task ids are not acknowledged while the rest proceeds (M8) (CCR-MC-006)<br>0.6 (2026-11-10): BEH-MC-001: the server holds no lease, so its removal interrupts in-flight calls instead of draining them; a host tool cannot stop the server serving it (P24) (CCR-MC-005)<br>0.5 (2026-11-09): BEH-MC-001 no entry point takes a contract object, so a local contract (core `Contract.local`) never crosses through this package (core CCR-BR-033) (CCR-MC-004)<br>0.4 (2026-11-08): Resolutions of the round-2 agent review (A-05, A-06, A-07, A-17): what a default (tainted) session can do — declared reads and resources on the gate's decision, writes only through an approval the client never applies; the model-facing text of a result rendered through `Command.envelope` with `maxResultBytes`, `structuredContent` capped by `maxStructuredBytes`; command tasks are MCP tasks when negotiated, a deferred call never; a long command awaited with `timeout: "forever"` (CCR-MC-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-mc-beh-01) |
 
 ---
 
@@ -292,7 +292,7 @@ next would let one idle client keep a retired toolset alive.
 
 > **Invariant:** [INV-MC-005](../invariants.md#inv-mc-005-every-toolscall-is-a-command-dispatch)
 > **See:** [ADR-MC-001](../decisions/001-server-projects-a-toolset.md)
-> **Core seam:** [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md), [31 — Hook points](../../core/behaviors/31-hook-points.md), [29 — Capability grants and call log](../../core/behaviors/29-capability-grants-and-call-log.md)
+> **Core seam:** [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md), [26 — Versioned contracts](../../core/behaviors/26-versioned-contracts.md), [29 — Capability grants and call log](../../core/behaviors/29-capability-grants-and-call-log.md)
 > **Risk:** [RSK-BR-014](../../core/gxp/03-risk-assessment.md#rsk-br-014)
 
 ```
@@ -322,7 +322,7 @@ REQUIREMENT: A `tools/call` for a name absent from the session's listing
 ```
 REQUIREMENT: Membership and definition MUST be checked by dispatch's step 1
              against the pin and the listed digest (`ToolNotInToolset`,
-             `ToolChanged`), which fails before the gate, the hooks and the
+             `ToolChanged`), which fails before the gate, the rules and the
              call log; the server MUST NOT keep
              a separate membership check of its own. A pin refused with
              `AdmissionClosed` (the server is stopping) MUST be answered
@@ -389,7 +389,7 @@ refuses with "unlisted-tool".
 | success of a long command (a terminal `done` task, or an MCP task when negotiated) | as success, from the task's encoded output; `failed` and `cancelled` tasks as the error they carry |
 | handler error `E` (declared `error` schema) | result `{ isError: true, structuredContent: { error: encode(E) }, content: [text] }` |
 | `CommandInputInvalid` | result `{ isError: true }` with the decode issues as text (the model can correct its arguments) |
-| `CommandRefused`, `CommandVetoed` | result `{ isError: true }` with `_meta["bridger/refused"] = { by: "gate" \| "hook", reason }`; for a veto, `reason` is the verdict's cause and code (command BEH-CM-012) |
+| `CommandRefused`, `CommandVetoed` | result `{ isError: true }` with `_meta["bridger/refused"] = { by: "gate" \| "rule", reason }`; for a veto, `reason` names each rule of `refusals` with its code or why it did not answer (command BEH-CM-012) |
 | `CommandDeferred { draftId }` (a gate's deferral or the taint floor's) | result `{ isError: true }` with `_meta["bridger/deferred"] = { draftId }`, whether or not the session negotiated the tasks extension |
 | `ToolChanged` | result `{ isError: true }` with `_meta["bridger/changed"] = { expected, actual }`: the definition differs from the one the session listed; the client lists again |
 | `IdempotencyConflict` | result `{ isError: true }` with `_meta["bridger/idempotency"] = { reason }` |
@@ -555,7 +555,7 @@ A model that must look something up — a product, a stock level, a search
 result — reads better from a resource than from a tool it has to decide to
 call, and MCP clients treat resources as context. Projecting resources from
 read-only commands keeps them inside the one dispatch path: the gate, the
-taint floor, the hooks and the call log see every read, and a resource is
+taint floor, the rules and the call log see every read, and a resource is
 listed only when the session's toolset already offers its command. Because
 the floor keeps the gate's decision for a declared read (command
 BEH-CM-016), a default (tainted) session can read resources; under

@@ -1,4 +1,4 @@
-// What a helper outside the host, such as a hook point, can ask of the host whose code it runs in (references/core BEH-BR-245 and 250).
+// What a helper outside the host, such as `Proposals`, can ask of the host whose code it runs in (references/core BEH-BR-245 and 250).
 import { Context, Effect, Option } from "effect"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
 import type { LazyTrigger, PluginManifest } from "./internal/manifest.js"

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-OVW                                               |
-> | Revision       | 0.9                                                          |
+> | Revision       | 0.10                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Overview (companion)              |
-> | Change History | 0.9 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.8 (2026-12-29): `EntitlementGate.check` fails with `GateRefused` (CCR-EN-012)<br>0.7 (2026-11-10): `EntitlementState`, `Entitlement.layer`, `Entitlement.guard`, `Entitlement.inspect` and the two contribution-policy rows, and the worked example, follow the reworked `guard` and the application-code hook points (E1-E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.6 (2026-11-10): `Entitlement.guard` is given the activation's `Plugin.Runtime.entitled` and the essential labels in the example and the API rows; `EntitlementInspection` row names the overdraft and narrowing counts (M25) (CCR-EN-006)<br>0.5 (2026-11-10): API rows `EntitlementAdapter`, `Entitlement.layer`, `EntitlementGate.check`, `Entitlement.inspect`; `EntitlementOptions` and `EntitlementState` rows complete; worked example supplies the options through `Entitlement.layer` (P13) (CCR-EN-005)<br>0.4 (2026-11-08): Round 2: recheck item 16; core alignment — mission item 5 (grant narrowing), API rows `Entitlement.capabilityPolicy`, `ReadOnly`, `Entitlement.contributionPolicy`, `Policies.first`, `Budget.contributionPolicy`, `Budget.usage`; core `policy` and `settle` replace `skip`; limits updated (CCR-EN-003)<br>0.3 (2026-11-08): Gate scope (`install`, optional `replace`); core seam specified (BEH-BR-089); core modes `unmetered`/`unknown`; API rows `EntitlementGate.piece`, `Entitlement.skipPolicy`, `Skip.first`, `Budget.skipPolicy`; worked example options corrected (CCR-EN-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-EN-001)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
+> | Change History | 0.10 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.9 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.8 (2026-12-29): `EntitlementGate.check` fails with `GateRefused` (CCR-EN-012)<br>0.7 (2026-11-10): `EntitlementState`, `Entitlement.layer`, `Entitlement.guard`, `Entitlement.inspect` and the two contribution-policy rows, and the worked example, follow the reworked `guard` and the application-code hook points (E1-E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.6 (2026-11-10): `Entitlement.guard` is given the activation's `Plugin.Runtime.entitled` and the essential labels in the example and the API rows; `EntitlementInspection` row names the overdraft and narrowing counts (M25) (CCR-EN-006)<br>0.5 (2026-11-10): API rows `EntitlementAdapter`, `Entitlement.layer`, `EntitlementGate.check`, `Entitlement.inspect`; `EntitlementOptions` and `EntitlementState` rows complete; worked example supplies the options through `Entitlement.layer` (P13) (CCR-EN-005)<br>0.4 (2026-11-08): Round 2: recheck item 16; core alignment — mission item 5 (grant narrowing), API rows `Entitlement.capabilityPolicy`, `ReadOnly`, `Entitlement.contributionPolicy`, `Policies.first`, `Budget.contributionPolicy`, `Budget.usage`; core `policy` and `settle` replace `skip`; limits updated (CCR-EN-003)<br>0.3 (2026-11-08): Gate scope (`install`, optional `replace`); core seam specified (BEH-BR-089); core modes `unmetered`/`unknown`; API rows `EntitlementGate.piece`, `Entitlement.skipPolicy`, `Skip.first`, `Budget.skipPolicy`; worked example options corrected (CCR-EN-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-EN-001)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
 
 ---
 
@@ -52,10 +52,7 @@ is being sold:
 `@bridger/entitlement` depends on `@bridger/core` and on `effect`.
 `@bridger/core` never depends on it. It uses the core gate
 ([25](../core/behaviors/25-operation-gate.md)), the generic gate of
-[32](../core/behaviors/32-generic-gate-and-plan.md) (BEH-BR-313–321) and the hook
-points of [31](../core/behaviors/31-hook-points.md) (BEH-BR-297–312), whose
-`policy` and `settle` options carry its entitlement and budget policies, and
-the capability grants of [29](../core/behaviors/29-capability-grants-and-call-log.md)
+[32](../core/behaviors/32-generic-gate-and-plan.md) (BEH-BR-313–321) and the capability grants of [29](../core/behaviors/29-capability-grants-and-call-log.md)
 (BEH-BR-273–281) for grant narrowing. Its one core seam,
 an optional `EntitlementView` port behind `Plugin.Runtime.entitled`, is
 specified in core ([BEH-BR-089](../core/behaviors/10-runtime-failure-and-health.md#beh-br-089-pluginruntime-is-provided-to-every-build),
@@ -90,7 +87,6 @@ All signatures are illustrative until code exists.
 | `EntitlementView.layer` | layer | Provides the core port behind `Plugin.Runtime.entitled` |
 | `Entitlement.guard` | function | Fails an effect with `NotEntitled` unless the mode of `Plugin.Runtime.entitled` of the activation's runtime, passed to it, allows it, or when no state arrives within `checkTimeout` (mode "unknown"); names the plugin from that runtime's principal; skips essential operations (the application's list from `Entitlement.layer`, plus any it adds); requires no service |
 | `Entitlement.inspect`, `EntitlementInspection` | member, type | Essential passes per label, refusals per plugin, essential overdraft per limit and label, narrowed answers per plugin, service id and mode |
-| `Entitlement.contributionPolicy`, `Policies.first` | functions | A hook point's `policy` (and `settle`), for a hook point made by application code (it requires the `Entitlement` service): a not-entitled contribution is skipped ("skipped-policy") or, under `onNotEntitled: "deny"`, denies a veto phase ("denied-policy"); bundles combined in order, a reserving bundle last |
 
 ### Budgets — [behaviour 03](./behaviors/03-budgets.md)
 
@@ -101,7 +97,6 @@ All signatures are illustrative until code exists.
 | `Reservation` | type | `commit(actual)`, `release`; released on scope close if not committed |
 | `BudgetExhausted` | error | `{ key, requested, remaining, resetsAt? }` |
 | `BudgetLedger` | port | Optional shared or persisted ledger behind `Budget` |
-| `Budget.contributionPolicy` | function | A hook point's `policy` and `settle`, for a hook point made by application code (it requires the `Budget` service): reserves a per-call quota per contributor at admission, commits or releases it after the call |
 | `Budget.usage`, `UsageExport` | function, type | Amounts and counts per limit and period, a process-local diagnostic report |
 
 ### Grant narrowing and usage — [behaviour 04](./behaviors/04-grant-narrowing-and-usage.md)
@@ -158,8 +153,7 @@ Effect.scoped(Effect.gen(function* () {
 
 The gate port, its fail-closed handling and its records (`rejected` on a
 refusal); `reconcile`'s per-entry gating; `Plugin.Runtime` and its scope;
-hook points, deadlines, breakers and the `policy` and `settle` options that
-record "skipped-policy" and "denied-policy" ([core 31](../core/behaviors/31-hook-points.md), BEH-BR-297–312);
+decisions of several plugins and their deadlines ([core 26](../core/behaviors/26-versioned-contracts.md), BEH-BR-236, BEH-BR-237);
 the `CapabilityPolicy` port, the narrowing layer per capture and the
 re-resolution of live captures ([core 29](../core/behaviors/29-capability-grants-and-call-log.md), BEH-BR-273–281). Core learns only that an
 optional port may supply an `entitled` stream.

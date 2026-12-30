@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-ADR-002                                           |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-08): The generic taint floor noted beside the default selector (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.3 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.2 (2026-11-08): The generic taint floor noted beside the default selector (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -28,8 +28,8 @@ and its own place to read it.
 ## Decision
 
 - **Labels, not rules.** A command carries free `tags` and one boolean
-  `regulated`. Both reach the descriptor, the gate request and the hook
-  inputs verbatim (BEH-CM-002).
+  `regulated`. Both reach the descriptor, the gate request and the
+  rules verbatim (BEH-CM-002).
 - **One conservative default.** The only behaviour the package attaches to a
   label is that `Toolsets.defaultSelector` leaves out regulated commands
   (BEH-CM-021). Forgetting a selector can never offer a regulated command.

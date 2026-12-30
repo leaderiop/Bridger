@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-AG-ADR-003                                           |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-11-11): Decision: the reserved spawn tool falls under the same taint floor, refused in a tainted session, and its `parent.context` carries the session's taint and provenance; second pass (cleanest design): the refusal is the agent's own `ToolRefused`, no dispatch tag borrowed (SPEC-AUDIT-09 A1) (CCR-AG-012)<br>0.4 (2026-11-08): The rule forbids automatic allow of changes; commands declared `readOnly` keep the gate's decision under the command catalog's exemption (round-2 agent review A-05) (CCR-AG-003)<br>0.3 (2026-11-08): Rule enforced by the command catalog's taint floor; `TaintGuard.drafts` (CCR-AG-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-AG-001)<br>0.1 (2026-11-08): Initial draft (CCR-AG-001)                 |
+> | Change History | 0.6 (2026-12-30): core withdrew hook points (CCR-AG-014)<br>0.5 (2026-11-11): Decision: the reserved spawn tool falls under the same taint floor, refused in a tainted session, and its `parent.context` carries the session's taint and provenance; second pass (cleanest design): the refusal is the agent's own `ToolRefused`, no dispatch tag borrowed (SPEC-AUDIT-09 A1) (CCR-AG-012)<br>0.4 (2026-11-08): The rule forbids automatic allow of changes; commands declared `readOnly` keep the gate's decision under the command catalog's exemption (round-2 agent review A-05) (CCR-AG-003)<br>0.3 (2026-11-08): Rule enforced by the command catalog's taint floor; `TaintGuard.drafts` (CCR-AG-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-AG-001)<br>0.1 (2026-11-08): Initial draft (CCR-AG-001)                 |
 
 ---
 
@@ -29,7 +29,7 @@ easy to forget.
 
 - **Taint and provenance are core's `Annotation.Taint` and
   `Annotation.Provenance`** on `OperationContext` ([core file 30](../../core/behaviors/30-operation-context-annotations.md)), with label
-  conventions defined here,, carried by dispatch to the gate, hooks and call log
+  conventions defined here,, carried by dispatch to the gate, rules and call log
   (BEH-AG-017, BEH-AG-021).
 - **Taint is monotone per session**: it is set before the model reads the
   tainted text and never cleared (BEH-AG-018); sources are imported tool

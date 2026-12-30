@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-TRACE                                             |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Traceability Matrix (companion)                              |
-> | Change History | 0.6 (2026-11-22): §3 notes the 900 s awthaq token bound (improvement report 06, S10)<br>0.5 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — REQ-EN-012 cites BEH-EN-005, as check 12 does (PL12) (CCR-EN-008)<br>0.4 (2026-11-08): Round 2: recheck item 16; core alignment — rows BEH-EN-025–032, REQ-EN-017–023, INV-EN-006–007, ADR-EN-004; BEH-EN-016 and 023 cite core `policy` and `settle`; risk note 3 updated (CCR-EN-003)<br>0.3 (2026-11-08): Rows for the skip policies and the piece timeout; RSK-BR-046 named (CCR-EN-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-EN-001)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
+> | Change History | 0.7 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.6 (2026-11-22): §3 notes the 900 s awthaq token bound (improvement report 06, S10)<br>0.5 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — REQ-EN-012 cites BEH-EN-005, as check 12 does (PL12) (CCR-EN-008)<br>0.4 (2026-11-08): Round 2: recheck item 16; core alignment — rows BEH-EN-025–032, REQ-EN-017–023, INV-EN-006–007, ADR-EN-004; BEH-EN-016 and 023 cite core `policy` and `settle`; risk note 3 updated (CCR-EN-003)<br>0.3 (2026-11-08): Rows for the skip policies and the piece timeout; RSK-BR-046 named (CCR-EN-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-EN-001)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
 
 ---
 
@@ -39,21 +39,21 @@ source and test is *(Planned)*; nothing below is evidence
 | BEH-EN-013 | — | ADR-EN-002 | 10 (BEH-BR-089, CCR-BR-020, CCR-BR-022), 28 | `EntitlementView.ts` *(Planned)* |
 | BEH-EN-014 | INV-EN-005 | ADR-EN-001 | 28 | `guard.ts` *(Planned)* |
 | BEH-EN-015 | INV-EN-002 | ADR-EN-001 | 09, 10 | `Entitlement.ts` *(Planned)* |
-| BEH-EN-016 | INV-EN-005 | ADR-EN-001 | 31 (`HookPointOptions.policy`, BEH-BR-302, BEH-BR-312; G64 limit) | `policies.ts` *(Planned)* |
+| BEH-EN-016 | — | — | withdrawn (CCR-EN-013) | — |
 | BEH-EN-017 | — | ADR-EN-003 | — | `Budget.ts` *(Planned)* |
 | BEH-EN-018 | INV-EN-004 | ADR-EN-003 | — | `Budget.ts` *(Planned)* |
 | BEH-EN-019 | INV-EN-003 | ADR-EN-003 | — | `Budget.ts` *(Planned)* |
 | BEH-EN-020 | INV-EN-004, INV-EN-005 | ADR-EN-003 | — | `Budget.ts` *(Planned)* |
 | BEH-EN-021 | — | ADR-EN-003 | 24 (`Clock`) | `Budget.ts` *(Planned)* |
 | BEH-EN-022 | — | ADR-EN-003 | — | `BudgetLedger.ts` *(Planned)* |
-| BEH-EN-023 | INV-EN-005, INV-EN-007 | ADR-EN-003 | 31 (`HookPointOptions.policy` and `settle`, BEH-BR-302), 32 | `Budget.ts`, `policies.ts` *(Planned)* |
+| BEH-EN-023 | — | ADR-EN-003 | 32 | `Budget.ts` *(Planned)* |
 | BEH-EN-024 | — | ADR-EN-001–003 | 21 (`TestHost`) | `packages/entitlement/test/*.test.ts` *(Planned)* |
 | BEH-EN-025 | INV-EN-006, INV-EN-002 | ADR-EN-004 | 29 (`CapabilityPolicy`, BEH-BR-273, BEH-BR-274) | `CapabilityPolicy.ts` *(Planned)* |
 | BEH-EN-026 | — | ADR-EN-004 | 26 (BEH-BR-225), 29 (BEH-BR-273) | `readOnly.ts` *(Planned)* |
 | BEH-EN-027 | INV-EN-006, INV-EN-005 | ADR-EN-004, ADR-EN-001 | 29 (BEH-BR-275) | `CapabilityPolicy.ts` *(Planned)* |
 | BEH-EN-028 | INV-EN-002, INV-EN-006 | ADR-EN-004 | 29 (`changes`, `ResolveAgain`, BEH-BR-281) | `CapabilityPolicy.ts` *(Planned)* |
 | BEH-EN-029 | — | ADR-EN-004 | 29 (BEH-BR-275, BEH-BR-278) | documentation *(Planned)* |
-| BEH-EN-030 | INV-EN-007, INV-EN-003 | ADR-EN-003 | 31 (`policy`, `settle`, BEH-BR-302) | `policies.ts`, `Budget.ts` *(Planned)* |
+| BEH-EN-030 | INV-EN-007 | ADR-EN-003 | withdrawn (CCR-EN-013) | — |
 | BEH-EN-031 | — | ADR-EN-003 | 24 (`Clock`) | `usage.ts` *(Planned)* |
 | BEH-EN-032 | — | ADR-EN-003, ADR-EN-004 | 21 (`TestHost`), 29 (scripted `CapabilityPolicy` fixture) | `packages/entitlement/test/*.test.ts` *(Planned)* |
 

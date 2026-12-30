@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-ADR-008 |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record |
-> | Change History | 0.1 (2026-12-27): Initial draft (CCR-CM-012) |
+> | Change History | 0.2 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.1 (2026-12-27): Initial draft (CCR-CM-012) |
 
 ---
 
@@ -35,7 +35,7 @@ may return with an older version of the command.
   disk before the screen says so, and it is waiting, held, accepted or refused
   (BEH-CM-057, BEH-CM-058).
 - **The authority decides by dispatching the command.** There is no second way
-  to a handler: gate, hooks, wrappers and rules are those of 02 (BEH-CM-059).
+  to a handler: gate, rules and wrappers are those of 02 (BEH-CM-059).
 - **The decision and its effect are one transaction**, and the record, not the
   message, is the answer. A repeated request reads it (BEH-CM-059).
 - **Four answers.** Accepted, Refused and Held are recorded before they are

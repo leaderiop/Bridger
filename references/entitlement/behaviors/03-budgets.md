@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-BEH-03                                            |
-> | Revision       | 0.13                                                          |
+> | Revision       | 0.14                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-11-22): S56: debit is atomic with the check; ledger ids are per incarnation (improvement report 06)<br>0.12 (2026-11-22): BEH-EN-023: a contribution with no owner is application code, unmetered unless `ownerlessKey` is given (improvement report 06, S29)<br>0.11 (2026-11-22): BEH-EN-021 periods anchor to a required `anchor`; BEH-EN-022 the ledger sees the period index and local commits are replayed on recovery (improvement report 06, S25)<br>0.10 (2026-11-22): BEH-EN-017 `onUnmatched` (required, no default); BEH-EN-018 `essential` counts only labels of the application's list; `Budget.forPlugin` (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — check 12: `guard` names the plugin by `pluginId` and `realm`, and counts refusals under the canonical key (PL15) (CCR-EN-008)<br>0.8 (2026-11-10): BEH-EN-023: a hook point using `Budget.contributionPolicy` is made by application code (E4); BEH-EN-024: check 12 covers `guard` on the passed runtime, the layer's essential list and `checkTimeout`, and "unknown" under "last-known" (E1-E3) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.7 (2026-11-10): BEH-EN-024: check 12 covers `guard` reading the mode from `Plugin.Runtime.entitled` without the `Entitlement` service (M25); checks run with the scripted `EntitlementAdapter` (low finding) (CCR-EN-006)<br>0.6 (2026-11-10): Acceptance checks 1, 4 and 8 cover `Entitlement.layer` and its option checks, `fallbackMode` and `EntitlementGate.check` (P13) (CCR-EN-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-03) |
+> | Change History | 0.14 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.13 (2026-11-22): S56: debit is atomic with the check; ledger ids are per incarnation (improvement report 06)<br>0.12 (2026-11-22): BEH-EN-023: a contribution with no owner is application code, unmetered unless `ownerlessKey` is given (improvement report 06, S29)<br>0.11 (2026-11-22): BEH-EN-021 periods anchor to a required `anchor`; BEH-EN-022 the ledger sees the period index and local commits are replayed on recovery (improvement report 06, S25)<br>0.10 (2026-11-22): BEH-EN-017 `onUnmatched` (required, no default); BEH-EN-018 `essential` counts only labels of the application's list; `Budget.forPlugin` (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — check 12: `guard` names the plugin by `pluginId` and `realm`, and counts refusals under the canonical key (PL15) (CCR-EN-008)<br>0.8 (2026-11-10): BEH-EN-023: a hook point using `Budget.contributionPolicy` is made by application code (E4); BEH-EN-024: check 12 covers `guard` on the passed runtime, the layer's essential list and `checkTimeout`, and "unknown" under "last-known" (E1-E3) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.7 (2026-11-10): BEH-EN-024: check 12 covers `guard` reading the mode from `Plugin.Runtime.entitled` without the `Entitlement` service (M25); checks run with the scripted `EntitlementAdapter` (low finding) (CCR-EN-006)<br>0.6 (2026-11-10): Acceptance checks 1, 4 and 8 cover `Entitlement.layer` and its option checks, `fallbackMode` and `EntitlementGate.check` (P13) (CCR-EN-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-03) |
 
 ---
 
@@ -35,8 +35,7 @@ BEH-EN-017–024 and uses all eight.
 > hosts can together spend twice a limit; with a ledger, exactness is the
 > ledger's. Anything charged to anyone, prices, invoices and reconciliation
 > with a payment system are the consumer's responsibility. Time bounds on a
-> hook dispatch are the hook point's deadline (31 — Hook points), not a
-> budget.
+> decision are its deadline (core BEH-BR-236), not a budget.
 
 Planned source: `packages/entitlement/src/Budget.ts`,
 `packages/entitlement/src/BudgetLedger.ts` *(Planned)*.
@@ -300,83 +299,18 @@ retry-safety hold across processes as within one.
 ## BEH-EN-023: Budgets, hook points and per-command budgets
 
 > **See:** [ADR-EN-003](../decisions/003-budgets-are-scoped-reservations.md)
-> **Core seam:** [31 — Hook points](../../core/behaviors/31-hook-points.md) (BEH-BR-297–312; `HookPointOptions.policy` and `settle`, BEH-BR-302), [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md) (BEH-BR-313–321)
+> **Core seam:** [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md) (BEH-BR-313–321)
 > **Satisfies:** [URS-BR-014](../../core/urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
 
-```ts
-// illustrative — not type-checked
-declare const Budget: {
-  // A ContributionPolicyBundle (02, BEH-EN-016) for HookPointOptions.policy and settle (core 31, BEH-BR-302),
-  // given by the hook point's owner. `reserves` is true.
-  readonly contributionPolicy: <In>(options: BudgetContributionOptions) =>   // 04, BEH-EN-030
-    Effect.Effect<ContributionPolicyBundle<In>, never, Budget>
-}
-```
+The budgets of hook points are withdrawn with core's hook points
+(CCR-EN-013): core has no step around the call of one participant, so a
+quota per contributor is the participant's own to keep, with `reserve`.
 
 ```
-REQUIREMENT: Before each hook call, the policy MUST reserve `perCall`
-             against `key(step.owner)` and MUST answer `Run` when the
-             reservation succeeds and `Skip { reason: "budget-exhausted" }`
-             when it fails with `BudgetExhausted`. Core then skips the
-             contribution without calling it and records it as
-             "skipped-policy" with that `skipReason` (core BEH-BR-302,
-             BEH-BR-305). The bundle's `settle` step commits or releases the
-             reservation after the call (04, BEH-EN-030). A contribution
-             whose `step.labels` hold an essential label MUST be reserved
-             as an essential reservation (BEH-EN-020) and never skipped.
+REQUIREMENT: The package MUST NOT use a budget to bound time; the `timeout`
+             and `deadline` of a decision (core BEH-BR-236) do that. The
+             entitlement gate MUST NOT consult budgets.
 ```
-
-```
-REQUIREMENT: The policy MUST NOT fail or die: an unavailable ledger is
-             handled by `onLedgerUnavailable` (BEH-EN-022), and with
-             "refuse" the policy MUST answer
-             `Skip { reason: "budget-unavailable" }`. It MUST NOT answer
-             `Deny`. Exhaustion MUST NOT be a hook error, so it is never
-             counted by the contribution's circuit breaker (core
-             BEH-BR-304).
-```
-
-```
-REQUIREMENT: A contribution with no owner is registered by application code
-             (core BEH-BR-298: the owner comes from the calling fiber's
-             principal, never from an argument), so it is as trusted as the
-             application. `Budget.contributionPolicy` MUST reserve it only
-             when `options.ownerlessKey` is given, against that key; without
-             it the contribution is not metered, and documentation MUST say
-             so. A plugin cannot register without an owner.
-```
-
-```
-REQUIREMENT: The package MUST NOT offer a wrapper around a contributor's
-             hook to reserve across the call, which would return results
-             core records as the contributor's own (02, BEH-EN-016); the
-             reservation spans the call through core's `policy` and
-             `settle` steps instead.
-```
-
-```
-REQUIREMENT: Documentation MUST state that `Budget.contributionPolicy`
-             requires the `Budget` service, which a plugin's `build` cannot
-             require (core BEH-BR-002), so a hook point that uses it MUST be
-             made by application code, as for
-             `Entitlement.contributionPolicy` (02, BEH-EN-016).
-```
-
-```
-REQUIREMENT: The package MUST NOT use a budget to bound time inside a
-             dispatch; per-call timeout and per-dispatch deadline remain the
-             hook point's. The entitlement gate MUST NOT consult budgets.
-```
-
-The three mechanisms answer different questions and stay apart: the
-deadline asks "how long may this decision take?", the breaker "is this
-contribution faulty?", the quota "has this contribution used its share?". When
-a hook point uses both entitlement and a budget, the owner lists the
-entitlement bundle first in `Policies.first` (02, BEH-EN-016), so that a
-contribution that is not entitled holds no budget; `Policies.first` refuses a
-reserving bundle that is not last. Reserving at admission and settling after
-the call (04, BEH-EN-030) charges only calls that did their work, through the
-`settle` step with which core closed URS gap G63.
 
 ```
 REQUIREMENT: The package MUST NOT depend on `@bridger/command` and MUST
@@ -470,20 +404,7 @@ REQUIREMENT: The package's test suite MUST contain at least one test for
              13. A lapse to `none` while calls hold leases changes no
                  plugin state, interrupts nothing, and calls no host
                  operation (BEH-EN-015).
-             14. `Entitlement.contributionPolicy` and
-                 `Budget.contributionPolicy` as a hook point's `policy`: a
-                 not-entitled contribution under `onNotEntitled: "skip"` or
-                 an exhausted one is not called and is recorded
-                 "skipped-policy" with its `skipReason`, distinct from a
-                 pass; a not-entitled veto contribution under "deny" ends
-                 the dispatch with `Denied { cause: "denied-policy" }` and
-                 an enrich or advisory one is recorded "skipped-policy";
-                 a not-entitled declaration is not woken; no breaker count;
-                 no denial from `onError: "deny"`; essential labels never
-                 skipped or denied; `Policies.first` consults in order and
-                 an entitlement answer other than `Run` holds no budget;
-                 neither policy fails when its port is unavailable
-                 (BEH-EN-016, BEH-EN-023).
+             14. Withdrawn with hook points (CCR-EN-013).
              15. `reserve` debits every matching limit or none, under
                  concurrent reservations never exceeding a limit;
                  `BudgetExhausted` names the limit (BEH-EN-017, BEH-EN-018,
@@ -509,8 +430,7 @@ periods.
 **Open.** (1) Whether a reservation may be extended (`reserveMore`) for
 streaming work whose cost is not known up front. (2) Whether a gate piece
 for host operations should ever consult budgets (for example, a cap on
-installs per period); this file says no. (3) Refunding a hook call's charge,
-open in revision 0.3, is settled by core's `settle` step (04, BEH-EN-030).
+installs per period); this file says no. 
 
 ---
 

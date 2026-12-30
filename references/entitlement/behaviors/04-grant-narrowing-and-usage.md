@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-BEH-04                                            |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.5 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-027: narrowed answers are counted per plugin id and realm; check 19 follows (PL15) (CCR-EN-009)<br>0.4 (2026-11-10): BEH-EN-027: mode "unknown" (no answer known) narrows as `none` (E3) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.3 (2026-11-10): BEH-EN-025 notes that the default `checkTimeout` of 4 seconds is shorter than core's default `resolutionTimeout` (M26); BEH-EN-032: check 17 builds with the defaults (M26), checks run with the scripted `EntitlementAdapter` (low finding) (CCR-EN-006)<br>0.2 (2026-11-08): BEH-EN-030: a reservation for a declaration whose wake fails or times out is released at `ttl` and counted "expired", with `ttl` recommended just above the wake window plus the hook `timeout`; the package relies on core asking `policy` once per declaration per dispatch; check 22 extended (round-2 agent review R3-17) (CCR-EN-003)<br>0.1 (2026-11-08): Initial draft (CCR-EN-003)                 |
+> | Change History | 0.6 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.5 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-027: narrowed answers are counted per plugin id and realm; check 19 follows (PL15) (CCR-EN-009)<br>0.4 (2026-11-10): BEH-EN-027: mode "unknown" (no answer known) narrows as `none` (E3) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.3 (2026-11-10): BEH-EN-025 notes that the default `checkTimeout` of 4 seconds is shorter than core's default `resolutionTimeout` (M26); BEH-EN-032: check 17 builds with the defaults (M26), checks run with the scripted `EntitlementAdapter` (low finding) (CCR-EN-006)<br>0.2 (2026-11-08): BEH-EN-030: a reservation for a declaration whose wake fails or times out is released at `ttl` and counted "expired", with `ttl` recommended just above the wake window plus the hook `timeout`; the package relies on core asking `policy` once per declaration per dispatch; check 22 extended (round-2 agent review R3-17) (CCR-EN-003)<br>0.1 (2026-11-08): Initial draft (CCR-EN-003)                 |
 
 ---
 
@@ -27,9 +27,8 @@ through the services it captured reach only the members the application
 classed as read-only; renewal restores them. It never refuses a capture and
 never changes plugin state, so [INV-EN-002](../invariants.md#inv-en-002-a-lapse-never-changes-plugin-state-by-itself)
 still holds ([ADR-EN-004](../decisions/004-a-lapse-narrows-capability-grants.md)).
-The file also specifies the refund of a hook call's budget charge through
-core's `settle` step (BEH-BR-302) and a usage export of `Budget`. This file
-owns BEH-EN-025–032 and uses all eight.
+The file also specifies a usage export of `Budget`. This file owns
+BEH-EN-025–032; BEH-EN-030 is withdrawn.
 
 > **What this package does not do — and who does**
 >
@@ -69,9 +68,9 @@ interface EntitlementCapabilityOptions {
   readonly onNone: "read-only" | "no-members"   // required: what mode `none` narrows to (BEH-EN-027)
   readonly resolutionTimeout?: Duration.Input   // the host's, when not core's default of 5 seconds
 }
-// The package's construction error, shared with EntitlementGate.piece and .layer (02, BEH-EN-011) and Policies.first:
+// The package's construction error, shared with EntitlementGate.piece and .layer (02, BEH-EN-011):
 class EntitlementConfigError extends Schema.TaggedError<EntitlementConfigError>()("EntitlementConfigError", {
-  component: Schema.String,      // "EntitlementGate.piece", "Entitlement.capabilityPolicy", "ReadOnly.fromContracts", "Policies.first", …
+  component: Schema.String,      // "EntitlementGate.piece", "Entitlement.capabilityPolicy", "ReadOnly.fromContracts", …
   reason: Schema.String          // e.g. "checkTimeout not shorter than resolutionTimeout", "missing onNone"
 }) {}
 ```
@@ -323,78 +322,13 @@ is ([RSK-BR-046](../../core/gxp/03-risk-assessment.md#rsk-br-046)).
 
 ## BEH-EN-030: A hook call's budget is reserved at admission and settled after the call
 
-> **Invariant:** [INV-EN-007](../invariants.md#inv-en-007-a-hook-calls-reservation-is-settled-once-by-its-outcome), [INV-EN-003](../invariants.md#inv-en-003-an-uncommitted-reservation-is-released-when-its-scope-closes)
-> **See:** [ADR-EN-003](../decisions/003-budgets-are-scoped-reservations.md)
-> **Core seam:** [31 — Hook points](../../core/behaviors/31-hook-points.md) (`HookPointOptions.policy` and `settle`, BEH-BR-302; BEH-BR-312)
-> **Satisfies:** [URS-BR-014](../../core/urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
-
-```ts
-// illustrative — not type-checked
-type SettleOutcome = "passed" | "vetoed" | "enriched" | "advised" | "failed" | "timeout" | "interrupted" | "revoked"
-// Budget.contributionPolicy (03, BEH-EN-023) takes:
-interface BudgetContributionOptions {
-  readonly key: (owner: HookOwner) => BudgetKey
-  readonly perCall: number
-  readonly refundOn?: readonly SettleOutcome[]   // default ["failed", "timeout", "interrupted", "revoked"]
-}
-```
+> **Withdrawn:** by CCR-EN-013, as core withdrew hook points; no budget is held for a call of core.
+> **See:** [ADR-BR-057](../../core/decisions/057-decisions-are-asked-of-a-registry.md)
 
 ```
-REQUIREMENT: When the bundle's policy answers `Run`, it MUST hold a
-             reservation of `perCall` against `key(step.owner)` (03,
-             BEH-EN-018), not commit it. The bundle's `settle` step, which
-             core calls exactly once after each hook call the combined
-             policy answered `Run` (core BEH-BR-302), MUST then settle one
-             outstanding reservation of that contribution id and key: by
-             `release` when the call's outcome is in `refundOn`, counted as
-             "refunded" per limit, and otherwise by `commit(perCall)`.
-             Because every reservation of one contribution and key holds
-             the same amount, which outstanding one is settled does not
-             change any limit.
+REQUIREMENT: BEH-EN-030 is withdrawn. It MUST NOT be implemented, cited as a
+             requirement or reused.
 ```
-
-```
-REQUIREMENT: A reservation held by the policy MUST carry the reservation
-             `ttl` (BEH-EN-019); one that no `settle` reaches — the
-             combined policy answered `Skip` or `Deny` after it, or the
-             host closed, or the declaration's wake failed or timed out, so
-             that core made no hook call (core BEH-BR-309) — MUST be
-             released at `ttl` and counted as "expired". `Policies.first`
-             (02, BEH-EN-016) MUST refuse, with
-             `EntitlementConfigError`, a combination in which a reserving
-             bundle is not the last, so that no later policy can pass over
-             a call this bundle already reserved for.
-```
-
-```
-REQUIREMENT: The policy and the settle step MUST NOT fail or die; with a
-             wired ledger (BEH-EN-022) the reservation, commit and release
-             go to the ledger by reservation id, and an unavailable ledger
-             MUST be handled by `onLedgerUnavailable` and counted. An
-             essential charge (BEH-EN-020) is reserved and settled like any
-             other, its uncovered part counted as essential overdraft.
-             Core runs the step uninterruptibly, outside the dispatch's
-             deadline, and ignores its failure (BEH-BR-302).
-```
-
-```
-REQUIREMENT: Documentation MUST state that core consults `policy` before
-             any wake (core BEH-BR-309) and calls `settle` only after a hook
-             call, so a declaration that was answered `Run` and then not
-             woken in time holds its reservation until `ttl`; it MUST
-             recommend a reservation `ttl` just above the longest wake
-             window plus the point's `timeout`, so that such reservations
-             are released soon after the dispatch ends. The package MUST
-             rely on core asking `policy` once for each declaration of a
-             dispatch, the woken contribution included; were core to ask
-             again after the wake, the second reservation would find no
-             `settle` and expire at `ttl`, and documentation MUST say so.
-```
-
-Core closes URS gap G63 with this step. Reserving at admission keeps calls
-running in parallel from spending a quota twice; settling after the call
-charges only calls that did the work they paid for. A veto or an enrichment
-is the work; a timeout is not.
 
 ## BEH-EN-031: Usage export
 
@@ -503,14 +437,7 @@ REQUIREMENT: The package's test suite MUST contain at least one test for
              21. A plugin's provided services are not narrowed by its own
                  lapse; `guard` and `entitled` behave as without the layer
                  (BEH-EN-029).
-             22. `Budget.contributionPolicy` reserves at admission; its
-                 settle step releases on each outcome in `refundOn` and
-                 commits on every other, once per call; an unsettled
-                 reservation expires at `ttl`, including one for a
-                 declaration whose wake failed or timed out, counted
-                 "expired"; `Policies.first` refuses a
-                 reserving bundle that is not last; neither step fails
-                 when the ledger is unavailable (BEH-EN-030).
+             22. Withdrawn with hook points (CCR-EN-013).
              23. `usage` reports each counter per limit and period,
                  deterministically under `TestClock`, with no reservation
                  id or input, and `source` "process-with-ledger" with a
@@ -524,15 +451,11 @@ written or run; none is evidence yet.
 **Settled here.** (1) A lapse narrows a plugin's grants through core's
 `CapabilityPolicy.changes`; it never refuses a capture and never changes
 plugin state. (2) Read-only members are classified by the application; the
-package infers nothing. (3) A hook call's budget is reserved at admission and
-settled by `settle`: committed for outcomes that did the work, released for
-the others. (4) The usage export
+package infers nothing. (3) No budget is held for a call of core
+(CCR-EN-013). (4) The usage export
 is a process-local diagnostic, not a ledger.
 
-**Open.** (0) Whether core should call `settle` with an outcome such as
-"wake-failed" for a declaration that `policy` answered `Run` but that was
-never called, so that its reservation is refunded at once rather than expiring
-at `ttl` (a core change, requested of core; not made here). (1) Whether core's `MethodSpec` should gain an optional read-only
+**Open.** (1) Whether core's `MethodSpec` should gain an optional read-only
 marker so that a contract states its own classification; the package would
 then read it as the default classifier for contracts that declare it (a core
 change, not made here). (2) Whether `onNone: "no-members"` should keep

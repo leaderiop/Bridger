@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-AG-BEH-05                                            |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-11-11): BEH-AG-035: during replay a reserved spawn call runs no subagent — the loop answers it with the outcome recorded for its `callId` through `SpawnReplay`, provided by `ReplayModel.layer`, a missing or different one failing `ReplayDiverged` — reverting revision 0.7's run of `spawnSubagent` during replay; BEH-AG-034: the transcript captures no element of a spawned subagent, whose own run is replayed from its own transcript; `ScriptedModel.plugin` for a subagent's `subagents.plugins`; replayed outcomes in `ToolCall` order, and a recorded `Deferred` spawn outcome replayed as recorded with no hand-off; second pass (cleanest design): BEH-AG-035: the loop's own answer to a spawn call is a `ToolRefused`, compared with the recorded outcome by tag and message (A1) (SPEC-AUDIT-09 H3) (CCR-AG-012)<br>0.7 (2026-11-11): BEH-AG-034: the transcript's `tools` include the reserved spawn call's outcome, which the loop reports under its `callId`; BEH-AG-035: a spawn call runs `spawnSubagent` during replay (SPEC-AUDIT-08 A2) (CCR-AG-011)<br>0.6 (2026-11-10): BEH-AG-034: `ReplayModel` fails a mismatched or unrecorded request as `ScriptedModel` does, with `ModelError` "other" and a recorded `ScriptMismatch` (M11); BEH-AG-037: the paired dispatch of an excluded command ends in `ToolNotInToolset` or `CommandRefused`, not a gate outcome name (low finding) (CCR-AG-006)<br>0.5 (2026-11-10): round 2 follow-up: `UnreachableViolation` declared (BEH-AG-037) (CCR-AG-005)<br>0.4 (2026-11-09): BEH-AG-036's example passes the required `draftWithdrawal` (BEH-AG-016, audit U-12) (CCR-AG-004)<br>0.3 (2026-11-08): `EvalHook` written with core 31's options (no veto codes, an application `who`, advisory registrations, dormant advisers skipped) (CCR-AG-003, round 2: core round 2 alignment)<br>0.2 (2026-11-08): `ReplayDiverged` declared (CCR-AG-002)<br>0.1 (2026-11-08): Initial draft (CCR-AG-001)                 |
+> | Change History | 0.9 (2026-12-30): core withdrew hook points (CCR-AG-014)<br>0.8 (2026-11-11): BEH-AG-035: during replay a reserved spawn call runs no subagent — the loop answers it with the outcome recorded for its `callId` through `SpawnReplay`, provided by `ReplayModel.layer`, a missing or different one failing `ReplayDiverged` — reverting revision 0.7's run of `spawnSubagent` during replay; BEH-AG-034: the transcript captures no element of a spawned subagent, whose own run is replayed from its own transcript; `ScriptedModel.plugin` for a subagent's `subagents.plugins`; replayed outcomes in `ToolCall` order, and a recorded `Deferred` spawn outcome replayed as recorded with no hand-off; second pass (cleanest design): BEH-AG-035: the loop's own answer to a spawn call is a `ToolRefused`, compared with the recorded outcome by tag and message (A1) (SPEC-AUDIT-09 H3) (CCR-AG-012)<br>0.7 (2026-11-11): BEH-AG-034: the transcript's `tools` include the reserved spawn call's outcome, which the loop reports under its `callId`; BEH-AG-035: a spawn call runs `spawnSubagent` during replay (SPEC-AUDIT-08 A2) (CCR-AG-011)<br>0.6 (2026-11-10): BEH-AG-034: `ReplayModel` fails a mismatched or unrecorded request as `ScriptedModel` does, with `ModelError` "other" and a recorded `ScriptMismatch` (M11); BEH-AG-037: the paired dispatch of an excluded command ends in `ToolNotInToolset` or `CommandRefused`, not a gate outcome name (low finding) (CCR-AG-006)<br>0.5 (2026-11-10): round 2 follow-up: `UnreachableViolation` declared (BEH-AG-037) (CCR-AG-005)<br>0.4 (2026-11-09): BEH-AG-036's example passes the required `draftWithdrawal` (BEH-AG-016, audit U-12) (CCR-AG-004)<br>0.3 (2026-11-08): `EvalHook` written with core 31's options (no veto codes, an application `who`, advisory registrations, dormant advisers skipped) (CCR-AG-003, round 2: core round 2 alignment)<br>0.2 (2026-11-08): `ReplayDiverged` declared (CCR-AG-002)<br>0.1 (2026-11-08): Initial draft (CCR-AG-001)                 |
 
 ---
 
@@ -22,7 +22,7 @@ testing entry point `@bridger/agent/testing`: a scripted model that answers
 only what it was told to, a transcript and replay model that reproduce a
 recorded run on core's `TestHost`
 ([21 — Testing host](../../core/behaviors/21-testing-host.md)), an advisory
-eval hook point for scoring runs, and a static check that commands an
+event per turn for scoring runs, and a static check that commands an
 application excludes are unreachable by an agent. It mirrors core's scripted
 gate, which makes no implicit decision
 ([BEH-BR-182](../../core/behaviors/21-testing-host.md)). This file owns
@@ -197,20 +197,14 @@ Replaying through the real dispatch is what makes a replay a test of the
 application: a gate change that now defers a call the recording allowed shows
 as a divergence at that call.
 
-## BEH-AG-036: EvalHook is an advisory hook point per turn
+## BEH-AG-036: Each turn ends with an event
 
 > **See:** [ADR-AG-005](../decisions/005-agent-tests-replay-deterministically.md)
-> **Core seam:** [31 — Hook points](../../core/behaviors/31-hook-points.md)
+> **Core seam:** [16 — Event bus](../../core/behaviors/16-event-bus.md)
 
 ```ts
 // illustrative — not type-checked
-// core 31: HookPoint.make<In, Enrich, Advice, Code>; no codes, so only "advisory" (and "enrich") roles can register
-const EvalHook = HookPoint.make<TurnRecord, never, unknown, never>("@bridger/agent/eval", {
-  codes: [], who: options.evalWho,                     // the application's admission rule (BEH-BR-298); no default
-  timeout: "2 seconds", deadline: "10 seconds", onError: "skip",
-  dormant: { advisory: "skip" }                        // core's default for advisers (BEH-BR-309), stated
-})
-// contributions: EvalHook.register(id, score, { role: "advisory" })
+const TurnEnded = Event.emit<TurnRecord>("@bridger/agent/turn")
 interface TurnRecord {
   readonly taskId: string
   readonly turn: number
@@ -222,23 +216,19 @@ interface TurnRecord {
 ```
 
 ```
-REQUIREMENT: The reference loop MUST dispatch `EvalHook` once at the end of
-             each turn with that turn's `TurnRecord`. The hook point MUST be
-             made with an empty `codes` list, so that core refuses every
-             veto registration (BEH-BR-297) and its verdict is always
-             `Allowed`; its advice MUST NOT change the task's state, and a
-             failing contribution is skipped. The admission rule is the
-             application's (`AgentLoop.plugin({ draftWithdrawal, evalWho })`); without one
-             the loop MUST NOT make the hook point.
+REQUIREMENT: The reference loop MUST emit `TurnEnded` once at the end of
+             each turn with that turn's `TurnRecord`. A listener MUST NOT
+             change the task's state, and one that fails MUST NOT change the
+             turn; core logs it.
 ```
 
 ```
 REQUIREMENT: The package MUST NOT ship a scoring function or a judge; it
-             provides the hook point only.
+             provides the event only.
 ```
 
 Evaluation suites (exact-draft assertions, judges, red-team corpora) are the
-application's; the hook gives them a stable record to score.
+application's; the event gives them a stable record to score.
 
 ## BEH-AG-037: Excluded commands can be shown unreachable
 

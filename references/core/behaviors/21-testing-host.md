@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.50                                                         |
+> | Revision       | 0.51                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -1093,44 +1093,13 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  "callLog" keys; no annotation appears in snapshots,
                  events or logs; with none set, the suites of files 02–20 and 22–34
                  pass unchanged (BEH-BR-293, BEH-BR-295).
-             77. A hook point admits registrations only through the
-                 application's rule over the principal's owner and labels; a
-                 refused role registers nothing; results outside the role are
-                 errors; order is priority then id whatever the activation
-                 order; `who` runs before the registry's access check; a veto
-                 registration on a hook point with empty `codes` is refused
-                 (31 — Hook Points, BEH-BR-297, BEH-BR-298, BEH-BR-299).
-             78. The first admitted veto decides and later veto hooks are not
-                 run; codes outside the closed set and non-primitive params
-                 are errors; enrich and advisory results are namespaced,
-                 schema-checked, in view order, and never change the verdict
-                 (BEH-BR-300, BEH-BR-301).
-             79. Per-hook timeout and `onError` "deny" and "skip"; a
-                 `policy` `Skip` is recorded as "skipped-policy", never denies
-                 and never count toward the breaker; the dispatch returns
-                 within its effective deadline (least of hook point, call and
-                 context annotation) without waiting for finalizers; a hook
-                 interrupted by that deadline is recorded "deadline" and does
-                 not count toward its breaker; a breaker opens, half-opens
-                 once, closes or reopens, is discarded with its contribution,
-                 is published on `decisions` as a breaker record and not on
-                 `Host.events`, and never changes plugin state or writes an
-                 audit record; a contribution with no owner runs with no
-                 principal; `settle` is called once per call `policy` let
-                 run, with its outcome, also on timeout ("timeout"),
-                 revocation ("revoked") and interruption by the dispatcher
-                 or the deadline ("interrupted"), never for skipped or
-                 denied contributions,
-                 and its failure changes nothing; a `settle` that hangs
-                 until its `timeout` delays neither the next hook call nor
-                 the return of `dispatch` (BEH-BR-302, BEH-BR-303,
-                 BEH-BR-304, BEH-BR-306).
-             80. Every dispatch yields one decision record naming the deciding
-                 contribution, with no input, value, message or params; a
-                 selector holds the chosen implementation for the call, fails
+             77. Withdrawn with hook points (CCR-BR-148).
+             78. Withdrawn with hook points (CCR-BR-148).
+             79. Withdrawn with hook points (CCR-BR-148).
+             80. A selector holds the chosen implementation for the call, fails
                  with `NoImplementation` when none is chosen, never fails
-                 over, and never restarts a plugin (BEH-BR-305, BEH-BR-307,
-                 BEH-BR-308).
+                 over, and never restarts a plugin (31 — Selecting an
+                 Implementation, BEH-BR-307).
              81. `Gate.run` calls `decide` once with only "gate"-flow
                  annotations, maps defects, timeouts and malformed drafts to
                  `Refuse`, returns the draft and its `draftId` unchanged, and
@@ -1344,85 +1313,16 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  operation or writes a record; `EntitlementView` is not in the
                  requirements of `Bridger.layer` (10 — Runtime Failure and
                  Health, BEH-BR-089).
-             92. Dormant declarations at a hook point: a veto declared in
-                 the manifest of a `dormant` plugin is read by
-                 `declaredContributions` without `load`; the dispatch
-                 admits it with `who` (`declared: true`), wakes it from the
-                 dispatcher's fiber and runs it when its contribution
-                 registers within the deadline less one `timeout`; a wake
-                 that is late, fails, or meets a "load-failed" registration
-                 is resolved by the point's `onError` ("deny" denies with
-                 cause "wake-timeout" or "wake-failed", "skip" records it);
-                 `dormant: "deny"` denies with cause "dormant" and still
-                 wakes; a refused declaration is "declared-refused" and
-                 wakes nothing; enrich and advisory declarations are
-                 "skipped-dormant" by default; a dispatch with no
-                 `HostLink` on a point with codes is `Denied` with cause
-                 "no-host-link"; with several denying declarations `by` is
-                 the first by id whatever order the wakes settle in; a
-                 woken contribution takes part while its plugin is
-                 `starting`; a wake window already empty at the start of
-                 the dispatch still wakes and records "wake-timeout"
-                 without waiting; `make` rejects a `timeout` equal to
-                 `deadline` on a point with codes whose veto `dormant` is
-                 "wake"; a veto owner in an idle return is reported
-                 "idling", woken and waited for, so a dispatch during the
-                 idle drain never ends `Allowed` without it; a veto owner
-                 disabled by the `RefusalList` is reported "refused" and
-                 resolved by `onError` without a wake; so is one, eager or
-                 lazy, that failed, was disabled by an operator or is
-                 stopping ("inactive"), one that is `waiting` is waited for
-                 within the window, and a removed one takes no part; a contribution of
-                 another owner or role under the declared id leaves the
-                 declaration kept (`errorTag` "DuplicateContribution") and
-                 does not complete its wake; `HostLink.none` denies a point
-                 with codes unless `allowNoLink`, and the record names the
-                 link; a failed or late declarations read denies with cause
-                 "no-host-link"; an enrich contribution in the view shortens
-                 the wake window by one `timeout`; a declaration still
-                 "waking" after a wait that ran to the end of a non-empty
-                 window records "wake-timeout" without waiting, and one
-                 only seen "waking" earlier is waited for; a link without
-                 `hostId` denies a point with codes unless `allowNoLink`
-                 and is recorded as "none"
-                 (31 — Hook Points, BEH-BR-297, BEH-BR-305, BEH-BR-309; 27,
-                 BEH-BR-250, BEH-BR-253).
-             93. Contribution failure policy: a `register` `onError` not
-                 allowed by the point, or "deny" on an enrich or advisory
-                 contribution, fails with `HookRegistrationRefused` and
-                 registers nothing; `who` receives the effective `onError`;
-                 errors, deadline expiry and open breakers of a veto
-                 contribution follow its effective `onError`; under
-                 `breakerScope: "plugin"` the errors of one owner's
-                 contributions open one breaker that makes all of them
-                 "breaker-open", one probe call closes or reopens it, one
-                 `HookBreakerRecord` with `scope: "plugin"` is published per
-                 transition, and an unowned contribution keeps its own
-                 breaker (BEH-BR-310, BEH-BR-302, BEH-BR-304).
-             94. Phase order: enrich hooks complete before the first veto
-                 hook is called; veto and advisory hooks receive the
-                 conforming enrichments in view order and the ids of
-                 enrichers with no value in `missing`, and cannot change
-                 them; an enrich failure never denies; a denied dispatch
-                 returns its enrichments, empty advice and calls no
-                 adviser; a deadline expiring in the enrich or veto phase
-                 denies only when an uncompleted veto contribution has
-                 effective `onError` "deny", naming the first such
-                 (BEH-BR-311, BEH-BR-300, BEH-BR-301, BEH-BR-303,
-                 BEH-BR-306).
-             95. Targets and policy deny: a `target` that does not decode
-                 with the selector, or a `target` on a point without
-                 `targets`, refuses the registration; `who` receives the
-                 decoded selector; contributions and declarations whose
-                 selector does not match are "not-targeted", not called or
-                 woken, and feed no breaker; a throwing `descriptor` on a
-                 point with codes denies with "target-failed" and no hook
-                 call; `policy` `Deny` on a veto contribution or
-                 declaration ends the dispatch "denied-policy" with its
-                 reason at that contribution's turn, without calling or
-                 waking it, feeding a breaker or applying `onError`, and on
-                 an enrich or advisory contribution is "skipped-policy"
-                 (BEH-BR-312, BEH-BR-302, BEH-BR-305).
+             92. A declared veto of a plugin that does not run, for whatever
+                 reason, is read by `declaredContributions` without `load`,
+                 and refuses the decision as "absent"; a `dormant` owner is
+                 woken from the caller's fiber, and its rule has its say in
+                 the next decision; a removed one takes no part; without a
+                 `HostLink` none is known (26 — Versioned Contracts,
+                 BEH-BR-236, BEH-BR-237; 27, BEH-BR-250, BEH-BR-253).
+             93. Withdrawn with hook points (CCR-BR-148).
+             94. Withdrawn with hook points (CCR-BR-148).
+             95. Withdrawn with hook points (CCR-BR-148).
              96. Held event: an `emit`, `parallel`, `check`, `ask` or `waterfall`
                  dispatch that wakes a plugin returns without waiting for
                  it; once the plugin is `active` its `on` listeners for the
@@ -1655,13 +1555,16 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  outside a provider's method carries no `via`, and the
                  layer applies with no `CallLog` or `CapabilityPolicy`
                  wired (29, BEH-BR-282; 30, BEH-BR-290).
-            118. Proposals: a proposal contract with a streamed method or
+            118. Proposals: `Proposals.decide` is `Allowed` only when every
+                 rule says so, asks all of them, and names each that refuses
+                 or has not answered (BEH-BR-237); a proposal contract with a streamed method or
                  without a payload or success schema is invalid; a plugin
                  that declares a local contract or a withheld key — itself,
                  through a parent, or in the definition a lazy plugin
                  loads — is refused with `AccessDenied` and registers
                  nothing while the other participants stay active;
                  `Proposals.collect` returns every proposal in view order,
+                 ends at its `deadline` with whoever is late as a failure,
                  or fails with `ProposalsFailed` naming each participant and
                  why, and an application that writes only after it has
                  written nothing; a service in the caller's context is not

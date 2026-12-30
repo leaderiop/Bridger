@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-AG-BEH-06                                            |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-11-11): Check 3: the case of a command holding the reserved id dropped (PL1), the spawn call's own scope and `parent.context` (PL2, A1); check 7: a spawn call in a tainted session refused "tainted-session" (A1); check 9: the realm closed when the subagent's result settles (PL2); check 10: a spawn call answered from the transcript during replay (H3); check 17: `TaskRegistry.stop` after a teardown that left the subagent's loop (A2); check 18: `TaskRegistry.stop` (A2); second pass (cleanest design): check 3: an undecodable spawn input fails `ToolRefused` "input-invalid", and no spawn refusal carries a dispatch tag; check 7: the tainted spawn call fails `ToolRefused` "tainted-session" whatever its input (A1) (SPEC-AUDIT-09) (CCR-AG-012)<br>0.12 (2026-11-11): Check 3: the reserved spawn tool, its interception by `callId` and its recorded outcome (A2); check 9: the result settled from a done, failed or `needs-input` subagent (A3), `Agent.SpawnedBy` on a subagent's dispatches (A1); check 17: `onDeferred` under the subagent's lock (A4), the scope close's actor and the stopped parent loop's end (A5) (SPEC-AUDIT-08) (CCR-AG-011)<br>0.11 (2026-11-11): Check 17: the subagent's `Deferred` result is settled through `TaskRegistry.settle` and `spawn.settleDeferred`, a cancel first makes it "cancelled", or "parent-ended" for the scope close's cancel (H5, A1); check 18: `queued` among the unfinished tasks of a stopped loop (PL3), and `settle` under the registration's lock (H5) (SPEC-AUDIT-07) (CCR-AG-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ag-beh-06) |
+> | Change History | 0.14 (2026-12-30): core withdrew hook points (CCR-AG-014)<br>0.13 (2026-11-11): Check 3: the case of a command holding the reserved id dropped (PL1), the spawn call's own scope and `parent.context` (PL2, A1); check 7: a spawn call in a tainted session refused "tainted-session" (A1); check 9: the realm closed when the subagent's result settles (PL2); check 10: a spawn call answered from the transcript during replay (H3); check 17: `TaskRegistry.stop` after a teardown that left the subagent's loop (A2); check 18: `TaskRegistry.stop` (A2); second pass (cleanest design): check 3: an undecodable spawn input fails `ToolRefused` "input-invalid", and no spawn refusal carries a dispatch tag; check 7: the tainted spawn call fails `ToolRefused` "tainted-session" whatever its input (A1) (SPEC-AUDIT-09) (CCR-AG-012)<br>0.12 (2026-11-11): Check 3: the reserved spawn tool, its interception by `callId` and its recorded outcome (A2); check 9: the result settled from a done, failed or `needs-input` subagent (A3), `Agent.SpawnedBy` on a subagent's dispatches (A1); check 17: `onDeferred` under the subagent's lock (A4), the scope close's actor and the stopped parent loop's end (A5) (SPEC-AUDIT-08) (CCR-AG-011)<br>0.11 (2026-11-11): Check 17: the subagent's `Deferred` result is settled through `TaskRegistry.settle` and `spawn.settleDeferred`, a cancel first makes it "cancelled", or "parent-ended" for the scope close's cancel (H5, A1); check 18: `queued` among the unfinished tasks of a stopped loop (PL3), and `settle` under the registration's lock (H5) (SPEC-AUDIT-07) (CCR-AG-010)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ag-beh-06) |
 
 ---
 
@@ -78,7 +78,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                 and add none; the MCP bridge creates no task for a direct
                 `tools/call`; a bridge failure changes no task; a
                 `CommandDraftStale` re-dispatch is treated as stale.
-             6. Taint: annotations carried to gate, hooks, call log and
+             6. Taint: annotations carried to gate, rules, call log and
                 stores; every listed source taints before the model reads
                 it; a session starts with exactly the labels of
                 `spawn.taint`, none without `spawn`; taint never clears
@@ -144,7 +144,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                  transcript holds no element of a spawned subagent; a
                  request whose digest differs from the recording fails with
                  `ModelError` "other" and a recorded `ScriptMismatch`;
-                 `EvalHook` refuses veto registrations and its failures change
+                 a failing listener of `TurnEnded` changes
                  no outcome; the reachability
                  check reports an excluded command offered to a principal.
              11. Budget: no model call starts without a reservation from the
@@ -291,7 +291,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
 | REQ-AG-007 | 7. Taint floor and TaintGuard drafts | [BEH-AG-020](./03-taint-and-provenance.md#beh-ag-020-a-tainted-session-is-never-auto-allowed-a-change) | Not run |
 | REQ-AG-008 | 8. Provenance | [BEH-AG-004](./01-agent-seams.md#beh-ag-004-sessionstore-and-memorystore-keep-data-with-its-provenance), [BEH-AG-021](./03-taint-and-provenance.md#beh-ag-021-provenance-reaches-tool-results-the-call-log-and-stored-data) | Not run |
 | REQ-AG-009 | 9. Subagents | [BEH-AG-025](./04-subagents.md#beh-ag-025-spawnsubagent-creates-an-ephemeral-realm-bound-to-the-parent-turn), [BEH-AG-026](./04-subagents.md#beh-ag-026-the-subagent-acts-as-a-narrowed-actor), [BEH-AG-027](./04-subagents.md#beh-ag-027-the-subagents-toolset-is-a-subset-of-the-parents-pinned-toolset), [BEH-AG-028](./04-subagents.md#beh-ag-028-the-subagents-budget-is-carved-from-the-parents), [BEH-AG-029](./04-subagents.md#beh-ag-029-taint-flows-into-the-subagent-and-back), [BEH-AG-030](./04-subagents.md#beh-ag-030-subagent-tasks-appear-in-the-feed-under-their-parent) | Not run |
-| REQ-AG-010 | 10. Scripted model, replay, eval hook, reachability | [BEH-AG-033](./05-agent-testing.md#beh-ag-033-scriptedmodel-answers-only-what-the-script-says), [BEH-AG-034](./05-agent-testing.md#beh-ag-034-transcript-and-replaymodel), [BEH-AG-035](./05-agent-testing.md#beh-ag-035-replay-on-testhost-is-deterministic), [BEH-AG-036](./05-agent-testing.md#beh-ag-036-evalhook-is-an-advisory-hook-point-per-turn), [BEH-AG-037](./05-agent-testing.md#beh-ag-037-excluded-commands-can-be-shown-unreachable), [BEH-AG-038](./05-agent-testing.md#beh-ag-038-the-required-suite-runs-with-no-live-model) | Not run |
+| REQ-AG-010 | 10. Scripted model, replay, event per turn, reachability | [BEH-AG-033](./05-agent-testing.md#beh-ag-033-scriptedmodel-answers-only-what-the-script-says), [BEH-AG-034](./05-agent-testing.md#beh-ag-034-transcript-and-replaymodel), [BEH-AG-035](./05-agent-testing.md#beh-ag-035-replay-on-testhost-is-deterministic), [BEH-AG-036](./05-agent-testing.md#beh-ag-036-each-turn-ends-with-an-event), [BEH-AG-037](./05-agent-testing.md#beh-ag-037-excluded-commands-can-be-shown-unreachable), [BEH-AG-038](./05-agent-testing.md#beh-ag-038-the-required-suite-runs-with-no-live-model) | Not run |
 | REQ-AG-011 | 11. Budget reservation | [BEH-AG-006](./01-agent-seams.md#beh-ag-006-budgets-are-reserved-through-the-entitlement-companion-and-the-reference-plugins-are-replaceable) | Not run |
 | REQ-AG-012 | 12. Reference plugins replaceable | [BEH-AG-006](./01-agent-seams.md#beh-ag-006-budgets-are-reserved-through-the-entitlement-companion-and-the-reference-plugins-are-replaceable), [BEH-AG-001](./01-agent-seams.md#beh-ag-001-five-agent-service-keys-each-one-provider-per-realm) | Not run |
 | REQ-AG-013 | 13. Model adapter per session | [BEH-AG-007](./01-agent-seams.md#beh-ag-007-the-model-adapter-is-resolved-per-session-through-a-realm-family) | Not run |
@@ -306,7 +306,7 @@ BEH-AG-041 is this list itself.
 
 **Settled here.** No required check calls a live model. Evaluations against
 live models — quality, injection red-team corpora, judges — are the
-application's suites, fed by `EvalHook`; their results are not evidence for
+application's suites, fed by `TurnEnded`; their results are not evidence for
 any behaviour here.
 
 **Open.** Whether check 5's herdr mapping can be run against a real herdr

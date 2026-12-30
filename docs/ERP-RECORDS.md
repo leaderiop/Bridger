@@ -134,7 +134,7 @@ Model.serve(Invoice, { computed: { total: ({ subtotal, tax }) => Money.add(subto
 
 ### 3.3 Hooks
 
-> **Superseded in part (2026-11-08).** The hook mechanism — roles (veto, enrich, advisory), order, per-hook timeout, failure policy, per-dispatch deadline, circuit breaker and decision record — is governed by core [31 — Hook points](../references/core/behaviors/31-hook-points.md) (BEH-BR-297–308). Where this section differs (for example, here any hook failure aborts the command, while core 31 resolves a hook error by the point's failure policy and never raises it to the dispatcher), core 31 governs. What remains ERP-specific is which hooks a model declares and the record context they receive.
+> **Superseded in part (2026-11-08).** The hook mechanism — roles (veto, enrich, advisory), order, per-hook timeout, failure policy, per-dispatch deadline, circuit breaker and decision record — is governed by core [31 — Hook points](../references/core/behaviors/31-hook-points.md) (BEH-BR-297–308). Where this section differs (for example, here any hook failure aborts the command, while core 31 resolves a hook error by the point's failure policy and never raises it to the dispatcher), core 31 governs. What remains ERP-specific is which hooks a model declares and the record context they receive. **2026-12-30:** core withdrew hook points; a decision is asked with `Proposals.decide` (core [ADR-BR-057](../references/core/decisions/057-decisions-are-asked-of-a-registry.md)). This section has not been reworked for it.
 
 ```ts
 hooks: {

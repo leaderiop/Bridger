@@ -88,3 +88,11 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 - 0.3 (2026-11-08): Checks 3, 5 and 10 extended; checks 13–16 for model families, batches, envelopes and command tasks (CCR-AG-003, round 2: recheck items 1, 5, 7, 8, 9)
 - 0.2 (2026-11-08): Checks 3, 5, 7 and 9 aligned with the taint floor, `ResumeInput` and subagent attribution (CCR-AG-002)
 - 0.1 (2026-11-08): Initial draft (CCR-AG-001)                
+
+## BRIDGER-AG-00
+
+`agent/README.md`
+
+- 0.3 (2026-11-08): Register row for CCR-AG-003 (CCR-AG-003, round 2: recheck items 1, 5, 7, 8, 9; X6, X8)
+- 0.2 (2026-11-08): Register row for CCR-AG-002 (CCR-AG-002)
+- 0.1 (2026-11-08): Initial draft (CCR-AG-001)                

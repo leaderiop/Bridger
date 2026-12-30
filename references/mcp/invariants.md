@@ -150,7 +150,7 @@ and, per entry, the `OperationGate`.
 core `reconcile`, which gates each entry
 ([BEH-BR-158](../core/behaviors/18-reconciliation-and-confluence.md)).
 
-**Implication**: MCP is not a back door around the gate, the hooks or the
+**Implication**: MCP is not a back door around the gate, the rules or the
 call log.
 
 **Verification** *(Planned)*: scripted-gate scenarios counting gate calls per

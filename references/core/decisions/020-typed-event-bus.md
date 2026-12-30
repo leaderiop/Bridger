@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-020                                              |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.14                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-032                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.13 (2026-12-30): a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.12 (2026-12-29): a `check` event may name the plugins whose rules it requires (CCR-BR-129)<br>0.11 (2026-12-29): Listeners of equal priority are ordered by plugin id (CCR-BR-121)<br>0.10 (2026-12-29): Another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.9 (2026-12-29): `check` and `ask` in place of `serial`; `observe` in place of roles; an event may state its realm (CCR-BR-111)<br>0.8 (2026-12-29): One named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.7 (2026-12-28): The bus keeps its own listener lists; a running listener is a lease on its plugin (CCR-BR-061)<br>0.6 (2026-11-22): An event key carries its one dispatch mode; a listener or dispatch of another mode is refused at compile time and, for an untyped caller, at run time (improvement report 04, R1)<br>0.5 (2026-11-10): Status names ADR-BR-032, which amends this ADR, as its References already did (C22) (CCR-BR-034)<br>0.4 (2026-11-09): The bus is a host-owned base service: no realm can isolate it (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): References: hook points for policied dispatch (ADR-BR-046), the bus unchanged (CCR-BR-019); listeners run under their owner's principal and a wired access policy (CCR-BR-018); the companion `@bridger/durable-bus` is a separate contract (CCR-BR-021)<br>0.2 (2026-10-03): Listeners run with `CurrentActor` reset (BEH-BR-144) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.14 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.13 (2026-12-30): a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.12 (2026-12-29): a `check` event may name the plugins whose rules it requires (CCR-BR-129)<br>0.11 (2026-12-29): Listeners of equal priority are ordered by plugin id (CCR-BR-121)<br>0.10 (2026-12-29): Another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.9 (2026-12-29): `check` and `ask` in place of `serial`; `observe` in place of roles; an event may state its realm (CCR-BR-111)<br>0.8 (2026-12-29): One named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.7 (2026-12-28): The bus keeps its own listener lists; a running listener is a lease on its plugin (CCR-BR-061)<br>0.6 (2026-11-22): An event key carries its one dispatch mode; a listener or dispatch of another mode is refused at compile time and, for an untyped caller, at run time (improvement report 04, R1)<br>0.5 (2026-11-10): Status names ADR-BR-032, which amends this ADR, as its References already did (C22) (CCR-BR-034)<br>0.4 (2026-11-09): The bus is a host-owned base service: no realm can isolate it (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): References: hook points for policied dispatch (ADR-BR-046), the bus unchanged (CCR-BR-019); listeners run under their owner's principal and a wired access policy (CCR-BR-018); the companion `@bridger/durable-bus` is a separate contract (CCR-BR-021)<br>0.2 (2026-10-03): Listeners run with `CurrentActor` reset (BEH-BR-144) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -77,7 +77,7 @@ yield* bus.emit(InvoicePosted, { invoiceId: "INV-1" })
 **Amendments (2026-11-08)**:
 
 - Listeners run with `CurrentPlugin` set to their owner's principal, and registration and dispatch consult a wired `AccessPolicy` ([ADR-BR-043](../decisions/043-plugin-principal-and-mandatory-policy.md)).
-- A dispatch that needs registration rules, a deadline or a record of who decided uses a hook point; the bus itself is unchanged ([ADR-BR-046](../decisions/046-hook-points.md)).
+- A decision that needs a deadline or the names of those who refused uses `Proposals.decide`; the bus itself is unchanged ([ADR-BR-057](../decisions/057-decisions-are-asked-of-a-registry.md)).
 - Companion `@bridger/durable-bus` is a separate contract, never a mode of this bus ([ADR-DB-001](../../durable-bus/decisions/001-a-separate-contract-from-the-core-bus.md)).
 
 ## References
