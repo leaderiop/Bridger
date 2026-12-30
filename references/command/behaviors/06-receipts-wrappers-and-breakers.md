@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-06                                            |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — BEH-CM-041: the caller services, exactly `DispatchOptions.services` (for a batch item the batch's, with the batch wrappers' services inside them), never read from the dispatching fiber and never inherited by a nested dispatch; the port receives them for the claim, a release, a `void` and a `Failure`'s completion, and with the wrapper chain's services for a `Success`'s, a task's fiber keeping the existing rule; option `receiptContext` withdrawn; a subscription handler passes its inbox transaction in `services`; Settled (9) restated and (10) walks the cases through; BEH-CM-042: `wrap` receives the services in force at its position as an argument, and the documented transaction wrapper joins a transaction only when it finds one there, else opens its own (CCR-CM-011)<br>0.6 (2026-11-10): BEH-CM-042: for a long command's task the wrappers run in the task's fiber, which carries the dispatching fiber's plugin principal unchanged, and a host call under it after that activation ends dies with `PrincipalRetired` (07, BEH-CM-052) (T3) (CCR-CM-007)<br>0.5 (2026-11-10): BEH-CM-042 and BEH-CM-044: wrappers and admissions run under the dispatching fiber's plugin principal, unchanged — none for application code, the dispatching plugin's otherwise — instead of "no plugin principal", which the package cannot arrange; their host calls are recorded and decided for that plugin (core BEH-BR-258) (H5) (CCR-CM-006)<br>0.4 (2026-11-10): BEH-CM-042: `DispatchRunError`, the error of a wrapper's `run`, defined as `CommandOutputInvalid` or `CommandWrapperFailed` (it was used and never defined) (CCR-CM-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-06) |
+> | Change History | 0.8 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.7 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — BEH-CM-041: the caller services, exactly `DispatchOptions.services` (for a batch item the batch's, with the batch wrappers' services inside them), never read from the dispatching fiber and never inherited by a nested dispatch; the port receives them for the claim, a release, a `void` and a `Failure`'s completion, and with the wrapper chain's services for a `Success`'s, a task's fiber keeping the existing rule; option `receiptContext` withdrawn; a subscription handler passes its inbox transaction in `services`; Settled (9) restated and (10) walks the cases through; BEH-CM-042: `wrap` receives the services in force at its position as an argument, and the documented transaction wrapper joins a transaction only when it finds one there, else opens its own (CCR-CM-011)<br>0.6 (2026-11-10): BEH-CM-042: for a long command's task the wrappers run in the task's fiber, which carries the dispatching fiber's plugin principal unchanged, and a host call under it after that activation ends dies with `PrincipalRetired` (07, BEH-CM-052) (T3) (CCR-CM-007)<br>0.5 (2026-11-10): BEH-CM-042 and BEH-CM-044: wrappers and admissions run under the dispatching fiber's plugin principal, unchanged — none for application code, the dispatching plugin's otherwise — instead of "no plugin principal", which the package cannot arrange; their host calls are recorded and decided for that plugin (core BEH-BR-258) (H5) (CCR-CM-006)<br>0.4 (2026-11-10): BEH-CM-042: `DispatchRunError`, the error of a wrapper's `run`, defined as `CommandOutputInvalid` or `CommandWrapperFailed` (it was used and never defined) (CCR-CM-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-06) |
 
 ---
 
@@ -90,7 +90,7 @@ REQUIREMENT: `DispatchOptions.idempotencyKey`, when given, MUST be 1 to 128
              characters from U+0021 to U+007E; any other value MUST fail
              dispatch at step 2 with `CommandInputInvalid` naming
              "idempotencyKey". A valid key MUST reach the `CommandRequest`
-             (`idempotencyKey`), the hook inputs, `HandlerContext`
+             (`idempotencyKey`), what the rules are asked, `HandlerContext`
              (BEH-CM-003) and, through `CommandAnnotations.IdempotencyKey`
              added with core's `Annotation.add` for step 7, every call-log
              entry core produces for the calls the handler makes (core
@@ -174,7 +174,7 @@ REQUIREMENT: A dispatch's *caller services* MUST be exactly the
              to build or extend them, and a nested dispatch MUST NOT inherit
              them: a handler's dispatch has only the services its own call
              passes. Caller services are not part of the request: the gate,
-             the hooks, the digest and the receipt comparisons never see
+             the rules, the digest and the receipt comparisons never see
              them.
 ```
 
@@ -294,7 +294,7 @@ REQUIREMENT: The package MUST NOT claim exactly-once effects. Its guarantee
 ```
 
 A retry carries the same key and the same input. Recognising it after the
-gate and the hooks — not before — keeps every repeat a request that is
+gate and the rules — not before — keeps every repeat a request that is
 judged: the gate is consulted again (it never caches, core BEH-BR-314), a
 taint floor still applies, and a receipt cannot be used to obtain an outcome
 the gate would now refuse. Scoping receipts by command and binding them to
@@ -316,7 +316,7 @@ its step 7 under `Annotation.replace(CommandAnnotations.IdempotencyKey,
 Option.none())` (core file 30; the key is not monotonic), so that the
 handler's calls are not logged under the outer key; with a key, the key
 replaces the outer one. (5) `CommandAnnotations.IdempotencyKey` has one
-flow list, `["callLog"]`; the gate and the hooks read the key from the
+flow list, `["callLog"]`; the gate and the rules read the key from the
 request. (6) A receipt whose effect a batch undid is voided (07,
 BEH-CM-050), so that a retry of the batch runs the item again instead of
 replaying an effect that no longer exists. (7) The partition is the application's, computed from the request, because
@@ -518,7 +518,7 @@ prototype; the runtime rule above is fixed.
 
 > **Invariant:** [INV-CM-001](../invariants.md#inv-cm-001-the-catalog-runs-a-handler-only-through-dispatch)
 > **See:** [ADR-CM-006](../decisions/006-receipts-and-wrappers-are-fixed-in-the-catalog-layer.md)
-> **Core seam:** [31 — Hook points](../../core/behaviors/31-hook-points.md), [24 — Time, identifiers and sequence](../../core/behaviors/24-time-ids-and-sequence.md)
+> **Core seam:** [24 — Time, identifiers and sequence](../../core/behaviors/24-time-ids-and-sequence.md)
 
 ```ts
 // illustrative — not type-checked
@@ -541,8 +541,7 @@ interface CommandBreakerRecord {
 
 ```
 REQUIREMENT: With `breaker` other than "off" (the default), the catalog MUST
-             keep one breaker per key, starting "closed", with the
-             semantics of core's hook breaker (BEH-BR-304): it MUST open
+             keep one breaker per key, starting "closed": it MUST open
              after `failures` counted errors within `window`, measured with
              the `Clock` service; while "open", step 6 MUST end the
              dispatch with `CommandBreakerOpen { id, scope, key }` and run
@@ -584,13 +583,11 @@ REQUIREMENT: Every transition MUST be published on `CommandCatalog.breakers`
 
 A handler that times out on every call costs every caller a full timeout and
 holds a contribution lease for each. A breaker answers at once instead, for
-the command, or for every command of a plugin whose backend is down — the
-same reasoning core applies to hook contributions, and the same semantics,
-so an operator reads one kind of breaker everywhere.
+the command, or for every command of a plugin whose backend is down .
 
 **Settled here.** (1) Off by default: whether failing fast is better than
 trying is a deployment's choice. (2) A breaker answers after the gate and the
-hooks, so a refused request never probes a half-open breaker and the gate's
+rules, so a refused request never probes a half-open breaker and the gate's
 decision is never replaced by the breaker's. (3) Domain failures (the
 handler's declared errors) never open a breaker: a command that correctly
 refuses most inputs is healthy.
@@ -699,7 +696,7 @@ REQUIREMENT: The package MUST NOT ship an admission, MUST NOT read
 A budget, a rate limit or a quota is consulted before the handler runs and
 must learn afterwards whether the reserved amount was used. The gate cannot
 do it: it decides allow, refuse or defer, is consulted for every item of a
-batch before any claim, and has no hook that runs after the handler. A
+batch before any claim, and has no step that runs after the handler. A
 handler wrapper cannot do it either: its failure is `CommandWrapperFailed`,
 which a breaker may count, and it runs inside the dispatch timeout and the
 application's transaction. An admission is a policy with a reservation and

@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)
 - 0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)
 - 0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)
 - 0.11 (2026-11-11): Register row CCR-KT-009 (round 6 findings of the specification audit of 2026-11-11: G1, kit side) (CCR-KT-009)

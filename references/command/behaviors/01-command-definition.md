@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-01                                            |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-12-29): the users of a command hold its plugin (CCR-CM-016)<br>0.6 (2026-11-09): Specification audit of 2026-11-09 (ERP alignment) — `retryable`: tags of typed errors a retry may overturn, carried on the descriptor and digested, read only to keep them out of receipts (06, BEH-CM-041) (CCR-CM-004)<br>0.5 (2026-11-08): BEH-CM-006: the taint floor reads `readOnly` (exemption of declared reads, BEH-CM-016), and a batch reads `readOnly` and `long` (round-2 agent review A-05, A-09) (CCR-CM-003)<br>0.4 (2026-11-08): Id grammar admits mixed case and `_`, tag grammar `.` and `:`; typed metadata `permission`, `compensatedBy`, `costClass`, `readOnly`, `long` and `untrusted` output paths, all digested (BEH-CM-006); `HandlerContext` gains `idempotencyKey`, `enrichments` and `progress` (CCR-CM-003, round 2: recheck items 1, 2, 3, 7, 8)<br>0.3 (2026-11-08): Handler run as a served call with `CallerContext.serve`; `title`, `jsonSchema`, `externalAnnotations` on spec, descriptor and digest; `Annotations` type (CCR-CM-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-CM-001)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.8 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.7 (2026-12-29): the users of a command hold its plugin (CCR-CM-016)<br>0.6 (2026-11-09): Specification audit of 2026-11-09 (ERP alignment) — `retryable`: tags of typed errors a retry may overturn, carried on the descriptor and digested, read only to keep them out of receipts (06, BEH-CM-041) (CCR-CM-004)<br>0.5 (2026-11-08): BEH-CM-006: the taint floor reads `readOnly` (exemption of declared reads, BEH-CM-016), and a batch reads `readOnly` and `long` (round-2 agent review A-05, A-09) (CCR-CM-003)<br>0.4 (2026-11-08): Id grammar admits mixed case and `_`, tag grammar `.` and `:`; typed metadata `permission`, `compensatedBy`, `costClass`, `readOnly`, `long` and `untrusted` output paths, all digested (BEH-CM-006); `HandlerContext` gains `idempotencyKey`, `enrichments` and `progress` (CCR-CM-003, round 2: recheck items 1, 2, 3, 7, 8)<br>0.3 (2026-11-08): Handler run as a served call with `CallerContext.serve`; `title`, `jsonSchema`, `externalAnnotations` on spec, descriptor and digest; `Annotations` type (CCR-CM-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-CM-001)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -112,8 +112,8 @@ Mixed case is admitted because existing command vocabularies use it
 (`smart-buy.generateBasket`); refusing two ids that differ only in case keeps
 an approval screen and a log from showing two commands a reader cannot tell
 apart. Tags take `.` and `:` so that a vocabulary of the form
-`resource:action` (`stock:write`) is a tag, and hook contributions can target
-a tag prefix (02, BEH-CM-012). Tags are normalised so that a descriptor's digest does not depend on
+`resource:action` (`stock:write`) is a tag, and a rule can look at a tag prefix
+(02, BEH-CM-012). Tags are normalised so that a descriptor's digest does not depend on
 the order a developer happened to write them in.
 
 **Settled here.** (1) The default timeout is 30 seconds, as for core leases'
@@ -133,7 +133,7 @@ on its task, not as output (07, BEH-CM-053).
 ```
 REQUIREMENT: The package MUST carry `tags` and `regulated` verbatim on the
              command's descriptor, on every `CommandRequest` submitted to the
-             gate (BEH-CM-011) and on every hook input (BEH-CM-012).
+             gate (BEH-CM-011) and in what every rule is asked (BEH-CM-012).
 ```
 
 ```
@@ -175,8 +175,8 @@ interface HandlerContext {
   readonly correlationId: string                // also the fiber's CurrentCorrelation (core BEH-BR-187)
   readonly annotations: Annotations             // core file 30 (BEH-BR-289), read-only here
   readonly idempotencyKey?: string              // DispatchOptions.idempotencyKey (06, BEH-CM-041)
-  // Values of the before-hooks' enrich phase, under each contributor's id, in view order
-  // (02, BEH-CM-012; core BEH-BR-301); never merged into `input`.
+  // What the additions gave, under each contributor's id, in view order
+  // (02, BEH-CM-012; core BEH-BR-236); never merged into `input`.
   readonly enrichments: ReadonlyArray<{ readonly id: string; readonly value: unknown }>
   // Long commands only (07, BEH-CM-053); a no-op for other commands.
   readonly progress: (report: { readonly done?: number; readonly total?: number; readonly note?: string }) => Effect.Effect<void>
@@ -384,7 +384,7 @@ description only, and a gate that needs the plugin version reads
 
 > **Invariant:** [INV-CM-004](../invariants.md#inv-cm-004-projection-and-digest-are-deterministic)
 > **See:** [ADR-CM-002](../decisions/002-catalog-not-rules.md), [ADR-CM-007](../decisions/007-batches-are-admitted-whole-and-undone-by-compensation.md)
-> **Core seam:** [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md), [31 — Hook points](../../core/behaviors/31-hook-points.md)
+> **Core seam:** [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md), [26 — Versioned contracts](../../core/behaviors/26-versioned-contracts.md)
 
 ```ts
 // illustrative — not type-checked
@@ -421,8 +421,8 @@ REQUIREMENT: `retryable`, when present, MUST hold unique strings of 1 to
 REQUIREMENT: The package MUST carry `permission`, `compensatedBy`,
              `costClass`, `readOnly` and `long` verbatim on the descriptor
              (BEH-CM-004), in the digest (BEH-CM-005), on every
-             `CommandRequest` (02, BEH-CM-011) and in the target descriptor
-             of the command hook points (02, BEH-CM-012).
+             `CommandRequest` (02, BEH-CM-011), which the rules see
+             (02, BEH-CM-012).
 ```
 
 ```
@@ -459,7 +459,7 @@ needs several permissions names a composite one, which the gate expands.
 (2) `compensatedBy` names a command, not a function, so that it can be
 digested, shown to an approver and dispatched through the same path as any
 command. (3) `long` changes how dispatch delivers the outcome, never the
-gate, hooks or taint floor (07, BEH-CM-052); it is the second built-in
+gate, rules or taint floor (07, BEH-CM-052); it is the second built-in
 consequence of a field, after `regulated` in the default selector.
 (4) `readOnly` has one built-in consequence for safety: the taint floor
 lets a declared read through on the gate's decision (02, BEH-CM-016).

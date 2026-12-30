@@ -398,11 +398,12 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### HookRegistrationRefused
 
-*error* · origin: core/31 · raised by: hook registration
+*error* · origin: core · raised by: the prototype only; hook points are withdrawn (core CCR-BR-148)
 
-- **Cause.** The application's admission rule refused the role, or failed or died (BEH-BR-298); a veto was registered on a point with empty `codes` (BEH-BR-297); the `onError` option is not one the point allows, or is "deny" on an enrich or advisory contribution (BEH-BR-310); the `target` option does not decode with the point's `targets.selector`, or was given on a point without `targets` (BEH-BR-312). Nothing is registered.
-- **Example.** Registering a veto hook from code the application does not label as allowed to veto; `register(..., { role: "advisory", onError: "deny" })`.
-- **Fix.** Register an advisory hook, or ask for the role; pass an `onError` the point allows and a `target` its selector schema decodes, or none on a point without targets.
+- **Cause.** The hook was refused at registration. Nothing is registered.
+- **Example.** Registering a veto hook from code the application does not allow to veto.
+- **Fix.** Add a rule to a contract registry and ask it with `Proposals.decide`: [Take one decision with several plugins](./cookbook/02-decision.md).
+
 
 ### NoImplementation
 
@@ -1080,11 +1081,11 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### EntitlementConfigError
 
-*error* · origin: entitlement/01, entitlement/02, entitlement/04 · raised by: `Entitlement.layer`, `EntitlementGate.piece`, `EntitlementGate.layer`, `Entitlement.capabilityPolicy`, `ReadOnly.fromContracts`, `ReadOnly.fromServices`, `Policies.first`
+*error* · origin: entitlement/01, entitlement/02, entitlement/04 · raised by: `Entitlement.layer`, `EntitlementGate.piece`, `EntitlementGate.layer`, `Entitlement.capabilityPolicy`, `ReadOnly.fromContracts`, `ReadOnly.fromServices`
 
-- **Cause.** A construction rule of the entitlement package is broken (`component`, `reason`): `onUnavailable` absent, or "last-known" without `staleAfter` (`Entitlement.layer`, BEH-EN-001); `checkTimeout` not shorter than the piece's `timeout`, the stated `gateTimeout` or the host's `resolutionTimeout`; `readOnly`, `onUnclassified` or `onNone` missing; a classified name that is not a method of its contract, or a contract or key listed twice; a reserving budget bundle not last in `Policies.first`.
-- **Example.** `Policies.first(quota, entitled)` — the budget bundle reserves, so a later entitlement `Skip` would leave its reservation to expire.
-- **Fix.** Correct what `reason` names: state `onUnavailable` (and `staleAfter` with "last-known"), shorten `checkTimeout`, state the missing option, fix the classification, or list the budget bundle last.
+- **Cause.** A construction rule of the entitlement package is broken (`component`, `reason`): `onUnavailable` absent, or "last-known" without `staleAfter` (`Entitlement.layer`, BEH-EN-001); `checkTimeout` not shorter than the piece's `timeout`, the stated `gateTimeout` or the host's `resolutionTimeout`; `readOnly`, `onUnclassified` or `onNone` missing; a classified name that is not a method of its contract, or a contract or key listed twice.
+- **Example.** `Entitlement.layer({ onUnavailable: "last-known" })` without `staleAfter`.
+- **Fix.** Correct what `reason` names: state `onUnavailable` (and `staleAfter` with "last-known"), shorten `checkTimeout`, state the missing option, or fix the classification.
 
 ### HistoryUnavailable
 
@@ -1162,9 +1163,10 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: command/02 · raised by: dispatch
 
-- **Cause.** A `before` hook point denied (`cause`: veto, hook-failed, hook-timeout, breaker-open, deadline, denied-policy, dormant, wake-failed, wake-timeout, no-host-link, target-failed; `hook`, `code`, `reason` when present).
-- **Example.** A hook forbidding the command outside opening hours.
-- **Fix.** Act on the cause: a veto code, a policy reason, an outage, or `CommandCatalog.attach` for "no-host-link".
+- **Cause.** Rules of plugins are against the command. `refusals` has each that refuses, with its `code`, and each that did not answer, with the `reason`.
+- **Example.** A rule forbids the command outside opening hours.
+- **Fix.** Act on each refusal: a code is a decision; "absent", "failed" or "timeout" is an outage. The plugin of a sleeping rule is awake by the next dispatch.
+
 
 ### CommandTimeout
 

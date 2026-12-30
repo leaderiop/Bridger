@@ -5,20 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-055                                              |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-12-27): Initial draft (CCR-BR-042) |
+> | Change History | 0.2 (2026-12-30): a note on hook points (CCR-BR-148)<br>0.1 (2026-12-27): Initial draft (CCR-BR-042) |
 
 ---
 
 ## Context
 
-Some business operations need several plugins to add to one change that must be saved whole or not at all: an order that a transport plugin, a tax plugin and a budget plugin each complete. Bridger had two ways to let them. Each plugin could write through a service of its own, so a failure after the first write left a half-saved order. Or the application could hand its open transaction to the plugins, so any of them could write any table, hold the transaction open while waiting on a network, or keep the handle after the operation ended. Hook points ([ADR-BR-046](./046-hook-points.md)) cover one decision with vetoes and enrichment; they do not say what a participant may hold, nor how a set of answers becomes one write.
+Some business operations need several plugins to add to one change that must be saved whole or not at all: an order that a transport plugin, a tax plugin and a budget plugin each complete. Bridger had two ways to let them. Each plugin could write through a service of its own, so a failure after the first write left a half-saved order. Or the application could hand its open transaction to the plugins, so any of them could write any table, hold the transaction open while waiting on a network, or keep the handle after the operation ended. Hook points ([ADR-BR-046](./046-hook-points.md)) cover one decision with vetoes and enrichment; they do not say what a participant may hold, nor how a set of answers becomes one write. (They were withdrawn later, [ADR-BR-057](./057-decisions-are-asked-of-a-registry.md).)
 
 ## Decision
 

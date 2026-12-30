@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `command/README.md`
 
+- 0.6 (2026-11-08): CCR-CM-003 extended with the resolutions of the round-2 agent review (A-01–A-18, command side); BEH-CM-054 listed; item 7 recorded as partly closed; open questions on task resumption and receipt scope (CCR-CM-003)
 - 0.5 (2026-11-08): CCR-CM-003 extended: executed and replayed dispatches offered as call-log kind "dispatch" (core CCR-BR-027, G66 closed); open question closed (CCR-CM-003)
 - 0.4 (2026-11-08): Files 06 and 07, ADR-CM-006 and ADR-CM-007 listed; seams aligned with core round 2 (`CurrentCorrelation`, hook phases and targets, `HostLink`, `offerCallEntry`, `Draft.check`); correlation open question closed (CCR-CM-003, round 2: recheck items 1–5, 7, 8, 10; X5, X6)
 - 0.3 (2026-11-08): Contents, seams and open questions aligned with the resolutions of the agent review; ADR-CM-005 listed (CCR-CM-002)
@@ -33,6 +34,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `command/behaviors/02-dispatch.md`
 
+- 0.6 (2026-11-08): Resolutions of the round-2 agent review (A-03, A-05, A-11, A-12, A-13, A-16): the taint floor exempts commands declared `readOnly` (option `taintFloor.readOnly: "floor"` removes the exemption), drafts nothing for batch items and compensations; `CommandRequest.compensation`, `ApprovalRef.compensationOf`; dispatch by string id typed `unknown`; step 7 ends without a handler call offered as "refusal"; one flow list for the key annotation; `IdempotencyConflict` reasons `definition-differs`, `mode-differs`; options `receiptGrace`, `tasks.store` (CCR-CM-003)
 - 0.5 (2026-11-08): BEH-CM-015 executed and replayed dispatches offered as call-log kind "dispatch" with core `DispatchInfo` (core G66 closed by CCR-BR-027); outcome mapping; Settled (3) (CCR-CM-003)
 - 0.4 (2026-11-08): Steps 6 and 7 split into admission (breaker, receipt) and run (handler wrappers, handler, encode, receipt completion); `idempotencyKey` and `expectDigest` options; correlation from core `CurrentCorrelation`, `DispatchCorrelation` withdrawn; `CommandRequest` carries the typed metadata and the key; command hook points use core 31's phases, targets and policy, with the catalog's `hooks` options and `attach`; `CommandVetoed` gains `cause`; refusals offered to the call log as entries of kind "refusal", dispatch entries pending a core kind; errors `IdempotencyConflict`, `CommandBreakerOpen` (CCR-CM-003, round 2: recheck items 1, 2, 3, 4, 6, 10)
 - 0.3 (2026-11-08): BEH-CM-016 taint floor; gate wrappers and draft source in catalog options; `ApprovalRef.inputDigest` and `ApprovalMismatch`; no reliance on mandatory interceptions; correlation through `DispatchCorrelation`; `onBehalfOf` as fiber principal (CCR-CM-002)

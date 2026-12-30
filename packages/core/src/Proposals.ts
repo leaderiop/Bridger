@@ -1,5 +1,6 @@
-// Asks several plugins what they would do, and leaves it to the caller to do it (references/core BEH-BR-236; ADR-BR-055).
-import { Cause, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
+// Asks several plugins what they would do, or whether something may be done, and leaves it to the caller to do it (references/core BEH-BR-236 and 237; ADR-BR-055, 057).
+import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
+import { Annotation, withinDeadline } from "./Annotations.js"
 import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
 import type { ContractReader, ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
@@ -8,6 +9,7 @@ import { HostLink } from "./HostLink.js"
 import { contributors, readers } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
+import { withNames, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { callingRealm } from "./Principal.js"
 import { hears } from "./Realm.js"
@@ -23,21 +25,50 @@ export interface Collected<V> {
   /** Empty, unless `onFailure` is "report". */
   readonly failures: ReadonlyArray<ProposalFailure>
 }
-export interface CollectOptions {
+export interface AskOptions {
   /** For each one asked. There is no default: how long this may take is for the caller to say. */
   readonly timeout: Duration.Input
+  /** For all of it. Who has not answered by then, or was not asked yet, counts as one that took too long. Default: none but `Annotation.Deadline` of the caller. */
+  readonly deadline?: Duration.Input
   /** The ids that must be there, beside each that the manifest of an installed plugin declares with `role: "veto"`. */
   readonly required?: ReadonlyArray<string>
-  /** "refuse", the default: unless everybody answers, there is no proposal at all. "report": the caller reads `failures`, and decides. */
-  readonly onFailure?: "refuse" | "report"
   /** How many are asked at once. Default 8. */
   readonly concurrency?: number
 }
+export interface CollectOptions extends AskOptions {
+  /** "refuse", the default: unless everybody answers, there is no proposal at all. "report": the caller reads `failures`, and decides. */
+  readonly onFailure?: "refuse" | "report"
+}
+
+const ASK: Names<AskOptions> = { timeout: true, deadline: true, required: true, concurrency: true }
+const COLLECT: Names<CollectOptions> = { ...ASK, onFailure: true }
+
+/** What a rule says. */
+export type Answer<Code extends string = string> = { readonly _tag: "Allow" } | { readonly _tag: "Refuse"; readonly code: Code }
+/** The schema of what a rule says, for the `success` of the method that `decide` asks. A rule can refuse with these codes alone, so whoever shows them has the words for each. */
+export const Answer = <const Code extends string>(codes: readonly [Code, ...others: ReadonlyArray<Code>]): Schema.Codec<Answer<Code>> =>
+  Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.Literals(codes) })])
+export const allow: Answer<never> = { _tag: "Allow" }
+export const refuse = <const Code extends string>(code: Code): Answer<Code> => ({ _tag: "Refuse", code })
+
+/** Who is against it: a rule that says so, or one that has not answered, which allows nothing. */
+export type Refusal<Code extends string = string> =
+  | { readonly _tag: "Refused"; readonly by: string; readonly code: Code }
+  | ({ readonly _tag: "NoAnswer"; readonly by: string } & Omit<ProposalFailure, "id">)
+export type Verdict<Code extends string = string> =
+  | { readonly _tag: "Allowed" }
+  /** First those that said so, in the order of the registry's view, then those that have not answered. */
+  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<Code>, ...others: ReadonlyArray<Refusal<Code>>] }
+/** The methods of `A` that give an `Answer`. */
+type Judging<A> = { [K in keyof A & string]: [SuccessOf<A[K]>] extends [Answer] ? K : never }[keyof A & string]
+type CodeOf<V> = V extends { readonly _tag: "Refuse"; readonly code: infer Code extends string } ? Code : never
 
 /** `make` has checked a contract against the type of its service, so the schema of a method gives what the method does. */
 const gives = <V>(spec: MethodSpec | LocalMember | undefined): spec is MethodSpec & { readonly success: Schema.Codec<V, unknown> } => spec !== undefined && "success" in spec
 /** It needs nothing: a contract for proposals has no method that does, and one that asks for a service all the same finds none. */
 const isAnswer = (answer: unknown): answer is Effect.Effect<unknown, unknown> => Effect.isEffect(answer)
+
+const isAnswerOfRule = Schema.is(Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.String })]))
 
 /** The registries that the fiber is an answer to: one who asked its own again would do so for ever. */
 const Collecting = Context.Reference<ReadonlySet<unknown>>("@bridger/core/Collecting", { defaultValue: () => new Set() })
@@ -83,18 +114,16 @@ const declaredVetoes = (registry: string, realm: string): Effect.Effect<Readonly
   })
 }))
 
-/**
- * Asks every contribution that a registry with a proposal contract has for the realm of the call, or for that of `forRealm`, each for `timeout` at most, and never twice. Each gets a copy of
- * `payload` and gives one of its answer; it sees no service of the caller, thus no transaction that is open. It takes a second longer
- * at most when somebody does not let itself be interrupted.
- *
- * A veto that a manifest declares, and whose plugin does not run, counts as one who does not answer. Only a host knows of those: in code
- * that no host runs, provide `HostLink.reference` with `Option.some(host.link)`.
- *
- * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the
- * proposals went by is still so.
- */
-export const collect = <A, K extends keyof A & string>(from: ContractReader<A> | ContractRegistry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
+type Asked<A> = ContractReader<A> | ContractRegistry<A>
+/** Runs `effect` with a deadline that is `within` from now, unless the caller has an earlier one. */
+const endingWithin = <A, E, R>(within: Duration.Input | undefined, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
+  if (within === undefined) return effect
+  if (!isPositiveFinite(within)) throw new Error("proposals: deadline must be a positive finite duration")
+  return Effect.flatMap(Clock.currentTimeMillis, (now) => Annotation.add(Annotation.Deadline, { at: now + Duration.toMillis(Duration.fromInputUnsafe(within)) })(effect))
+}
+
+/** What everybody answers, and who does not: what `collect` and `decide` have in common. */
+const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, deadline, required = [], timeout }: AskOptions): Effect.Effect<Collected<SuccessOf<A[K]>>> => Effect.suspend(() => endingWithin(deadline, Effect.gen(function* () {
   // Of one realm from here on: each participant is asked in a fiber that runs for that one.
   const registry = "forRealm" in from ? from.forRealm(yield* callingRealm) : from, { realm, registry: asked } = present(readers.get(registry), "the registry of a reader")
   const { contract, name } = registry, spec = contract.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
@@ -121,10 +150,12 @@ export const collect = <A, K extends keyof A & string>(from: ContractReader<A> |
   /** Whether the entry is still the one that the view showed: another may have come under its id. */
   const isStill = (entry: ImplementationEntry<A>) => Effect.map(registry.view, ({ entries }) => entries.some(({ id, value, version }) => id === entry.id && value === entry.value && version === entry.version))
   const ask = (entry: ImplementationEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+    const left = yield* withinDeadline(yield* Annotation.current, timeout)
+    if (left === "past") return failed("timeout")
     const asking = registry.use(entry.id, (value) => Effect.flatMap(isStill(entry), (isSame) => isSame ? answerOf(value) : Effect.succeed(failed("withdrawn"))), { timeout })
     // A fiber of its own, which was never given what the caller has.
     const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: contributors.get(entry) })(Effect.provideService(asking, Collecting, new Set([...collecting, asked]))))
-    const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.fromInputUnsafe(timeout), GRACE))).pipe(
+    const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.millis(left), GRACE))).pipe(
       Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.timeoutOption(Fiber.await(fiber), GRACE))))
     if (Option.isNone(end)) return failed("timeout")
     if (Exit.isSuccess(end.value)) return end.value.value
@@ -140,6 +171,40 @@ export const collect = <A, K extends keyof A & string>(from: ContractReader<A> |
     ...absent.map((id) => ({ id, reason: "absent" as const })),
     ...answers.flatMap(({ answer, entry: { id } }) => "failure" in answer ? [{ id, ...answer.failure }] : [])
   ]
-  if (failures.length > 0 && onFailure === "refuse") return yield* Effect.fail(new ProposalsFailed({ registry: name, method, failures }))
   return { failures, proposals: answers.flatMap(({ answer, entry: { id, version } }) => "value" in answer ? [{ id, version, value: answer.value }] : []) }
-})
+})))
+
+/**
+ * Asks every contribution that a registry with a proposal contract has for the realm of the call, or for that of `forRealm`, each for `timeout` at most, and never twice. Each gets a copy of
+ * `payload` and gives one of its answer; it sees no service of the caller, thus no transaction that is open. It takes a second longer
+ * at most when somebody does not let itself be interrupted.
+ *
+ * A veto that a manifest declares, and whose plugin does not run, counts as one who does not answer. Only a host knows of those: in code
+ * that no host runs, provide `HostLink.reference` with `Option.some(host.link)`.
+ *
+ * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the
+ * proposals went by is still so.
+ */
+export const collect = <A, K extends keyof A & string>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, { onFailure = "refuse", ...options }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => withNames("collect", COLLECT, { ...options, onFailure })(
+  Effect.flatMap(gather(from, method, payload, options), (collected) => collected.failures.length > 0 && onFailure === "refuse"
+    ? Effect.fail(new ProposalsFailed({ registry: from.name, method, failures: collected.failures })) : Effect.succeed(collected)))
+
+/**
+ * Asks every rule of a registry whether something may be done, as `collect` asks. It is allowed when each says so, thus also when there is no rule:
+ * name in `required` those that must be there. All are asked, so the verdict names each that is against it, and one that fails, takes too long or
+ * does not run is against it. What else plugins have to add, such as a discount, goes into the payload: `collect` it before.
+ */
+export function decide<A, K extends Judging<A>>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions): Effect.Effect<Verdict<CodeOf<SuccessOf<A[K]>>>>
+// That the method gives an `Answer` is lost here, so it is looked at: this overload is not visible to callers.
+export function decide<A, K extends keyof A & string>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions): Effect.Effect<Verdict> {
+  return withNames("decide", ASK, options)(Effect.map(gather(from, method, payload, options), ({ failures, proposals }): Verdict => {
+    const [first, ...others]: ReadonlyArray<Refusal> = [
+      ...proposals.flatMap(({ id, value }) => {
+        if (!isAnswerOfRule(value)) throw new Error(`proposals: ${method} of registry ${from.name} does not give an Answer`)
+        return value._tag === "Refuse" ? [{ _tag: "Refused" as const, by: id, code: value.code }] : []
+      }),
+      ...failures.map(({ id, ...why }) => ({ _tag: "NoAnswer" as const, by: id, ...why }))
+    ]
+    return first === undefined ? { _tag: "Allowed" } : { _tag: "Refused", refusals: [first, ...others] }
+  }))
+}

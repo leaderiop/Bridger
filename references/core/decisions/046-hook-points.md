@@ -5,16 +5,18 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-046                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
-> | Status         | Proposed — amended by ADR-BR-050                             |
+> | Status         | Withdrawn — by ADR-BR-057                                    |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-08): Amended by ADR-BR-050; the Phases bullet superseded (CCR-BR-024)<br>0.2 (2026-11-08): breaker transitions on the hook point's `decisions` stream only, not host events; deadline interruptions do not feed the breaker (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-019) |
+> | Change History | 0.4 (2026-12-30): withdrawn by ADR-BR-057 (CCR-BR-148)<br>0.3 (2026-11-08): Amended by ADR-BR-050; the Phases bullet superseded (CCR-BR-024)<br>0.2 (2026-11-08): breaker transitions on the hook point's `decisions` stream only, not host events; deadline interruptions do not feed the breaker (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-019) |
 
 ---
+
+> **Withdrawn** by [ADR-BR-057](./057-decisions-are-asked-of-a-registry.md) (CCR-BR-148), before any of it was built in `packages/core`. Its **Selection** bullet still holds and is repeated there. The rest is kept as the record of what was considered.
 
 ## Context
 

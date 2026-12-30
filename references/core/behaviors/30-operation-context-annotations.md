@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-30                                               |
-> | Revision       | 0.13                                                         |
+> | Revision       | 0.15                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-12-29): BEH-BR-292: the modes `check` and `ask` (CCR-BR-111)<br>0.13 (2026-12-29): The flows "policy" and "callLog" and `Annotation.Via` exist (CCR-BR-108)<br>0.12 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.11 (2026-12-29): BEH-BR-289: the type of a key says whether it is monotonic (CCR-BR-076)<br>0.10 (2026-12-28): Source: the deadline of `useOptional` and `whenAvailable` runs exist (CCR-BR-062)<br>0.9 (2026-12-28): Source: the flow "events" exists (CCR-BR-061)<br>0.8 (2026-12-28): Source: exists without the flows "events", "policy" and "callLog", and without `Via` being set; what `Annotations.add` refuses also holds for `replace`; entries are JSON; one label that does not fit keeps no other out; the gate runs with the labels it is shown; a deadline and `gateTimeout: "forever"`, a deadline that is past, and one during a rollback (CCR-BR-060)<br>0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-30) |
+> | Change History | 0.15 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.14 (2026-12-29): BEH-BR-292: the modes `check` and `ask` (CCR-BR-111)<br>0.13 (2026-12-29): The flows "policy" and "callLog" and `Annotation.Via` exist (CCR-BR-108)<br>0.12 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.11 (2026-12-29): BEH-BR-289: the type of a key says whether it is monotonic (CCR-BR-076)<br>0.10 (2026-12-28): Source: the deadline of `useOptional` and `whenAvailable` runs exist (CCR-BR-062)<br>0.9 (2026-12-28): Source: the flow "events" exists (CCR-BR-061)<br>0.8 (2026-12-28): Source: exists without the flows "events", "policy" and "callLog", and without `Via` being set; what `Annotations.add` refuses also holds for `replace`; entries are JSON; one label that does not fit keeps no other out; the gate runs with the labels it is shown; a deadline and `gateTimeout: "forever"`, a deadline that is past, and one during a rollback (CCR-BR-060)<br>0.7 (2026-11-22): BEH-BR-290 the fourth core key `bridger:via`, set only by core's delivery layer (29, BEH-BR-282) (improvement report 06, R6)<br>0.6 (2026-11-11): BEH-BR-292 a `Deadline` shortens `useOptional`'s given timeout and bounds none without one (CL12) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.5 (2026-11-10): BEH-BR-293 and BEH-BR-295 the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)<br>0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-30) |
 
 ---
 
@@ -41,8 +41,7 @@ owns and uses BEH-BR-289–296.
 > not check a taint before a call, does not stop code from dropping a label
 > it is able to drop, and does not verify that a provenance entry is true.
 > Enforcement on these labels belongs to the companions that read them (for
-> example the hook points of
-> [31 — Hook Points](./31-hook-points.md) and the agent companion,
+> example a rule asked with `Proposals.decide` and the agent companion,
 > [`references/agent/`](../../agent/README.md)), and a label is only as reliable as the code that set
 > it ([ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md)).
 
@@ -50,7 +49,7 @@ Source: `packages/core/src/Annotations.ts` (keys, bags, encoding, the
 deadline), with `packages/core/src/Attribution.ts` (`CallerContext`, the
 labels of a call), `packages/core/src/OperationGate.ts`,
 `packages/core/src/Lease.ts`, `packages/core/src/EventBus.ts` and `packages/core/src/Host.ts` for where they
-go. Not implemented, as what they concern does not exist: the deadline of a hook point, the records of a `reconcile`
+go. Not implemented, as what they concern does not exist: the records of a `reconcile`
 and handoffs. `packages/core/src/Wrapping.ts` sets `Annotation.Via`.
 
 ## BEH-BR-289: Annotation keys and the annotation bag
@@ -180,7 +179,7 @@ REQUIREMENT: `Deadline.at` MUST be read and compared using `Clock`
 
 Defining taint and provenance in core, rather than in the agent companion,
 is what lets two companions that never heard of each other agree on them:
-a tool runner that taints its output and a hook point that refuses tainted
+a tool runner that taints its output and a rule that refuses tainted
 input meet on `bridger:taint`. Defining them costs core nothing, because it
 only carries them.
 
@@ -212,8 +211,9 @@ REQUIREMENT: When the calling fiber carries `Deadline`, the effective bound
                (BEH-BR-292) and counts under `gateTimeout: "forever"` too;
              - `CapabilityPolicy.resolve` ("policy-timeout",
                29 — Capability Grants and Call Log, BEH-BR-274);
-             - a hook point's dispatch (its effective deadline,
-               31 — Hook Points, BEH-BR-303).
+             - a collection or decision of `Proposals`, for each
+               participant and for its `deadline` (26 — Versioned
+               Contracts, BEH-BR-236), with the failure "timeout".
              A deadline already past when the wait begins MUST produce that
              outcome at once: the callback is not begun and the gate is not
              asked (CCR-BR-060). A `LeaseTimeout` states the bound that
@@ -350,8 +350,8 @@ REQUIREMENT: Code that one party registers and another party invokes as a
 REQUIREMENT: `CallerContext.serve` MUST combine the given annotations into
              those the fiber carries under each key's `combine`, and MUST
              NOT remove a monotonic key the fiber carries. Core's own
-             dispatchers — event listeners (BEH-BR-144) and hooks (31 — Hook
-             Points, BEH-BR-306) — are not served calls: they keep the rules
+             dispatchers — event listeners (BEH-BR-144) and participants of
+             `Proposals` (26, BEH-BR-236) — are not served calls: they keep the rules
              of those files (actor reset, annotations filtered or
              read-only).
 ```
@@ -599,4 +599,4 @@ REQUIREMENT: The following checks MUST pass before this file's behaviours
 
 ---
 
-_Previous: [29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.md)_ · _Next: [31 — Hook Points](./31-hook-points.md)_
+_Previous: [29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.md)_ · _Next: [31 — Selecting an Implementation](./31-hook-points.md)_

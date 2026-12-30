@@ -410,6 +410,10 @@ over the limit of 250
 out and a rule that is not running lets everything pass:** `check` succeeds
 when nobody objects. For rules that may or may not be installed that is right.
 
+When you need every objection at once, a time limit, or rules with a version of
+their own, ask them with `Proposals.decide`: [Take one decision with several
+plugins](./cookbook/02-decision.md).
+
 ### Letting other plugins extend a service
 
 A plugin can let others change what its service does. It wraps the service with

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.70                                                         |
+> | Revision       | 0.71                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)<br>0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)<br>0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -2018,105 +2018,78 @@ unchecked: no test citing this id asserts that annotations reach records only th
 
 ## INV-BR-040: Only an admitted veto contribution decides a hook dispatch
 
-A hook dispatch ends `Denied` only because of a veto-role contribution
-admitted by the hook point's rule — registered with role "veto", or declared
-with it by a registration not yet loaded — by its veto, its failure under its
-effective `onError`, the deadline, a failed or late wake, or the point's
-policy denying it; or because the point, failing closed, could not read
-declarations or compute its target. No enrich or advisory contribution, and
-no contribution or declaration the rule refused, changes the verdict.
+**Withdrawn** by CCR-BR-148 with hook points
+([ADR-BR-057](decisions/057-decisions-are-asked-of-a-registry.md)); instead,
+a verdict of `Proposals.decide` names each rule against it ([BEH-BR-237](behaviors/26-versioned-contracts.md)), and who may contribute is for the `AccessPolicy` ([BEH-BR-264](behaviors/28-plugin-principal-and-mandatory-policy.md)). The identifier stays reserved and MUST NOT be reused.
 
-**Source**: `packages/core/src/HookPoint.ts` *(Planned)* — `register` reads
-the owner from the plugin principal, evaluates `who` once and adds nothing on
-refusal; the role is fixed per contribution; the dispatch derives `Denied`
-only in the veto phase, from a `Veto` with a declared code or from
-`onError: "deny"`; results outside a role are errors; declarations are admitted by the same rule with `declared: true` (BEH-BR-309).
+**Source**: none — withdrawn.
 
-**Implication**: an application's rule "only shipped code may veto" holds for
-every dispatch; a partner's advisory hook cannot block, and a plugin cannot
-register as another plugin.
+**Implication**: none — withdrawn.
 
-**Verification** *(Planned)*: property test over generated registrations
-(roles, owners, labels, rules) and hook results, asserting that `decidedBy`
-always names an admitted veto contribution; check 77, 78, 92 and 95.
+**Verification**: none — withdrawn.
 
-**Related**: [BEH-BR-298](behaviors/31-hook-points.md), [BEH-BR-299](behaviors/31-hook-points.md), [BEH-BR-300](behaviors/31-hook-points.md), [BEH-BR-302](behaviors/31-hook-points.md), [BEH-BR-309](behaviors/31-hook-points.md), [BEH-BR-310](behaviors/31-hook-points.md), [BEH-BR-311](behaviors/31-hook-points.md), [BEH-BR-312](behaviors/31-hook-points.md), [ADR-BR-046](decisions/046-hook-points.md), [ADR-BR-050](decisions/050-dormant-veto-and-hook-phases.md).
+**Related**: [ADR-BR-046](decisions/046-hook-points.md) (withdrawn), [ADR-BR-057](decisions/057-decisions-are-asked-of-a-registry.md).
 
 **Check**:
 
 ```yaml
 predicate: none
-scope: no evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises it yet; planned check is decidedBy of hook dispatches over generated registrations
+scope: This invariant is withdrawn, so no evidence is cited and nothing is exercised.
 evidence: none
 status: Planned
-unchecked: no test citing this id asserts that only an admitted veto contribution decides a dispatch
+unchecked: Nothing to check here; the identifier stays reserved.
 ```
 
 ---
 
 ## INV-BR-041: A hook dispatch returns within its deadline
 
-`dispatch` returns no later than its effective deadline — the least of the
-hook point's, the call's and the context's `Deadline` annotation — plus the
-time to build the outcome, whatever the contributions do.
+**Withdrawn** by CCR-BR-148 with hook points
+([ADR-BR-057](decisions/057-decisions-are-asked-of-a-registry.md)); instead,
+the `deadline` of `Proposals.collect` and `decide` is a requirement of [BEH-BR-236](behaviors/26-versioned-contracts.md). The identifier stays reserved and MUST NOT be reused.
 
-**Source**: `packages/core/src/HookPoint.ts` *(Planned)* — the deadline is
-measured with `Clock`; hooks run in supervised child fibers, are interrupted
-at expiry, and their finalizers complete in hook-point-supervised fibers that
-keep the contribution held; the dispatcher never awaits them, nor any
-`settle` call, which also runs in a hook-point-supervised fiber (BEH-BR-302;
-CCR-BR-037).
+**Source**: none — withdrawn.
 
-**Implication**: a caller with a fixed budget (a counter, a request handler)
-gets an answer in that budget, and no contribution's cleanup is skipped.
+**Implication**: none — withdrawn.
 
-**Verification** *(Planned)*: `TestClock` scenarios with hooks that hang, run
-long finalizers or ignore interruption at their own level, or with a
-`settle` that hangs until its `timeout`, asserting return time; check 79.
+**Verification**: none — withdrawn.
 
-**Related**: [BEH-BR-302](behaviors/31-hook-points.md), [BEH-BR-303](behaviors/31-hook-points.md), [BEH-BR-291](behaviors/30-operation-context-annotations.md), [ADR-BR-046](decisions/046-hook-points.md).
+**Related**: [ADR-BR-046](decisions/046-hook-points.md) (withdrawn), [ADR-BR-057](decisions/057-decisions-are-asked-of-a-registry.md).
 
 **Check**:
 
 ```yaml
 predicate: none
-scope: no evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises it yet; planned check is return time of hook dispatches under a TestClock
+scope: This invariant is withdrawn, so no evidence is cited and nothing is exercised.
 evidence: none
 status: Planned
-unchecked: no test citing this id asserts the deadline for hook dispatches, a timing property, and real-clock behavior is not exercised
+unchecked: Nothing to check here; the identifier stays reserved.
 ```
 
 ---
 
 ## INV-BR-042: Hook-level failure never changes plugin state
 
-No hook error, breaker transition or decision record changes the state of
-any plugin, calls `reportFailure`, causes a host operation or writes an
-`AuditSink` record.
+**Withdrawn** by CCR-BR-148 with hook points
+([ADR-BR-057](decisions/057-decisions-are-asked-of-a-registry.md)); instead,
+there is no breaker and no state of a hook; a rule that fails is an answer that is missing ([BEH-BR-237](behaviors/26-versioned-contracts.md)), and [INV-BR-007](#inv-br-007-failure-is-sticky) is unchanged. The identifier stays reserved and MUST NOT be reused.
 
-**Source**: `packages/core/src/HookPoint.ts` *(Planned)* — the hook point has
-no reference to the host's lifecycle; breakers are per contribution and are
-discarded with it; records go to the outcome and the `decisions` feed only.
+**Source**: none — withdrawn.
 
-**Implication**: sticky failure ([INV-BR-007](#inv-br-007-failure-is-sticky))
-keeps one meaning — an operator-cleared state of a plugin — and a failing
-hook costs only its timeout, then nothing while its breaker is open.
+**Implication**: none — withdrawn.
 
-**Verification** *(Planned)*: scenario tests asserting unchanged snapshots,
-no host events (breaker transitions only on the hook point's own `decisions`
-stream), and no sink records across failing,
-timing-out and breaker-open hooks; check 79.
+**Verification**: none — withdrawn.
 
-**Related**: [BEH-BR-302](behaviors/31-hook-points.md), [BEH-BR-304](behaviors/31-hook-points.md), [BEH-BR-305](behaviors/31-hook-points.md), [ADR-BR-005](decisions/005-failure-is-sticky.md), [ADR-BR-046](decisions/046-hook-points.md).
+**Related**: [ADR-BR-046](decisions/046-hook-points.md) (withdrawn), [ADR-BR-057](decisions/057-decisions-are-asked-of-a-registry.md).
 
 **Check**:
 
 ```yaml
 predicate: none
-scope: no evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises it yet; planned check is snapshots, host events and records across failing, timing-out and open-breaker hooks
+scope: This invariant is withdrawn, so no evidence is cited and nothing is exercised.
 evidence: none
 status: Planned
-unchecked: no test citing this id asserts that hook-level failure leaves plugin state unchanged in each failure mode
+unchecked: Nothing to check here; the identifier stays reserved.
 ```
 
 ---
@@ -2245,42 +2218,37 @@ unchecked: no test scans outputs for handed-off values or checks that loss is re
 
 ## INV-BR-046: A declared veto of a plugin not yet loaded is never passed over unrecorded
 
-For every hook dispatch on a point with veto codes, each veto contribution
-that the manifest of a registration, eager or lazy, that is not `active`
-declares for the point, and that the point's rule admits,
-is either woken and run as a contribution, or ends the dispatch `Denied`, or
-is recorded as skipped under an explicit `onError: "skip"` or by the point's
-policy; a dispatch that cannot read declarations — no link, `HostLink.none`
-without `allowNoLink`, a failed or late read — denies. The guarantee holds
-for the declarations the link reports: a link forged by in-process code is
-outside it, and so is a plugin that carries no manifest (RSK-BR-057).
+While a plugin whose manifest declares a contribution with `role: "veto"` to a
+registry is not `active`, whatever the reason and whether it is eager or lazy,
+every `Proposals.decide` on that registry is `Refused` and names the
+contribution as "absent", and every `Proposals.collect` reports it as a
+failure. The guarantee holds for the declarations the link reports: a call
+without a `HostLink` knows of none, a link forged by in-process code is outside
+it, and so is a plugin that carries no manifest (RSK-BR-057).
 
-**Source**: `packages/core/src/HookPoint.ts` *(Planned)* — the wake step
-reads `declaredContributions` through the calling fiber's `HostLink`, admits
-each declaration with `who`, consults `policy`, and applies `dormant` and
-`onError`; `packages/core/src/Lazy.ts` — `declaredContributions`
-reports the manifest entries of every registration that is not `active`.
+**Source**: `packages/core/src/Proposals.ts` — reads the declarations before the
+view and counts each that is not in it as absent; `packages/core/src/Lazy.ts` —
+`declaredContributions` reports the manifest entries of every registration that
+is not `active`.
 
 **Implication**: making a veto plugin lazy, disabling it or letting it fail
-cannot turn a closed decision into an open one without a trace; the record names every declaration and its
-outcome.
+cannot turn a closed decision into an open one.
 
-**Verification** *(Planned)*: property test over generated registrations
-(eager, lazy, loaded, dormant, load-failed), declarations, roles, rules and
-policies, asserting that no dispatch ends `Allowed` while an admitted veto
-declaration is neither run nor recorded "wake-failed", "wake-timeout",
-"skipped-policy" or "declared-refused"; check 92.
+**Verification**: a decision with a sleeping veto is refused and wakes it, and
+the next one has its answer; check 92. *(Planned)*: a property test over
+generated registrations and declarations.
 
-**Related**: [BEH-BR-309](behaviors/31-hook-points.md), [BEH-BR-250](behaviors/27-manifest-and-lazy-activation.md), [BEH-BR-253](behaviors/27-manifest-and-lazy-activation.md), [ADR-BR-050](decisions/050-dormant-veto-and-hook-phases.md).
+**Related**: [BEH-BR-236](behaviors/26-versioned-contracts.md), [BEH-BR-237](behaviors/26-versioned-contracts.md), [BEH-BR-250](behaviors/27-manifest-and-lazy-activation.md), [BEH-BR-253](behaviors/27-manifest-and-lazy-activation.md), [ADR-BR-050](decisions/050-dormant-veto-and-hook-phases.md), [ADR-BR-057](decisions/057-decisions-are-asked-of-a-registry.md).
 
 **Check**:
 
 ```yaml
 predicate: none
-scope: no evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises it yet; planned check is dispatches against declared veto contributions of unloaded plugins
-evidence: none
-status: Planned
-unchecked: no test citing this id asserts that a declared veto of an unloaded plugin is never passed over unrecorded
+scope: a decision of a registry for which a lazy plugin declares a veto, before and after its wake
+evidence:
+  - packages/core/test/decide.test.ts
+status: Tested
+unchecked: the other states that are not active and generated registrations are not covered by a test citing this id
 ```
 
 ---
@@ -2441,7 +2409,7 @@ points.
 
 **Implication**: one request can be followed through every record it caused.
 
-**Verification** *(Planned)*: scenarios over command → hook → nested call
+**Verification** *(Planned)*: scenarios over command → rule → nested call
 chains; check 106.
 
 **Related**: [BEH-BR-187](behaviors/22-attributable-operations.md), [BEH-BR-199](behaviors/23-audit-sink-and-record.md), [BEH-BR-292](behaviors/30-operation-context-annotations.md), [BEH-BR-276](behaviors/29-capability-grants-and-call-log.md), [ADR-BR-054](decisions/054-correlation-in-the-fiber.md).
@@ -2450,7 +2418,7 @@ chains; check 106.
 
 ```yaml
 predicate: none
-scope: no evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises it yet; planned check is correlation ids along command, hook and nested call chains
+scope: no evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises it yet; planned check is correlation ids along command, rule and nested call chains
 evidence: none
 status: Planned
 unchecked: no test citing this id asserts that correlation ids follow the work along each chain

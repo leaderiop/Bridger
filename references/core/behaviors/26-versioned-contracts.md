@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.23                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -31,7 +31,7 @@ The decision is [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md),
 which amends [ADR-BR-027](../decisions/027-core-exclusions.md) ("the core
 does not version") and [ADR-BR-011](../decisions/011-serviceid-is-key-identity.md)
 (object identity between two copies of one key). It has no SPEC.md source
-section. This file owns BEH-BR-225–240 and uses BEH-BR-225–236; 237–240 are
+section. This file owns BEH-BR-225–240 and uses BEH-BR-225–237; 238–240 are
 reserved.
 
 > **What core does and does not do with versions**
@@ -922,7 +922,7 @@ REQUIREMENT: On a contract registry, `within(range)` MUST return a reader
              `ContributionUnavailable`; the reader holds and drains exactly
              as the registry does (19 — Contribution Registry, BEH-BR-166,
              BEH-BR-167). `Selector.make(registry, choose, { range })`
-             (31 — Hook Points, BEH-BR-307) MUST pass `choose` the view of
+             (31 — Selecting an Implementation, BEH-BR-307) MUST pass `choose` the view of
              `within(range)` and MUST accept only ids in it. A `range` that
              breaks BEH-BR-226 or leaves the registry contract's major MUST
              be a defect at the call.
@@ -944,11 +944,8 @@ because a registry is not a plugin. `implements` takes the same reference as
 `provides` for the same reason: a contributor that names a version as text has
 nothing whose schemas could be compared (CCR-BR-116). (2) Range filters
 are per call: one registry can serve a consumer that needs 2.3 and another
-that is content with 2.1, without two registries. (3) A hook point is not
-a contract registry: it makes its own registry, named after its id, and its
-contributions are hook functions, not contract implementations (31 — Hook
-Points, BEH-BR-297), so this check does not apply to it. A `Selector` over a
-contract registry (BEH-BR-307) is where several implementations of one
+that is content with 2.1, without two registries. (3) A `Selector` over a contract registry
+(31 — Selecting an Implementation, BEH-BR-307) is where several implementations of one
 contract meet and are checked (CCR-BR-029, agent review R1-14).
 
 ## BEH-BR-234: A contract method may declare a call timeout, which core does not enforce
@@ -1087,6 +1084,7 @@ declare const collect: <A, K extends keyof A>(
   registry: ContributionRegistry.Registry<A>, method: K, payload: PayloadOf<A[K]>,
   options: {
     readonly timeout: Duration.Input                 // per participant; no default
+    readonly deadline?: Duration.Input               // for the whole collection; default none
     readonly required?: readonly string[]            // contribution ids that must take part
     readonly onFailure?: "refuse" | "report"         // default "refuse"
     readonly concurrency?: number                    // default 8
@@ -1152,6 +1150,15 @@ REQUIREMENT: `collect` MUST return at most one second after a participant's
 ```
 
 ```
+REQUIREMENT: With `deadline`, the whole collection MUST be bounded by it or
+             by the `Deadline` that the caller carries (30, BEH-BR-291),
+             whichever is earlier. A participant that has not answered by
+             then, or was not asked yet, MUST be the failure "timeout", and
+             `collect` MUST return at most one second later. A `deadline`
+             that is not positive and finite MUST be a defect (CCR-BR-148).
+```
+
+```
 REQUIREMENT: The version returned MUST be that of the contribution asked. One
              replaced since the view was read MUST be the failure
              "withdrawn". One that ends its own fiber, throws, or returns no
@@ -1195,13 +1202,81 @@ expressed in the contract's own `success` schema, and is not a failure.
 
 **Settled here.** (1) `timeout` has no default: how long an order may wait
 is a business rule. (2) `required` names contribution ids rather than plugin
-ids, as `Selector` does (31 — Hook Points, BEH-BR-307). An empty registry
+ids, as `Selector` does (31, BEH-BR-307). An empty registry
 with no `required` and no declared veto returns no proposals: the application
 that needs a participant says so. A veto of a disabled or failed plugin counts
 too: who wants the decision without it removes the plugin
 ([ADR-BR-050](../decisions/050-dormant-veto-and-hook-phases.md)). (3) Only the versions and ids of the participants are
 returned with the values, so that the application can record who proposed
 what.
+
+## BEH-BR-237: A decision is asked of every rule, and names who is against it
+
+> **Invariant:** [INV-BR-046](../invariants.md#inv-br-046-a-declared-veto-of-a-plugin-not-yet-loaded-is-never-passed-over-unrecorded)
+> **See:** [ADR-BR-057](../decisions/057-decisions-are-asked-of-a-registry.md), [ADR-BR-055](../decisions/055-proposal-contracts.md)
+> **Satisfies:** [URS-BR-036](../urs.md#urs-br-036-let-several-plugins-take-part-in-one-decision-under-a-stated-failure-policy), [URS-BR-049](../urs.md#urs-br-049-keep-a-policy-decision-closed-while-a-contributor-to-it-is-not-yet-loaded)
+> **Risk:** [RSK-BR-032](../gxp/03-risk-assessment.md#rsk-br-032), [RSK-BR-057](../gxp/03-risk-assessment.md#rsk-br-057)
+
+```ts
+// illustrative — not type-checked
+type Answer<Code extends string> = { readonly _tag: "Allow" } | { readonly _tag: "Refuse"; readonly code: Code }
+declare const Answer: <const Code extends string>(codes: readonly [Code, ...Code[]]) => Schema.Codec<Answer<Code>>
+declare const allow: Answer<never>
+declare const refuse: <const Code extends string>(code: Code) => Answer<Code>
+
+type Verdict<Code extends string> =
+  | { readonly _tag: "Allowed" }
+  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<Code>, ...Refusal<Code>[]] }
+type Refusal<Code extends string> =
+  | { readonly _tag: "Refused"; readonly by: string; readonly code: Code }
+  | { readonly _tag: "NoAnswer"; readonly by: string; readonly reason: ProposalFailure["reason"]; readonly tag?: string }
+
+// `method` is one whose answer is an `Answer`; the options are those of `collect` without `onFailure`
+declare const decide: <A, K extends Judging<A>>(
+  registry: ContributionRegistry.Registry<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions
+) => Effect.Effect<Verdict<CodeOf<A[K]>>>
+```
+
+```
+REQUIREMENT: `Proposals.decide` MUST ask every contribution of the registry
+             as `collect` does (BEH-BR-236), with the same `timeout`,
+             `deadline`, `required` and `concurrency`. It MUST ask all of
+             them, also when one has refused already.
+```
+
+```
+REQUIREMENT: The verdict MUST be `Allowed` when every rule answers `Allow`
+             and nobody fails to answer, and `Refused` otherwise. `refusals`
+             MUST hold first each rule that refuses, in the order of the
+             registry's view, with its code; then as "NoAnswer" each failure
+             that `collect` would report, with its reason. `decide` MUST NOT
+             fail: a rule that is absent, fails or is late is against it.
+```
+
+```
+REQUIREMENT: A code that `Proposals.Answer` was not given MUST be the failure
+             "invalid". A method that does not give an `Answer` MUST NOT
+             compile, and MUST be a defect at run time.
+```
+
+```
+REQUIREMENT: Documentation MUST state that a registry with no rule, no
+             `required` and no declared veto allows everything.
+```
+
+What plugins add to an operation, such as a discount, is asked with `collect`
+before, and goes into the payload of `decide`, so a rule judges the operation as
+it will be. The caller keeps the verdict in its own record: core neither
+stores nor publishes it.
+
+**Settled here.** (1) No option lets a rule fail open. A plugin whose outage
+must not block is asked with `collect` and `onFailure: "report"`. (2) Who may add
+a rule is for the `AccessPolicy` to say (28 — Plugin Principal and Mandatory
+Policy, BEH-BR-264). (3) A rule for some operations answers `Allow` for the
+others; its outage refuses those too. (4) No breaker: a rule that hangs costs
+its `timeout` on each decision. (5) `decide` wakes the plugin of a declared
+veto and does not wait for it, so the first decision is refused with
+"absent".
 
 ---
 
@@ -1214,6 +1289,6 @@ scenario once code exists; none has run.
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
 | REQ-BR-102 | A contract registry refuses an `add` that claims nothing of its contract, a version below its range or too few methods with `IncompatibleContract` naming `{ registry }`, and registers nothing; a compatible `add` registers with its version in the view; `within(range)` and `Selector.make` with a range hide out-of-range entries; `implements` on a plain registry is a defect; a method `timeout` appears in `descriptor.timeouts`, is never enforced in-process and never fails a check, and an invalid one makes the contract invalid | BEH-BR-163, BEH-BR-165, BEH-BR-225, BEH-BR-233, BEH-BR-234 |
-| REQ-BR-118 | A proposal contract with a stream, a missing schema or a method needing its caller's environment is invalid or does not compile; a plugin declaring a local contract or a withheld key, itself, through a parent or in a lazily loaded definition, is refused with `AccessDenied` and registers nothing; collection returns every proposal in view order from copies, or fails with `ProposalsFailed` naming each participant that is absent, unsupported, failed, defective, late, withdrawn or invalid, so that nothing is written; no service of the caller reaches a participant | BEH-BR-235, BEH-BR-236 |
+| REQ-BR-118 | A proposal contract with a stream, a missing schema or a method needing its caller's environment is invalid or does not compile; a plugin declaring a local contract or a withheld key, itself, through a parent or in a lazily loaded definition, is refused with `AccessDenied` and registers nothing; collection returns every proposal in view order from copies, or fails with `ProposalsFailed` naming each participant that is absent, unsupported, failed, defective, late, withdrawn or invalid, so that nothing is written; no service of the caller reaches a participant; a `deadline` ends the whole collection and names who was late; a decision is allowed only when every rule says so, and else names each that refuses or has not answered | BEH-BR-235, BEH-BR-236, BEH-BR-237 |
 
 _Previous: [25 — Operation Gate](./25-operation-gate.md)_ · _Next: [27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md)_

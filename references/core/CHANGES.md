@@ -154,6 +154,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)
+- 0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)
 - 0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)
 - 0.49 (2026-12-29): INV-BR-029: what an acknowledgement clears; Source (CCR-BR-090)
 - 0.48 (2026-12-29): INV-BR-028: Source of the check (CCR-BR-088)
@@ -231,6 +233,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.95 (2026-12-29): CCR-BR-104 row (CCR-BR-104)
+- 0.94 (2026-12-29): CCR-BR-103 row (CCR-BR-103)
 - 0.93 (2026-12-29): CCR-BR-102 row (CCR-BR-102)
 - 0.92 (2026-12-29): CCR-BR-101 row (CCR-BR-101)
 - 0.91 (2026-12-29): CCR-BR-100 row (CCR-BR-100)
@@ -367,6 +371,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/gxp/03-risk-assessment.md`
 
+- 0.27 (2026-11-22): RSK-BR-001 residual: stored references and the closed context (improvement report 06, R1)
 - 0.26 (2026-11-11): RSK-BR-017 controls: a catalog acceptance admits only while contributed by the catalog activation that recorded it, its end leaving it withdrawn (loader CCR-LD-012, SPEC-AUDIT-09 L1); RSK-BR-044 controls: the round-8 loader controls CCR-LD-011 named but did not write — a revocation removal is never caused by a loader's stop or a catalog withdrawal, and a held run is released only by the reviewed run id, now "<startId>-<n>" from `IdGenerator` (SPEC-AUDIT-09 PL8, L2) (loader CCR-LD-011, CCR-LD-012); scores unchanged; RSK-BR-009 controls, risks and verification: a child whose cleanup fails in a removal not under shutdown is unregistered at once with the leak logged as acknowledged, and families and ephemeral realms remove their own before retiring the realm; RSK-BR-011: a take-over never waits for a build; RSK-BR-011 risks introduced: a handed-off removal's revocation of a parent's `background` fiber lease fails the parent under "fail-plugin" (SPEC-AUDIT-09 CL4); RSK-BR-016: background fibers supervised from outside and re-forked after a revocation under "restart"; RSK-BR-023: a parent's cascade waits for a take-over begun by a sub-scope close or `unmount`; RSK-BR-034, 035: the failed-cleanup and take-over rules (SPEC-AUDIT-09 R1, C10, C11) (CCR-BR-041); scores unchanged; second pass (cleanest design): RSK-BR-009 and RSK-BR-034 controls name the one system acknowledgement of BEH-BR-047 with its `leak-acknowledged` record and the families' `pruneAcknowledgeLeaks` prune in place of the second prune, and RSK-BR-009's introduced risk the review of `leak-acknowledged` records in place of log monitoring (CCR-BR-041); scores unchanged
 - 0.25 (2026-11-11): RSK-BR-011 controls: `unmount` also refused when its caller carries a plugin of the child's removal set in `CurrentTransition` (CL5); RSK-BR-016 controls: a background fiber interrupted by a lease revocation is a failure under its policy (C4); scores unchanged (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.24 (2026-11-11): RSK-BR-053 title, failure mode, controls and residual: the resolver is the application's port, and a restarted offline host past `maxAge` starts none of its entries until a fresh revocation set, while kills still act; scores unchanged (SPEC-AUDIT-08 H2, F2) (federation CCR-FD-011)
@@ -407,6 +412,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.21 (2026-12-29): `ConfigInvalid` and `ConfigFingerprintUnavailable` also from `replace` (CCR-BR-076)
+- 0.20 (2026-12-28): `ReplaceRolledBack` carries the realm (CCR-BR-052)
+- 0.19 (2026-12-28): `ReplaceError` carries the realm (CCR-BR-050)
 - 0.18 (2026-12-28): Errors that name a plugin carry `id` and `realm`; `DuplicateProvider.provider`; `ActivationFailed.code` (CCR-BR-047)
 - 0.17 (2026-12-27): `ProposalsFailed` (CCR-BR-042)
 - 0.16 (2026-11-11): `Conflict` lists `reason?` ("cold-mismatch") (CL5) (SPEC-AUDIT-09) (CCR-BR-041)
@@ -682,6 +690,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.23 (2026-12-28): Source: the events `audit-degraded` and `audit-acknowledged` exist (CCR-BR-057)
+- 0.22 (2026-12-28): Source: `pending` of an inspection carries its `correlationId` (CCR-BR-056)
 - 0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)
 - 0.20 (2026-12-28): Source: `runtime-failure` and the inspection's `background` exist (CCR-BR-053)
 - 0.19 (2026-12-28): Source: `config-updated` exists (CCR-BR-052)
@@ -740,6 +750,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)
+- 0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)
 - 0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)
 - 0.19 (2026-11-22): BEH-BR-138 every event declared in the repository is listed in the generated event catalog, which the documentation gate checks (improvement report 04, R2)
 - 0.18 (2026-11-22): BEH-BR-141 `listener-failed` and `listener-overflow` carry the listener's identifier and its owning plugin (improvement report 04, R6)
@@ -809,6 +821,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.10 (2026-11-22): BEH-BR-167 `Options.revokeTimeout` bounds the wait for revoked holders' finalizers, `HoldRevoked.stuck` (improvement report 03, T2)
 - 0.9 (2026-11-22): BEH-BR-168 `Broker.make`, a stable facade that leases each call on a contribution of a contract registry, so a provider swap restarts no dependent (report 02 R3, D-03, D-12)
 - 0.8 (2026-11-11): BEH-BR-162 `Options.report` (default true); BEH-BR-163 a registry made with `report: false` reports nothing (CL4); BEH-BR-168 excepts such registries (C4); BEH-BR-163 `ActivePlugin` also gives an `IncompatibleContract` its `providerRealm` (CL7) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.7 (2026-11-11): BEH-BR-163 a registry the event bus keeps a listener list in reports nothing (CL9); `ActivePlugin` may also give an `IncompatibleContract` its `providerId` (CL10) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -823,6 +836,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)
+- 0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
 - 0.32 (2026-12-27): `packages/core/test/` exists; no acceptance test does (CCR-BR-044)
 - 0.31 (2026-12-27): Check 92 covers a veto owner that is not active (CCR-BR-043)
 - 0.30 (2026-12-27): Check 118: proposal contracts and their collection (CCR-BR-042)
@@ -983,6 +998,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)
 - 0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.12 (2026-11-11): BEH-BR-267 the loader's kill switch stops a revoked running plugin with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.11 (2026-11-11): BEH-BR-263 `ChildNotAllowed.parentId`/`childId` and `child-refused.childId` are `{ id, realm }` records, the `child` access request gains `childRealm` (C5); BEH-BR-267 step 4b keys its cell on an operator operation in flight (BEH-BR-072, whatever the state), then a system stop (BEH-BR-073), then the state (BEH-BR-071) (C6) (SPEC-AUDIT-06) (CCR-BR-038)

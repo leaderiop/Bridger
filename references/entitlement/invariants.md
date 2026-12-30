@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-INV                                               |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification (companion)                         |
-> | Change History | 0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-10): INV-EN-005: the essential labels `guard` honours are the application's, from `Entitlement.layer`; a plugin may add, never remove (E2) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.3 (2026-11-08): Round 2: recheck item 16; core alignment — INV-EN-002 covers grant narrowing; INV-EN-005 names the contribution policies and grant narrowing; INV-EN-006 and INV-EN-007 added (CCR-EN-003)<br>0.2 (2026-11-08): INV-EN-001: `enable` never refused, `replace` only under `onReplace: "consult"`; INV-EN-005 names the skip policies (CCR-EN-002)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
+> | Change History | 0.6 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-10): INV-EN-005: the essential labels `guard` honours are the application's, from `Entitlement.layer`; a plugin may add, never remove (E2) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.3 (2026-11-08): Round 2: recheck item 16; core alignment — INV-EN-002 covers grant narrowing; INV-EN-005 names the contribution policies and grant narrowing; INV-EN-006 and INV-EN-007 added (CCR-EN-003)<br>0.2 (2026-11-08): INV-EN-001: `enable` never refused, `replace` only under `onReplace: "consult"`; INV-EN-005 names the skip policies (CCR-EN-002)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
 
 ---
 
@@ -163,9 +163,8 @@ unchecked: The rule is implemented in the source but no cited test asserts it, a
 ## INV-EN-005: Essential uses are never refused by entitlement or budget helpers
 
 A use that carries an application-declared essential label is never refused,
-degraded, skipped, denied or narrowed by the gate piece, `guard`,
-`Entitlement.contributionPolicy`, `Entitlement.capabilityPolicy`, `reserve` or
-`Budget.contributionPolicy`, and every such pass in a mode or budget state that would
+degraded or narrowed by the gate piece, `guard`,
+`Entitlement.capabilityPolicy` or `reserve`, and every such pass in a mode or budget state that would
 otherwise refuse is counted. The essential labels are the application's, given
 to `Entitlement.layer`; `guard` reads them from the package's process-local
 state and a plugin may add to them, never remove one (BEH-EN-014).
@@ -181,7 +180,7 @@ can see how often it relied on that.
 `none` and `read-only` and with exhausted budgets; mutation test removing the
 predicate from any component must fail.
 
-**Related**: [BEH-EN-007](behaviors/01-entitlement-port.md#beh-en-007-essential-labels-are-never-refused-by-this-package), [BEH-EN-010](behaviors/02-gate-and-runtime.md#beh-en-010-the-decision-rule-and-its-refusal-reasons), [BEH-EN-014](behaviors/02-gate-and-runtime.md#beh-en-014-a-plugin-switches-itself-to-read-only-and-guard-helps-it), [BEH-EN-016](behaviors/02-gate-and-runtime.md#beh-en-016-entitlement-of-hook-point-contributions-is-a-contribution-policy-of-the-hook-point), [BEH-EN-020](behaviors/03-budgets.md#beh-en-020-exhaustion-is-a-typed-outcome-essential-uses-are-never-refused), [ADR-EN-001](decisions/001-entitlement-changes-modes-not-state.md).
+**Related**: [BEH-EN-007](behaviors/01-entitlement-port.md#beh-en-007-essential-labels-are-never-refused-by-this-package), [BEH-EN-010](behaviors/02-gate-and-runtime.md#beh-en-010-the-decision-rule-and-its-refusal-reasons), [BEH-EN-014](behaviors/02-gate-and-runtime.md#beh-en-014-a-plugin-switches-itself-to-read-only-and-guard-helps-it), [BEH-EN-020](behaviors/03-budgets.md#beh-en-020-exhaustion-is-a-typed-outcome-essential-uses-are-never-refused), [ADR-EN-001](decisions/001-entitlement-changes-modes-not-state.md).
 
 **Check**:
 
@@ -230,30 +229,23 @@ unchecked: Nothing in the prototype checks that capabilityPolicy returns the inn
 
 ## INV-EN-007: A hook call's reservation is settled once, by its outcome
 
-Each reservation `Budget.contributionPolicy` holds for a hook call is settled
-exactly once: committed when the call's outcome is not in `refundOn`, released
-when it is, or released and counted as expired at `ttl` when no `settle`
-reaches it.
+**Withdrawn** by CCR-EN-013: core has no hook points any more, so nothing holds
+a budget for a hook call. The identifier stays reserved and MUST NOT be reused.
 
-**Source**: `packages/entitlement/src/policies.ts` *(Planned)* — the settle
-step takes one outstanding reservation of the contribution and key and settles
-it through the idempotent `commit`/`release` of BEH-EN-019.
+**Source**: none — withdrawn.
 
-**Implication**: a quota is charged only for hook calls that did their work,
-and never charged twice for one call.
+**Implication**: none — withdrawn.
 
-**Verification** *(Planned)*: `TestHost` scenarios for each settle outcome and
-for a later policy that passes over a reserved call; conservation property of
-each limit across generated dispatches.
+**Verification**: none — withdrawn.
 
-**Related**: [BEH-EN-030](behaviors/04-grant-narrowing-and-usage.md#beh-en-030-a-hook-calls-budget-is-reserved-at-admission-and-settled-after-the-call), [BEH-EN-023](behaviors/03-budgets.md#beh-en-023-budgets-hook-points-and-per-command-budgets), [ADR-EN-003](decisions/003-budgets-are-scoped-reservations.md).
+**Related**: [ADR-EN-003](decisions/003-budgets-are-scoped-reservations.md), [ADR-BR-057](../core/decisions/057-decisions-are-asked-of-a-registry.md).
 
 **Check**:
 
 ```yaml
 predicate: none
-scope: No prototype evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises this invariant.
+scope: This invariant is withdrawn, so no evidence is cited and nothing is exercised.
 evidence: none
 status: Planned
-unchecked: Nothing in the prototype checks that a hook call's reservation is committed or released by its outcome against refundOn, or released and counted as expired at ttl.
+unchecked: Nothing to check here; the identifier stays reserved.
 ```

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-BEH-02                                            |
-> | Revision       | 0.13                                                          |
+> | Revision       | 0.14                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.13 (2026-12-29): BEH-EN-008 and 009: refuses with core `GateRefused` (CCR-EN-012)<br>0.12 (2026-12-27): BEH-EN-016 limit narrowed: core decides a declared veto of an inactive plugin (CCR-EN-011)<br>0.11 (2026-11-22): BEH-EN-009: a child plugin's mount is a grant, evaluated through a mount-time hook (improvement report 06, S24)<br>0.10 (2026-11-22): BEH-EN-016 `guard`: `options.essential` selects among the application's essential labels and adds none (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-014: `EntitlementInspection.narrowed` entries carry `realm` beside `pluginId` (core BEH-BR-147) (PL15) (CCR-EN-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-EN-014: `NotEntitled` gains `realm` beside `pluginId`; `inspect`'s `refusals` are keyed by the canonical key `JSON.stringify([realm, id])` (core BEH-BR-147) (PL15) (CCR-EN-008)<br>0.7 (2026-11-10): BEH-EN-014: `Entitlement.guard` takes the activation's `Plugin.Runtime` as `options.runtime`, decides only on its `entitled` and names the plugin from its `principal`, never the fiber's (E1); its essential labels are the application's list from `Entitlement.layer`, to which `options.essential` may only add (E2); `checkTimeout` (default 4 seconds) bounds the wait for the first state, after which it fails `NotEntitled` with mode "unknown" (E3); `noPrincipal` removed; BEH-EN-013: the derived `watch` may serve "unknown"; BEH-EN-016: a hook point using `Entitlement.contributionPolicy` is made by application code (E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-02) |
+> | Change History | 0.14 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.13 (2026-12-29): BEH-EN-008 and 009: refuses with core `GateRefused` (CCR-EN-012)<br>0.12 (2026-12-27): BEH-EN-016 limit narrowed: core decides a declared veto of an inactive plugin (CCR-EN-011)<br>0.11 (2026-11-22): BEH-EN-009: a child plugin's mount is a grant, evaluated through a mount-time hook (improvement report 06, S24)<br>0.10 (2026-11-22): BEH-EN-016 `guard`: `options.essential` selects among the application's essential labels and adds none (improvement report 06, S16)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-06) — BEH-EN-014: `EntitlementInspection.narrowed` entries carry `realm` beside `pluginId` (core BEH-BR-147) (PL15) (CCR-EN-009)<br>0.8 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-EN-014: `NotEntitled` gains `realm` beside `pluginId`; `inspect`'s `refusals` are keyed by the canonical key `JSON.stringify([realm, id])` (core BEH-BR-147) (PL15) (CCR-EN-008)<br>0.7 (2026-11-10): BEH-EN-014: `Entitlement.guard` takes the activation's `Plugin.Runtime` as `options.runtime`, decides only on its `entitled` and names the plugin from its `principal`, never the fiber's (E1); its essential labels are the application's list from `Entitlement.layer`, to which `options.essential` may only add (E2); `checkTimeout` (default 4 seconds) bounds the wait for the first state, after which it fails `NotEntitled` with mode "unknown" (E3); `noPrincipal` removed; BEH-EN-013: the derived `watch` may serve "unknown"; BEH-EN-016: a hook point using `Entitlement.contributionPolicy` is made by application code (E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-en-beh-02) |
 
 ---
 
@@ -24,9 +24,8 @@ host — and for no other. The **`Plugin.Runtime.entitled` stream** tells a
 running plugin its own entitlement, so it can switch itself to read-only.
 Between them sits one rule: a lapse changes what a plugin may do, never
 whether it runs ([ADR-EN-001](../decisions/001-entitlement-changes-modes-not-state.md),
-[ADR-EN-002](../decisions/002-runtime-stream-and-gate-only.md)). The file
-also specifies how entitlement applies to hook-point contributions. This
-file owns BEH-EN-009–016 and uses all eight.
+[ADR-EN-002](../decisions/002-runtime-stream-and-gate-only.md)). This
+file owns BEH-EN-009–016; BEH-EN-016 is withdrawn.
 
 > **What this package does not do — and who does**
 >
@@ -441,113 +440,13 @@ the operator's path keeps both the lease guarantees and the record intact.
 
 ## BEH-EN-016: Entitlement of hook-point contributions is a contribution policy of the hook point
 
-> **Invariant:** [INV-EN-005](../invariants.md#inv-en-005-essential-uses-are-never-refused-by-entitlement-or-budget-helpers)
-> **See:** [ADR-EN-001](../decisions/001-entitlement-changes-modes-not-state.md)
-> **Core seam:** [31 — Hook points](../../core/behaviors/31-hook-points.md) (BEH-BR-297–312; `HookPointOptions.policy` and `settle`, BEH-BR-302; `Deny` and "denied-policy", BEH-BR-312; decision record, BEH-BR-305)
-> **Satisfies:** [URS-BR-014](../../core/urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
-
-```ts
-// illustrative — not type-checked
-// What a policy contributes to HookPointOptions: core's ContributionPolicy and, optionally, a SettleStep (BEH-BR-302).
-interface ContributionPolicyBundle<In, Target = unknown, Sel = unknown> {
-  readonly policy: ContributionPolicy<In, Target, Sel>
-  readonly settle?: SettleStep<In, Target>
-  readonly reserves: boolean                       // true when the policy holds a budget reservation (04, BEH-EN-030)
-}
-declare const Entitlement: {
-  readonly contributionPolicy: <In>(options: {
-    readonly requires?: "full" | "read-only"       // default "full"
-    readonly onNotEntitled: "skip" | "deny"        // required, no default
-  }) => Effect.Effect<ContributionPolicyBundle<In>, never, Entitlement>
-}
-declare const Policies: {
-  // Consults the bundles in order; the first Skip or Deny decides and later bundles are not consulted.
-  // Settle steps run for every bundle (each settles only what it reserved). Fails when a reserving bundle is not last.
-  readonly first: <In, Target, Sel>(...bundles: readonly ContributionPolicyBundle<In, Target, Sel>[]) =>
-    Effect.Effect<{ readonly policy: ContributionPolicy<In, Target, Sel>; readonly settle?: SettleStep<In, Target> }, EntitlementConfigError>
-}
-
-// The hook point owner, application code, wires entitlement (and budgets, 03, BEH-EN-023) as its policy:
-const checkout = Effect.gen(function* () {
-  const entitled = yield* Entitlement.contributionPolicy<Sale>({ requires: "full", onNotEntitled: "skip" })
-  const quota = yield* Budget.contributionPolicy<Sale>({ key: perOwner, perCall: 1 })
-  const { policy, settle } = yield* Policies.first(entitled, quota)   // entitlement first: no budget held when not entitled
-  return yield* HookPoint.make<Sale, never, never, "blocked">("checkout", {
-    codes: ["blocked"], who: admission, timeout: "200 millis", deadline: "1 second", onError: "deny",
-    policy, settle
-  })
-})
-```
+> **Withdrawn:** by CCR-EN-013, as core withdrew hook points; a rule that depends on an entitlement asks it itself with `Entitlement.guard` (BEH-EN-014).
+> **See:** [ADR-BR-057](../../core/decisions/057-decisions-are-asked-of-a-registry.md)
 
 ```
-REQUIREMENT: The policy MUST answer `Run` when the effective mode (01,
-             BEH-EN-004) of the contribution's owning plugin —
-             `step.owner.pluginId` and `step.owner.realm` — allows
-             `requires`. Otherwise it MUST answer
-             `Skip { reason: "not-entitled" }` under `onNotEntitled: "skip"`,
-             and `Deny { reason: "not-entitled" }` under "deny". Core then
-             records a skip as "skipped-policy" and, for a veto-role
-             contribution, a deny as "denied-policy", ending the dispatch
-             with `Denied { cause: "denied-policy", reason }`; a `Deny` for
-             an enrich-role or advisory-role contribution is recorded as
-             "skipped-policy" (core BEH-BR-302, BEH-BR-305, BEH-BR-312).
-             The same answer MUST be given for a declaration of a plugin not
-             yet loaded (`step.declared`), so that a not-entitled
-             declaration is not woken (core BEH-BR-309).
+REQUIREMENT: BEH-EN-016 is withdrawn. It MUST NOT be implemented, cited as a
+             requirement or reused.
 ```
-
-```
-REQUIREMENT: The policy MUST answer `Run` when `step.labels` holds an
-             essential label (01, BEH-EN-007), counting it as an essential
-             pass, and when `step.owner` has no `pluginId` (a contribution
-             registered by application code, not a plugin).
-```
-
-```
-REQUIREMENT: Documentation MUST state that `Entitlement.contributionPolicy`
-             requires the `Entitlement` service, which a plugin's `build`
-             cannot require (core BEH-BR-002), so a hook point that uses it
-             MUST be made by application code (`HookPoint.make` outside any
-             plugin), not by a plugin; a hook point a plugin owns cannot
-             use it.
-```
-
-```
-REQUIREMENT: The policy MUST NOT fail or die: an unavailable port is
-             answered from the state 01, BEH-EN-005, serves. A policy that
-             failed would be treated by core as an error of the
-             contribution under `onError` (core BEH-BR-302).
-```
-
-```
-REQUIREMENT: The package MUST NOT wrap a contributor's hook so that it
-             returns `Pass` or `Veto` on the contributor's behalf.
-             Documentation MUST state that a not-entitled contribution is
-             skipped or, under "deny", denied by the hook point's policy —
-             recorded as the point's decision with the policy's reason,
-             never as a pass and never as the contributor's veto.
-```
-
-```
-REQUIREMENT: Documentation MUST state the limit of core BEH-BR-309: a veto
-             plugin that is not active and carries no manifest declares
-             nothing, so the policy is never consulted for it and a
-             dispatch can be `Allowed` without its veto. An owner that
-             relies on an entitled veto contributor MUST require a manifest
-             that declares the veto; core then decides its absence by the
-             point's `onError`.
-```
-
-`onNotEntitled` is the owner's choice because it depends on what the point
-decides. For a feature — a loyalty discount — a contributor whose licence
-lapsed steps aside ("skip"). For a control whose owner sells the veto as a
-licensed check, a lapsed licence must not silently remove the check, so the
-point denies ("deny"), and the record names the policy, not the contributor,
-as the reason (core closed URS gap G62 with this outcome). A wrapper inside
-the contributor's hook could only return a result core records as the
-contributor's own. The policy belongs to the hook point's owner because
-whether entitlement applies at a hook point is a property of what that hook
-point decides, as is its failure policy.
 
 **Settled here.** (1) The gate consults the port for `install`, and for
 `replace` when the application says so; `enable` and the recovery operations
@@ -555,10 +454,9 @@ are not entitlement-gated. (2) The gate never defers. (3) `checkTimeout`
 must be shorter than the piece's own `timeout`, checked when the piece is
 built; the composite bound is the host's `gateTimeout`, documented. (4) The
 runtime stream is the core seam on `Plugin.Runtime` (BEH-BR-089), with core's
-own `unmetered` mode when unwired. (5) A not-entitled hook contribution is
-skipped or denied by the hook point's `policy`, as its owner states, recorded
-by core as "skipped-policy" or "denied-policy", never an error and never a
-result attributed to the contributor. (6) An `undo` request of an atomic
+own `unmetered` mode when unwired. (5) A contribution to a
+decision of several plugins is not entitled or metered by this package
+(CCR-EN-013). (6) An `undo` request of an atomic
 `reconcile` is allowed without consulting the port (BEH-EN-009).
 
 **Settled at integration.** The core seam of BEH-EN-013 is specified in

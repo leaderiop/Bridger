@@ -346,8 +346,8 @@ The gateway maps the command companion's dispatch errors ([02 — Dispatch](../r
 | `ToolChanged` (the `expectDigest` check at step 1), `ToolNotInToolset` | `ContractMismatch` (409) |
 | `CommandDeferred` | `ApprovalRequired` (202) |
 | `ApprovalMismatch`, `CommandDraftStale` | `ApprovalInvalidated` (409, [ERP-BUSINESS.md](ERP-BUSINESS.md) §15) |
-| `CommandVetoed` with cause `"veto"` or `"denied-policy"` | `Forbidden` (403), with the veto code or policy reason in public form |
-| `CommandVetoed` with any other cause (a hook failed, timed out, or could not run) | `InternalError` (500), `retryable: true` |
+| `CommandVetoed` with a refusal that has a `code` | `Forbidden` (403), with the codes in public form |
+| `CommandVetoed` where no rule refused and one or more did not answer | `InternalError` (500), `retryable: true` |
 | `CommandRefused` from the gate's `Refuse` (BEH-CM-011; the ERP gate's reasons start with `access-denied`) or with reason `"tainted-session"` | `Forbidden` (403), `retryable: false` |
 | `CommandRefused` with a platform reason (`"receipts-unavailable"`, `"gate-defect"`, `"admission-unavailable"`) | `InternalError` (500), `retryable: true`. The ERP configures no admission policy (BEH-CM-044), so no command is refused for a budget |
 | `IdempotencyConflict` | `IdempotencyConflict` (409) with `reason` |

@@ -16,7 +16,7 @@
 
 ---
 
-This appendix is **generated**; do not edit it by hand. `bash references/core/scripts/verify-events.sh` fails when it differs from what the sources declare, so a new event, hook point or host event needs its row in the same change (PROC rule: [change control](../process/change-control.md)). It is informative: the normative text is in [16](../behaviors/16-event-bus.md), [13](../behaviors/13-observability-and-diagnostics.md) and [31](../behaviors/31-hook-points.md).
+This appendix is **generated**; do not edit it by hand. `bash references/core/scripts/verify-events.sh` fails when it differs from what the sources declare, so a new event or host event needs its row in the same change (PROC rule: [change control](../process/change-control.md)). It is informative: the normative text is in [16](../behaviors/16-event-bus.md) and [13](../behaviors/13-observability-and-diagnostics.md).
 
 ## Bus events (`Event`)
 
@@ -24,21 +24,13 @@ Each event has exactly one dispatch mode (BEH-BR-138). Declarations are those of
 
 | Event id | Mode | Declared in |
 | --- | --- | --- |
+| `@bridger/agent/turn` | `emit` | `references/agent/behaviors/05-agent-testing.md` |
+| `@bridger/command/after` | `emit` | `references/command/behaviors/02-dispatch.md` |
 | `billing/invoice-posted` | `emit` | `references/core/behaviors/16-event-bus.md`, `references/core/decisions/020-typed-event-bus.md` |
 | `billing/paid` | `emit` | `references/core/behaviors/16-event-bus.md`, `references/core/decisions/020-typed-event-bus.md` |
 | `billing/posting` | `check` | `references/core/behaviors/16-event-bus.md` |
 | `shop/priced` | `parallel` | `references/core/behaviors/16-event-bus.md` |
 | `tax/rate` | `ask` | `references/core/behaviors/16-event-bus.md` |
-
-## Hook points (`HookPoint.make`)
-
-| Hook point | Roles | Declared in |
-| --- | --- | --- |
-| `@bridger/agent/eval` | advisory | `references/agent/behaviors/05-agent-testing.md` |
-| `checkout` | veto | `references/entitlement/behaviors/02-gate-and-runtime.md` |
-| `example/before-command` | advisory, veto | `references/core/behaviors/31-hook-points.md` |
-| `example/order-check` | veto | `references/core/behaviors/31-hook-points.md` |
-| `example/price-change` | veto | `references/core/behaviors/31-hook-points.md` |
 
 ## Host events (`Host.events`)
 

@@ -26,7 +26,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | --- | --- | --- |
 | BEH-AC | 14 | 40 |
 | BEH-AG | 1 | 36 |
-| BEH-BR | 246 | 329 |
+| BEH-BR | 246 | 330 |
 | BEH-CM | 9 | 46 |
 | BEH-DB | 4 | 56 |
 | BEH-EN | 7 | 32 |
@@ -369,6 +369,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-234 | Specified | — | — |
 | BEH-BR-235 | Tested | src/contract.ts:31 | test/proposals-hard.test.ts:1 |
 | BEH-BR-236 | Tested | src/errors.catalog.ts:83 | test/proposals.test.ts:139 “an ordinary contract registry is unchanged, and `withheld` on it is a defect” |
+| BEH-BR-237 | Specified | — | — |
 | BEH-BR-241 | Tested | src/host.ts:1025 | test/dx-manifest.test.ts:1 |
 | BEH-BR-242 | Prototyped | src/host.ts:349 | — |
 | BEH-BR-243 | Prototyped | src/manifest.ts:152 | — |
@@ -413,7 +414,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-294 | Specified | — | — |
 | BEH-BR-295 | Specified | — | — |
 | BEH-BR-296 | Specified | — | — |
-| BEH-BR-297 | Tested | src/errors.catalog.ts:55 | test/dx-hook-durations.test.ts:1 |
+| BEH-BR-297 | Tested | src/hooks.ts:1 | test/dx-hook-durations.test.ts:1 |
 | BEH-BR-298 | Prototyped | src/hooks.ts:173 | — |
 | BEH-BR-299 | Prototyped | src/hooks.ts:206 | — |
 | BEH-BR-300 | Specified | — | — |

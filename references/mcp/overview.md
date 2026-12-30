@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-MC-OVW                                               |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.8 (2026-11-10): API row for the optional `McpTasks` port; `McpServer.plugin` notes it (BEH-MC-008, M8) (CCR-MC-006)<br>0.7 (2026-11-10): API row lists `PlanAffectsCaller` (BEH-MC-029, P24) (CCR-MC-005)<br>0.6 (2026-11-09): `McpClient.import` options `reconnect`, `handshakeTimeout`, `disclose`; import described as a link; API rows `McpClient.layer` and `McpClientStatus` (independent review) (CCR-MC-004)<br>0.5 (2026-11-08): Server options `maxResultBytes` and `maxStructuredBytes` (round-2 agent review A-07) (CCR-MC-003)<br>0.4 (2026-11-08): Resources, trusted sessions, listing record and `resources` option in the API surface; worked example shows the inbound taint (CCR-MC-003, round 2: recheck items 6, 9)<br>0.3 (2026-11-08): Branded `Plugin` return types; per-call pin; external mark; plan store options (CCR-MC-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-MC-001)<br>0.1 (2026-11-08): Initial draft (CCR-MC-001)                 |
+> | Change History | 0.9 (2026-12-30): core withdrew hook points (CCR-MC-013)<br>0.8 (2026-11-10): API row for the optional `McpTasks` port; `McpServer.plugin` notes it (BEH-MC-008, M8) (CCR-MC-006)<br>0.7 (2026-11-10): API row lists `PlanAffectsCaller` (BEH-MC-029, P24) (CCR-MC-005)<br>0.6 (2026-11-09): `McpClient.import` options `reconnect`, `handshakeTimeout`, `disclose`; import described as a link; API rows `McpClient.layer` and `McpClientStatus` (independent review) (CCR-MC-004)<br>0.5 (2026-11-08): Server options `maxResultBytes` and `maxStructuredBytes` (round-2 agent review A-07) (CCR-MC-003)<br>0.4 (2026-11-08): Resources, trusted sessions, listing record and `resources` option in the API surface; worked example shows the inbound taint (CCR-MC-003, round 2: recheck items 6, 9)<br>0.3 (2026-11-08): Branded `Plugin` return types; per-call pin; external mark; plan store options (CCR-MC-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-MC-001)<br>0.1 (2026-11-08): Initial draft (CCR-MC-001)                 |
 
 ---
 
@@ -22,7 +22,7 @@ Let a Bridger host speak the Model Context Protocol in both directions without
 adding a second tool model. Tools served are commands of
 [`@bridger/command`](../command/README.md); tools imported become commands of
 that catalog. Every tool call, served or imported, passes the same dispatch
-path, the same command gate and the same hook points as any other command.
+path, the same command gate and the same rules as any other command.
 
 ## Package boundary
 

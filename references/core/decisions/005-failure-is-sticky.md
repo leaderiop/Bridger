@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-005                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-11-10): Shutdown's unregistration named as the one exit from `failed` that is not an operation (audit round 3, Low) (CCR-BR-035)<br>0.3 (2026-11-08): Failure phase "load" of a lazy plugin is sticky (CCR-BR-017); a capability policy fails closed (CCR-BR-018); a hook point's breaker is hook-level state, not plugin failure (CCR-BR-019)<br>0.2 (2026-10-03): Dependency loss of a `starting` plugin whose build has not begun (BEH-BR-035) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.4 (2026-11-10): Shutdown's unregistration named as the one exit from `failed` that is not an operation (audit round 3, Low) (CCR-BR-035)<br>0.3 (2026-11-08): Failure phase "load" of a lazy plugin is sticky (CCR-BR-017); a capability policy fails closed (CCR-BR-018); a hook point's breaker is hook-level state, not plugin failure (CCR-BR-019)<br>0.2 (2026-10-03): Dependency loss of a `starting` plugin whose build has not begun (BEH-BR-035) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -59,7 +59,7 @@ A plugin that merely *lost a dependency* is a different case. It did not fail; i
 
 - A lazy plugin whose `load` fails, or whose loaded definition does not match its manifest, fails with phase "load"; that failure is sticky like any other ([ADR-BR-042](../decisions/042-lazy-activation.md)).
 - A capability policy that fails, dies or times out refuses the capture; it never fails a plugin by itself ([ADR-BR-044](../decisions/044-capability-policy-and-call-log-ports.md)).
-- A hook point's per-contribution breaker is hook-level state, not plugin failure ([ADR-BR-046](../decisions/046-hook-points.md)).
+- A rule that fails in a decision is an answer that is missing, not a plugin failure ([ADR-BR-057](../decisions/057-decisions-are-asked-of-a-registry.md)).
 
 ## References
 

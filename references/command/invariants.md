@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-INV                                               |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.7 (2026-12-27): INV-CM-010; INV-CM-009 holds within one generation (CCR-CM-013)<br>0.6 (2026-12-27): INV-CM-009 (CCR-CM-012)<br>0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-08): INV-CM-003 covers replayed receipts; INV-CM-006 scoped to commands not declared `readOnly` (retitled); INV-CM-007 compares actor, input and digest, and voided receipts; INV-CM-008 admission phases (round-2 agent review A-01, A-02, A-04, A-05) (CCR-CM-003)<br>0.3 (2026-11-08): INV-CM-001 and INV-CM-003 follow the new step numbers and `expectDigest`; INV-CM-007 (completed receipts) and INV-CM-008 (batch admission) added (CCR-CM-003, round 2: recheck items 1, 5, 6)<br>0.2 (2026-11-08): INV-CM-006 added (taint floor) (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
+> | Change History | 0.8 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.7 (2026-12-27): INV-CM-010; INV-CM-009 holds within one generation (CCR-CM-013)<br>0.6 (2026-12-27): INV-CM-009 (CCR-CM-012)<br>0.5 (2026-11-22): every invariant carries a Check block (improvement report 07, R8)<br>0.4 (2026-11-08): INV-CM-003 covers replayed receipts; INV-CM-006 scoped to commands not declared `readOnly` (retitled); INV-CM-007 compares actor, input and digest, and voided receipts; INV-CM-008 admission phases (round-2 agent review A-01, A-02, A-04, A-05) (CCR-CM-003)<br>0.3 (2026-11-08): INV-CM-001 and INV-CM-003 follow the new step numbers and `expectDigest`; INV-CM-007 (completed receipts) and INV-CM-008 (batch admission) added (CCR-CM-003, round 2: recheck items 1, 5, 6)<br>0.2 (2026-11-08): INV-CM-006 added (taint floor) (CCR-CM-002)<br>0.1 (2026-11-08): Initial draft (CCR-CM-001)                 |
 
 ---
 
@@ -27,8 +27,8 @@ cited as evidence until a test that checks it has run
 
 A handler contributed to the catalog is run by the package only at step 7 of
 `Commands.dispatch` (directly, as a task, or as an item of a batch), after the
-gate (when wired) has allowed that dispatch, the before-hooks have not vetoed
-it and the admission of step 6 has passed.
+gate (when wired) has allowed that dispatch, no rule has
+refused it and the admission of step 6 has passed.
 
 **Source**: `packages/command/src/Commands.ts` *(Planned)* — the only call
 site of a stored handler; `packages/command/src/CommandCatalog.ts`
@@ -53,7 +53,7 @@ predicate: none
 scope: No evidence is cited, so no prototype file names it, which does not rule out an uncited test that exercises whether a handler runs only at step 7 of dispatch.
 evidence: none
 status: Planned
-unchecked: No prototype file citing this id checks it, so every path of the claim is unchecked, including the task and batch routes and the before-hook veto.
+unchecked: No prototype file citing this id checks it, so every path of the claim is unchecked, including the task and batch routes and the refusal of a rule.
 ```
 ## INV-CM-002: A toolset's order depends only on its contents
 

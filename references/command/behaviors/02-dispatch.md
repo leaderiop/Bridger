@@ -5,20 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-02                                            |
-> | Revision       | 0.12                                                          |
+> | Revision       | 0.13                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.12 (2026-12-29): BEH-CM-013: a running handler holds the contributing plugin (CCR-CM-016)<br>0.11 (2026-12-27): A declared veto of an inactive plugin is decided by core (CCR-CM-015)<br>0.10 (2026-11-22): S48: the taint floor needs the gate's approval witness (improvement report 06)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — `DispatchOptions.services`, the caller services of one dispatch, which the receipt port and the handler wrappers receive explicitly (06, BEH-CM-041, BEH-CM-042); catalog option `receiptContext` withdrawn: nothing reads the dispatching fiber's environment to decide whether a dispatch joins the caller's transaction (CCR-CM-011)<br>0.8 (2026-11-10): Round 2 findings of the specification audit of 2026-11-09 — steps 4–8 run inside `CallerContext.serve` with the resolved actor, annotations and correlation, so hooks and call-log entries see a context supplied only in `options.context` (BEH-CM-010, BEH-CM-015; H9) (CCR-CM-005)<br>0.7 (2026-11-09): Specification audit of 2026-11-09 — step 6 consults the admission policies after the claim and the breaker, and step 8 settles them first (BEH-CM-044, C-10); options `admissions`, `receiptPartition` and `receiptContext` (06, BEH-CM-041, M-04 and the ERP alignment) (CCR-CM-004)<br>0.6 (2026-11-08): Resolutions of the round-2 agent review (A-03, A-05, A-11, A-12, A-13, A-16): the taint floor exempts commands declared `readOnly` (option `taintFloor.readOnly: "floor"` removes the exemption), drafts nothing for batch items and compensations; `CommandRequest.compensation`, `ApprovalRef.compensationOf`; dispatch by string id typed `unknown`; step 7 ends without a handler call offered as "refusal"; one flow list for the key annotation; `IdempotencyConflict` reasons `definition-differs`, `mode-differs`; options `receiptGrace`, `tasks.store` (CCR-CM-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-02) |
+> | Change History | 0.13 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.12 (2026-12-29): BEH-CM-013: a running handler holds the contributing plugin (CCR-CM-016)<br>0.11 (2026-12-27): A declared veto of an inactive plugin is decided by core (CCR-CM-015)<br>0.10 (2026-11-22): S48: the taint floor needs the gate's approval witness (improvement report 06)<br>0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — `DispatchOptions.services`, the caller services of one dispatch, which the receipt port and the handler wrappers receive explicitly (06, BEH-CM-041, BEH-CM-042); catalog option `receiptContext` withdrawn: nothing reads the dispatching fiber's environment to decide whether a dispatch joins the caller's transaction (CCR-CM-011)<br>0.8 (2026-11-10): Round 2 findings of the specification audit of 2026-11-09 — steps 4–8 run inside `CallerContext.serve` with the resolved actor, annotations and correlation, so hooks and call-log entries see a context supplied only in `options.context` (BEH-CM-010, BEH-CM-015; H9) (CCR-CM-005)<br>0.7 (2026-11-09): Specification audit of 2026-11-09 — step 6 consults the admission policies after the claim and the breaker, and step 8 settles them first (BEH-CM-044, C-10); options `admissions`, `receiptPartition` and `receiptContext` (06, BEH-CM-041, M-04 and the ERP alignment) (CCR-CM-004)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-02) |
 
 ---
 
 A catalog is only useful as one path if every caller takes the same steps in
 the same order. This file fixes that order — lookup, decode, attribution,
-gate, hooks, admission to run, the handler under a lease inside the
+gate, rules, admission to run, the handler under a lease inside the
 application's wrappers, report — and the outcome of each step. It is modelled on the order of a mutating host call
 ([BEH-BR-188](../../core/behaviors/22-attributable-operations.md)), but it is
 not a host operation: dispatch writes no `AuditSink` record and does not pass
@@ -32,7 +32,7 @@ Planned source: `packages/command/src/Commands.ts`,
 
 > **Invariant:** [INV-CM-001](../invariants.md#inv-cm-001-the-catalog-runs-a-handler-only-through-dispatch)
 > **See:** [ADR-CM-001](../decisions/001-commands-are-contributions.md)
-> **Core seam:** [31 — Hook points](../../core/behaviors/31-hook-points.md), [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md)
+> **Core seam:** [26 — Versioned contracts](../../core/behaviors/26-versioned-contracts.md), [32 — Generic gate and plan](../../core/behaviors/32-generic-gate-and-plan.md)
 
 ```ts
 // illustrative — not type-checked
@@ -80,7 +80,7 @@ REQUIREMENT: `Commands.dispatch` MUST perform these steps in this order, and
                 `CurrentCorrelation`.
              4. Gate and taint floor (BEH-CM-011, BEH-CM-016):
                 `CommandRefused` or `CommandDeferred`.
-             5. Before-hooks (BEH-CM-012): `CommandVetoed`.
+             5. Additions and rules (BEH-CM-012): `CommandVetoed`.
              6. Admission to run (06): when `options.idempotencyKey` is
                 given, the receipt claim (BEH-CM-041,
                 `IdempotencyConflict`; a completed receipt for the same
@@ -99,7 +99,7 @@ REQUIREMENT: `Commands.dispatch` MUST perform these steps in this order, and
                 `CommandOutputInvalid`, `CommandWrapperFailed`, or the
                 handler's typed error.
              8. The settlement of every admission that admitted
-                (BEH-CM-044), then after-hooks and the call-log report
+                (BEH-CM-044), then the event and the call-log report
                 (BEH-CM-012, BEH-CM-015); none of them MUST change the
                 outcome.
 ```
@@ -118,9 +118,9 @@ REQUIREMENT: Every caller — UI adapter, API adapter, job, agent tool runner,
 
 Decoding before the gate means the gate is asked only about requests that
 are well formed; resolving the principal before the gate means it always
-knows who is asking; running the hooks after the gate means a vetoing hook
+knows who is asking; asking the rules after the gate means a rule
 never sees a request that the gate refused. Claiming the receipt after the
-gate and the hooks means a repeated key is still judged as a new request — a
+gate and the rules means a repeated key is still judged as a new request — a
 gate is never bypassed because an earlier attempt was allowed — and running
 the wrappers around the handler and the receipt completion lets one
 application transaction cover the domain write and the receipt. The order is
@@ -186,7 +186,7 @@ REQUIREMENT: The annotations MUST be resolved as core resolves those of a
              monotonic key, replacing for any other; a supplied context
              MUST NOT remove a monotonic key the fiber carries. They MUST
              be carried to the gate request (filtered to flow "gate"), the
-             hook inputs, the handler (through `CallerContext.serve` and
+             what a rule is asked, the handler (through `CallerContext.serve` and
              `HandlerContext`) and the call-log report without being
              removed or rewritten. The package MUST NOT add an annotation
              of its own except through core file 30's API.
@@ -207,20 +207,19 @@ REQUIREMENT: Steps 4–8 MUST run inside `CallerContext.serve({ actor,
              annotations, correlationId })` (core BEH-BR-292) with the
              resolved values, which sets `CurrentActor`,
              `CurrentAnnotations` and `CurrentCorrelation` for them: the
-             gate, the `before` and `after` hook dispatches (which read the
-             calling fiber's annotations and correlation, core BEH-BR-306),
+             gate, the rules and additions, the event of step 8,
              the admissions and their settlement, the handler, its wrappers
              and every host call or captured service call they make, and
              every `Host.offerCallEntry` of step 8, whose actor, correlation
              and "callLog" annotations core completes from that fiber (core
              BEH-BR-280). A context supplied only in `options.context` is
-             therefore the one every call-log entry and hook of the
+             therefore the one every call-log entry and rule of the
              dispatch sees. The package MUST NOT keep an actor or
              correlation reference of its own.
 ```
 
 Carrying annotations unchanged is what lets `@bridger/agent` mark a request
-as tainted and have every later step — gate, hooks, call log — see the mark
+as tainted and have every later step — gate, rules, call log — see the mark
 ([taint and provenance](../../agent/behaviors/03-taint-and-provenance.md)).
 
 **Settled here.** An unattributed dispatch is not refused by this package.
@@ -281,7 +280,7 @@ interface CommandCatalogOptions {
   readonly gateTimeout?: Duration.Input | "forever"    // default 60 seconds
   readonly gateWrappers?: ReadonlyArray<CommandGateWrapper>
   readonly drafts?: CommandDraftSource                  // used by the taint floor (BEH-CM-016) and batches (07)
-  readonly hooks?: CommandHookOptions                   // BEH-CM-012; absent: no command hook points
+  readonly rules?: CommandRuleOptions                   // BEH-CM-012; absent: nobody is asked
   readonly receipts?: CommandReceipts                   // 06, BEH-CM-041; absent: a key is refused
   readonly handlerWrappers?: ReadonlyArray<CommandHandlerWrapper>   // 06, BEH-CM-042
   readonly batchWrappers?: ReadonlyArray<CommandBatchWrapper>       // 07, BEH-CM-050
@@ -388,50 +387,29 @@ means an approval for one input cannot be presented with another: the
 reference is checked by dispatch itself, before any gate, so even a gate that
 does not inspect approvals cannot be handed a reference for different data.
 
-## BEH-CM-012: Hook points around the handler
+## BEH-CM-012: Rules before the handler, and an event after it
 
-> **See:** [ADR-CM-002](../decisions/002-catalog-not-rules.md)
-> **Core seam:** [31 — Hook points](../../core/behaviors/31-hook-points.md), [27 — Manifest and lazy activation](../../core/behaviors/27-manifest-and-lazy-activation.md)
+> **See:** [ADR-CM-002](../decisions/002-catalog-not-rules.md), [ADR-BR-057](../../core/decisions/057-decisions-are-asked-of-a-registry.md)
+> **Core seam:** [26 — Versioned contracts](../../core/behaviors/26-versioned-contracts.md) (BEH-BR-235–237), [16 — Event bus](../../core/behaviors/16-event-bus.md), [27 — Manifest and lazy activation](../../core/behaviors/27-manifest-and-lazy-activation.md)
 
 ```ts
 // illustrative — not type-checked
-// What a dispatch is about, computed by the package for core's `targets.descriptor` (BEH-BR-312).
-interface CommandTarget {
-  readonly commandId: string
-  readonly tags: ReadonlyArray<string>
-  readonly regulated: boolean
-  readonly permission?: string
-  readonly owner?: { readonly pluginId: string; readonly realm: string }
+// What plugins say of a request before its handler runs. Both are core contract registries (BEH-BR-233)
+// that the application makes with a proposal contract (BEH-BR-235) and hands to the catalog.
+interface CommandAdditionShape { readonly add: (request: CommandRequest) => Effect.Effect<unknown> }
+interface CommandRuleShape<Code extends string> {
+  readonly judge: (asked: { readonly request: CommandRequest; readonly additions: Additions }) =>
+    Effect.Effect<Proposals.Answer<Code>>
 }
-// What a contribution may name at registration (`register(..., { target })`); absent fields match all.
-interface CommandHookSelector {
-  readonly commandIds?: ReadonlyArray<string>   // the target's id is one of these
-  readonly tags?: ReadonlyArray<string>         // every listed tag is on the target
-  readonly tagPrefixes?: ReadonlyArray<string>  // each prefix begins at least one tag ("stock:" matches "stock:write")
-}
+type Additions = ReadonlyArray<{ readonly id: string; readonly value: unknown }>
 
-declare const CommandHooks: {
-  // core file 31: HookPoint<In, Enrich, Advice, Code, Target, Sel>
-  readonly before: HookPoint<CommandRequest, unknown, never, string, CommandTarget, CommandHookSelector>  // roles enrich, veto
-  readonly after: HookPoint<CommandOutcome, never, unknown, never, CommandTarget, CommandHookSelector>    // role advisory
-}
-
-// Fixed when the application builds the catalog layer (BEH-CM-011); core 31's options without `targets`,
-// which the package supplies.
-interface CommandHookOptions {
-  readonly codes: ReadonlyArray<string>                          // veto codes of `before`
-  readonly enrichment?: Schema.Schema<unknown>
-  readonly advice?: Schema.Schema<unknown>
-  readonly who: AdmissionRule<CommandHookSelector>               // core BEH-BR-298: (contributor, role, point, request)
-  readonly labelsOf?: (owner: HookOwner) => Labels
-  readonly policy?: ContributionPolicy<CommandRequest | CommandOutcome, CommandTarget, CommandHookSelector>  // BEH-BR-312
-  readonly settle?: SettleStep<CommandRequest | CommandOutcome, CommandTarget>                               // BEH-BR-302
-  readonly before: { readonly timeout: Duration.Input; readonly deadline: Duration.Input
-                     readonly onError: OnErrorPolicy                                  // default "deny"
-                     readonly breaker?: BreakerOptions | "off"; readonly breakerScope?: "contribution" | "plugin"
-                     readonly dormant?: DormantPolicy }                               // default: core's
-  readonly after:  { readonly timeout: Duration.Input; readonly deadline: Duration.Input
-                     readonly breaker?: BreakerOptions | "off"; readonly breakerScope?: "contribution" | "plugin" }
+// Fixed when the application builds the catalog layer (BEH-CM-011).
+interface CommandRuleOptions {
+  readonly rules: ContributionRegistry.Registry<CommandRuleShape<string>>
+  readonly additions?: ContributionRegistry.Registry<CommandAdditionShape>
+  readonly timeout: Duration.Input               // for each rule and each addition
+  readonly deadline?: Duration.Input             // for the additions and the rules together
+  readonly required?: ReadonlyArray<string>      // rules that must be there
 }
 
 interface CommandOutcome {
@@ -440,116 +418,83 @@ interface CommandOutcome {
   readonly replayed: boolean                     // true when a receipt supplied the outcome (06, BEH-CM-041)
   readonly durationMillis: number
 }
+const CommandFinished = Event.emit<CommandOutcome>("@bridger/command/after")
 
 declare const CommandCatalog: {
-  // Gives the catalog the host it reports to and the `HostLink` its hook dispatches run with
+  // Gives the catalog the host it reports to, whose bus and `HostLink` it uses
   // (core BEH-BR-250, BEH-BR-280). Called once by the application after `Bridger.make`.
   attach(host: Bridger.Host): Effect.Effect<void, never, CommandCatalog>
 }
 ```
 
 ```
-REQUIREMENT: When `CommandCatalogOptions.hooks` is given, the catalog layer
-             MUST make the two hook points with core `HookPoint.make` in the
-             layer's scope, with ids "@bridger/command/before" and
-             "@bridger/command/after", the application's options, and
-             `targets` = { `descriptor`: the request's `CommandTarget`,
-             `selector`: the `CommandHookSelector` schema, `matches`: every
-             given field of the selector holds for the target }. When
-             `hooks` is absent, the package MUST make no hook point, steps 5
-             and 8 MUST dispatch none, and `CommandHooks` MUST fail every
-             `register` with core's `HookRegistrationRefused`.
+REQUIREMENT: With `CommandCatalogOptions.rules`, step 5 MUST first ask the
+             additions, when their registry is given, with
+             `Proposals.collect` and `onFailure: "report"`, and then the
+             rules with `Proposals.decide` on the gate's request and the
+             additions. Without the option, step 5 MUST ask nobody.
 ```
 
 ```
-REQUIREMENT: `before` MUST admit the roles "enrich" and "veto" only and
-             `after` the role "advisory" only: the package MUST refuse any
-             other role with `HookRegistrationRefused` before the
-             application's `who` is called. `who` MUST receive core's four
-             arguments, its `request` carrying the contribution's effective
-             `onError` and decoded selector (core BEH-BR-298, BEH-BR-310,
-             BEH-BR-312), so that a rule such as "only a command's owner may
-             veto it" or "a selector must name commands" is the
-             application's to write.
+REQUIREMENT: A `Refused` verdict MUST end the dispatch with
+             `CommandVetoed { id, refusals }`, `refusals` being those of the
+             verdict (core BEH-BR-237): each rule that refuses with its
+             code, and each that did not answer with the reason. On
+             `Allowed`, the additions MUST be passed to the handler as
+             `HandlerContext.enrichments` (BEH-CM-003), unchanged and in
+             view order. An addition that fails MUST be left out and logged.
 ```
 
 ```
-REQUIREMENT: `before` MUST be dispatched at step 5 with the gate's request;
-             core runs its phases in the order of BEH-BR-311 — the enrich
-             contributions on the request alone, then the veto
-             contributions on the request and the enrichments. A `Denied`
-             verdict MUST end the dispatch with
-             `CommandVetoed { id, cause, hook?, code?, reason? }`: `cause`
-             the verdict's cause (core BEH-BR-300: "veto", "hook-failed",
-             "hook-timeout", "breaker-open", "deadline", "denied-policy",
-             "dormant", "wake-failed", "wake-timeout", "no-host-link",
-             "target-failed"), `hook` the verdict's `by` when present,
-             `code` the veto code when the cause is "veto", and `reason` the
-             policy's reason when the cause is "denied-policy". On
-             `Allowed`, the outcome's enrichments MUST be passed to the
-             handler as `HandlerContext.enrichments` (BEH-CM-003),
-             unchanged and in view order.
+REQUIREMENT: The package MUST NOT merge an addition into the input passed to
+             the handler, and MUST NOT let a rule or an addition change that
+             input.
 ```
 
 ```
-REQUIREMENT: `after` MUST be dispatched at step 8 for every dispatch that
-             reached step 3, whatever its outcome, with the
-             `CommandOutcome`. Its results and failures MUST NOT change the
-             outcome; failures MUST be logged.
+REQUIREMENT: At step 8, for every dispatch that reached step 3 and whatever
+             its outcome, the catalog MUST emit `CommandFinished` on the bus
+             of the attached host. Listeners MUST NOT change the outcome;
+             core logs their failures. The event MUST NOT carry the
+             handler's output value; it MAY carry the encoded input, as the
+             gate request does. Before `attach`, nothing is emitted.
 ```
 
 ```
-REQUIREMENT: Hook dispatches MUST run with the `HostLink` of the attached
-             host (`host.link`, core BEH-BR-250) as `HostLink.reference`, so
-             that a veto declared by a plugin not yet loaded is woken or
-             decides (core BEH-BR-309) whatever fiber dispatches. Before
-             `attach`, the reference MUST be the dispatching fiber's; a
-             dispatch from a fiber with no link then ends, on a `before`
-             point with codes, as core specifies: `Denied { cause:
-             "no-host-link" }`.
+REQUIREMENT: Rules and additions MUST be asked with the `HostLink` of the
+             attached host (`host.link`, core BEH-BR-250) as
+             `HostLink.reference`, whatever fiber dispatches, so that a
+             declared veto of a plugin that does not run refuses the command
+             and is woken (core BEH-BR-236, BEH-BR-237). Before `attach`,
+             the reference is the dispatching fiber's, and documentation
+             MUST state that without a link no declaration is known.
 ```
 
 ```
-REQUIREMENT: Hook inputs MUST NOT carry the handler's output value. They
-             MAY carry the encoded input, as the gate request does. The
-             package MUST NOT merge an enrichment into the input passed to
-             the handler, and MUST NOT let a hook change that input.
+REQUIREMENT: Documentation MUST state that a rule is asked about every
+             command: one that concerns some of them answers `Allow` for the
+             others, by `request.commandId` or its tags, and while it does
+             not answer, every command is refused.
 ```
 
-A veto hook is the place for checks that are cheap, local and plural — a
+A rule is the place for checks that are cheap, local and plural — a
 plugin that refuses a command while its device is offline — whereas the gate
-is the single accountable decision. Enrichment is the place for values other
-plugins propose for a command — a loyalty line, a hint for the operator — and
-the veto phase sees them, so a plugin that must have the final say over a
-proposed value can refuse it (core BEH-BR-311). Targets let one pair of
-points serve every command: a plugin hooks its own commands by id, a family
-of commands by tag prefix (`stock:`), and the application's `who` decides who
-may ask for what. Keeping the output out of hook inputs keeps the after-hook a
-place for metrics and evaluation, not a second channel through which data
-leaves.
+is the single accountable decision. An addition is the place for values other
+plugins propose for a command, such as a loyalty line; the rules see them, so
+a plugin that must have the final say over a proposed value can refuse it. Who
+may add a rule is for the application's `AccessPolicy` (core BEH-BR-264).
+Keeping the output out of the event keeps it a place for metrics and
+evaluation, not a second channel through which data leaves.
 
-**Settled here.** (1) Revision 0.3 made `before` veto-only and `after`
-advisory-only, which contradicted core 31's roles (recheck X5); `before` now
-takes enrich and veto in core's phase order, and the enrichments reach the
-handler beside the input, never inside it. (2) Advisory contributions sit on
-`after` only: advice about a command that may still be refused by the
-handler belongs with the outcome. (3) A verdict's cause is passed through as
-data: a dispatcher can tell a contributor's veto from a policy deny, an
-outage or a dormant veto that could not be woken, which an operator must
-treat differently. (4) A `before` dispatch denied by core's "no-host-link"
-rule fails closed; `attach` exists so that an adapter fiber outside the host
-— an HTTP handler, a job runner — dispatches with the host's link
-(a declared veto whose owner is not active is decided by the point's
-`onError`, core BEH-BR-309; only an owner without a manifest is absent
-unseen).
-(5) A lazy plugin declares its command hooks in its manifest as contributions
-to the registries "@bridger/command/before" or "@bridger/command/after", with
-`role` and a `target` that decodes as a `CommandHookSelector` (core
-BEH-BR-241); a declared veto is woken or decides as core specifies, and a
-target that does not decode hooks every command (core BEH-BR-312), so a
-malformed manifest cannot hide a veto.
+**Settled here.** (1) The two hook points of the earlier revisions are gone with
+core's (CCR-CM-017). Given up: contributions that target commands by id or tag,
+a failure policy per contribution, a breaker for hooks, and advice as a
+returned value. (2) The refusals are passed through as data: a dispatcher can
+tell a rule's refusal from an outage, which an operator must treat
+differently. (3) The first command after a cold start is refused when a
+declared veto sleeps, and wakes it; the caller dispatches again.
 
-**Open.** Whether `before` hooks should run before the gate instead, so that a
+**Open.** Whether the rules should be asked before the gate instead, so that a
 locally impossible command never reaches an approver, is open; the order
 above follows core, where the gate is consulted after validation.
 
@@ -619,8 +564,7 @@ class CommandOutputInvalid extends Schema.TaggedError<CommandOutputInvalid>()("C
 class CommandRefused       extends Schema.TaggedError<CommandRefused>()("CommandRefused", { id: Schema.String, reason: Schema.String }) {}
 class CommandDeferred      extends Schema.TaggedError<CommandDeferred>()("CommandDeferred", { id: Schema.String, draftId: Schema.String }) {}
 class CommandVetoed        extends Schema.TaggedError<CommandVetoed>()("CommandVetoed", {
-  id: Schema.String, cause: Schema.String,                 // core HookVerdict cause (BEH-BR-300)
-  hook: Schema.optional(Schema.String), code: Schema.optional(Schema.String), reason: Schema.optional(Schema.String) }) {}
+  id: Schema.String, refusals: Schema.NonEmptyArray(Refusal) }) {}                      // those of core's verdict (BEH-BR-237)
 class CommandTimeout       extends Schema.TaggedError<CommandTimeout>()("CommandTimeout", { id: Schema.String, after: Schema.String }) {}
 class ToolNotInToolset     extends Schema.TaggedError<ToolNotInToolset>()("ToolNotInToolset", { id: Schema.String, toolsetRevision: Schema.Number }) {}
 class ToolChanged          extends Schema.TaggedError<ToolChanged>()("ToolChanged", { id: Schema.String, expected: Schema.String, actual: Schema.String }) {}
@@ -654,7 +598,7 @@ REQUIREMENT: Every dispatch MUST end in exactly one of: the handler's output
 ```
 REQUIREMENT: `CommandInputInvalid.issues` and `CommandOutputInvalid.issues`
              MUST be the formatted Schema issues. They MUST NOT be rendered
-             into a gate request, a hook input or a call-log report.
+             into a gate request, what a rule is asked or a call-log report.
 ```
 
 ```

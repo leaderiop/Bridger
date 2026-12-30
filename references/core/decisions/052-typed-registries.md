@@ -5,20 +5,20 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-052                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-024                                 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-29): `implements` is a `ContractClaim`, as in `provides`; `dependent` names the registry (CCR-BR-116)<br>0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
+> | Change History | 0.3 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.2 (2026-12-29): `implements` is a `ContractClaim`, as in `provides`; `dependent` names the registry (CCR-BR-116)<br>0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
 
 ---
 
 ## Context
 
-Several implementations of one contract are expressed as one provider of the contract's key, a `ContributionRegistry`, into which the implementations contribute ([31 — Hook points](../behaviors/31-hook-points.md), BEH-BR-307; [ADR-BR-003](./003-one-provider-per-key-per-realm.md)). Versioned contracts ([ADR-BR-040](./040-versioned-contracts-in-core.md)) check a provider's version against a dependent's range when the pair is registered. But a contribution to a registry is not a provider, so no version was ever compared there. A connector compiled against 2.0 could join a registry whose consumers call methods added in 2.3. The first sign would be a missing method at call time. The registry ([ADR-BR-024](./024-shared-state-helpers.md)) was specified not to interpret values, and it still must not.
+Several implementations of one contract are expressed as one provider of the contract's key, a `ContributionRegistry`, into which the implementations contribute ([31 — Selecting an implementation](../behaviors/31-hook-points.md), BEH-BR-307; [ADR-BR-003](./003-one-provider-per-key-per-realm.md)). Versioned contracts ([ADR-BR-040](./040-versioned-contracts-in-core.md)) check a provider's version against a dependent's range when the pair is registered. But a contribution to a registry is not a provider, so no version was ever compared there. A connector compiled against 2.0 could join a registry whose consumers call methods added in 2.3. The first sign would be a missing method at call time. The registry ([ADR-BR-024](./024-shared-state-helpers.md)) was specified not to interpret values, and it still must not.
 
 ## Decision
 
@@ -41,7 +41,7 @@ Several implementations of one contract are expressed as one provider of the con
 **Positive**:
 
 - A version mismatch inside an extension point is refused at the `add` that creates it, naming both sides.
-- Hook points built over a contract registry get the check with no rule of their own.
+- The rules of a decision ([ADR-BR-057](./057-decisions-are-asked-of-a-registry.md)) get the check with no rule of their own.
 
 **Negative**:
 
@@ -53,9 +53,9 @@ Several implementations of one contract are expressed as one provider of the con
 
 ## References
 
-- Behaviours: [26 — Versioned contracts](../behaviors/26-versioned-contracts.md), [19 — Contribution registry](../behaviors/19-contribution-registry.md), [31 — Hook points](../behaviors/31-hook-points.md)
+- Behaviours: [26 — Versioned contracts](../behaviors/26-versioned-contracts.md), [19 — Contribution registry](../behaviors/19-contribution-registry.md), [31 — Selecting an implementation](../behaviors/31-hook-points.md)
 - Invariants: [INV-BR-049](../invariants.md#inv-br-049-a-contract-checked-registry-holds-only-compatible-contributions), [INV-BR-031](../invariants.md#inv-br-031-a-registered-contract-requirement-is-satisfied-by-its-registered-provider)
 - Requirements: [URS-BR-052](../urs.md#urs-br-052-rely-on-the-contract-version-of-every-implementation-in-an-extension-point), [URS-BR-029](../urs.md#urs-br-029-evolve-a-service-contract-without-breaking-its-consumers), [URS-BR-014](../urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely)
 - Risks: [RSK-BR-060](../gxp/03-risk-assessment.md#rsk-br-060), [RSK-BR-025](../gxp/03-risk-assessment.md#rsk-br-025)
-- Decisions: [ADR-BR-003](./003-one-provider-per-key-per-realm.md), [ADR-BR-024](./024-shared-state-helpers.md), [ADR-BR-040](./040-versioned-contracts-in-core.md), [ADR-BR-046](./046-hook-points.md)
+- Decisions: [ADR-BR-003](./003-one-provider-per-key-per-realm.md), [ADR-BR-024](./024-shared-state-helpers.md), [ADR-BR-040](./040-versioned-contracts-in-core.md), [ADR-BR-057](./057-decisions-are-asked-of-a-registry.md)
 - Source: Bridger recheck of 2026-11-08, §4 item K3 and §8 item X3. No SPEC.md section.

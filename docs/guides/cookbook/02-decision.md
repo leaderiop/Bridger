@@ -4,53 +4,85 @@ Use this when: several plugins have a say in one step, such as a checkout. Some 
 
 ```ts product
 // checkout.ts
-import { Bridger, Event, Plugin } from "@bridger/core"
-import { Console, Effect, References } from "effect"
+import { Bridger, Contract, ContributionRegistry, Plugin, Proposals } from "@bridger/core"
+import { Console, Context, Effect, Layer, References, Schema } from "effect"
 
-interface Cart { readonly total: number }
-/** Whoever listens answers with a discount in percent. */
-const DiscountFor = Event.parallel<Cart, number>("shop/discount-for")
-/** Whoever listens may refuse. Without the rule of `shop/minimum` there is no checkout. */
-const BeforeCheckout = Event.check<Cart, string>("shop/before-checkout", { requiredFrom: ["shop/minimum"] })
+// Who adds something answers with a value.
+interface DiscountShape { readonly offer: (total: number) => Effect.Effect<number> }
+class Discount extends Context.Service<Discount, DiscountShape>()("shop/Discount@1") {}
+const Offering = Contract.proposal(Discount, { version: "1.0.0", methods: {
+  offer: Contract.method({ payload: Schema.Number, success: Schema.Number })
+} })
 
-const promotion = Plugin.define({ id: "shop/promotion", requires: [Bridger.Events] }, () => Effect.gen(function* () {
-  const events = yield* Bridger.Events
-  yield* events.on(DiscountFor, ({ total }) => Effect.succeed(total >= 100 ? 10 : 0))
+// Who may refuse answers with `allow`, or with `refuse` and one of these codes.
+interface RuleShape { readonly judge: (total: number) => Effect.Effect<Proposals.Answer<"too-small" | "too-large">> }
+class Rule extends Context.Service<Rule, RuleShape>()("shop/Rule@1") {}
+const Judging = Contract.proposal(Rule, { version: "1.0.0", methods: {
+  judge: Contract.method({ payload: Schema.Number, success: Proposals.Answer(["too-small", "too-large"]) })
+} })
+
+// The application has a list of each, and gives them to its plugins.
+class Discounts extends Context.Service<Discounts, ContributionRegistry.ContractRegistry<DiscountShape>>()("shop/Discounts") {}
+class Rules extends Context.Service<Rules, ContributionRegistry.ContractRegistry<RuleShape>>()("shop/Rules") {}
+const promotion = Plugin.define({ id: "shop/promotion", requires: [Discounts] }, () => Effect.gen(function* () {
+  const discounts = yield* Discounts
+  yield* discounts.add("promotion", { offer: (total) => Effect.succeed(total >= 100 ? 10 : 0) }, { implements: Offering })
 }))
-const minimum = Plugin.define({ id: "shop/minimum", requires: [Bridger.Events] }, () => Effect.gen(function* () {
-  const events = yield* Bridger.Events
-  yield* events.on(BeforeCheckout, ({ total }) => total < 10 ? Effect.fail("the minimum is 10") : Effect.void)
+const minimum = Plugin.define({ id: "shop/minimum", requires: [Rules] }, () => Effect.gen(function* () {
+  const rules = yield* Rules
+  yield* rules.add("minimum", { judge: (total) => Effect.succeed(total < 10 ? Proposals.refuse("too-small") : Proposals.allow) }, { implements: Judging })
+}))
+const slow = Plugin.define({ id: "shop/slow", requires: [Rules] }, () => Effect.gen(function* () {
+  const rules = yield* Rules
+  yield* rules.add("slow", { judge: (total) => total > 1000 ? Effect.never : Effect.succeed(Proposals.allow) }, { implements: Judging })
 }))
 
-const checkout = (host: Bridger.Host, cart: Cart) => host.use(Bridger.Events, (events) => Effect.gen(function* () {
-  const discounts = yield* events.parallel(DiscountFor, cart)
-  const total = cart.total * (1 - Math.max(0, ...discounts) / 100)
-  yield* events.check(BeforeCheckout, { total })
-  return `paid ${total}`
-})).pipe(Effect.catch((why) => Effect.succeed(typeof why === "string" ? `refused: ${why}` : why.message)))
+const checkout = (host: Bridger.Host, total: number) => host.useAll({ discounts: Discounts, rules: Rules }, ({ discounts, rules }) => Effect.gen(function* () {
+  // First what they add. A discount that fails is no reason to sell nothing, so it is only reported.
+  const { proposals } = yield* Proposals.collect(discounts, "offer", total, { timeout: "100 millis", onFailure: "report" })
+  const price = total * (1 - Math.max(0, ...proposals.map(({ value }) => value)) / 100)
+  // Then whether it may be done, for the price that they came to.
+  const verdict = yield* Proposals.decide(rules, "judge", price, { timeout: "100 millis", deadline: "1 second", required: ["minimum"] })
+  if (verdict._tag === "Allowed") return `paid ${price}`
+  return `refused: ${verdict.refusals.map((x) => `${x.by} (${x._tag === "Refused" ? x.code : x.reason})`).join(", ")}`
+}))
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-  const host = yield* Bridger.make()
-  yield* host.reconcile([{ plugin: promotion }, { plugin: minimum }])
-  yield* host.requireActive(["shop/promotion", "shop/minimum"])
-  yield* Console.log(yield* checkout(host, { total: 200 }))
-  yield* Console.log(yield* checkout(host, { total: 5 }))
+  const discounts = yield* ContributionRegistry.make({ name: "discounts", contract: Offering })
+  const rules = yield* ContributionRegistry.make({ name: "rules", contract: Judging })
+  const host = yield* Bridger.make({
+    base: Bridger.base({ provides: [Discounts, Rules], build: Layer.merge(Layer.succeed(Discounts, discounts), Layer.succeed(Rules, rules)) })
+  })
+  yield* host.reconcile([{ plugin: promotion }, { plugin: minimum }, { plugin: slow }])
+  yield* host.requireActive(["shop/promotion", "shop/minimum", "shop/slow"])
+  yield* Console.log(yield* checkout(host, 200))
+  yield* Console.log(yield* checkout(host, 5))
+  yield* Console.log(yield* checkout(host, 5000))
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
 ```text output of checkout.ts
 paid 180
-refused: the minimum is 10
+refused: minimum (too-small)
+refused: slow (timeout)
 ```
 
-`parallel` asks everybody at once and gives all answers, and the caller decides
-what they come to. `check` passes when nobody objects, so name in `requiredFrom`
-the plugins whose rule must be there. A listener that takes too long keeps the
-caller waiting: give it an `Effect.timeout` of its own.
+`collect` gives what each plugin answers, and the caller decides what the answers
+come to. `decide` gives `Allowed` or `Refused`, and never fails. A rule that breaks,
+or that takes too long, refuses: the verdict names it with the reason.
 
-For a decision that records who refused, with a code and a limit in time, see the
-recipe in [`decision.test.ts`](../../../packages/core/test/decision.test.ts). Hook
-points, which would have all this built in, are [planned](../planned.md).
+- **`timeout` is for each rule, `deadline` for all of them.** With neither rule nor
+  `required`, everything is allowed, so name in `required` the rules that must be there.
+- **All rules are asked at once.** A rule that is only about some cases answers
+  `allow` for the others. If it hangs, it refuses those too.
+- **A rule that must never block** does not belong here. Ask it with `collect` and
+  `onFailure: "report"`, as the discounts are.
+- **A plugin that sleeps** refuses the first decision when its manifest declares the
+  rule with `role: "veto"`. That wakes it, so try again. `host.useAll` is what makes
+  such a rule known here. In code that no host runs, provide `HostLink.reference`
+  with `Option.some(host.link)`.
 
-More: [letting other plugins refuse](../plugin-author-guide.md#letting-other-plugins-refuse),
-[core 16](../../../references/core/behaviors/16-event-bus.md).
+For a plain question with no codes and no limits, an event is shorter: see
+[letting other plugins refuse](../plugin-author-guide.md#letting-other-plugins-refuse).
+
+More: [core 26](../../../references/core/behaviors/26-versioned-contracts.md) (BEH-BR-236 and 237).

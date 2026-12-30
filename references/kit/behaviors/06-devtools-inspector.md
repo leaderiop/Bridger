@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-BEH-06                                            |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.12                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-11-22): BEH-KT-047 `verify-chain` is prototyped over `audit-chain.ts` (improvement report 05 follow-up 3)<br>0.10 (2026-11-22): `WhyStep` `build-flapping` (improvement report 01)<br>0.9 (2026-11-22): the report's `plugins[]` entries carry `activation?`; the timeline note on `stop-aborted` and `build-flapping` (improvement report 01)<br>0.8 (2026-11-11): BEH-KT-043: `WhyReport.ref` and each `WhyStep.provider` are `{ id, realm }` records (PL9) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.7 (2026-11-11): BEH-KT-042: `edges.from` and `to` name plugins by `{ id, realm }` records, never "id@realm"; `schemaVersion` 2 as BEH-KT-046 requires (PL17) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.6 (2026-11-11): BEH-KT-042 `InspectorReport.controls` comment: `HostControlsData` is the JSON encoding, durations in milliseconds and "forever" as a string (core CL3) (SPEC-AUDIT-07) (CCR-KT-010)<br>0.5 (2026-11-11): BEH-KT-042, BEH-KT-046: `InspectorReport.controls` is core's `HostControlsData`, `HostControls` without the `closed` effect, so the report's `Schema` encodes to JSON (G1) (SPEC-AUDIT-06) (CCR-KT-009)<br>0.4 (2026-11-10): BEH-KT-047: `--keyed <module>` passes a pure MAC function as `keyed` and `--expect-keyed [<seriesId>]` passes `expectKeyed` (true, or the set of series); "key-unavailable" links give exit 4, not 1 (A1) (SPEC-AUDIT-04) (CCR-KT-007)<br>0.3 (2026-11-08): BEH-KT-047 `--profile` and `--verifier` pass profiles and offline receipt verifiers from the inspector's machine; exit code 4 when nothing inconsistent was found but the check is incomplete (carried roots, unchecked receipts, unconfirmed heads, unknown profiles) (round-2 agent review R3-10, R3-11) (CCR-KT-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-06) |
+> | Change History | 0.12 (2026-12-30): core withdrew hook points (CCR-KT-036)<br>0.11 (2026-11-22): BEH-KT-047 `verify-chain` is prototyped over `audit-chain.ts` (improvement report 05 follow-up 3)<br>0.10 (2026-11-22): `WhyStep` `build-flapping` (improvement report 01)<br>0.9 (2026-11-22): the report's `plugins[]` entries carry `activation?`; the timeline note on `stop-aborted` and `build-flapping` (improvement report 01)<br>0.8 (2026-11-11): BEH-KT-043: `WhyReport.ref` and each `WhyStep.provider` are `{ id, realm }` records (PL9) (SPEC-AUDIT-09) (CCR-KT-012)<br>0.7 (2026-11-11): BEH-KT-042: `edges.from` and `to` name plugins by `{ id, realm }` records, never "id@realm"; `schemaVersion` 2 as BEH-KT-046 requires (PL17) (SPEC-AUDIT-08) (CCR-KT-011)<br>0.6 (2026-11-11): BEH-KT-042 `InspectorReport.controls` comment: `HostControlsData` is the JSON encoding, durations in milliseconds and "forever" as a string (core CL3) (SPEC-AUDIT-07) (CCR-KT-010)<br>0.5 (2026-11-11): BEH-KT-042, BEH-KT-046: `InspectorReport.controls` is core's `HostControlsData`, `HostControls` without the `closed` effect, so the report's `Schema` encodes to JSON (G1) (SPEC-AUDIT-06) (CCR-KT-009)<br>0.4 (2026-11-10): BEH-KT-047: `--keyed <module>` passes a pure MAC function as `keyed` and `--expect-keyed [<seriesId>]` passes `expectKeyed` (true, or the set of series); "key-unavailable" links give exit 4, not 1 (A1) (SPEC-AUDIT-04) (CCR-KT-007)<br>0.3 (2026-11-08): BEH-KT-047 `--profile` and `--verifier` pass profiles and offline receipt verifiers from the inspector's machine; exit code 4 when nothing inconsistent was found but the check is incomplete (carried roots, unchecked receipts, unconfirmed heads, unknown profiles) (round-2 agent review R3-10, R3-11) (CCR-KT-003)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-kt-beh-06) |
 
 ---
 
@@ -186,8 +186,8 @@ REQUIREMENT: The inspector MUST render the states and events core added in
              refused by the refusal list, not as disabled by an operator;
              `plugin-idled` (core BEH-BR-252), `held-event-dropped` (core
              BEH-BR-251) and `reconcile-partial` with its `notUndone`
-             entries (core BEH-BR-324) appear in the timeline as such; a
-             hook breaker shows its `scope` (core BEH-BR-310). An event or
+             entries (core BEH-BR-324) appear in the timeline as such. An
+             event or
              state it does not know MUST be shown with its raw tag, never
              dropped.
 ```

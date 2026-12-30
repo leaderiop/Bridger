@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-AG-ADR-005                                           |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-11): Decision: a reserved spawn call runs no subagent during replay and is answered from the transcript; a subagent's run is replayed from its own transcript (SPEC-AUDIT-09 H3) (CCR-AG-012)<br>0.1 (2026-11-08): Initial draft (CCR-AG-001)                 |
+> | Change History | 0.3 (2026-12-30): core withdrew hook points (CCR-AG-014)<br>0.2 (2026-11-11): Decision: a reserved spawn call runs no subagent during replay and is answered from the transcript; a subagent's run is replayed from its own transcript (SPEC-AUDIT-09 H3) (CCR-AG-012)<br>0.1 (2026-11-08): Initial draft (CCR-AG-001)                 |
 
 ---
 
@@ -34,9 +34,9 @@ Core already provides `TestHost`, `TestClock` and counter identifiers
   with the outcome recorded for its `callId`, as a fixture command is
   compared by outcome; a subagent's own run is replayed from its own
   transcript (BEH-AG-035).
-- **`EvalHook`** is an advisory hook point per turn for the application's
-  evaluations (BEH-AG-036); a static check shows excluded commands are not
-  offered to a principal (BEH-AG-037).
+- **`TurnEnded`** is an event at the end of each turn for the application's
+  scoring; it cannot change the turn (BEH-AG-036); a static check shows
+  excluded commands are not offered to a principal (BEH-AG-037).
 - **The required suite runs with no live model** (BEH-AG-038).
 
 ## Alternatives considered

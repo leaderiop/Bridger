@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-CM-BEH-05                                            |
-> | Revision       | 0.16                                                         |
+> | Revision       | 0.17                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-29): check 9 follows BEH-CM-013 (CCR-CM-016)<br>0.15 (2026-12-27): Check 20: withdrawal (CCR-CM-014)<br>0.14 (2026-12-27): Check 20: dependencies on other actions, restore of the authority (CCR-CM-013)<br>0.13 (2026-12-27): Check 20 (requests that wait) (CCR-CM-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — check 14: the port receives the `DispatchOptions.services` the call passed, never the dispatching fiber's environment; nested dispatches and a task's fiber receive none; the subscription-handler dispatch passes its inbox transaction; check 15: wrappers and batch wrappers receive the services in force at their position (BEH-CM-041, BEH-CM-042, BEH-CM-050) (CCR-CM-011)<br>0.11 (2026-11-11): Check 17: only a wrapper's host call ends a task "PrincipalRetired"; a settlement's death changes nothing (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.10 (2026-11-11): Check 17: `PrincipalRetired` comes from a wrapper or an admission's settlement, never the handler (BEH-CM-052) (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.9 (2026-11-10): Check 17: the task's fiber carries the dispatching fiber's plugin principal, and a task whose dispatcher's activation ends keeps running and fails "PrincipalRetired" on its next mutating host call (BEH-CM-052) (T3) (CCR-CM-007)<br>0.8 (2026-11-10): Checks 15 and 19: wrappers and admissions see the dispatching fiber's plugin principal, none for application code (H5) (CCR-CM-006)<br>0.7 (2026-11-10): Check 6 compares the actor and annotations of offered call-log entries and hook inputs with a context supplied only in `options.context` (H9) (CCR-CM-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-05) |
+> | Change History | 0.17 (2026-12-30): core withdrew hook points (CCR-CM-017)<br>0.16 (2026-12-29): check 9 follows BEH-CM-013 (CCR-CM-016)<br>0.15 (2026-12-27): Check 20: withdrawal (CCR-CM-014)<br>0.14 (2026-12-27): Check 20: dependencies on other actions, restore of the authority (CCR-CM-013)<br>0.13 (2026-12-27): Check 20 (requests that wait) (CCR-CM-012)<br>0.12 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-09), third pass — check 14: the port receives the `DispatchOptions.services` the call passed, never the dispatching fiber's environment; nested dispatches and a task's fiber receive none; the subscription-handler dispatch passes its inbox transaction; check 15: wrappers and batch wrappers receive the services in force at their position (BEH-CM-041, BEH-CM-042, BEH-CM-050) (CCR-CM-011)<br>0.11 (2026-11-11): Check 17: only a wrapper's host call ends a task "PrincipalRetired"; a settlement's death changes nothing (BEH-CM-044) (SPEC-AUDIT-06 CM1) (CCR-CM-009)<br>0.10 (2026-11-11): Check 17: `PrincipalRetired` comes from a wrapper or an admission's settlement, never the handler (BEH-CM-052) (SPEC-AUDIT-05 A3) (CCR-CM-008)<br>0.9 (2026-11-10): Check 17: the task's fiber carries the dispatching fiber's plugin principal, and a task whose dispatcher's activation ends keeps running and fails "PrincipalRetired" on its next mutating host call (BEH-CM-052) (T3) (CCR-CM-007)<br>0.8 (2026-11-10): Checks 15 and 19: wrappers and admissions see the dispatching fiber's plugin principal, none for application code (H5) (CCR-CM-006)<br>0.7 (2026-11-10): Check 6 compares the actor and annotations of offered call-log entries and hook inputs with a context supplied only in `options.context` (H9) (CCR-CM-005)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-cm-beh-05) |
 
 ---
 
@@ -40,7 +40,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                 tags are normalised; `regulated` defaults to false.
              2. Labels change nothing but the default selector: the same
                 dispatch order, timeout and error mapping for regulated and
-                unregulated commands; labels reach gate and hook inputs.
+                unregulated commands; labels reach gate and rules.
              3. `contribute`: a duplicate id fails with
                 `DuplicateContribution`; an unprojectable schema registers
                 nothing; the handler runs with the contributor's context,
@@ -59,10 +59,9 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                 `ToolChanged` at step 1.
              6. Attribution: actor resolution as BEH-BR-187; `onBehalfOf`
                 taken from the dispatching fiber's plugin principal and
-                absent without one; annotations reach gate,
-                hooks, handler and call log unchanged, and a supplied
+                absent without one; annotations reach gate, rules, handler and call log unchanged, and a supplied
                 context cannot remove a monotonic key; a nested dispatch, a
-                host call and a hook call made during the dispatch carry the
+                host call and a rule asked during the dispatch carry the
                 outer correlation through core's `CurrentCorrelation`; a
                 correlation set on the dispatching fiber is used when none
                 is supplied; generated correlation ids come from
@@ -70,8 +69,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                 no annotations, given its actor and annotations only in
                 `options.context`, the actor and "callLog" annotations of
                 every entry it offers ("refusal" and "dispatch") equal
-                those of `options.context`, and the `before` and `after`
-                hooks receive its annotations (BEH-CM-010, BEH-CM-015).
+                those of `options.context`, and the rules see its annotations (BEH-CM-010, BEH-CM-015).
              7. Gate: consulted once per dispatch and never cached; Refuse,
                 Defer (no handler run; typed `CommandDeferred`), defect and
                 timeout as refusals; an approved draft is re-dispatched
@@ -80,17 +78,14 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                 `ApprovalMismatch` before the gate; gate wrappers apply in
                 order over the `CommandGate` (or none) and no plugin can
                 change them.
-             8. Hooks: enrichers run before vetoes and a veto sees their
-                values; the handler receives the enrichments beside its
-                input, never merged into it; a veto ends the dispatch with
-                `CommandVetoed` naming cause, hook and code; a policy deny,
-                a failing `before` hook under "deny", a dormant veto that
-                cannot be woken and a dispatch without a host link each end
-                with their cause; a contribution targets commands by id,
-                tag and tag prefix and is "not-targeted" elsewhere; roles
-                outside a point's roles are refused before `who`; an
-                `after` hook failure changes no outcome; hook inputs carry
-                no output value.
+             8. Rules: additions are asked first and the rules see them; the
+                handler receives them beside its input, never merged into
+                it; a refusal ends the dispatch with `CommandVetoed` naming
+                each rule and its code; a rule that fails, is late, is
+                required and absent, or is declared by a plugin that does
+                not run refuses too; an addition that fails is left out; a
+                listener of `CommandFinished` changes no outcome, and the
+                event carries no output value.
              9. Lease and timeout: removal of the plugin waits for a running
                 handler, at its limit leaves the command in the catalog, and
                 with `onDrainTimeout: "revoke"` interrupts the handler; a
@@ -127,7 +122,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                  stay tainted, and `taintFloor.readOnly: "floor"` applies
                  the floor to it; a batch item or a compensation never
                  calls `draftFor`.
-             14. Receipts: a key reaches the request, the hook inputs, the
+             14. Receipts: a key reaches the request, the rules, the
                  handler context and core's call-log entries of the
                  handler's calls; a completed receipt returns the stored
                  outcome without running the handler (success and typed
@@ -222,7 +217,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
                  are not affected.
              18. Metadata and envelope: id and tag grammars (mixed case,
                  `.`, `:`; case-only duplicates refused); typed metadata on
-                 descriptors, requests, hook targets and digests;
+                 descriptors, requests and digests;
                  `retryable` validated, sorted on the descriptor and
                  digested only when non-empty;
                  untrusted output paths computed and digested, never in the
@@ -271,7 +266,7 @@ REQUIREMENT: The package test suite MUST contain at least one test for each
 | REQ-CM-005 | 5. Fixed dispatch order; typed outcomes | [BEH-CM-009](./02-dispatch.md#beh-cm-009-one-dispatch-path-in-a-fixed-order), [BEH-CM-014](./02-dispatch.md#beh-cm-014-every-outcome-has-a-tag) | Not run |
 | REQ-CM-006 | 6. Principal and context resolution | [BEH-CM-010](./02-dispatch.md#beh-cm-010-the-principal-and-context-of-a-dispatch) | Not run |
 | REQ-CM-007 | 7. Command gate | [BEH-CM-011](./02-dispatch.md#beh-cm-011-the-command-gate-allow-refuse-or-defer) | Not run |
-| REQ-CM-008 | 8. Hook points | [BEH-CM-012](./02-dispatch.md#beh-cm-012-hook-points-around-the-handler) | Not run |
+| REQ-CM-008 | 8. Rules and the event after | [BEH-CM-012](./02-dispatch.md#beh-cm-012-rules-before-the-handler-and-an-event-after-it) | Not run |
 | REQ-CM-009 | 9. Lease, timeout and call log | [BEH-CM-013](./02-dispatch.md#beh-cm-013-the-handler-runs-under-a-lease-bounded-by-a-timeout), [BEH-CM-015](./02-dispatch.md#beh-cm-015-each-dispatch-is-reported-to-the-call-log-not-to-the-audit-sink) | Not run |
 | REQ-CM-010 | 10. Toolset generations and pins | [BEH-CM-017](./03-toolsets.md#beh-cm-017-a-toolset-is-an-immutable-ordered-value), [BEH-CM-018](./03-toolsets.md#beh-cm-018-a-toolset-per-principal-is-published-as-a-generation), [BEH-CM-019](./03-toolsets.md#beh-cm-019-pinning-a-toolset-for-a-turn) | Not run |
 | REQ-CM-011 | 11. Deterministic order; selection; membership grants nothing | [BEH-CM-020](./03-toolsets.md#beh-cm-020-order-depends-only-on-content), [BEH-CM-021](./03-toolsets.md#beh-cm-021-selection-is-the-applications-and-the-default-excludes-regulated-commands), [BEH-CM-022](./03-toolsets.md#beh-cm-022-toolset-membership-grants-nothing) | Not run |
