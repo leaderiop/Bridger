@@ -35,7 +35,7 @@ import { servicesOf } from "./internal/servicesOf.js"
 import { madeRegistries } from "./internal/contributors.js"
 import { onItsOwn } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
-import { makeOfferCallEntry } from "./OfferCallEntry.js"
+import { makeOfferCallEntry, type OfferCallEntry } from "./OfferCallEntry.js"
 import { makeOperations, type Operations } from "./Operations.js"
 import { DONE, done, makeOversight, NOOP, type Ask } from "./Oversight.js"
 import { isStop, type Given } from "./Legality.js"
@@ -83,13 +83,13 @@ type Instead<Raw, Options> = [Raw] extends [never] ? [options?: Options] : [opti
 export type Replace<E = never> = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy<Raw>, ...how: Instead<Raw, GivenConfig<Raw> & StopOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback, Raw, E>
 
 export interface ShutdownOptions extends OperationOptions {
-  /** How long the whole close waits for leases before it takes them back. Default: the host's `shutdownTimeout`. */
+  /** How long the whole close may take, as `BridgerOptions.shutdownTimeout` says. Default: that. */
   readonly timeout?: Duration.Input
 }
 
 /**
  * What can be done with the plugins and services of one realm. `Ref` names a plugin; `E` is how a call fails when there is no
- * such realm. The other members of BEH-BR-013 arrive with the behaviours that specify them.
+ * such realm.
  */
 export interface RealmOperations<E> {
   /**
@@ -234,7 +234,7 @@ export interface Host extends RealmOperations<never> {
   readonly retireRealm: (id: string, operation?: OperationOptions) => Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | Refusal>
   /** What `defineRealm` gave for the realm, for code that was not there. */
   readonly realm: (id: string) => Effect.Effect<RealmHandle, UnknownRealm>
-  /** What a helper can ask that is not given the host: what manifests declare for a registry, `wake`, and an entry for the call log. The code of a plugin has it as `HostLink.reference`. */
+  /** What a helper can ask that is not given the host: what manifests declare for a registry, and `wake`. The code of a plugin has it as `HostLink.reference`. */
   readonly link: HostLink
   /** Of every realm. */
   readonly snapshot: Effect.Effect<HostSnapshot>
@@ -257,6 +257,11 @@ export interface Host extends RealmOperations<never> {
    * not take what waits for it. Does nothing when nothing is missing, or without a sink.
    */
   readonly acknowledgeAuditDegraded: (options: { readonly context: OperationContext & { readonly reason: string } }) => Effect.Effect<void, Refusal | HostClosed>
+  /**
+   * Adds an entry to the `CallLog`, for a companion that sees what the host does not, such as a call that goes to another host. Does nothing without a log.
+   * It is here and not on `link`, which every plugin can read: a grant can keep it from one.
+   */
+  readonly offerCallEntry: OfferCallEntry
   /** How the host was set up. Also readable after it has closed. */
   readonly controls: Effect.Effect<HostControls>
   /** The first snapshot in which nothing is starting or stopping, in any realm: `awaitIdle` of a handle waits for one. Plugins that wait for a missing provider, that have failed, and parked ones, do not count: whether all is well is for `requireActive`. Nor does what listeners of `emit` still do. */
@@ -354,7 +359,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     declaredChanges: (name) => Stream.catch(Stream.mapEffect(Stream.suspend(() => revisions.changes), () => link.declaredContributions(name)), () => Stream.empty),
     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
     wake: (trigger, options) => withNames("wake", LINK_WAKE, options)(lazies.wake(trigger, options)),
-    offerCallEntry: makeOfferCallEntry(log, Effect.map(callingOwner, (caller) => toCaller(registry, caller, defaultRealm).consumer)),
     awaitContributors: (name, options = {}) => withNames("awaitContributors", CONTRIBUTORS, options)(Effect.flatMap(options.realm === undefined ? callingRealm : Effect.succeed(options.realm), (realm) => Effect.suspend(() => {
       const toCome = contributorsToCome(registry, name, realm, options.id)
       if (toCome.length === 0) return Effect.void
@@ -612,6 +616,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       if (audit?.trail().state === "degraded") return commit(() => Effect.sync(() => { audit.acknowledge(); return DONE }))
       return Effect.succeed(NOOP)
     }))),
+    offerCallEntry: makeOfferCallEntry(log, Effect.map(callingOwner, (caller) => toCaller(registry, caller, defaultRealm).consumer)),
     controls: Effect.sync(() => {
       const trail = audit?.trail()
       const mandatory = [mandatoryIn(), ...Array.from(realms.values(), mandatoryIn)].filter(({ serviceIds }) => serviceIds.length > 0)

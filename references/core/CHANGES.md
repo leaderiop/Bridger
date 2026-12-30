@@ -164,6 +164,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)
 - 0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)
 - 0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)
 - 0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)
@@ -247,6 +248,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.105 (2026-12-29): CCR-BR-121 row (CCR-BR-121)
+- 0.104 (2026-12-29): CCR-BR-120 row (CCR-BR-120)
 - 0.103 (2026-12-29): CCR-BR-119 row (CCR-BR-119)
 - 0.102 (2026-12-29): CCR-BR-118 row (CCR-BR-118)
 - 0.101 (2026-12-29): CCR-BR-117 row (CCR-BR-117)
@@ -435,6 +438,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.26 (2026-12-29): `ConfigFingerprintUnavailable`: no selection outside the changed paths (CCR-BR-088)
 - 0.25 (2026-12-29): `UnknownRealm`: who raises it (CCR-BR-086)
 - 0.24 (2026-12-29): an audit record tells who refused (CCR-BR-083)
 - 0.23 (2026-12-29): `GateRefused`; `failure`, `rollback` and `refusal` each one union (CCR-BR-081)
@@ -493,6 +497,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)
+- 0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)
 - 0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)
 - 0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)
 - 0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)
@@ -562,6 +568,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)
 - 0.17 (2026-11-22): BEH-BR-037 emissions during build are not withheld, `Plugin.Runtime.afterPublish`; BEH-BR-039 `superseded` and `whenSuperseded` (improvement report 03, R5, R6)
 - 0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)
 - 0.15 (2026-11-21): BEH-BR-034 a build awaiting a child does not occupy its slot (improvement report 01, R9)
@@ -597,6 +604,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)
+- 0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)
 - 0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)
 - 0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)
 - 0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)
@@ -721,6 +730,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)
+- 0.16 (2026-12-27): Source exists in part (CCR-BR-046)
 - 0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)
 - 0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)
 - 0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)
@@ -859,6 +870,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)
+- 0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)
 - 0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)
 - 0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)
 - 0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)
@@ -884,6 +897,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)
 - 0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)
 - 0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)
 - 0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)
@@ -1036,6 +1050,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)
 - 0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)
 - 0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)
 - 0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)
@@ -1117,6 +1132,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)
 - 0.8 (2026-11-10): BEH-BR-319 `expect` also compares each entry's `incoming` version and digest and its `consentDiff`, and configuration values are stated to be outside a plan (H2); BEH-BR-324 `notUndone` is never empty, an apply stopped before any action completed fails with `ApplyRolledBack` (audit round 2, Low); BEH-BR-325 `children` counts the actions that wrote a record of their own (audit round 2, Low); REQ-BR-083 extended (H2); BEH-BR-326 and REQ-BR-100: a latch or shutdown before any forward action completed yields `ApplyRolledBack`, as BEH-BR-324 (review of CCR-BR-034) (CCR-BR-034)
 - 0.7 (2026-11-09): BEH-BR-318 a plan rejection's `_tag` is the concrete tag of the error, an `InstallError` member's own tag, never the union's name (C-07) (CCR-BR-033)
@@ -1162,6 +1178,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.54 (2026-12-28): the modules that `Host.ts` and `Resolver.ts` were split into (CCR-BR-070)
+- 0.53 (2026-12-28): `Reconcile.ts` and `Desired.ts` exist (CCR-BR-069)
 - 0.52 (2026-12-28): `Interception.ts` exists (CCR-BR-068)
 - 0.51 (2026-12-28): `Realm.ts` exists (CCR-BR-067)
 - 0.50 (2026-12-28): Children and groups exist (CCR-BR-063)
@@ -1239,6 +1257,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.9 (2026-12-27): Source exists in part (CCR-BR-046)
+- 0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)
 - 0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)
 - 0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)

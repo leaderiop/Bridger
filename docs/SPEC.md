@@ -181,7 +181,7 @@ interface Host {
   remove(ref: PluginRef, options?: RemoveOptions):
     Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>
   replace<R extends Keys, P extends Keys, E, C>(plugin: PluginDefinition<R, P, E, C>, options?: ReplaceOptions):
-    Effect.Effect<void, ReplaceError | Conflict | Superseded | DrainTimeout | WouldDeadlock | HostClosed>
+    Effect.Effect<void, InstallError | Conflict | Superseded | DrainTimeout | WouldDeadlock | HostClosed>
   retry(ref: PluginRef): Effect.Effect<void, UnknownPlugin | Conflict | HostClosed>
   reconfigure(ref: PluginRef, config?: unknown): Effect.Effect<void, UnknownPlugin | ConfigInvalid | Conflict | HostClosed>
   restart(ref: PluginRef, options?: RemoveOptions): Effect.Effect<void, UnknownPlugin | Conflict | DrainTimeout | WouldDeadlock | HostClosed>
@@ -293,7 +293,7 @@ Bridger.make(options?: BridgerOptions): Effect.Effect<Host, never, Scope.Scope> 
 
 `awaitIdle` (host-wide) and `awaitSettled` (scoped to named plugins or a reconcile scope, core BEH-BR-040) wait for currently runnable transitions and returns a snapshot; it does not wait indefinitely for missing providers. `remove` unregisters the definition after cleanup; dependents remain installed but wait for their requirements. `replace` removes the old activation (dependents first), changes the definition under the same ID, and starts a new one when requirements are met. If the new build fails the plugin is `failed` with the new definition and the old one is not restored. It is not a transaction over external effects.
 
-**`replace` may change `requires` and `provides`.** The new definition is validated with the `install` checks against the installed set *excluding the old definition of that ID*, and this validation runs **before** anything is stopped. A rejected definition fails with `ReplaceError` (carrying the `InstallError` cause) and leaves the running plugin untouched. After a valid replace:
+**`replace` may change `requires` and `provides`.** The new definition is validated with the `install` checks against the installed set *excluding the old definition of that ID*, and this validation runs **before** anything is stopped. A rejected definition fails with the `InstallError` and leaves the running plugin untouched. After a valid replace:
 
 - A key the old definition provided and the new one does not becomes unavailable: its dependents go `waiting` with that key in `missingServiceIds`.
 - A key the new definition adds is subject to `DuplicateProvider` as in `install`.
@@ -322,7 +322,6 @@ type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | Inva
 | `DuplicateProvider` | `serviceId`, `providerId` (plugin ID or `"base"`) |
 | `DependencyCycle` | `path` (plugin IDs) |
 | `InvalidDefinition` | `id`, `reason` |
-| `ReplaceError` | `id`, `cause: InstallError` |
 | `UnknownPlugin` | `id` |
 | `Conflict` | `id`, `pending` (the operation in progress) |
 | `Superseded` | `id` |
@@ -554,7 +553,7 @@ interface PluginRuntime {
 
 ## Shutdown
 
-`shutdown(options?)` stops every plugin in reverse dependency order, bounded by `shutdownTimeout` (default 60 s; per-plugin drain follows `drainTimeout` and `force` is applied after the overall limit), and returns a **`CloseReport`**:
+`shutdown(options?)` stops every plugin in reverse dependency order, bounded by `shutdownTimeout` (default 60 s; per-plugin drain follows `drainTimeout` `force` is applied after half of the overall limit, and each cleanup then has half of what is left), and returns a **`CloseReport`**:
 
 ```ts
 interface CloseReport {
@@ -585,7 +584,7 @@ Closing the host's `Scope` performs the same shutdown, because a scope finalizer
 - Builds respect `concurrency`, dependency order and `buildTimeout`; `awaitIdle` times out when it must.
 - Configuration decode failure fails activation without publishing; `reconfigure` restarts dependents.
 - Shutdown reports cleanup failures and forced plugins; closing the scope runs the same path.
-- `install` rejects duplicate IDs, duplicate providers and cycles without registering anything; `replace` validates before stopping and leaves the running plugin untouched on `ReplaceError`; a replace that drops a provided key sends dependents to `waiting`.
+- `install` rejects duplicate IDs, duplicate providers and cycles without registering anything; `replace` validates before stopping and leaves the running plugin untouched on an `InstallError`; a replace that drops a provided key sends dependents to `waiting`.
 - A `failed` plugin stays `failed` through dependency loss and return; `retry` lands in `starting` or `waiting` according to requirements.
 - `KeyMismatch` fails activation when two key objects share a `ServiceId`.
 - Interrupting a caller inside `use` interrupts the child, awaits its finalizers, then releases the lease; the child inherits the caller's fiber references.

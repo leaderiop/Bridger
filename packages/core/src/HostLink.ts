@@ -5,7 +5,6 @@ import type { OperationContext } from "./Attribution.js"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
 import type { LazyTrigger } from "./internal/manifest.js"
 import type { Names } from "./internal/options.js"
-import type { OfferCallEntry } from "./OfferCallEntry.js"
 import type { PluginId } from "./Snapshot.js"
 
 export interface WakeOptions {
@@ -42,8 +41,6 @@ export interface HostLink {
   /** What the application of the host makes of what its plugins add to registries. */
   readonly arrangements: ReadonlyArray<Arrangement>
   readonly wake: Wake
-  /** Adds an entry to the `CallLog`, for a companion that sees what the host does not, such as a call that goes to another host. Does nothing without a log. */
-  readonly offerCallEntry: OfferCallEntry
   /**
    * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
    * runs, or stays down. It waits for none that comes up only after the code that asks, and for nothing when none sleeps. `realm` as for `wake`.
@@ -60,5 +57,5 @@ export const HostLink: {
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { arrangements: [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), offerCallEntry: () => Effect.void, awaitContributors: () => Effect.void }
+  none: { arrangements: [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
 }

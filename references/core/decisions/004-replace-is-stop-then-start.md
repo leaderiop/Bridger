@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-004                                              |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.6 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.5 (2026-12-30): A rollback keeps the override and waits for the dependents (CCR-BR-150)<br>0.4 (2026-12-29): The options of the stop; a `rollback` that the caller names (CCR-BR-110)<br>0.3 (2026-11-08): References cite ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-11-08): In-memory state can cross a replace through a declared handoff (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.7 (2026-12-30): a refused definition fails with its own error (CCR-BR-158)<br>0.6 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.5 (2026-12-30): A rollback keeps the override and waits for the dependents (CCR-BR-150)<br>0.4 (2026-12-29): The options of the stop; a `rollback` that the caller names (CCR-BR-110)<br>0.3 (2026-11-08): References cite ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-11-08): In-memory state can cross a replace through a declared handoff (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -27,7 +27,7 @@ A failed new build then raises the rollback question: should the host restore th
 
 `replace` is **explicit stop-then-start with no rollback** (SPEC.md "API decisions" row 2):
 
-1. **Check before stop.** The new definition is checked with the `install` checks against the installed set *excluding the old definition of that ID*. A rejected definition fails with `ReplaceError { id, cause: DefinitionError }` and leaves the running plugin untouched. Nothing is stopped first.
+1. **Check before stop.** The new definition is checked with the `install` checks against the installed set *excluding the old definition of that ID*. A rejected definition fails with the `DefinitionError` itself (CCR-BR-158) and leaves the running plugin untouched. Nothing is stopped first.
 2. **Stop.** Dependents stop first, then the old activation drains its leases (bounded by `drain`; `onDrainTimeout` as for `remove`) and closes its scope.
 3. **Swap and start.** The definition is swapped; the plugin starts when its (possibly changed) requirements are available and otherwise waits.
 4. **Failure.** If the new build fails, the plugin is `failed` with the *new* definition. The old definition is not retained. A caller who wants it back names it: `rollback: previous`, which is tried once ([BEH-BR-049](../behaviors/07-replacement-and-reactivation.md)), or calls `replace(previous)` itself. That call ends once the plugins that need this one are at rest again (CCR-BR-150).

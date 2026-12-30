@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.35 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.34 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.37 (2026-12-30): BEH-BR-071, 077, 080: `ReplaceError` is gone (CCR-BR-158)<br>0.36 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.35 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.34 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)<br>0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)<br>0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)<br>0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -161,7 +161,7 @@ points in arrival order.
 ```
 REQUIREMENT: A call MUST pass, in order: the `HostClosed` check;
              attribution; the audit latch; `UnknownPlugin` and definition
-             checks (`DefinitionError`, `ReplaceError`, and `ConfigInvalid` for
+             checks (`DefinitionError`, and `ConfigInvalid` for
              the configuration that a `replace` or a `reconfigure` names, as
              07, BEH-BR-050, and 11, BEH-BR-101, state, of a
              registration already loaded — a value for one not yet loaded is stored undecoded,
@@ -441,7 +441,7 @@ conflict with every operation in flight, and with a parked system stop
 ```
 REQUIREMENT: A call that fails before or at its linearization point — with
              `HostClosed`, `UnknownPlugin`, `DuplicatePlugin`, a
-             `DefinitionError`, `ReplaceError`, `ConfigInvalid`,
+             `DefinitionError`, `ConfigInvalid`,
              `WouldDeadlock`, `Conflict` or any GxP error — MUST NOT change
              any plugin's state, definition, override or provider slots, and
              MUST NOT increment the snapshot revision.
@@ -602,7 +602,7 @@ REQUIREMENT: While an operator operation is in flight on the plugin, every
 ```
 REQUIREMENT: An incoming `replace` that supersedes MUST first pass its own
              definition checks (07 — Replacement and Reactivation,
-             BEH-BR-050); a `ReplaceError` MUST fail only the incoming call
+             BEH-BR-050); a `DefinitionError` MUST fail only the incoming call
              and MUST leave the operation in flight unaffected.
 ```
 

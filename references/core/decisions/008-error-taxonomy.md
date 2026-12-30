@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-008                                              |
-> | Revision       | 0.44                                                         |
+> | Revision       | 0.45                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.44 (2026-12-30): `RemoveAllFailed` and `ServiceEnded`; `IdleTimeout` is gone (CCR-BR-157)<br>0.43 (2026-12-30): `ConfigInvalid.reason`; a service of another version (CCR-BR-156)<br>0.42 (2026-12-30): what a broker does with `ContributionUnavailable` (CCR-BR-155)<br>0.41 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.40 (2026-12-30): `EntriesRejected` (CCR-BR-149)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-30): `PluginRemoved` and `WaitTimeout` go (CCR-BR-146)<br>0.37 (2026-12-30): `ConfigInvalid` from `install` (CCR-BR-144)<br>0.36 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.35 (2026-12-29): `DuplicateContribution.owner` (CCR-BR-134)<br>0.34 (2026-12-29): `RuleMissing` (CCR-BR-129)<br>0.33 (2026-12-29): `NotActive` (CCR-BR-128)<br>0.32 (2026-12-29): `ServiceUnavailable.provider` and `WaitTimeout.inactive` say why a plugin is not active (CCR-BR-127)<br>0.31 (2026-12-29): `ChangedSinceApply` is a class; `reconcile` with `atomic` can fail with `WouldDeadlock` (CCR-BR-122)<br>0.30 (2026-12-29): Every error has a message; `KeyMismatch` of a call (CCR-BR-113); `DrainTimeout.stop` (CCR-BR-109); `replace` with `rollback` (CCR-BR-110); `of` in `LeaseRevoked` and `LeaseTimeout`, `GenerationDrainTimeout` (CCR-BR-116); `ServiceUnavailable.provider`, `CleanupError.causes`<br>0.29 (2026-12-29): `IncompatibleContract`: `dependent`, `provider`; `ContributionUnavailable`: who raises it (CCR-BR-105)<br>0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)<br>0.27 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-BR-101)<br>0.26 (2026-12-29): `ConfigFingerprintUnavailable`: no selection outside the changed paths (CCR-BR-088)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-adr-008) |
+> | Change History | 0.45 (2026-12-30): `ReplaceError` is gone; groups of errors (CCR-BR-158)<br>0.44 (2026-12-30): `RemoveAllFailed` and `ServiceEnded`; `IdleTimeout` is gone (CCR-BR-157)<br>0.43 (2026-12-30): `ConfigInvalid.reason`; a service of another version (CCR-BR-156)<br>0.42 (2026-12-30): what a broker does with `ContributionUnavailable` (CCR-BR-155)<br>0.41 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.40 (2026-12-30): `EntriesRejected` (CCR-BR-149)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-30): `PluginRemoved` and `WaitTimeout` go (CCR-BR-146)<br>0.37 (2026-12-30): `ConfigInvalid` from `install` (CCR-BR-144)<br>0.36 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.35 (2026-12-29): `DuplicateContribution.owner` (CCR-BR-134)<br>0.34 (2026-12-29): `RuleMissing` (CCR-BR-129)<br>0.33 (2026-12-29): `NotActive` (CCR-BR-128)<br>0.32 (2026-12-29): `ServiceUnavailable.provider` and `WaitTimeout.inactive` say why a plugin is not active (CCR-BR-127)<br>0.31 (2026-12-29): `ChangedSinceApply` is a class; `reconcile` with `atomic` can fail with `WouldDeadlock` (CCR-BR-122)<br>0.30 (2026-12-29): Every error has a message; `KeyMismatch` of a call (CCR-BR-113); `DrainTimeout.stop` (CCR-BR-109); `replace` with `rollback` (CCR-BR-110); `of` in `LeaseRevoked` and `LeaseTimeout`, `GenerationDrainTimeout` (CCR-BR-116); `ServiceUnavailable.provider`, `CleanupError.causes`<br>0.29 (2026-12-29): `IncompatibleContract`: `dependent`, `provider`; `ContributionUnavailable`: who raises it (CCR-BR-105)<br>0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)<br>0.27 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-BR-101)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-adr-008) |
 
 ---
 
@@ -33,7 +33,6 @@ Every named error is a `Schema.TaggedError` (the v4 constructor name, as SPEC.md
 | `DependencyCycle` | `path` (plugins, each `{ id, realm }`; CCR-BR-037) | `install`, `replace`, `enable`; child install (`Plugin.Runtime.install`, `path` beginning with the child) |
 | `InvalidDefinition` | `id`, `reason` | `install`, `replace`, `enable` (BEH-BR-062); the cause of a lazy plugin's `load` failing with phase "load" when the loaded definition breaks a definition rule (BEH-BR-246) |
 | `UnknownRealm` | `id` | `Host.realm` of an undefined realm; `Plugin.Runtime.install` into one; `install`, `reconcile`, `awaitSettled`, `requireActive`, `use`, `useAll`, `lease` of a `RealmHandle` whose realm was retired (CCR-BR-086, CCR-BR-112) |
-| `ReplaceError` | `id`, `realm` (CCR-BR-050), `cause` (a `DefinitionError`) | `replace` |
 | `UnknownPlugin` | `id`, `realm` | every operation on an unknown ref |
 | `Conflict` | `id`, `realm`, `pending` (what stands in the way: the operation in flight, or "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "not-cleanup-failed" or "activation-over"), `reason?` ("cold-mismatch" on a join with a different `cold`, BEH-BR-072; CCR-BR-041) | illegal pairs ([ADR-BR-013](../decisions/013-total-operation-legality.md)); child install (`Plugin.Runtime.install`) once the parent's stop has begun |
 | `Superseded` | `id`, `realm` | an earlier caller overtaken by a later operation |
@@ -113,7 +112,6 @@ Every named error is a `Schema.TaggedError` (the v4 constructor name, as SPEC.md
   | `IncompatibleContract` | "plugin X requires S <range>, but plugin Y provides <version>", with the methods that are missing or differ |
   | `UnknownPlugin` | "plugin X is not installed" |
   | `UnknownRealm`, `DuplicateRealm`, `InvalidRealm` | "realm R is not defined", "is already defined", "is refused: <reason>" |
-  | `ReplaceError` | "plugin X is not replaced: <message of the cause>" |
   | `ReplaceRolledBack` | "plugin X failed and was rolled back: <failure>", or "and could not be rolled back (<why>): <failure>" |
   | `Conflict` | "not possible for plugin X now (pending: <pending>)" |
   | `Superseded` | "a later operation on plugin X took this one over" |
@@ -169,6 +167,7 @@ Every named error is a `Schema.TaggedError` (the v4 constructor name, as SPEC.md
 - Core has to keep a message for every error. While most had none, a log or a rejected promise showed the bare tag, and each application wrote the sentences itself (CCR-BR-113).
 
 **Trade-off accepted**: wider unions and thinner errors, in exchange for errors that can cross any boundary without leaking a value.
+- `isRefusal` and `isDefinitionError` tell at run time whether an error is one of the `Refusal` or the `DefinitionError` group. `ReplaceError`, which only wrapped a `DefinitionError`, is gone: a caller handles the same mistake in one way for `install` and `replace` (CCR-BR-158).
 
 ## References
 

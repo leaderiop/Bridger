@@ -230,3 +230,7 @@ entries:
     file: "057-decisions-are-asked-of-a-registry.md"
     title: "A decision of several plugins is asked of a registry; hook points are withdrawn"
     status: "Proposed — withdraws ADR-BR-046; amends ADR-BR-050"
+  - id: "ADR-BR-058"
+    file: "058-an-extension-point-is-a-versioned-key.md"
+    title: "An extension point is a versioned key"
+    status: "Proposed — amends ADR-BR-024, ADR-BR-052 and ADR-BR-056"

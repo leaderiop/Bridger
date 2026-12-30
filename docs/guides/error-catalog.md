@@ -10,9 +10,12 @@ Kinds: **error** — a typed error a caller can catch with `Effect.catchTag`; **
 Origin `event-delivery` is the companion package `@bridger/durable-bus` (its name is intent, not a claim).
 
 **If you use `@bridger/core`, these are all the errors that you can meet:**
-[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`FamilyEvictionError`](#familyevictionerror), [`FamilyMemberUnavailable`](#familymemberunavailable), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HandoffError`](#handofferror), [`HandoffExportFailed, HandoffVersionUnaccepted, HandoffUpgradeFailed, HandoffDecodeFailed, HandoffImportFailed, HandoffAbandoned`](#handoffexportfailed-handoffversionunaccepted-handoffupgradefailed-handoffdecodefailed-handoffimportfailed-handoffabandoned), [`HookRegistrationRefused`](#hookregistrationrefused), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoImplementation`](#noimplementation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PlanStale`](#planstale), [`PluginRemoved`](#pluginremoved), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RemoveAllFailed`](#removeallfailed), [`ReasonRequired`](#reasonrequired), [`ReplaceError`](#replaceerror), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
+[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RemoveAllFailed`](#removeallfailed), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
 
-Everything from [Companions](#companions) on belongs to packages that are specified and not released.
+An entry that is not in this list, and everything from [Companions](#companions) on, is specified and not released.
+
+To treat errors as a group, use `Effect.catchIf(isRefusal, …)` for a change that was not allowed, and `isDefinitionError` for a
+definition that was not taken.
 
 ## Core
 
@@ -60,9 +63,9 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 
 *error* · origin: core · raised by: `replace` with `rollback` (BEH-BR-049)
 
-- **Cause.** The new build failed and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
+- **Cause.** The new build failed, or the new version waits for a service that nobody is about to bring, and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
 - **Example.** `host.replace(broken, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
-- **Fix.** Fix the new definition's build; read `rollback.state` to know whether the old one is serving.
+- **Fix.** Fix the new definition's build, or install what it waits for; read `rollback.state` to know whether the old one is serving.
 
 ### SettleTimeout
 
@@ -95,14 +98,6 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 - **Cause.** The report of `reconcile` has rejected entries. `rejected` holds each with its reason. Such a plugin may still run, as it was before the list.
 - **Example.** An upgrade whose new definition is not valid: "the list was not applied as a whole: plugin mail: …", while the old mail plugin serves on.
 - **Fix.** Correct the entries and reconcile again. With `atomic: true` the call itself fails, and takes back what it changed.
-
-### ReplaceError
-
-*error* · origin: core · raised by: `replace`
-
-- **Cause.** The new definition failed a definition check (`cause`); the running plugin is untouched.
-- **Example.** `host.replace(newGreeter)` where the new definition provides a key another plugin holds.
-- **Fix.** Fix the cause shown; nothing was stopped.
 
 ### UnknownPlugin
 
@@ -190,7 +185,7 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 
 - **Cause.** The service was kept, in a variable or in an effect that ran later, and the plugin that provided it (`provider`) has stopped or was replaced.
 - **Example.** `const { send } = yield* host.use(Mailer, Effect.succeed)`, and `send("ada")` after `host.restart("example/mailer")`.
-- **Fix.** Call the service inside the callback of `use`, each time, or hold it with `lease`.
+- **Fix.** Call the service inside the callback of `use`, each time, or hold it with `lease`. A `Stream` that you read elsewhere holds the lease itself: `Stream.unwrap(Effect.map(host.lease({ orders: Orders }), ({ orders }) => orders.changes))`.
 
 ### RemoveAllFailed
 

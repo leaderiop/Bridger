@@ -16,7 +16,7 @@ export type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, Se
 
 export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 
-/** Distributive, so that an empty tuple yields `never` (BEH-BR-002). */
+/** Distributive, so that an empty tuple yields `never` */
 export type IdentifiersOf<K extends Keys> = K[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? I : never) : never
 
 /**
@@ -117,7 +117,7 @@ type Without<C, Names extends string> = [OptionalAmong<C, Names>] extends [never
 /** Distributive, so that each of several forms loses its own fields. */
 type Fixed<C, Volatile extends string> = [Volatile] extends [never] ? C : C extends unknown ? Without<C, Volatile> : never
 export interface ConfigShape<C, Volatile extends string = never> {
-  /** Decoded at the start of the activation; never changes during it (BEH-BR-100). It lacks the volatile fields, so that nothing shows one that is out of date: read those from `current` whenever they are used. */
+  /** Decoded at the start of the activation; never changes during it. It lacks the volatile fields, so that nothing shows one that is out of date: read those from `current` whenever they are used. */
   readonly value: Fixed<C, Volatile>
   /** The latest decoded value, with its volatile fields. */
   readonly current: Effect.Effect<C>
@@ -148,11 +148,11 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly id: string
   readonly requires: Requires
   readonly provides: Provides
-  /** Decoded before each build (behaviour 11). */
+  /** Decoded before each build. */
   readonly config?: Schema.Codec<C, Raw>
   /** Top-level `config` fields that may change without a restart. The build names them too, in `Plugin.Config<C, Volatile>()`. */
   readonly volatile?: ReadonlyArray<Volatile & FieldOf<NoInfer<C>>>
-  /** Used when present, through `Plugin.Optional`; never holds back activation (behaviour 15). */
+  /** Used when present, through `Plugin.Optional`; never holds back activation. */
   readonly optional?: Optionals
   readonly meta?: Meta
   /** The same as data, for those who decide about the plugin without its code: it has to agree with `id`, `meta` and the services here. */

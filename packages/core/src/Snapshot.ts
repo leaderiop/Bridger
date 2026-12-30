@@ -191,7 +191,7 @@ export const CloseReport = Schema.Struct({
   stopped: Schema.Array(PluginId),
   failed: Schema.Array(Schema.Struct({
     ...Id,
-    /** "cleanup": closing it failed, now or before, and something may have leaked. "drain": it was still in use after the host's `drainTimeout`. */
+    /** "cleanup": closing it failed or took too long, now or before, and something may have leaked. "drain": it was still in use after the host's `drainTimeout`. */
     cause: Schema.Literals(["cleanup", "drain"]),
     message: Schema.String
   })),

@@ -25,6 +25,9 @@ export class Writer extends Context.Service<Writer, { readonly write: (id: strin
 export class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<string> }>()("example/Mailer") {}
 ```
 
+Write each key as a class. Two keys made as constants with the same type of service are one to the
+compiler, which then cannot say which of them `requires` lacks.
+
 A key may do in one `yield*` what the guide does in two steps: `const { log } =
 yield* Logger` gets the service and takes `log` out of it.
 
@@ -145,7 +148,15 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | `start` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
 | a member of the type `any` | `"example/store: make returns reader with a type that is not known: say its type, or correct the other errors first"` |
 | something in `make` has a type that is wrong or unknown | `"example/store: make has a type that is not known: correct the other errors first"` |
+| two of `requires`, `optional` and `provides` name one service | no message: `install` refuses it, with `InvalidDefinition` |
+| `provides: Mailer` or `provides: [Mailer]`, without a name for the service | `is not assignable to type 'ServicesByName'`: write `provides: { mailer: Mailer }` |
+| `declares` without a version | `Property 'meta' is missing`: a manifest needs `meta: { version: "1.0.0" }` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
+
+**An effect that nobody runs does nothing,** and the compiler sees only some of them: a statement
+`mailer.send("ada")` without `yield*` is lost without a word. The
+[Effect language service](https://github.com/Effect-TS/language-service) reports these as you type; add
+`{ "name": "@effect/language-service" }` to `plugins` in your `tsconfig.json`.
 
 ## Configuration
 
@@ -506,7 +517,7 @@ the caller needs back:
 | know whether anyone objects | `Event.check` | one after the other, up to the first that fails | the caller gets that failure |
 | have the first answer | `Event.ask` | one after the other, up to the first answer | the caller gets that failure |
 | have every answer, or wait until all are done | `Event.parallel` | at the same time | the caller gets the first failure, once all have ended |
-| let others change an operation or its result | `Event.waterfall` | around the operation, each inside the one before | the operation fails |
+| let others do something around an operation, stop it, or change its result; what was dispatched stays as it is | `Event.waterfall` | around the operation, each inside the one before | the operation fails |
 
 This posts an invoice with one of each:
 

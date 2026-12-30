@@ -56,7 +56,6 @@ const PORTS = [AccessPolicy, AuditSink, CallLog, CapabilityPolicy, ConfigFingerp
 /** What a host uses when it is there, and runs without when it is not. */
 export type Port = (typeof PORTS)[number]
 
-/** The other options of BEH-BR-011 arrive with the behaviours they bound. */
 export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Port> = readonly []> {
   /**
    * The ports that this application relies on: `[OperationGate, AuditSink]`. They become requirements of `make` and `layer`, so the
@@ -94,7 +93,10 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
   readonly closeTimeout?: Duration.Input | "forever"
   /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. Default 30 seconds. */
   readonly drainTimeout?: Duration.Input | "forever"
-  /** How long a closing host waits for leases before it takes them back. Default 60 seconds. */
+  /**
+   * How long the whole close of the host may take. After half of it builds are interrupted and leases taken back; then each cleanup gets half of
+   * what is left, or its `closeTimeout` if that is less, so that one that hangs leaves time for the others. Default 60 seconds.
+   */
   readonly shutdownTimeout?: Duration.Input
   /**
    * Gets the report of the close, once, whether `shutdown` or the end of the host's scope began it. The scope, but not
