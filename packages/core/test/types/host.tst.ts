@@ -131,6 +131,8 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.defineRealm("tenant", { isolate: [Db] })).e).type.toBe<Refusal | InvalidRealm | DuplicateRealm | HostClosed>()
   expect(effectOf(host.retireRealm("tenant")).e).type.toBe<Refusal | UnknownRealm | RealmInUse | HostClosed>()
   expect(host.replace).type.not.toBeCallableWith("a")
+  expect(effectOf(host.removeAll()).e).type.toBe<Stop | CleanupError>()
+  expect(effectOf(realm.removeAll({ drain: "forever" })).e).type.toBe<Stop | CleanupError | UnknownRealm>()
   // The host can always be shut down, whatever the state of its audit trail.
   // The gate answers for each change of a list, so its refusal is in the report.
   expect(effectOf(host.reconcile([])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()

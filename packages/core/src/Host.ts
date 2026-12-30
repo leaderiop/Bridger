@@ -73,11 +73,9 @@ type Replaced<Rollback extends Fallback> = Effect.Effect<PluginHandle, StopError
 /** Whether the call can fail with this, as `Replaced` says of it. */
 const isErrorWith = <Rollback extends Fallback>(rollback: Rollback | undefined, error: ErrorOf<"replace">): error is Effect.Error<Replaced<Rollback>> => error._tag !== "ReplaceRolledBack" || rollback !== undefined
 
-/** A plugin that is known to have no schema needs no second argument. */
-export interface Replace {
-  <Rollback extends Fallback = undefined>(plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions & { readonly rollback?: Rollback }): Replaced<Rollback>
-  <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions & { readonly rollback?: Rollback }): Replaced<Rollback>
-}
+/** What stands after the plugin. One that is known to have no schema needs nothing there. */
+type Instead<Raw, Options> = [Raw] extends [never] ? [next?: typeof NextConfig.source, options?: Options] : [next: NextConfig<NoInfer<Raw>>, options?: Options]
+export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, ...how: Instead<Raw, ReplaceOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback>
 
 export interface ShutdownOptions extends OperationOptions {
   /** How long the whole close waits for leases before it takes them back. Default: the host's `shutdownTimeout`. */
@@ -101,6 +99,12 @@ export interface RealmOperations<E> {
    * Removal does not unload code.
    */
   readonly remove: (ref: PluginRef, options?: StopOptions) => Effect.Effect<void, RemoveError>
+  /**
+   * Removes every plugin of the realm, whoever installed it, one after the other: the latest first, each as `remove` does, with a request and
+   * a record of its own. A child goes with its parent. When one cannot be removed the call fails, and what went before stays removed: call it
+   * again. What somebody installs meanwhile is left alone.
+   */
+  readonly removeAll: (options?: StopOptions) => Effect.Effect<void, RemoveError | E>
   /**
    * Stops the plugin with this id as `remove` does, puts the new definition in its place and lets it start; it does not wait
    * for the new build. The definition and its configuration are checked before anything stops, that of the source for a plugin
@@ -212,8 +216,7 @@ export interface Host extends RealmOperations<never> {
   readonly defineRealm: (id: string, options: RealmOptions, operation?: OperationOptions) => Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed | Refusal>
   /**
    * Takes back a realm in which no plugin is installed, in whatever state, so that it is in no snapshot any more. It stops and removes
-   * nothing: remove the plugins first, for a tenant that leaves with `reconcile([])` of its handle for each `scope`, and `remove` for each
-   * that `install` brought. "default" stays. Afterwards a handle of it fails with `UnknownRealm`, or with `UnknownPlugin` where the call is
+   * nothing: for a tenant that leaves, call `removeAll` of its handle first. "default" stays. Afterwards a handle of it fails with `UnknownRealm`, or with `UnknownPlugin` where the call is
    * about one plugin, and an event that names it is a defect. The name is free to be defined again.
    */
   readonly retireRealm: (id: string, operation?: OperationOptions) => Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | Refusal>
@@ -441,6 +444,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
       install: (def, { config, ...options } = {}) => withNames("install", INSTALL, options)(installs(oversight.byCaller(options), into, def, ownOf(config), options)),
       remove: (ref, options) => onRef({ operation: "remove" }, ref, options),
+      removeAll: (options) => withNames("removeAll", STOP, options)(Effect.flatMap(into.realm, () => Effect.forEach(
+        Array.from(plugins.values()).filter(({ parent, realm }) => realm.id === into.id && !parent).reverse(),
+        // Somebody else may have removed it by now.
+        (r) => Effect.catchTag(on({ operation: "remove" }, () => isInstalled(registry, r) ? r : undefined, nameOf(r), options), "UnknownPlugin", () => Effect.void), { discard: true }))),
       replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions & { readonly rollback?: Rollback } = {}) => {
         const target = idOf(def.id)
         return doneTo({ operation: "replace", def, config: ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, () => find(registry, target), target, options).pipe(
