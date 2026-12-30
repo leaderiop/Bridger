@@ -340,8 +340,12 @@ it.effect("BEH-BR-179: identifiers come from a counter of its own, from which th
   expect(failureOf(yield* Effect.exit(Effect.provide(stepped(), TestHost.counterIdGenerator(""))))).toMatchObject({ message: containing("prefix is empty") })
 }))
 
-it.effect("BEH-BR-177: as a layer it is the host", () => Effect.gen(function* () {
-  expect((yield* (yield* Bridger.Host).snapshot).hostId).toBe("test-1")
+it.effect("BEH-BR-177: as a layer it is the host, and the test can step it", () => Effect.gen(function* () {
+  const host = yield* TestHost
+  yield* (yield* Bridger.Host).install(service("a", A, []))
+  expect(yield* names(host)).toHaveLength(1)
+  yield* host.runUntilIdle
+  expect((yield* host.snapshot).plugins).toMatchObject([{ id: "a", state: "active" }])
 }).pipe(Effect.provide(TestHost.layer())))
 
 // ---- faults
