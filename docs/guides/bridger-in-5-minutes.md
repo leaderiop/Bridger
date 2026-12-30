@@ -4,11 +4,57 @@ Status: **runs.** The blocks of this page are the files of one small program.
 [`scripts/guides.test.ts`](../../scripts/guides.test.ts) compiles them against
 `packages/core`, runs them, and compares what they print
 with what this page says. Nothing is left out: what you read is all there is.
+The commands were run by hand in an empty folder, with Node.js 26.
 
 Bridger composes an application from **plugins**. A plugin declares the
 services it **requires** and **provides**; a **host** starts each plugin when
 what it requires is available, stops dependents before their providers, and
 never closes a provider under a call in flight.
+
+## Before you start
+
+You need Node.js 22.18 or later, npm, git and pnpm. `@bridger/core` is not on
+npm yet, so build it once from a clone of this repository, in the folder where
+you keep your projects:
+
+```sh
+git clone https://github.com/leaderiop/Bridger.git bridger
+cd bridger
+pnpm install
+pnpm exec tsc -b
+pnpm --filter @bridger/core pack --pack-destination ..
+cd ..
+```
+
+That leaves `bridger-core-0.0.0.tgz` beside the clone. Now make a project that
+uses it:
+
+```sh
+mkdir hello-bridger && cd hello-bridger && mkdir src
+npm init -y
+npm pkg set type=module
+npm install effect@4.2.1 ../bridger-core-0.0.0.tgz
+npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1
+```
+
+`effect` has to be version 4: Bridger does not work with version 3. Put this in
+`tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "out"
+  },
+  "include": ["src"]
+}
+```
+
+Each block below begins with the name of its file. All of them go in `src/`.
 
 ## 1. Declare two services
 
@@ -99,6 +145,12 @@ const program = Effect.scoped(Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
+Compile it and run it:
+
+```sh
+npx tsc && node out/main.js
+```
+
 It prints:
 
 ```text output of main.ts
@@ -141,12 +193,24 @@ it.effect("greets with the configured greeting, and logs it", () => Effect.scope
 })))
 ```
 
+Run it with:
+
+```sh
+npx vitest run --dir src
+```
+
+Without `--dir src`, vitest also runs the copy that `tsc` has put in `out/`.
+
 For tests, `@bridger/core/testing` has a host that a test steps, and in which it
 can make plugins fail: [core 21](../../references/core/behaviors/21-testing-host.md).
 
 ## Where next
 
 - Writing plugins: [plugin author guide](./plugin-author-guide.md)
+- Telling other plugins that something happened, or asking them: [which kind of
+  event](./plugin-author-guide.md#which-kind-of-event)
+- Replacing a plugin while the application runs: [with a way
+  back](./plugin-author-guide.md#replacing-a-plugin-with-a-way-back)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md). 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin` (CCR-BR-124).
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md). 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin` (CCR-BR-124). 2026-12-30 — what to install, and how to run the program and its test.

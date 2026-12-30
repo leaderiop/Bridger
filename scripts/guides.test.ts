@@ -1,7 +1,7 @@
 // The guides, as a reader has them: the `ts product` blocks of a page are the files of one program, which is compiled against
 // packages/ and run. The first line of a block is the name of its file. A `text output of <file>` block is all that file prints,
 // and a `text error without <text>` block what the compiler says of the last `ts product` block above it when <text> is taken out.
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, resolve } from "node:path"
 import { afterAll, describe, expect, it, vi } from "vitest"
@@ -33,6 +33,13 @@ for (const { dir, files } of pages) {
 it("there are guides to check, and nothing is wrong outside of them", () => {
   expect(pages.map(({ page }) => basename(page))).toEqual(expect.arrayContaining(["bridger-in-5-minutes.md", "lazy-plugins.md", "plugin-author-guide.md", ...globSync("0*.md", { cwd: resolve(root, "docs/guides/cookbook") })]))
   expect(found.filter(({ file }) => !file.startsWith(OUT))).toEqual([])
+})
+it("a guide has its reader install the versions that it is checked with", () => {
+  const { devDependencies } = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ devDependencies: Schema.Record(Schema.String, Schema.String) })))(readFileSync(resolve(root, "package.json"), "utf8"))
+  const told = globSync("docs/guides/**/*.md", { cwd: root }).flatMap((page) => [...readFileSync(resolve(root, page), "utf8").matchAll(/^npm install .*$/gm)])
+    .flatMap(([line]) => [...line.matchAll(/ (@?[\w/-]+)@([\d.]+)/g)]).map(([, name = "", version = ""]) => ({ name, version }))
+  expect(told.map(({ name }) => name)).toEqual(expect.arrayContaining(["effect", "typescript", "vitest", "@effect/vitest"]))
+  expect(told.filter(({ name, version }) => !devDependencies[name]?.replace("^", "").startsWith(version))).toEqual([])
 })
 for (const page of pages) {
   const { dir, faults, files, outputs } = page

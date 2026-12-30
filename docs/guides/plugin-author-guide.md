@@ -341,6 +341,78 @@ again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
 be taken back. Plugins that had stopped start afresh, and what one has done
 outside the program, such as a migration, stays done.
 
+### Replacing a plugin, with a way back
+
+`replace` stops the old version before it starts the new one, and does not wait
+for the new one. Should that fail, the plugin is `failed` and the old version
+stays gone. Name what to go back to in `rollback`:
+
+```ts product
+// replacing.ts
+import { Bridger, NextConfig, Plugin } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { Database, Mailer } from "./services.js"
+
+const mailer = (version: string, connect: Effect.Effect<void, Error>) => Plugin.define({
+  id: "example/mailer",
+  provides: { mailer: Mailer },
+  meta: { version }
+}, () => Effect.as(connect, { mailer: { send: (to) => Effect.succeed(`${version} writes to ${to}`) } }))
+
+const old = mailer("1.0.0", Effect.void)
+const broken = mailer("2.0.0", Effect.fail(new Error("no route to host")))
+const unmet = Plugin.define({
+  id: "example/mailer",
+  requires: [Database],
+  provides: { mailer: Mailer },
+  meta: { version: "3.0.0" }
+}, () => Effect.succeed({ mailer: { send: (to) => Effect.succeed(`3.0.0 writes to ${to}`) } }))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  const state = Effect.map(host.inspect("example/mailer"), (mailer) => `the mailer is ${mailer.state}`)
+  yield* host.install(old)
+  yield* host.requireActive(["example/mailer"])
+
+  // Waits for the new version, and puts the old one back when that fails
+  yield* host.replace(broken, NextConfig.source, { rollback: old }).pipe(
+    Effect.catchTag("ReplaceRolledBack", ({ message, rollback }) => Console.log(`${rollback.state}: ${message}`)))
+  yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
+
+  // Without rollback the call succeeds, and the plugin fails afterwards
+  yield* host.replace(broken)
+  yield* host.awaitIdle()
+  yield* Console.log(yield* state)
+
+  // A version that waits has not failed, so nothing is rolled back
+  yield* host.replace(old)
+  yield* host.requireActive(["example/mailer"])
+  yield* host.replace(unmet, NextConfig.source, { rollback: old })
+  yield* Console.log(yield* state)
+})).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
+```
+
+```text output of replacing.ts
+restored: plugin example/mailer failed and was rolled back: no route to host
+1.0.0 writes to ada
+the mailer is failed
+the mailer is waiting
+```
+
+- **The call fails even when the way back worked.** `ReplaceRolledBack` says why
+  the new version failed. Its `rollback.state` is `restored` when the old one
+  runs again, or `failed`, with a `message`, when that could not be done.
+- **It covers a version that fails to start, not one that waits.** If the new
+  version requires a service that nobody provides, the call succeeds and the
+  plugin is `waiting`. Follow it with `requireActive` to find out.
+- **The old version starts afresh.** What it held in memory is gone ([keep it in
+  a plugin of its own](./cookbook/06-keep-state.md)), and what the new one did
+  outside the program, such as a migration, stays done.
+- **Its configuration comes back** with the very definition that the plugin had.
+
+For several plugins that have to change together, use `reconcile` with
+`atomic: true`, as above. That also takes back a version that waits.
+
 ### Several plugins under one name
 
 `Plugin.group` makes one plugin of several, to install, disable, restart and
@@ -366,6 +438,85 @@ needs a `version` and a `digest`, or has to be the same object.
 That `config` holds wherever the group is installed. For settings that differ
 from host to host or between tenants, leave it out: the member then asks the
 configuration source under its own id, here `messaging/example/mailer`.
+
+### Which kind of event
+
+An event is declared by the one way in which it is dispatched. Choose by what
+the caller needs back:
+
+| The caller wants to | Declare | Listeners run | When a listener fails |
+| ------------------- | ------- | ------------- | --------------------- |
+| tell others, and go on | `Event.emit` | at the same time; nobody waits | it is reported to the host, and the caller does not notice |
+| know whether anyone objects | `Event.check` | one after the other, up to the first that fails | the caller gets that failure |
+| have the first answer | `Event.ask` | one after the other, up to the first answer | the caller gets that failure |
+| have every answer, or wait until all are done | `Event.parallel` | at the same time | the caller gets the first failure, once all have ended |
+| let others change an operation or its result | `Event.waterfall` | around the operation, each inside the one before | the operation fails |
+
+This posts an invoice with one of each:
+
+```ts product
+// kinds.ts
+import { Bridger, Event, Plugin } from "@bridger/core"
+import { Console, Effect, Option, References } from "effect"
+
+interface Invoice { readonly customer: string; readonly total: number }
+const Posted = Event.emit<Invoice>("example/invoice-posted")
+const MayPost = Event.check<Invoice, string>("example/may-post")
+const DueIn = Event.ask<Invoice, number>("example/due-in")
+const Links = Event.parallel<Invoice, string>("example/invoice-links")
+const Post = Event.waterfall<Invoice, string>("example/post-invoice")
+
+const listener = Plugin.define({ id: "example/listener", requires: [Bridger.Events] }, () => Effect.gen(function* () {
+  const events = yield* Bridger.Events
+  yield* events.on(MayPost, ({ total }) => total > 250 ? Effect.fail("over 250") : Effect.void)
+  yield* events.on(DueIn, ({ customer }) => Effect.succeed(customer === "ada" ? Option.some(60) : Option.none()))
+  yield* events.on(Links, ({ customer }) => Effect.succeed(`/customers/${customer}`))
+  yield* events.on(Links, () => Effect.succeed("/ledger"))
+  yield* events.around(Post, (_, next) => Effect.map(next, (number) => `2026-${number}`))
+  yield* events.on(Posted, ({ customer }) => Effect.andThen(Effect.sleep("20 millis"), Console.log(`mail to ${customer}`)))
+}))
+
+const post = (host: Bridger.Host, invoice: Invoice) => host.use(Bridger.Events, (events) => Effect.gen(function* () {
+  yield* events.check(MayPost, invoice)
+  const days = Option.getOrElse(yield* events.ask(DueIn, invoice), () => 30) // the default when nobody answers
+  const number = yield* Effect.succeed("0001").pipe(events.waterfall(Post, invoice))
+  const links = yield* events.parallel(Links, invoice)
+  yield* events.emit(Posted, invoice)
+  return `${number}, due in ${days} days, see ${links.join(" and ")}`
+})).pipe(Effect.catch((why) => Effect.succeed(`refused: ${String(why)}`)))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.install(listener)
+  yield* host.requireActive(["example/listener"])
+  yield* Console.log(yield* post(host, { customer: "ada", total: 100 }))
+  yield* Console.log(yield* post(host, { customer: "bob", total: 300 }))
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of kinds.ts
+2026-0001, due in 60 days, see /customers/ada and /ledger
+refused: over 250
+mail to ada
+```
+
+The mail comes last because nobody waited for it; the host did when it closed.
+
+**With no listener at all, every kind succeeds.** `check` lets the action pass
+(unless [`requiredFrom`](#letting-other-plugins-refuse) names who must be there),
+`ask` answers `Option.none()`, `parallel` gives an empty list, and `waterfall`
+runs the operation as it is.
+
+An event is not always the right tool:
+
+- **To know how an operation ended, and change nothing:** `events.observe` on a
+  `waterfall` event.
+- **To hear every objection, with names and a time limit:** `Proposals.decide`,
+  in [Take one decision with several plugins](./cookbook/02-decision.md).
+- **To change what one service does:** [an extension
+  point](#letting-other-plugins-extend-a-service).
+- **To follow plugins as they start, stop and fail:** `host.events`, which is
+  not this bus.
 
 ### Letting other plugins refuse
 
@@ -616,4 +767,4 @@ has an example that runs.
 A host can install a plugin without its code and load it when something needs
 it: [lazy plugins](./lazy-plugins.md).
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124).
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event).
