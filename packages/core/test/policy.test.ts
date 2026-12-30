@@ -47,7 +47,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
     yield* inR.install(reader("p", log), { mandatoryInterceptions: own })
     for (const list of [ofHost, own, ofRealm]) list.length = 0
     yield* host.awaitIdle()
-    yield* inR.replace(reader("p", log), NextConfig.source)
+    yield* inR.replace(reader("p", log), { config: NextConfig.source })
     yield* host.awaitIdle()
     yield* inR.disable("p")
     yield* inR.enable("p")
@@ -167,7 +167,7 @@ describe("BEH-BR-219: what the gate is told", () => {
     yield* host.install(open(runtimes), { allowChildren: false, mandatoryInterceptions: [listed, must("listed"), must("own", "all", B)] })
     yield* host.awaitIdle()
     yield* host.restart("app")
-    yield* host.replace(open(runtimes), NextConfig.source)
+    yield* host.replace(open(runtimes), { config: NextConfig.source })
     yield* host.awaitIdle()
     yield* host.defineRealm("r", { isolate: [] })
     yield* host.remove("app")

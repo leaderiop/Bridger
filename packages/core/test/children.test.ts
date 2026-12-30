@@ -102,7 +102,7 @@ it.effect("BEH-BR-125: every new start mounts afresh, whatever had become of the
   expect(states(yield* host.snapshot)).toEqual({ app: "disabled" })
   yield* host.enable("app")
   yield* host.awaitIdle()
-  yield* host.replace(parent(() => Effect.void), NextConfig.source)
+  yield* host.replace(parent(() => Effect.void), { config: NextConfig.source })
   expect(states(yield* host.awaitIdle())).toEqual({ app: "active" })
   expect(starts).toBe(3)
 }))
@@ -118,7 +118,7 @@ it.effect("BEH-BR-121: a child is checked like any plugin, and a refused one lea
   expect(yield* refused(service("other", A, []))).toMatchObject({ _tag: "DuplicateProvider", provider: id("a") })
   expect(yield* host.snapshot).toEqual(before)
   // Its own child would have to be there before it, and goes before it.
-  expect(yield* Effect.flip(host.replace(parent(() => Effect.void, [], { requires: [B] }), NextConfig.source))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [id("app"), id("app/kid")] } })
+  expect(yield* Effect.flip(host.replace(parent(() => Effect.void, [], { requires: [B] }), { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [id("app"), id("app/kid")] } })
 }))
 
 it.effect("BEH-BR-121: a child that closes a cycle is refused; the path begins with it", () => Effect.gen(function* () {
@@ -128,7 +128,7 @@ it.effect("BEH-BR-121: a child that closes a cycle is refused; the path begins w
 }))
 it.effect("BEH-BR-121, 052: a plugin cannot be replaced by one that uses a child of a user of it", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), parent(mounting(service("kid", B, [])), [], { requires: [A] })])
-  expect(yield* Effect.flip(host.replace(service("a", A, [B]), NextConfig.source))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [id("a"), id("app/kid"), id("app")] } })
+  expect(yield* Effect.flip(host.replace(service("a", A, [B]), { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [id("a"), id("app/kid"), id("app")] } })
 }))
 
 it.effect("BEH-BR-121: a parent that stops, has failed or has ended mounts nothing more", () => Effect.gen(function* () {
@@ -502,7 +502,7 @@ it.effect("BEH-BR-125: that a child can only go on is told before what is wrong 
   yield* settle
   yield* fork(host.remove("app", { onDrainTimeout: "park" }))
   yield* pass("1 second")
-  for (const call of [host.replace({ ...service("app/kid", A, []), requires: [A] }, NextConfig.source), host.reconfigure("app/kid", NextConfig.value(1))]) expect(failureOf(yield* Effect.exit<void, unknown, never>(call))).toMatchObject({ _tag: "Conflict", ...id("app/kid"), pending: "remove" })
+  for (const call of [host.replace({ ...service("app/kid", A, []), requires: [A] }, { config: NextConfig.source }), host.reconfigure("app/kid", NextConfig.value(1))]) expect(failureOf(yield* Effect.exit<void, unknown, never>(call))).toMatchObject({ _tag: "Conflict", ...id("app/kid"), pending: "remove" })
   yield* Deferred.succeed(until, undefined)
   yield* host.remove("app")
 }))

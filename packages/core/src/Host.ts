@@ -57,6 +57,8 @@ import { makeTransitions, type Transitions } from "./Transitions.js"
 import { DEFAULT, isMoving, type CloseReport, type HostSnapshot, type PluginId, type PluginInspection, type PluginRef, type RealmSnapshot, type SettledPlugin, snapshotOfRealm } from "./Snapshot.js"
 import { serviceIdsOf, toCaller, toPlugin } from "./Wrapping.js"
 
+/** What the new definition gets. The plugin may already have a configuration of its own, so it has to be said, but for a definition that is known to have no schema. */
+type GivenConfig<Raw> = [Raw] extends [never] ? { readonly config?: NextConfig<never> | KeptConfig } : { readonly config: NextConfig<NoInfer<Raw>> | KeptConfig }
 export interface ReplaceOptions extends StopOptions {
   /**
    * Put in the place of the new definition should that fail to start, once, with the configuration that the plugin has now. If that
@@ -74,9 +76,8 @@ type Replaced<Rollback extends Fallback, Raw = unknown> = Effect.Effect<PluginHa
 /** Whether the call can fail with this, as `Replaced` says of it. */
 const isErrorWith = <Rollback extends Fallback>(rollback: Rollback | undefined, error: ErrorOf<"replace">): error is Effect.Error<Replaced<Rollback>> => error._tag !== "ReplaceRolledBack" || rollback !== undefined
 
-/** What stands after the plugin. One that is known to have no schema needs nothing there. */
-type Instead<Raw, Options> = [Raw] extends [never] ? [next?: NextConfig<never> | KeptConfig, options?: Options] : [next: NextConfig<NoInfer<Raw>> | KeptConfig, options?: Options]
-export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, ...how: Instead<Raw, ReplaceOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback, Raw>
+type Instead<Raw, Options> = [Raw] extends [never] ? [options?: Options] : [options: Options]
+export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, ...how: Instead<Raw, GivenConfig<Raw> & StopOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback, Raw>
 
 export interface ShutdownOptions extends OperationOptions {
   /** How long the whole close waits for leases before it takes them back. Default: the host's `shutdownTimeout`. */
@@ -111,8 +112,8 @@ export interface RealmOperations<E> {
    * for the new build. The definition and its configuration are checked before anything stops, that of the source only for a plugin
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `rollback` names it: then the call waits for the build, and fails with
-   * `ReplaceRolledBack` after a failed one. The new definition may want another configuration, so unless it has no schema the call
-   * says what it gets: `NextConfig.current` for what the plugin has, else as with `reconfigure`. A rollback brings back what the plugin was
+   * `ReplaceRolledBack` after a failed one. The new definition may want another configuration, so unless it has no schema
+   * `config` says what it gets: `NextConfig.current` for what the plugin has, else as with `reconfigure`. A rollback brings back what the plugin was
    * configured with. A disabled plugin stays disabled. The handle is that of the installation, which stays the same.
    */
   readonly replace: Replace
@@ -474,9 +475,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         Array.from(plugins.values()).filter(({ parent, realm }) => realm.id === into.id && !parent).reverse(),
         // Somebody else may have removed it by now.
         (r) => Effect.exit(Effect.catchTag(on({ operation: "remove" }, () => isInstalled(registry, r) ? r : undefined, nameOf(r), options), "UnknownPlugin", () => Effect.void))), (ends) => ends.find(Exit.isFailure) ?? Effect.void))),
-      replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, next: NextConfig | KeptConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions & { readonly rollback?: Rollback } = {}) => {
+      replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, { config = NextConfig.source, rollback, ...options }: StopOptions & { readonly config?: NextConfig | KeptConfig; readonly rollback?: Rollback } = {}) => {
         const target = idOf(def.id)
-        return doneTo({ operation: "replace", def, config: next.from === "current" ? "current" : ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, () => find(registry, target), target, options).pipe(
+        return doneTo({ operation: "replace", def, config: config.from === "current" ? "current" : ownFrom(config), ...(rollback && { fallback: { def: rollback } }) }, () => find(registry, target), target, options).pipe(
           Effect.catch((error): Effect.Effect<never, Effect.Error<Replaced<Rollback>>> => isErrorWith(rollback, error) ? Effect.fail(error) : Effect.die(error)),
           Effect.map(handleOf))
       },

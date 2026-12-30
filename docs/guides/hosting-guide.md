@@ -136,7 +136,7 @@ database closed
 
 `install` takes the configuration itself, and refuses one that does not fit.
 Without one the plugin gets what the configuration source has, or its defaults
-if it can do without any setting. `replace` and `reconfigure` take a `NextConfig`,
+if it can do without any setting. `reconfigure`, and `config` of `replace`, take a `NextConfig`,
 because there the plugin may already have a configuration of its own, and must
 not lose it unnoticed: `NextConfig.value({ … })` gives it a new one, and
 `NextConfig.source` goes back to the source. For `replace`, `NextConfig.current` keeps
@@ -178,14 +178,15 @@ stays gone. Name what to go back to in `rollback`:
 ```ts product
 // replacing.ts
 import { Bridger, NextConfig, Plugin } from "@bridger/core"
-import { Console, Effect, References } from "effect"
+import { Console, Effect, References, Schema } from "effect"
 import { Database, Mailer } from "./plugins.js"
 
 const mailer = (version: string, connect: Effect.Effect<void, Error>) => Plugin.define({
   id: "example/mailer",
   provides: { mailer: Mailer },
+  config: Schema.Struct({ host: Schema.String }),
   meta: { version }
-}, () => Effect.as(connect, { mailer: { send: (to) => Effect.succeed(`${version} writes to ${to}`) } }))
+}, ({ config }) => Effect.as(connect, { mailer: { send: (to) => Effect.succeed(`${version} writes to ${to} by ${config.host}`) } }))
 
 const old = mailer("1.0.0", Effect.void)
 const broken = mailer("2.0.0", Effect.fail(new Error("no route to host")))
@@ -199,30 +200,30 @@ const unmet = Plugin.define({
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const state = Effect.map(host.inspect("example/mailer"), (mailer) => `the mailer is ${mailer.state}`)
-  yield* host.install(old)
+  yield* host.install(old, { config: { host: "smtp.example" } })
   yield* host.requireActive(["example/mailer"])
 
-  // Waits for the new version, and puts the old one back when that fails
-  yield* host.replace(broken, NextConfig.source, { rollback: old }).pipe(
+  // The new version keeps the configuration. Waits for it, and puts the old one back when it fails
+  yield* host.replace(broken, { config: NextConfig.current, rollback: old }).pipe(
     Effect.catchTag("ReplaceRolledBack", ({ message, rollback }) => Console.log(`${rollback.state}: ${message}`)))
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 
   // Without rollback the call succeeds, and the plugin fails afterwards
-  yield* host.replace(broken)
+  yield* host.replace(broken, { config: NextConfig.current })
   yield* host.awaitIdle()
   yield* Console.log(yield* state)
 
   // A version that waits has not failed, so nothing is rolled back
-  yield* host.replace(old)
+  yield* host.replace(old, { config: NextConfig.current })
   yield* host.requireActive(["example/mailer"])
-  yield* host.replace(unmet, NextConfig.source, { rollback: old })
+  yield* host.replace(unmet, { rollback: old })
   yield* Console.log(yield* state)
 })).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
 ```
 
 ```text output of replacing.ts
 restored: plugin example/mailer failed and was rolled back: no route to host
-1.0.0 writes to ada
+1.0.0 writes to ada by smtp.example
 the mailer is failed
 the mailer is waiting
 ```

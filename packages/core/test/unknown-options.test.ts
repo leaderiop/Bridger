@@ -23,7 +23,7 @@ describe("an option that does not exist", () => {
   it.effect("fails every call that takes options, and nothing has happened", () => Effect.gen(function* () {
     const host = yield* Bridger.make(), a = service("a", A, []), handle = yield* host.install(a)
     const calls: Record<string, Effect.Effect<unknown, unknown, Scope.Scope>> = {
-      install: host.install(service("b", B, []), misspelt), remove: host.remove("a", misspelt), replace: host.replace(a, NextConfig.source, misspelt), reconfigure: host.reconfigure("a", NextConfig.source, misspelt),
+      install: host.install(service("b", B, []), misspelt), remove: host.remove("a", misspelt), replace: host.replace(a, { config: NextConfig.source, ...misspelt }), reconfigure: host.reconfigure("a", NextConfig.source, misspelt),
       restart: host.restart("a", misspelt), disable: host.disable("a", misspelt), enable: host.enable("a", misspelt), retry: host.retry("a", misspelt), retryCleanup: host.retryCleanup("a", misspelt), abort: host.abort("a", misspelt),
       use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile([], misspelt), awaitSettled: host.awaitSettled(["a"], misspelt), requireActive: host.requireActive(["a"], misspelt),
       defineRealm: host.defineRealm("acme", { isolate: [], ...misspelt }), retireRealm: host.retireRealm("acme", misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),

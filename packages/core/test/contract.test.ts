@@ -217,7 +217,7 @@ it.effect("BEH-BR-228: a definition that a replace may still go back to counts t
   const { host } = yield* closable(), never = Plugin.fromLayer({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
-  yield* Effect.forkChild(Effect.exit(host.replace(never, NextConfig.source, { rollback: provider(audit("2.1.0")) })))
+  yield* Effect.forkChild(Effect.exit(host.replace(never, { config: NextConfig.source, rollback: provider(audit("2.1.0")) })))
   yield* settle
   expect(yield* refused(host.install(consumer(audit("2.3.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.1.0" })
   expect((yield* refused(host.install(consumer(audit("2.6.0").range("^2.6")))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.5.0" })

@@ -50,7 +50,7 @@ it.effect("BEH-BR-195, 196, 198, 199: a removal is its request, a record for eac
 
 it.effect("URS-BR-028: the trail alone tells which version ran: what was presented, what failed and what came back", () => Effect.gen(function* () {
   const { host, records } = yield* audited([digested("1.0")])
-  yield* host.replace(digested("2.0", Effect.fail("no luck")), NextConfig.source, { ...by("up"), rollback: digested("1.0") }).pipe(Effect.flip)
+  yield* host.replace(digested("2.0", Effect.fail("no luck")), { config: NextConfig.source, ...by("up"), rollback: digested("1.0") }).pipe(Effect.flip)
   const seen = yield* next(records)
   expect(seen.map(told)).toEqual(["replace a requested", "system-stop a >starting", "system-start a >failed ActivationFailed", "replace a requested", "replace a completed", "system-start a >active", "replace a failed ReplaceRolledBack"])
   expect(seen[0]).toMatchObject({ definition: { version: "2.0", digest: "sha-2.0" }, before: { version: "1.0" } })
@@ -75,7 +75,7 @@ it.effect("BEH-BR-188: what is refused before the request writes nothing; what i
   const seen = yield* recorder(host), before = yield* host.snapshot
   const refused: ReadonlyArray<readonly [Effect.Effect<unknown, { readonly _tag: string }>, string]> = [
     [host.remove("nobody"), "UnknownPlugin"], [host.disable("a"), "ReasonRequired"], [host.install(service("a", A, [])), "DuplicatePlugin"], [host.abort("nobody"), "UnknownPlugin"],
-    [host.replace(service("a", B, []), NextConfig.source), "ReplaceError"], [host.reconfigure("c", NextConfig.value({ n: "one" })), "ConfigInvalid"]
+    [host.replace(service("a", B, []), { config: NextConfig.source }), "ReplaceError"], [host.reconfigure("c", NextConfig.value({ n: "one" })), "ConfigInvalid"]
   ]
   for (const [call, tag] of refused) expect((yield* Effect.flip(call))._tag).toBe(tag)
   expect(yield* next(records)).toEqual([])
@@ -216,11 +216,11 @@ it.effect("BEH-BR-197, 103: a record names fields, never values, and the applica
     ["install a requested {password,n}", undefined], ["install a completed {password,n}", undefined], ["system-start a >failed CleanupError", "*** is wrong; then its cleanup failed: cannot forget ***"],
     ["disable a requested", undefined], ["disable a failed Conflict", "not possible for plugin a now (pending: cleanup-failure)"]
   ])
-  yield* host.replace(digested("1"), NextConfig.source, { rollback: digested("1") }).pipe(Effect.exit)
+  yield* host.replace(digested("1"), { config: NextConfig.source, rollback: digested("1") }).pipe(Effect.exit)
   yield* host.remove("a").pipe(Effect.exit)
   yield* next(records)
   yield* host.install(digested("1"))
-  yield* Effect.exit(host.replace(digested("2", Effect.fail(secret)), NextConfig.source, { rollback: digested("1") }))
+  yield* Effect.exit(host.replace(digested("2", Effect.fail(secret)), { config: NextConfig.source, rollback: digested("1") }))
   expect((yield* next(records)).filter((r) => r.error).map((r) => r.error)).toEqual([{ _tag: "ActivationFailed", message: "***" }, { _tag: "ReplaceRolledBack", message: "plugin a failed and was rolled back: ***" }])
   const careless = yield* audited([], { auditMessage: () => { throw new Error(secret) } })
   yield* careless.host.install(digested("1", Effect.fail(secret)))
@@ -625,7 +625,7 @@ it.effect("BEH-BR-188, 197: a configuration is read once for a call; what it cha
   // The same values as the source gives, but now of its own; then again; then without.
   for (const value of [{ n: 1 }, { n: 1 }, { n: 2 }]) yield* host.reconfigure("a", NextConfig.value(value))
   expect((yield* next(records)).filter((r) => r.phase === "completed").map(told)).toEqual(["reconfigure a completed {}", "reconfigure a completed noop {}", "reconfigure a completed {n}"])
-  yield* host.replace(plugin("2"), NextConfig.source)
+  yield* host.replace(plugin("2"), { config: NextConfig.source })
   expect((yield* next(records)).filter((r) => r.phase === "requested").map(told)).toEqual(["replace a requested {n}"])
   source = { n: 3 }
   reads = 0
@@ -650,7 +650,7 @@ it.effect("INV-BR-010, BEH-BR-188: a call can be interrupted in every wait befor
   yield* Deferred.succeed(gate, undefined)
   expect(yield* next(records)).toEqual([])
   // While it is read again, for a definition that came between; and while another call waits for that.
-  const swapping = yield* Effect.forkChild(host.replace(again, NextConfig.source))
+  const swapping = yield* Effect.forkChild(host.replace(again, { config: NextConfig.source }))
   const reading = yield* Effect.forkChild(host.reconfigure("a", NextConfig.source))
   yield* settle
   const late = yield* Deferred.make<void>()
