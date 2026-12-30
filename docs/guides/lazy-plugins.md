@@ -139,8 +139,8 @@ const program = Effect.scoped(Effect.gen(function* () {
 
   // The event wakes receipts, which then gets this same event
   yield* host.use(Bridger.Events, (events) => events.emit(OrderPlaced, { id: "a-1" }))
-  yield* Effect.sleep("200 millis") // nobody is told when a listener has ended
-  yield* show
+  yield* host.requireActive(["example/receipts"])
+  yield* host.remove("example/receipts") // waits for its listener to end
 }))
 
 // A host logs each step at the level "Info"
@@ -155,7 +155,6 @@ no reports yet
 reports: started
 report for May
 receipt for a-1
-example/reports is active, example/receipts is active
 reports: stopped
 ```
 
@@ -187,6 +186,8 @@ The last line comes from the end of the program, when the host closes.
 
 The host keeps the one event that woke a plugin, and hands it to the plugin's
 `on` listeners once the plugin is `active`. The sender does not wait for that.
+From then on the plugin does not stop before those listeners have ended, which
+is why `remove` above comes after the receipt.
 There are limits:
 
 - Events sent while the plugin starts are not kept. A plugin that must see
@@ -269,4 +270,4 @@ be the child of another plugin or a member of a `Plugin.group`.
 - All rules: [core 27](../../references/core/behaviors/27-manifest-and-lazy-activation.md)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-12-29 — new.
+Change log: 2026-12-29 — new. 2026-12-30 — the example waits for its plugin and not for a fixed time.
