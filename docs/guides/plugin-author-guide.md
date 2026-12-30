@@ -448,6 +448,13 @@ restart of the plugins that use the service, and one in a tenant changes only th
 tenant's calls. A plugin cannot extend a service whose owner does not offer this:
 there, the application decides, with `interceptions`.
 
+If the plugins come from packages of their own, give `Extensible.make` the
+[contract](#versions-of-a-service) in place of the key, and provide the extension
+point as `Extensible.ContractExtensions`. An extension then says what it was
+written for, with `add(id, extension, { extends: PricesContract })`, and is
+refused with `IncompatibleContract` if a method that it changes has other
+schemas now.
+
 ### One list for several tenants
 
 A `ContributionRegistry` is a list that plugins add to, such as a menu. The

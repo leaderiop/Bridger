@@ -343,9 +343,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### IncompatibleContract
 
-*error* · origin: core/26 · raised by: `install`, `replace`, `enable`, `ContributionRegistry.add` (contract registries)
+*error* · origin: core/26 · raised by: `install`, `replace`, `enable`, `ContributionRegistry.add` (contract registries), `Extensible` `add` (with a contract)
 
-- **Cause.** A dependent's range is not satisfied by its provider's provision, or methods are missing or have schemas that do not fit (BEH-BR-228): `mismatchedMethods` names those. A later version may add an optional field to a payload and any field to a success, and nothing else; an `add` to a contract registry whose contribution lacks `implements`, is below the registry's range or misses a method (BEH-BR-233). The error names both sides: `dependent` is a `PluginId` or `{ registry }`, `provider` a `PluginId`, "base" or "application".
+- **Cause.** A dependent's range is not satisfied by its provider's provision, or methods are missing or have schemas that do not fit (BEH-BR-228): `mismatchedMethods` names those. A later version may add an optional field to a payload and any field to a success, and nothing else; an `add` to a contract registry whose contribution lacks `implements`, is below the registry's range or misses a method (BEH-BR-233); or an extension whose `extends` has other schemas for a method that it changes (BEH-BR-168). The error names both sides: `dependent` is a `PluginId` or `{ registry }`, `provider` a `PluginId`, "base" or "application".
 - **Example.** A dependent requires `Audit.range("^2.3")`; the installed provider provides 2.1.0.
 - **Fix.** Install a provider of a satisfying version, or widen the dependent's range only if it truly works with the older version. For a mismatched method, take back the change or release it under a new major; two copies of one version have to be the same.
 
@@ -353,7 +353,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/26 · raised by: `Proposals.collect`
 
-- **Cause.** At least one participant gave no usable proposal, or a required one is absent. `failures` names each by contribution id and reason: "absent", "unsupported", "failed", "defect", "timeout", "withdrawn" or "invalid". No proposal was returned, so there is nothing to write (BEH-BR-236).
+- **Cause.** At least one participant gave no usable proposal, or a required one is absent. A veto that the manifest of an installed plugin declares is required while that plugin does not run. `failures` names each by contribution id and reason: "absent", "unsupported", "failed", "defect", "timeout", "withdrawn" or "invalid". No proposal was returned, so there is nothing to write (BEH-BR-236).
 - **Example.** An order is reviewed by three plugins and the budget plugin crashes.
 - **Fix.** Fix or remove the named participant and collect again. Use `onFailure: "report"` only when the operation is right without it.
 

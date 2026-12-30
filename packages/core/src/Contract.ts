@@ -326,3 +326,20 @@ export const mismatchOf = ({ contract, range }: Required, provided: ContractDesc
   })
   return mismatchedMethods.length > 0 ? { ...undeclared, provided: version, mismatchedMethods } : undefined
 }
+
+const minorOf = (version: ContractVersion) => version.slice(0, version.lastIndexOf("."))
+/**
+ * Why who was built with the contract `mine` cannot extend `members` of a service of `theirs`. An extension both calls a method and answers for it, so
+ * even what a minor version may add does not fit: the schemas have to be the same. Of a member without any, only the version tells.
+ */
+export const extensionMismatch = (mine: ContractDescriptor | undefined, theirs: ContractDescriptor, members: ReadonlyArray<string>): Mismatch | undefined => {
+  // One of another service says nothing of this one.
+  if (mine?.serviceId !== theirs.serviceId) return undeclared
+  const isSameMinor = minorOf(mine.version) === minorOf(theirs.version)
+  const fits = (member: string) => {
+    const [own, other] = [mine, theirs].map(({ schemas }) => schemas.find(({ method }) => method === member)?.digest)
+    return mine.methods.includes(member) && own === other && (own !== undefined || isSameMinor)
+  }
+  const mismatchedMethods = members.filter((member) => !fits(member))
+  return mismatchedMethods.length > 0 ? { ...undeclared, provided: mine.version, mismatchedMethods } : undefined
+}
