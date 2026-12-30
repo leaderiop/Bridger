@@ -207,10 +207,14 @@ npx vitest run --dir src
 
 Without `--dir src`, vitest also runs the copy that `tsc` has put in `out/`.
 
+**Under `it.effect` the clock stands still.** A plugin that sleeps, retries on a
+schedule or has a timeout goes on only when the test moves the time, with `TestClock.adjust("1 minute")`
+of `effect/testing`. `it.live` takes the real clock.
+
 Most tests need no more than this. `TestHost` of `@bridger/core/testing` is for a
-test that makes a plugin fail (`TestHost.make({ steps: "automatic" })`), or that
-decides itself in which order things happen (`TestHost.make()`, where nothing goes on
-until the test calls `step` or `runUntilIdle`): [core 21](../../references/core/behaviors/21-testing-host.md).
+test that [makes a plugin fail](./cookbook/07-failing-activation.md), and `SteppedHost` for one that
+decides itself in which order things happen: there nothing goes on
+until the test calls `step` or `runUntilIdle`: [core 21](../../references/core/behaviors/21-testing-host.md).
 
 ## Where next
 

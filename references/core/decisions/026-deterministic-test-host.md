@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-026                                              |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-12-29): A fault reaches every plugin, and one that met none is a defect (CCR-BR-115)<br>0.4 (2026-12-29): The entry point exists (CCR-BR-102)<br>0.3 (2026-11-10): Test identifiers are `prefix + n`, unique within one `TestHost`, with distinct prefixes for hosts that share a sink, as BEH-BR-179 states (Low) (CCR-BR-035)<br>0.2 (2026-10-03): `step` advances one pending item; checks concerning `Bridger.make` are exempt (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.6 (2026-12-30): two test hosts (CCR-BR-157)<br>0.5 (2026-12-29): A fault reaches every plugin, and one that met none is a defect (CCR-BR-115)<br>0.4 (2026-12-29): The entry point exists (CCR-BR-102)<br>0.3 (2026-11-10): Test identifiers are `prefix + n`, unique within one `TestHost`, with distinct prefixes for hosts that share a sink, as BEH-BR-179 states (Low) (CCR-BR-035)<br>0.2 (2026-10-03): `step` advances one pending item; checks concerning `Bridger.make` are exempt (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -54,6 +54,7 @@ Plugin authors face the same problem one level up: they need to show that their 
 - A deterministic scheduler does not reproduce real concurrency; properties that depend on true parallelism (for example a sink slower than `auditTimeout` under load) still need tests outside `TestHost`.
 
 **Trade-off accepted**: a larger public surface and a versioning obligation on test utilities, in exchange for deterministic, fast evidence that the real machine handles each race and fault.
+- There are two test hosts: `TestHost` goes on by itself and injects faults, `SteppedHost` waits for the test at each step. An option that changed what a host does left `step` on one that never needed it (CCR-BR-157).
 
 ## References
 

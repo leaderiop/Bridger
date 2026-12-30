@@ -10,7 +10,7 @@ Kinds: **error** — a typed error a caller can catch with `Effect.catchTag`; **
 Origin `event-delivery` is the companion package `@bridger/durable-bus` (its name is intent, not a claim).
 
 **If you use `@bridger/core`, these are all the errors that you can meet:**
-[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`FamilyEvictionError`](#familyevictionerror), [`FamilyMemberUnavailable`](#familymemberunavailable), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HandoffError`](#handofferror), [`HandoffExportFailed, HandoffVersionUnaccepted, HandoffUpgradeFailed, HandoffDecodeFailed, HandoffImportFailed, HandoffAbandoned`](#handoffexportfailed-handoffversionunaccepted-handoffupgradefailed-handoffdecodefailed-handoffimportfailed-handoffabandoned), [`HookRegistrationRefused`](#hookregistrationrefused), [`HostClosed`](#hostclosed), [`IdleTimeout`](#idletimeout), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoImplementation`](#noimplementation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PlanStale`](#planstale), [`PluginRemoved`](#pluginremoved), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`ReasonRequired`](#reasonrequired), [`ReplaceError`](#replaceerror), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
+[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`FamilyEvictionError`](#familyevictionerror), [`FamilyMemberUnavailable`](#familymemberunavailable), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HandoffError`](#handofferror), [`HandoffExportFailed, HandoffVersionUnaccepted, HandoffUpgradeFailed, HandoffDecodeFailed, HandoffImportFailed, HandoffAbandoned`](#handoffexportfailed-handoffversionunaccepted-handoffupgradefailed-handoffdecodefailed-handoffimportfailed-handoffabandoned), [`HookRegistrationRefused`](#hookregistrationrefused), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoImplementation`](#noimplementation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PlanStale`](#planstale), [`PluginRemoved`](#pluginremoved), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RemoveAllFailed`](#removeallfailed), [`ReasonRequired`](#reasonrequired), [`ReplaceError`](#replaceerror), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
 
 Everything from [Companions](#companions) on belongs to packages that are specified and not released.
 
@@ -66,9 +66,9 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 
 ### SettleTimeout
 
-*error* · origin: core · raised by: `awaitSettled` (BEH-BR-040)
+*error* · origin: core · raised by: `awaitIdle`, `awaitSettled` (BEH-BR-040)
 
-- **Cause.** The named plugins were not settled within the timeout; `ids` lists them.
+- **Cause.** The plugins in `ids` still started or stopped when the timeout ended.
 - **Example.** `host.awaitSettled(["example/db"], { timeout: "1 second" })` while the build of that plugin still runs.
 - **Fix.** Inspect the plugins in `ids` (`inspect`), provide what they wait for, or raise the timeout.
 
@@ -133,7 +133,7 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 *error* · origin: core · raised by: every operation once shutdown begins (`Realm.ephemeral` creation included); a `reconcile` without `atomic` cut by shutdown; `ChildHandle.unmount` once the host has closed
 
 - **Cause.** The host is shutting down or closed. A `reconcile` without `atomic` that shutdown cuts issues no further action and fails with it; the entry actions already completed stay applied and recorded (BEH-BR-157). `ChildHandle.unmount` fails with it only once the host has closed; called during shutdown, it waits for the child's removal under shutdown's limits (BEH-BR-126).
-- **Example.** A background fiber calls `host.install(...)` after the scope closed. (`host.use` fails with `ServiceUnavailable` then.)
+- **Example.** A background fiber calls `host.install(...)` after the scope closed. `host.use` fails with it too.
 - **Fix.** Do not call the host after `shutdown`; in tests, check scope boundaries. After a cut `reconcile`, run it again on the next host.
 
 ### ConfigInvalid
@@ -176,14 +176,6 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 - **Example.** Inside `host.use(Logger, …)`, the callback calls `host.remove("example/logger")`.
 - **Fix.** Do not stop your own provider from inside a call to it; a fiber forked from the call carries its lease too (BEH-BR-088). Run the operation from a fiber that holds no lease on that plugin — the application's, or `Plugin.Runtime.background` of another plugin. Call `shutdown` from the application, never from a plugin's build, `load` or finalizer.
 
-### IdleTimeout
-
-*error* · origin: core · raised by: `awaitIdle`
-
-- **Cause.** The host did not become idle in time.
-- **Example.** `awaitIdle({ timeout: "1 second" })` while a build sleeps for ten.
-- **Fix.** Look at `pending` work in the attached snapshot; raise the timeout.
-
 ### ServiceUnavailable
 
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
@@ -191,6 +183,22 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 - **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end. With `state: "other-version"` one is active, in a version (`provided`) that the key does not accept (`required`).
 - **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
 - **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last.
+
+### ServiceEnded
+
+*defect* · origin: core · raised by: a call of a service whose plugin has stopped (BEH-BR-081)
+
+- **Cause.** The service was kept, in a variable or in an effect that ran later, and the plugin that provided it (`provider`) has stopped or was replaced.
+- **Example.** `const { send } = yield* host.use(Mailer, Effect.succeed)`, and `send("ada")` after `host.restart("example/mailer")`.
+- **Fix.** Call the service inside the callback of `use`, each time, or hold it with `lease`.
+
+### RemoveAllFailed
+
+*error* · origin: core · raised by: `removeAll` (BEH-BR-335)
+
+- **Cause.** Some plugins could not be removed. `failed` has each with its `reason`; all others are gone.
+- **Example.** A call that holds `example/db` for longer than the `drain` of the removal.
+- **Fix.** Do what each `reason` asks for, and call `removeAll` again: it goes on with those that are left.
 
 ### LeaseRevoked
 

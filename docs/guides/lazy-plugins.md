@@ -105,7 +105,8 @@ export const lazyReceipts = Plugin.lazy({
   services. The host compares them when the code comes. The manifest may also be
   a JSON file that you import.
 - **You need not write it by hand.** `Manifest.of(reports, { activation })`
-  gives the manifest of a definition, with its contracts, as plain JSON. Run it
+  gives the manifest of a definition, with its contracts, as plain JSON. What only you know, such as
+  `activation` and `contributions`, can also stand in the definition itself, under `declares`. Run it
   when you build the package and write the result to a file, or compare it with
   that file in a test. Do not call it where `load` is: it needs the code.
 - **A `serviceId` is the `key` of the service,** the text in its class:
@@ -207,7 +208,8 @@ There are limits:
 
 With `idle`, an active plugin that nothing has used for that time stops, runs
 its finalizers and is `dormant` again. Calls, running listeners, children and
-plugins that require it all count as use. Without `idle` it stays.
+plugins that require it all count as use, and so does work that a method began with `start`, until it
+ends. Work of `background` does not. Without `idle` it stays.
 
 The next need gets the code with `load` again. JavaScript keeps a module that
 was imported once, so `idle` gives back what the plugin acquired, such as

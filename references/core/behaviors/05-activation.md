@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-05                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)<br>0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>0.24 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)<br>0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)<br>0.21 (2026-12-28): BEH-BR-039 exists, without `superseded` (CCR-BR-049)<br>0.20 (2026-12-28): Failure codes; a service built but not listed in `provides` is logged; re-entrancy by `PluginId` (CCR-BR-047)<br>0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)<br>0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
+> | Change History | 0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)<br>0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>0.24 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)<br>0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)<br>0.21 (2026-12-28): BEH-BR-039 exists, without `superseded` (CCR-BR-049)<br>0.20 (2026-12-28): Failure codes; a service built but not listed in `provides` is logged; re-entrancy by `PluginId` (CCR-BR-047)<br>0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)<br>0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
 
 ---
 
@@ -586,7 +586,7 @@ failure was real, the next activation reproduces it and fails visibly.
 ```ts
 // illustrative — not type-checked
 awaitIdle(options?: { readonly timeout?: Duration.Input }):
-  Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock | HostClosed>
+  Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock | HostClosed>
 ```
 
 ```
@@ -618,8 +618,8 @@ REQUIREMENT: A parked stop of any kind — a parked operation or a parked
 REQUIREMENT: `awaitIdle` MUST return the snapshot of the first idle
              revision at or after the call. It MUST NOT wait for missing
              providers. With `timeout`, it MUST fail with
-             `IdleTimeout { snapshot }` carrying the latest snapshot when
-             the host is not idle in time.
+             `SettleTimeout { ids }` naming the plugins that still move when
+             the host is not idle in time (CCR-BR-157).
 ```
 
 ```
@@ -707,6 +707,12 @@ would make `awaitIdle` hang exactly when an operator must act; the snapshot's
 **Settled here.** SPEC.md's `awaitIdle` signature omitted `HostClosed`; it is
 added, as [12 — Shutdown and Hosting](./12-shutdown-and-hosting.md) also
 settles.
+
+```
+REQUIREMENT: `awaitIdle` of a `RealmHandle` MUST wait as that of the host does, but
+             only for the plugins of its realm, and give the `RealmSnapshot`. A
+             plugin of another realm MUST NOT hold it up (CCR-BR-157).
+```
 
 ---
 

@@ -92,6 +92,8 @@ keys. A host cannot tell the two apart. Rules worth remembering:
   with a `yield* Key` of its own does not compile, and `requires` does not help.
   Where the type of the service admits such a need, it compiles, and the call
   fails with `Service not found`.
+- **Do not change a service that you use.** It is the same object for everybody, so
+  assigning to a member of it throws. Make a copy: `{ ...service, send: … }`.
 - **One shape per definition.** If `provides` would depend on a run-time flag,
   write two definitions and install the one you need.
 - **What `make` acquires is released when the plugin stops**, after all that
@@ -119,7 +121,7 @@ These parts of a definition are optional too:
 | Field | For |
 | ----- | --- |
 | `meta: { version, digest, description }` | telling two builds of one plugin apart, in a list and in a log |
-| `manifest: Manifest.of(...)` | [lazy plugins](./lazy-plugins.md), and lists of what a plugin adds |
+| `declares: { contributions, … }` | what the plugin says of itself in its manifest: for [lazy plugins](./lazy-plugins.md), and lists of what a plugin adds. It needs a `meta.version` |
 | `closeTimeout` | how long the plugin may take to clean up, if that is not the 30 seconds of the host |
 | `volatile` | [settings that change without a restart](#configuration) |
 
@@ -137,7 +139,11 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | a method gets a service by itself | `"example/store: make does not return example/Reader as reader: read uses example/Database, which a method does not have: get it in make"` |
 | a method starts work that goes on after it returns | `"example/mailer: make does not return example/Mailer as mailer: send uses Scope.Scope, which a method does not have: work that outlives the call is for Plugin.Runtime.start"` |
 | a method has an error that the service does not declare | `"example/store: make does not return example/Reader as reader: read can fail with NotFound, which example/Reader does not declare"` |
-| a method takes or returns something else | the same, with `read takes other parameters` or `read returns another type` |
+| a method takes something else | the same, with `read takes other parameters` |
+| a method returns something else, or a member has another type | the comparison of the compiler itself, which ends at the field that differs |
+| `yield* Pay` where `sometimes` says that members may be missing | `"example/shop: make uses example/Pay@2, of which members may be missing: get it with the key that range gives"` |
+| `start` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
+| a member of the type `any` | `"example/store: make returns reader with a type that is not known: say its type, or correct the other errors first"` |
 | something in `make` has a type that is wrong or unknown | `"example/store: make has a type that is not known: correct the other errors first"` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
@@ -261,8 +267,9 @@ export const digest = Plugin.define({
 }))
 ```
 
-When the work fails, the plugin fails. With `onFailure: "restart"` it begins
-again, and with `"ignore"` the failure is only logged. `host.inspect` lists all
+When the work of `background` fails, the plugin fails. With `onFailure: "restart"` it begins
+again, and with `"ignore"` the failure is only logged. For `start` you have to say which of the
+three when the work can fail (`"fail-plugin"` is the first): one failed job among many is seldom the end of the plugin. `host.inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
 with it. The log then says that it was cut short.
@@ -574,18 +581,16 @@ fails, and then it does not happen:
 
 ```ts product
 // posting.ts
-import { Effect, Layer, References } from "effect"
+import { Effect, References } from "effect"
 import { Bridger, Event, Plugin } from "@bridger/core"
 
 export const Posting = Event.check<{ readonly total: number }, string>("example/posting", { requiredFrom: ["example/limits"] })
 
-export const limits = Plugin.fromLayer({
+export const limits = Plugin.define({
   id: "example/limits",
-  requires: [Bridger.Events],
-  provides: [],
-  build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) =>
-    events.on(Posting, ({ total }) => total > 250 ? Effect.fail("over the limit of 250") : Effect.void)))
-})
+  requires: [Bridger.Events]
+}, () => Effect.flatMap(Bridger.Events, (events) =>
+  events.on(Posting, ({ total }) => total > 250 ? Effect.fail("over the limit of 250") : Effect.void)))
 
 const post = (host: Bridger.Host, total: number) => host.use(Bridger.Events, (events) => events.check(Posting, { total })).pipe(
   Effect.match({ onSuccess: () => `${total} is posted`, onFailure: (why) => typeof why === "string" ? why : why.message }))
@@ -697,7 +702,8 @@ How an application installs, configures, replaces and watches plugins is in
 
 Test a plugin in a host of its own, beside small plugins that provide what it
 requires. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
-has an example that runs.
+has an example that runs. Under `it.effect` time stands still: move it with
+`TestClock.adjust` when the plugin sleeps, retries or has a timeout.
 
 A listener of an `emit` event runs beside whoever emits, and neither `emit` nor
 `awaitIdle` waits for it. Let the test wait for what the listener does:
