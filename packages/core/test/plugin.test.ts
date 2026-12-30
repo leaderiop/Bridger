@@ -9,7 +9,6 @@ class B extends Context.Service<B, number>()("test/B") {}
 class Settings extends Schema.Class<Settings>("Settings")({ port: Schema.Number }) {}
 const Port = Schema.Struct({ port: Schema.Number })
 
-const health = { check: Effect.void, every: "1 second", timeout: "1 second", failureThreshold: 1 }
 const valid = { id: "p", requires: [A], provides: [B], build: Layer.succeed(B, 1) }
 /** As an untyped loader would hand it over. */
 const reasonOf = (change: object) => problemOf(loaded({ ...valid, ...change })) ?? "valid"
@@ -28,7 +27,7 @@ it("BEH-BR-010: the per-activation services have their exact identifiers", () =>
 
 it.each<[string, object]>([
   ["the minimal definition", {}],
-  ["every optional field", { optional: [], config: Port, volatile: ["port"], health, closeTimeout: "forever" }],
+  ["every optional field", { optional: [], config: Port, volatile: ["port"], closeTimeout: "forever" }],
   ["volatile on a schema class", { config: Settings, volatile: ["port"] }],
   ["volatile on a transformed schema", { config: Schema.Struct({ raw: Schema.Number }).pipe(Schema.decodeTo(Port)), volatile: ["port"] }]
 ])("BEH-BR-003 accepts %s", (_, change) => { expect(reasonOf(change)).toBe("valid") })
@@ -48,10 +47,6 @@ it.each<[string, object, string]>([
   ["g", { volatile: ["port"] }, "volatile is declared without config"],
   ["g", { config: Port, volatile: ["host"] }, "volatile names host"],
   ["g", { config: Schema.String, volatile: ["length"] }, "volatile names length"],
-  ["h", { health: { ...health, failureThreshold: 0 } }, "health.failureThreshold"],
-  ["h", { health: { ...health, failureThreshold: NaN } }, "health.failureThreshold"],
-  ["h", { health: { ...health, every: 0 } }, "health.every"],
-  ["h", { health: { ...health, timeout: "Infinity" } }, "health.timeout"],
   ["h", { closeTimeout: 0 }, "closeTimeout"],
   ["k", { requires: [Plugin.Optional(A)] }, "requires lists @bridger/core/Plugin.Optional:test/A, which the host"],
   ["k", { optional: [Plugin.Config()] }, "optional lists @bridger/core/Plugin.Config, which the host"],

@@ -44,7 +44,7 @@ test("a build may use what Plugin.fromLayer lets it use, and a scope", () => {
     yield* Plugin.Runtime
     yield* Effect.scope
   }))
-  Plugin.define({ id: "p", requires: [Db], provides: { mailer: Mailer }, health: { check: Effect.asVoid(Effect.andThen(Db, Mailer)), every: 1, timeout: 1, failureThreshold: 1 } }, () => Effect.succeed({ mailer }))
+  Plugin.define({ id: "p", requires: [Db], provides: { mailer: Mailer } }, () => Effect.succeed({ mailer }))
 })
 
 test("keys and lists may be generic", () => {

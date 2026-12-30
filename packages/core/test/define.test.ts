@@ -42,8 +42,7 @@ describe("define", () => {
   it("BEH-BR-004: the other fields pass through, and nothing runs", () => {
     let ran = false
     const given = {
-      id: "p", requires: [Db], optional: [Writer], config: Settings, volatile: ["max"], meta: { version: "1.0.0" }, closeTimeout: "forever",
-      health: { check: Effect.void, every: "1 second", timeout: "1 second", failureThreshold: 3 }
+      id: "p", requires: [Db], optional: [Writer], config: Settings, volatile: ["max"], meta: { version: "1.0.0" }, closeTimeout: "forever"
     } as const
     const { build, ...made } = Plugin.define({ ...given, provides: { reader: Reader } }, () => { ran = true; return Effect.succeed({ reader: { read: Effect.succeed("") } }) })
     expect(made).toStrictEqual({ ...given, provides: [Reader] })

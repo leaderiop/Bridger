@@ -106,9 +106,10 @@ it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup 
     yield* Effect.addFinalizer(() => probe(seen, `${name} closes`))
     return name
   })) })
-  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe(seen, "a is checked") }, build: Layer.effect(A, Effect.gen(function* () {
+  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
     yield* probe(seen, "a builds")
     yield* Effect.addFinalizer(() => probe(seen, "a closes"))
+    yield* (yield* Plugin.Runtime).checkHealth(probe(seen, "a is checked"), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
     yield* (yield* Plugin.Runtime).background("sync", probe(seen, "a works"))
     yield* Effect.forkScoped(Effect.andThen(Deferred.await(late), probe(seen, "a goes on")))
     return "a"

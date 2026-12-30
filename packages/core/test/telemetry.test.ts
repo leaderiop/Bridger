@@ -148,10 +148,11 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
     const { host } = yield* closable()
     const say = (text: string) => Effect.logInfo(text)
     yield* Effect.annotateLogs(host.install(Plugin.fromLayer({
-      id: "a", requires: [], provides: [A], health: { every: "1 second", timeout: "1 second", check: Effect.suspend(() => Effect.andThen(say("checking"), ill ? Effect.fail("ill") : Effect.void)), failureThreshold: 2 },
+      id: "a", requires: [], provides: [A],
       build: Layer.effect(A, Effect.gen(function* () {
         yield* say("building")
         yield* Effect.addFinalizer(() => say("closing"))
+        yield* (yield* Plugin.Runtime).checkHealth(Effect.suspend(() => Effect.andThen(say("checking"), ill ? Effect.fail("ill") : Effect.void)), { every: "1 second", timeout: "1 second", failureThreshold: 2 })
         yield* (yield* Plugin.Runtime).background("sync", say("syncing"))
         return "a"
       }))

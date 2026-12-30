@@ -7,7 +7,6 @@ import * as Plugin from "../Plugin.js"
 import { byCodeUnit } from "./byCodeUnit.js"
 import { declaredIn } from "./declared.js"
 import { isPositiveFinite } from "./duration.js"
-import { isCount } from "./isCount.js"
 import { engineOf, LISTS, manifestProblem, type PluginManifest } from "./manifest.js"
 import { notOneOf, unknownName, type Names } from "./options.js"
 import { VERSION } from "./version.js"
@@ -51,7 +50,7 @@ const listsProblem = (def: Plugin.Declared): string | undefined => {
 const META: Names<Plugin.Meta> = { version: true, digest: true, description: true, tags: true }
 const DECLARED: Names<Plugin.Declared> = { id: true, requires: true, provides: true, optional: true, meta: true, manifest: true }
 // The brand is there in the types only.
-const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, health: true, closeTimeout: true, group: true, build: true }
+const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, closeTimeout: true, group: true, build: true }
 const LAZY: Names<Plugin.Lazy> = { ...DECLARED, _tag: true, load: true, idle: true, holdTimeout: true }
 /** A field that nobody reads, usually one that is misspelt: the types let it pass in a value that was made elsewhere. */
 const fieldsProblem = (def: Plugin.Installable): string | undefined => {
@@ -66,11 +65,6 @@ const codeProblem = (def: Plugin.Any): string | undefined => {
     const fields = fieldsOf(def.config)
     const unknown = def.volatile.find((name) => !fields.includes(name))
     if (unknown !== undefined) return `volatile names ${unknown}, which is not a top-level field of config`
-  }
-  if (def.health !== undefined) {
-    const { health } = def
-    if (!isCount(health.failureThreshold)) return "health.failureThreshold is not a positive integer"
-    for (const name of ["every", "timeout"] as const) if (!isPositiveFinite(health[name])) return `health.${name} is not a positive finite duration`
   }
   if (def.closeTimeout !== undefined && def.closeTimeout !== "forever" && !isPositiveFinite(def.closeTimeout)) return `closeTimeout is neither a positive finite duration nor "forever"`
   return undefined

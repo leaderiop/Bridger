@@ -210,7 +210,7 @@ with it.
 
 ### Telling whether the plugin is well
 
-A plugin that can lose its connection says how to check it, in `health`:
+A plugin that can lose its connection says how to check it, with `checkHealth`:
 
 ```ts product
 // link.ts
@@ -224,19 +224,15 @@ class Link extends Context.Service<Link, {
 
 const link = Plugin.define({
   id: "example/link",
-  provides: { link: Link },
-  health: {
-    check: Effect.flatMap(Link, ({ ping }) => ping),
-    every: "20 millis",
-    timeout: "1 second",
-    failureThreshold: 3
-  }
+  provides: { link: Link }
 }, () => Effect.gen(function* () {
-  const { reportFailure } = yield* Plugin.Runtime
+  const { checkHealth, reportFailure } = yield* Plugin.Runtime
   let pings = 0
+  const ping = Effect.suspend(() => ++pings < 3 ? Effect.void : Effect.fail("no answer"))
+  yield* checkHealth(ping, { every: "20 millis" })
   return {
     link: {
-      ping: Effect.suspend(() => ++pings < 3 ? Effect.void : Effect.fail("no answer")),
+      ping,
       corrupted: reportFailure(Cause.fail("the data is corrupted"))
     }
   }
@@ -260,9 +256,9 @@ await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLog
 health check failed (3 in a row): no answer
 ```
 
-The check may use what the plugin requires and what it provides, and nothing
-else that `make` holds. After the first failure the plugin is `degraded` in the
-snapshot and goes on; after `failureThreshold` in a row it stops, with all that
+The check can use whatever `make` holds. Without options it runs every 30
+seconds and has 5 seconds to answer. After the first failure the plugin is `degraded` in the
+snapshot and goes on; after three in a row (`failureThreshold`) it stops, with all that
 depend on it, and is `failed` until somebody calls `retry`. A plugin that finds
 out by itself that it can't go on calls `reportFailure`, which does the same at
 once.

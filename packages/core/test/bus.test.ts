@@ -345,8 +345,8 @@ it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it i
       asked = runtime.background("asked", Effect.andThen(events.on(Later("asked"), () => Effect.void), Effect.never))
       // One that the plugin leaves behind falls silent with it.
       yield* Scope.provide(events.on(Found, () => Effect.sync(() => { heard.push(`run ${n}`); return Option.none() })), outside)
-    })),
-    health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: Effect.flatMap(Bridger.Events, (events) => Scope.provide(events.on(Later("health"), () => Effect.void), outside)) }
+      yield* runtime.checkHealth(Scope.provide(events.on(Later("health"), () => Effect.void), outside), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
+    }))
   }))
   yield* host.awaitIdle()
   yield* events.emit(Told, 1)
