@@ -260,10 +260,11 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   yield* host.awaitIdle()
   yield* Console.log(yield* state)
 
-  // A version that waits has not failed, so nothing is rolled back
+  // A version that needs what nobody provides does not start either
   yield* host.replace(old, { config: NextConfig.current })
-  yield* host.requireActive(["example/mailer"])
-  yield* host.replace(unmet, { rollback: old })
+  yield* host.requireActive([old])
+  yield* host.replace(unmet, { rollback: old }).pipe(
+    Effect.catchTag("ReplaceRolledBack", ({ message }) => Console.log(message)))
   yield* Console.log(yield* state)
 })).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
 ```
@@ -272,15 +273,16 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 restored: plugin example/mailer failed and was rolled back: no route to host
 1.0.0 writes to ada by smtp.example
 the mailer is failed
-the mailer is waiting
+plugin example/mailer did not start and was rolled back: it waits for example/Database, which nobody provides
+the mailer is active
 ```
 
 - **The call fails even when the way back worked.** `ReplaceRolledBack` says why
   the new version failed. Its `rollback.state` is `restored` when the old one
   runs again, or `failed`, with a `message`, when that could not be done.
-- **It covers a version that fails to start, not one that waits.** If the new
-  version requires a service that nobody provides, the call succeeds and the
-  plugin is `waiting`. Follow it with `requireActive` to find out.
+- **It covers a version that fails to start, and one that cannot.** If the new
+  version requires a service that nobody provides, or whose provider has failed, the old one comes
+  back too. The call waits for a provider that is still starting.
 - **The old version starts afresh.** What it held in memory is gone ([keep it in
   a plugin of its own](./cookbook/06-keep-state.md)), and what the new one did
   outside the program, such as a migration, stays done.
@@ -290,10 +292,10 @@ the mailer is waiting
   `ConfigInvalid` and nothing stops.
 - **Plugins that need this one are back too.** The call waits until each of them
   runs again, has failed, or waits for something else, so you can use them right
-  after it.
+  after it. Without `rollback`, wait for them with `requireActive([mailer], { dependents: true })`.
 
 For several plugins that have to change together, use `reconcile` with
-`atomic: true`, as above. That also takes back a version that waits.
+`atomic: true`, as above.
 
 ## Several plugins under one name
 
@@ -380,9 +382,9 @@ application makes one, and each tenant sees its own entries with the shared ones
 ```ts product
 // menu.ts
 import { Bridger, ContributionRegistry, Plugin } from "@bridger/core"
-import { Context, Effect, Layer, References } from "effect"
+import { Effect, Layer, References, Schema } from "effect"
 
-class Menu extends Context.Service<Menu, ContributionRegistry.Registry<string>>()("example/Menu") {}
+const Menu = ContributionRegistry.point("example/menu@1", { version: "1.0.0", entry: Schema.String })
 
 const page = (id: string, title: string) => Plugin.define({ id, requires: [Menu] }, () =>
   Effect.flatMap(Menu, (menu) => menu.add("settings", title)))
@@ -390,7 +392,7 @@ const titles = (menu: ContributionRegistry.RegistryReader<string>) =>
   Effect.map(menu.view, ({ entries }) => entries.map(({ value }) => value))
 
 const program = Effect.scoped(Effect.gen(function* () {
-  const menu = yield* ContributionRegistry.make<string>({ name: "menu" })
+  const menu = yield* Menu.make()
   const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.succeed(Menu, menu) }) })
   const acme = yield* host.defineRealm("acme", { isolate: [] })
   const globex = yield* host.defineRealm("globex", { isolate: [] })

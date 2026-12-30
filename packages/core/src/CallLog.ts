@@ -4,7 +4,7 @@ import type { AnnotationEntry } from "./Annotations.js"
 import type { Actor } from "./Attribution.js"
 import type { Grant, Route, ServedBy } from "./Capability.js"
 import type { Consumer } from "./Interception.js"
-import { forged } from "./Principal.js"
+import { forged } from "./internal/forged.js"
 
 /** One service that somebody gets. */
 export interface CallCapture { readonly consumer: Consumer; readonly serviceId: string; readonly provider: ServedBy; readonly route: Route }

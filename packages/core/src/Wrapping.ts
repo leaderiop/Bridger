@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, Stream } from "effect"
 import { Annotation, Annotations, CurrentAnnotations } from "./Annotations.js"
 import { ServiceEnded } from "./Errors.js"
-import type { Consumer, Interception, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
+import type { Consumer, Interception, Interceptions, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
 import { copyable, isService, runningAs, viewOf, type AnyStream, type Work } from "./internal/members.js"
 import type { Keys } from "./Plugin.js"
 import { refOf } from "./Principal.js"
@@ -11,7 +11,7 @@ import { nameOf, type Owner, type Registration } from "./Registration.js"
 import type { Registry } from "./Resolver.js"
 
 /** The services that they wrap, each once. */
-export const serviceIdsOf = (mandatory: MandatoryInterceptions): ReadonlyArray<string> => [...new Set(mandatory.map(({ key }) => key.key))].sort()
+export const serviceIdsOf = (interceptions: MandatoryInterceptions | Interceptions): ReadonlyArray<string> => [...new Set(interceptions.map(({ key }) => key.key))].sort()
 
 type Wrappers = Pick<Registry, "interceptions" | "mandatoryInterceptions">
 type Ordinary = { readonly source: "host" | "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }

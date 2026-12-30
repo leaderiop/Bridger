@@ -75,7 +75,7 @@ it.effect("BEH-BR-188: what is refused before the request writes nothing; what i
   const seen = yield* recorder(host), before = yield* host.snapshot
   const refused: ReadonlyArray<readonly [Effect.Effect<unknown, { readonly _tag: string }>, string]> = [
     [host.remove("nobody"), "UnknownPlugin"], [host.disable("a"), "ReasonRequired"], [host.install(service("a", A, [])), "DuplicatePlugin"], [host.abort("nobody"), "UnknownPlugin"],
-    [host.replace(service("a", B, []), { config: NextConfig.source }), "ReplaceError"], [host.reconfigure("c", NextConfig.value({ n: "one" })), "ConfigInvalid"]
+    [host.replace(service("a", B, []), { config: NextConfig.source }), "DuplicateProvider"], [host.reconfigure("c", NextConfig.value({ n: "one" })), "ConfigInvalid"]
   ]
   for (const [call, tag] of refused) expect((yield* Effect.flip(call))._tag).toBe(tag)
   expect(yield* next(records)).toEqual([])

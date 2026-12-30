@@ -1,7 +1,8 @@
 // On whose behalf code runs, as only the host can say (references/core behaviour 28, BEH-BR-257 to 259; ADR-BR-043).
 import { Brand, Effect, Option, Predicate } from "effect"
-import { NoPluginPrincipal, PrincipalForged, PrincipalRetired } from "./Errors.js"
+import { NoPluginPrincipal, PrincipalRetired } from "./Errors.js"
 import { CalledIn } from "./internal/calledIn.js"
+import { forged } from "./internal/forged.js"
 import { only } from "./internal/only.js"
 import { Carried, type PluginPrincipal } from "./internal/principal.js"
 import { mayAct, nameOf, type Owner, type Registration } from "./Registration.js"
@@ -21,11 +22,6 @@ const minted = new WeakMap<object, Owner>()
 export const mint = (owner: Owner) => { minted.set(owner.running.principal, owner) }
 
 const claimedBy = (carried: unknown): unknown => Option.isOption(carried) ? Option.getOrUndefined(carried) : carried
-/** Never taken for "no plugin": the application's own code may do more than any plugin (INV-BR-035). */
-export const forged = (claimed: unknown) => {
-  const error = new PrincipalForged({ id: Predicate.hasProperty(claimed, "id") ? String(claimed.id) : "unknown" })
-  return Effect.andThen(Effect.logError(`Bridger: ${error.message}`), Effect.die(error))
-}
 /** The run that a principal stands for, which may be over. */
 export const ownerOf = (claimed: unknown): Effect.Effect<Owner> => {
   const owner = Predicate.isObject(claimed) ? minted.get(claimed) : undefined

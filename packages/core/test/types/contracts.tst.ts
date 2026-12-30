@@ -61,7 +61,7 @@ test("a decision knows the codes of its rules, and is taken only with a method t
   for (const wrong of [Proposals.refuse("other"), Proposals.refuse("high"), Proposals.refuse("high", { most: "1" })] as const) expect(wrong).type.not.toBeAssignableTo<typeof Judgement.Type>()
 })
 test("a contribution says what it implements by a contract, and only where the registry has one", () => {
-  const registry = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: store }))), plain = Effect.runSync(Effect.scoped(ContributionRegistry.make<Shape>()))
+  const registry = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: store }))), plain = Effect.runSync(Effect.scoped(ContributionRegistry.make<Shape>({ name: "registry" })))
   const shape: Shape = { get: () => Effect.succeed(1), all: () => Stream.empty }
   expect(registry.add).type.toBeCallableWith("a", shape, { implements: store })
   expect(registry.add).type.toBeCallableWith("a", shape, { implements: Contract.at(store, "1.0.0", { methods: ["get"] }), priority: 1 })
@@ -75,18 +75,18 @@ test("a contribution says what it implements by a contract, and only where the r
   expect(Proposals.collect).type.not.toBeCallableWith(plain, "get", "x", { timeout: 1 })
 })
 test("who answers a call of a broker is chosen by a function", () => {
-  expect(Broker.make).type.toBeCallableWith(store, { unavailable: Effect.die, select: Broker.first })
-  expect(Broker.make).type.toBeCallableWith(store, { unavailable: Effect.die, select: Broker.byKey(({ method }) => method) })
-  expect(Broker.make).type.not.toBeCallableWith(store, { unavailable: Effect.die, select: "first" })
+  expect(Broker.make).type.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: Effect.die, select: Broker.first })
+  expect(Broker.make).type.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: Effect.die, select: Broker.byKey(({ method }) => method) })
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: Effect.die, select: "first" })
 })
 test("a broker says what a call does that nobody answers, with an error that every method declares", () => {
   class Down extends Schema.TaggedError<Down>()("Down", {}) {}
   interface Pay { readonly pay: (n: number) => Effect.Effect<number, Down | "refused">; readonly fees: (n: number) => Stream.Stream<number, Down> }
   const paying = Contract.make(Context.Service<Pay>("a/Pay@1"), { version, methods: { pay: Contract.method({ payload: N, success: N, error: Schema.Union([Down, Schema.Literal("refused")]) }), fees: Contract.method({ payload: N, success: N, error: Down, stream: true }) } })
-  expect(Broker.make).type.toBeCallableWith(paying, { unavailable: () => Effect.fail(new Down()) })
-  expect(Broker.make).type.not.toBeCallableWith(paying, { unavailable: () => Effect.fail("refused" as const) })
-  expect(Broker.make).type.not.toBeCallableWith(paying)
-  expect(Broker.make).type.not.toBeCallableWith(store, { unavailable: () => Effect.fail(new Down()) })
+  expect(Broker.make).type.toBeCallableWith(ContributionRegistry.pointOf(paying), { unavailable: () => Effect.fail(new Down()) })
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(paying), { unavailable: () => Effect.fail("refused" as const) })
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(paying))
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: () => Effect.fail(new Down()) })
 })
 
 test("a range says which members its lowest version may not have", () => {

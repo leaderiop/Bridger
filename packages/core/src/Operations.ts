@@ -1,9 +1,9 @@
 // How an operation on an installed plugin goes, from the check before its request is recorded to its outcome (references/core behaviours 07, 08 and 22). `Legality` says what it comes to, `Configuration` what becomes of the value it brings; `Stops` does what stops something for it.
-import { Deferred, Effect, Equal, Exit, Fiber, Option, Stream, type Duration } from "effect"
+import { Deferred, Effect, Equal, Exit, Fiber, type HashSet, Option, Stream, type Duration } from "effect"
 import type { Builds } from "./Builds.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import { asFound, askedOf, broughtBack, keep, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
-import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, type ConfigFingerprintUnavailable, type Conflict, type DefinitionError, type OperationError, type Refusal } from "./Errors.js"
+import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, whyDown, type ConfigFingerprintUnavailable, type Conflict, type DefinitionError, type OperationError, type Refusal } from "./Errors.js"
 import type { StopOptions } from "./Handle.js"
 import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
@@ -11,15 +11,16 @@ import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
 import { isStop, letsStart, verdictOn, verdictOnAbort, type Asked, type AtRest, type Given, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { awaitBuild, become, canReturn, configOf, conflict, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
+import { awaitBuild, become, canReturn, configOf, conflict, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request } from "./Registration.js"
 import type { Startable } from "./RefusalList.js"
 import { present } from "./internal/present.js"
-import { checkAgain, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
+import { checkAgain, inactiveOf, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
-import type { Failure, PluginId } from "./Snapshot.js"
+import type { PluginId } from "./Snapshot.js"
 import { stepOf, type Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
+import { isHeldUp, isUnsettled } from "./Observation.js"
 
 export interface Operations {
   /** Has an operation approved, recorded and carried out, whatever has to stop or be waited for first. `find` is asked again after every wait: by then the plugin may be gone, or be another installation. */
@@ -51,8 +52,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   const unfit = (r: Registration, request: Given) => {
     if (request.operation !== "replace") return undefined
     const { def, fallback } = request, check = (def: Plugin.Installable) => checkAgain(registry, r, def, turnedOffBy(r.status) === "operator")
-    const cause = check(def) ?? (fallback && (fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback.def)))
-    return cause && new ReplaceError({ ...nameOf(r), cause })
+    return check(def) ?? (fallback && (fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback.def)))
   }
   /** Carries out what an operation comes to when nothing of the plugin runs: the refusal, a change to make, or nothing to do. */
   const changeFor = (r: Registration, verdict: AtRest, trigger: Why["trigger"]): Conflict | DefinitionError | ((w: Writer) => void) | undefined => {
@@ -254,22 +254,36 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     const operation: R["operation"] = request.operation, def = definitionOf(request)
     return lending(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request), starts: startedBy(find, request) }, (call) => decide(call, request, find, target, options))).pipe(failingAs(operation))
   }
-  /** Whether it is still open how the first activation has begun. Never of a cleanup that runs again: it had failed before. */
-  const isUndecided = (status: Status): boolean => {
+  /** Why it is not up, when that is not for time or for whoever turned it off to change: it failed, or waits for what nobody is about to bring. */
+  const failureOf = (r: Registration): ReplaceRolledBack["failure"] | undefined => {
+    switch (r.status.state) {
+      case "failed": return r.status.failure
+      case "waiting": {
+        const why = isUnsettled(registry)(r) ? undefined : inactiveOf(registry, r)
+        return why?.state === "waiting" ? { state: "waiting", waitsFor: why.waitsFor } : undefined
+      }
+      case "dormant": case "starting": case "active": case "stopping": case "disabled": return undefined
+    }
+  }
+  /** Whether it is still open how the first activation has begun. Never of a cleanup that runs again: it had failed before. `held`: what the caller keeps from ending, for which it cannot wait. */
+  const isUndecided = (r: Registration, held: HashSet.HashSet<PluginId>): boolean => {
+    const { status } = r
     switch (status.state) {
       case "starting": return true
       // It was up, or came up only to stop with what it uses, which may stay parked for ever. Any other stop may be that of a build that was discarded, and ends.
       case "stopping": return !canReturn(status)
-      case "dormant": case "waiting": case "active": case "failed": case "disabled": return false
+      case "waiting": return isUnsettled(registry)(r) && !isHeldUp(registry, held)(r)
+      case "dormant": case "active": case "failed": case "disabled": return false
     }
   }
   /** What the first activation with this definition comes to: its failure, if it is one. Also ends when the plugin gets another one, or goes. Only right after the swap: begun later, it takes what followed for that. */
-  const restOf = (r: Registration, isStill: () => boolean): Effect.Effect<Failure | undefined> => revisions.changes.pipe(
-    Stream.filter(() => !isInstalled(registry, r) || !isStill() || !isUndecided(r.status)), Stream.runHead,
-    Effect.map(() => isInstalled(registry, r) && isStill() && r.status.state === "failed" ? r.status.failure : undefined))
+  const restOf = (r: Registration, isStill: () => boolean, held: HashSet.HashSet<PluginId>): Effect.Effect<ReplaceRolledBack["failure"] | undefined> => revisions.changes.pipe(
+    Stream.filter(() => !isInstalled(registry, r) || !isStill() || !isUndecided(r, held)), Stream.runHead,
+    Effect.map(() => isInstalled(registry, r) && isStill() ? failureOf(r) : undefined))
   /** Follows a `replace` that names a fallback: should `def` fail to start, that takes its place, once (BEH-BR-049). */
   const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: StopOptions): Effect.Effect<void, OperationError> => Effect.gen(function* () {
-    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, failure = yield* scheduler.waits(nameOf(r), nameOf(r), "replace", restOf(r, isMine))
+    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, held = yield* heldHere
+    const failure = yield* scheduler.waits(nameOf(r), nameOf(r), "replace", restOf(r, isMine, held))
     const free = () => { if (isMine()) delete r.fallback }
     if (isClosing(registry)) return yield* new HostClosed()
     /** The plugin has its outcome; this waits for what comes up after it (BEH-BR-049). Without a run nothing does. */
@@ -284,10 +298,10 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       return yield* stands ? followed : Effect.void
     }
     // Only while it is still this failure: what others have done to the plugin meanwhile stands.
-    const target = nameOf(r), find = () => isInstalled(registry, r) && isMine() && r.status.state === "failed" ? r : undefined
+    const target = nameOf(r), find = () => isInstalled(registry, r) && isMine() && failureOf(r) ? r : undefined
     // The wait begins with the swap: until the outcome is on record the plugin may long have been up, and gone on from there.
     const step = (call: Call) => Effect.flatMap(decide(call, { operation: "replace", def: asked.def, config: { override } }, find, target, limits, "system"),
-      (outcome) => Effect.map(Effect.forkDetach(restOf(r, () => r.def === asked.def)), (rest) => ({ ...outcome, exit: Exit.map(outcome.exit, () => rest) })))
+      (outcome) => Effect.map(Effect.forkDetach(restOf(r, () => r.def === asked.def, held)), (rest) => ({ ...outcome, exit: Exit.map(outcome.exit, () => rest) })))
     // A change like any other, as the call that asked for it: else a `replace` that fails on purpose would bring in what no gate has seen.
     const back = yield* Effect.exit(Effect.flatMap(
       undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.succeed(broughtBack(r, { override }, asked.def)) : Effect.fail(new UnknownPlugin(target))), starts: () => ({ def: asked.def, realm: target.realm }) }, step),
@@ -296,7 +310,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     if (isClosing(registry)) return yield* new HostClosed()
     /** Why the fallback does not run now; nothing when it does. */
     const problem = (): string | undefined => {
-      if (Exit.isSuccess(back)) return back.value?.message
+      if (Exit.isSuccess(back)) return back.value && whyDown(back.value)
       const error = Exit.findErrorOption(back)
       if (Option.isNone(error)) return "defect"
       return error.value._tag === "UnknownPlugin" ? "another call changed the plugin first" : error.value.message

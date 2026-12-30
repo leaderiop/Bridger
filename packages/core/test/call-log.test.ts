@@ -1,7 +1,7 @@
 // Who has called what, as the application keeps it (BEH-BR-276, 277, 279 and 280).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { Annotation, Bridger, Broker, CallLog, CallLogUnavailable, CapabilityDenied, CapabilityPolicy, Contract, CurrentActor, CurrentCall, CurrentCorrelation, InvalidCallEntry, Plugin, PrincipalRef, type CallEntry, type CallInfo, type CallLogShape, type Grant, type OfferedCallEntry } from "../src/index.js"
+import { Annotation, Bridger, Broker, CallLog, CallLogUnavailable, CapabilityDenied, CapabilityPolicy, Contract, ContributionRegistry, CurrentActor, CurrentCall, CurrentCorrelation, InvalidCallEntry, Plugin, PrincipalRef, type CallEntry, type CallInfo, type CallLogShape, type Grant, type OfferedCallEntry } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Empty, Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
 import { ann, closable, failureOf, fork, logged, pass, settle, the, untyped } from "./support.js"
@@ -267,7 +267,7 @@ it.effect("BEH-BR-168, 276: an entry names the implementation that a broker has 
   interface Shape { readonly pay: (sum: number) => Effect.Effect<string> }
   class Pay extends Context.Service<Pay, Shape>()("test/Pay@1") {}
   const contract = Contract.make(Pay, { version: "1.0.0", methods: { pay: { payload: Schema.Finite, success: Schema.String } } })
-  const broker = yield* Broker.make(contract, { unavailable: Effect.die })
+  const broker = yield* Broker.make(ContributionRegistry.pointOf(contract), { unavailable: Effect.die })
   yield* broker.registry.add("card", { pay: () => Effect.succeed("card") }, { implements: contract })
   const { entries, host } = yield* recording({}, { base: Bridger.base({ provides: [Pay], build: Layer.succeed(Pay, broker.service) }) })
   expect(yield* host.use(Pay, (pay) => pay.pay(1))).toBe("card")
@@ -285,15 +285,15 @@ const offer = (own: Partial<OfferedCallEntry> = {}): OfferedCallEntry => untyped
 
 it.effect("BEH-BR-280: a companion adds an entry, which is completed from the fiber", () => Effect.gen(function* () {
   const { entries, host } = yield* recording()
-  yield* host.install(Plugin.fromLayer({ id: "remote", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, (mine) => mine.offerCallEntry(offer()))) }))
+  yield* host.install(Plugin.fromLayer({ id: "remote", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, (mine) => mine.link.offerCallEntry(offer()))) }))
   yield* host.awaitIdle()
   yield* settle
-  expect(entries.splice(0)).toMatchObject([{ kind: "crossing", consumer: { kind: "plugin", principal: { id: "remote" } } }, { kind: "call", member: "offerCallEntry" }])
-  yield* host.offerCallEntry(offer()).pipe(Effect.provideService(CurrentActor, ann), CurrentCorrelation.with("req-1"))
+  expect(entries.splice(0)).toMatchObject([{ kind: "crossing", consumer: { kind: "plugin", principal: { id: "remote" } } }])
+  yield* host.link.offerCallEntry(offer()).pipe(Effect.provideService(CurrentActor, ann), CurrentCorrelation.with("req-1"))
   const remote = { kind: "remote", principal: "p1;x", host: "h-2" } as const
-  yield* host.offerCallEntry(offer({ callId: "c-1", consumer: remote, startedAt: "2026-01-01T00:00:00.000Z", durationMs: 5, outcome: "failure", errorTag: "Empty" }))
-  yield* host.offerCallEntry(untyped({ kind: "dispatch", dispatch: { command: "close-books", replayed: true }, companion: "@acme/commands", serviceId: "books", outcome: "success", args: "s3cret" }))
-  yield* host.offerCallEntry(untyped({ kind: "revocation", revocation: { link: "l-1", epoch: "e-1", reason: "lost" }, companion: "@acme/remote", serviceId: "books", outcome: "refused" }))
+  yield* host.link.offerCallEntry(offer({ callId: "c-1", consumer: remote, startedAt: "2026-01-01T00:00:00.000Z", durationMs: 5, outcome: "failure", errorTag: "Empty" }))
+  yield* host.link.offerCallEntry(untyped({ kind: "dispatch", dispatch: { command: "close-books", replayed: true }, companion: "@acme/commands", serviceId: "books", outcome: "success", args: "s3cret" }))
+  yield* host.link.offerCallEntry(untyped({ kind: "revocation", revocation: { link: "l-1", epoch: "e-1", reason: "lost" }, companion: "@acme/remote", serviceId: "books", outcome: "refused" }))
   yield* settle
   const { callId, ...first } = the(entries[0])
   expect(callId).not.toBe("")
@@ -311,7 +311,7 @@ it.effect("BEH-BR-280: an entry that is not what its kind asks for is refused, a
     [untyped({ kind: "refusal" }), "refusal"], [untyped({ crossing: { direction: "inbound", link: "l", disclosed: ["a", "a"] } }), "disclosed"], [untyped({ crossing: { direction: "inbound", link: "l", disclosed: [""] } }), "disclosed"],
     [dispatch({ dispatch: { command: "" } }), "command"], [dispatch({ outcome: "refused" }), "refusal"], [dispatch({ outcome: "denied" }), "refusal"]
   ] satisfies ReadonlyArray<readonly [Partial<OfferedCallEntry>, string]>) {
-    const error = yield* Effect.flip(host.offerCallEntry(offer(own)))
+    const error = yield* Effect.flip(host.link.offerCallEntry(offer(own)))
     expect(error).toBeInstanceOf(InvalidCallEntry)
     expect(error.message).toContain(message)
   }
@@ -321,21 +321,21 @@ it.effect("BEH-BR-280: an entry that is not what its kind asks for is refused, a
 
 it.effect("BEH-BR-280: an offer follows its own `onFailure`, else that of the log, and does nothing without one", () => Effect.gen(function* () {
   const { counts, host } = yield* recording({ onFailure: "refuse", queue: 1, record: () => Effect.never })
-  const waiting = yield* fork(host.offerCallEntry(offer()))
+  const waiting = yield* fork(host.link.offerCallEntry(offer()))
   expect(waiting.pollUnsafe()).toBeUndefined()
-  expect(yield* Effect.flip(host.offerCallEntry(offer()))).toEqual(new CallLogUnavailable({ serviceId: "test/Stock", member: "get", why: "queue-full" }))
-  yield* host.offerCallEntry(offer(), { onFailure: "drop" })
+  expect(yield* Effect.flip(host.link.offerCallEntry(offer()))).toEqual(new CallLogUnavailable({ serviceId: "test/Stock", member: "get", why: "queue-full" }))
+  yield* host.link.offerCallEntry(offer(), { onFailure: "drop" })
   expect(yield* counts).toMatchObject({ dropped: 1, refused: 1 })
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(waiting))).toEqual(new CallLogUnavailable({ serviceId: "test/Stock", member: "get", why: "record-timeout" }))
   const plain = yield* closable()
-  yield* plain.host.offerCallEntry(offer({ companion: "" }))
+  yield* plain.host.link.offerCallEntry(offer({ companion: "" }))
 }))
 
 it.effect("BEH-BR-196, 276: a text that no store can take is replaced, and the entry says so", () => Effect.gen(function* () {
   const { entries, host } = yield* recording()
-  yield* host.offerCallEntry(offer({ member: "a\uD800" }))
-  yield* host.offerCallEntry(offer())
+  yield* host.link.offerCallEntry(offer({ member: "a\uD800" }))
+  yield* host.link.offerCallEntry(offer())
   yield* settle
   expect(entries).toMatchObject([{ member: "a\uFFFD", sanitized: true }, { member: "get" }])
   expect(entries[1]).not.toHaveProperty("sanitized")

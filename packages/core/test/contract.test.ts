@@ -166,7 +166,7 @@ it.effect("BEH-BR-230: a provider can move to a minor version with a new optiona
   yield* host.replace(provider(added))
   yield* host.awaitIdle()
   expect((yield* entry(host, "consumer"))?.state).toBe("active")
-  expect(yield* refused(host.replace(provider(asks(Schema.Struct({ line: Schema.String, level: Schema.String }), "2.4.0"))))).toMatchObject({ cause: { _tag: "IncompatibleContract", provided: "2.4.0", mismatchedMethods: ["append"] } })
+  expect(yield* refused(host.replace(provider(asks(Schema.Struct({ line: Schema.String, level: Schema.String }), "2.4.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.4.0", mismatchedMethods: ["append"] })
   // It is plain data all the way, as a companion sends it.
   expect(JSON.parse(JSON.stringify((yield* host.inspect("provider")).contracts))).toEqual({ requires: [], provides: [added.descriptor] })
 }))
@@ -184,9 +184,9 @@ it.effect("INV-BR-031, BEH-BR-228: whoever comes second is refused, by install, 
   yield* host.enable("consumer")
   yield* host.awaitIdle()
   expect((yield* entry(host, "consumer"))?.state).toBe("active")
-  expect(yield* refused(host.replace(provider(audit("2.2.0"))))).toMatchObject({ _tag: "ReplaceError", cause: { ...mismatch, provided: "2.2.0" } })
-  expect(yield* refused(host.replace(provider(Audit)))).toMatchObject({ cause: { _tag: "IncompatibleContract", missingMethods: [] } })
-  expect(yield* refused(host.replace(consumer(audit("2.4.0"))))).toMatchObject({ cause: { required: "^2.4.0", provided: "2.3.0" } })
+  expect(yield* refused(host.replace(provider(audit("2.2.0"))))).toMatchObject({ ...mismatch, provided: "2.2.0" })
+  expect(yield* refused(host.replace(provider(Audit)))).toMatchObject({ _tag: "IncompatibleContract", missingMethods: [] })
+  expect(yield* refused(host.replace(consumer(audit("2.4.0"))))).toMatchObject({ required: "^2.4.0", provided: "2.3.0" })
   // Off, it binds nobody, and is checked when it comes back.
   yield* host.disable("consumer")
   yield* host.replace(provider(audit("2.2.0")))

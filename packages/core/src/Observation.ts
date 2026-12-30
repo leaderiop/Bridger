@@ -115,6 +115,14 @@ export const isAsListed = ({ status }: Registration): boolean => {
     case "waiting": case "starting": case "stopping": case "failed": return false
   }
 }
+/** Whether whoever waits for it to come up can expect that: not of one that somebody turned off, or that sleeps until it is needed. */
+export const isAwaited = ({ status }: Registration): boolean => {
+  switch (status.state) {
+    case "waiting": case "starting": case "active": case "stopping": case "failed": return true
+    case "disabled": return status.by !== "operator"
+    case "dormant": return false
+  }
+}
 /** With the members of a group: it is up only when they are. */
 export const withMembers = (registry: Registry, r: Registration): ReadonlyArray<Registration> =>
   codeOf(r)?.group ? [r, ...childrenOf(registry, r).flatMap((member) => withMembers(registry, member))] : [r]

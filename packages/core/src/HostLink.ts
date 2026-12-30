@@ -1,14 +1,16 @@
 // What a helper outside the host, such as `Proposals`, can ask of the host whose code it runs in (references/core BEH-BR-245 and 250).
 import { Context, Effect, Option, Stream } from "effect"
 import type { Arrangement, DeclaredContribution } from "./Arrangement.js"
+import type { OperationContext } from "./Attribution.js"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
 import type { LazyTrigger } from "./internal/manifest.js"
 import type { Names } from "./internal/options.js"
+import type { OfferCallEntry } from "./OfferCallEntry.js"
 import type { PluginId } from "./Snapshot.js"
 
 export interface WakeOptions {
-  /** Joins what follows to the request that it is for. Default: a new id. */
-  readonly correlationId?: string
+  /** `correlationId` joins what follows to the request that it is for. Default: a new id. Nobody is asked to approve a wake, so it takes no actor. */
+  readonly context?: Pick<OperationContext, "correlationId">
 }
 /** For a helper, which is no handle of a realm. */
 export interface LinkWakeOptions extends WakeOptions {
@@ -19,7 +21,7 @@ export interface LinkWakeOptions extends WakeOptions {
  * `triggered`: the plugins that it has started, or that wait for a provider now. One that is just going back to `dormant` as it was
  * idle is not among them, though it starts once it is there: an empty list does not say that nothing will start.
  */
-export const WAKE: Names<WakeOptions> = { correlationId: true }
+export const WAKE: Names<WakeOptions> = { context: true }
 export const LINK_WAKE: Names<LinkWakeOptions> = { ...WAKE, realm: true }
 export interface ContributorsOptions extends Pick<LinkWakeOptions, "realm"> {
   /** Only who declares this entry. Default: everybody. */
@@ -40,6 +42,8 @@ export interface HostLink {
   /** What the application of the host makes of what its plugins add to registries. */
   readonly arrangements: ReadonlyArray<Arrangement>
   readonly wake: Wake
+  /** Adds an entry to the `CallLog`, for a companion that sees what the host does not, such as a call that goes to another host. Does nothing without a log. */
+  readonly offerCallEntry: OfferCallEntry
   /**
    * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
    * runs, or stays down. It waits for none that comes up only after the code that asks, and for nothing when none sleeps. `realm` as for `wake`.
@@ -56,5 +60,5 @@ export const HostLink: {
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { arrangements: [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
+  none: { arrangements: [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), offerCallEntry: () => Effect.void, awaitContributors: () => Effect.void }
 }

@@ -153,11 +153,11 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return starting.filter(({ status }) => turnedOffBy(status) === undefined).map(nameOf)
   })
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
-  const wake: Lazies["wake"] = (trigger, { correlationId, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
+  const wake: Lazies["wake"] = (trigger, { context, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
     if (isClosing(registry)) return yield* new HostClosed()
     const realm = registry.realms.get(id)
     if (!realm) return yield* new UnknownRealm({ id })
-    return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(correlationId), owner) }
+    return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(context?.correlationId), owner) }
   }))))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
     const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.key.id)(r))

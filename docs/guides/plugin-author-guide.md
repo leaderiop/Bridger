@@ -423,7 +423,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 
 ```text output of versions.ts
 500 cents, no note
-plugin example/pay is not replaced: plugin example/shop requires example/Pay@2 ^2.0, but plugin example/pay provides 2.2.0, with another charge
+plugin example/shop requires example/Pay@2 ^2.0, but plugin example/pay provides 2.2.0, with another charge
 ```
 
 The host compares the two contracts at `install` and `replace`, before anything
@@ -637,7 +637,8 @@ interface PricesShape {
   readonly priceOf: (item: string) => Effect.Effect<number>
 }
 class Prices extends Context.Service<Prices, PricesShape>()("example/Prices") {}
-class PricesExtensions extends Context.Service<PricesExtensions, Extensible.Extensions<PricesShape>>()("example/PricesExtensions") {}
+// The key of the extension point follows from that of the service
+const PricesExtensions = Extensible.pointOf(Prices)
 
 const prices = Plugin.define({ id: "example/prices", provides: { prices: Prices, extensions: PricesExtensions } }, () =>
   Effect.gen(function* () {
@@ -674,16 +675,18 @@ tenant's calls.
 
 When the owner of the service does not offer this, the application can. `Extensible.opening(Prices)`
 gives an `interception` for `mandatoryInterceptions` of the host, and the `registry`, which
-the application provides in its `base`. For the plugins that extend, it is all the same. A
+the application provides in its `base` under `Extensible.pointOf(Prices)`. For the plugins that extend, it is all the same. A
 plugin alone cannot open the service of another.
 
 When an extension has a bug, the caller gets that error as if it were the service's.
 The log says whose it is: `extension discount of example/Prices, from plugin
-example/discount, failed in priceOf`.
+example/discount, failed in priceOf`. One that hangs holds up its callers. Give
+`Extensible.make` a `stepTimeout` to limit what each may take for itself; the time
+inside `next` does not count.
 
 If the plugins come from packages of their own, give `Extensible.make` the
-[contract](#versions-of-a-service) in place of the key, and provide the extension
-point as `Extensible.ContractExtensions`. An extension then says what it was
+[contract](#versions-of-a-service) in place of the key, and `Extensible.pointOf` too: the
+extension point then has the version of the contract. An extension then says what it was
 written for, with `add(id, extension, { extends: PricesContract })`, and is
 refused with `IncompatibleContract` if a method that it changes has other
 schemas now.

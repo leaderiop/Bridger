@@ -29,7 +29,7 @@ describe("an option that does not exist", () => {
       defineRealm: host.defineRealm("acme", { isolate: [], ...misspelt }), retireRealm: host.retireRealm("acme", misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),
       requireApplied: Effect.flatMap(host.reconcile([]), (report) => host.requireApplied(report, misspelt)),
       wake: Effect.flatMap(HostLink.reference, () => host.wake({ _tag: "OnService", serviceId: A.key }, misspelt)),
-      "ContributionRegistry.make": ContributionRegistry.make(misspelt)
+      "ContributionRegistry.make": ContributionRegistry.make({ name: "registry", ...misspelt })
     }
     for (const [name, call] of Object.entries(calls)) expect(yield* said(call), name).toMatch(new RegExp(`^Error: ${name.replace(" of a handle", "")}: the option "tiemout" is none of `))
     // Those of a stop mean nothing to a call that stops nothing.

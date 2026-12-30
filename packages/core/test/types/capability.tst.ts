@@ -21,7 +21,7 @@ test("a policy fails with a refusal alone, and a host needs neither port", () =>
 test("a log says how it answers, and an offer has the part of its kind", () => {
   const select = (answer: boolean | "drop" | "refuse") => CallLog.of({ select: () => answer, record: () => Effect.void })
   expect(select).type.not.toBeCallableWith("keep")
-  const offer = (host: Bridger.Host, entry: OfferedCallEntry) => host.offerCallEntry(entry)
+  const offer = (host: Bridger.Host, entry: OfferedCallEntry) => host.link.offerCallEntry(entry)
   expect<Effect.Error<ReturnType<typeof offer>>>().type.toBe<CallLogUnavailable | InvalidCallEntry>()
   const common = { companion: "@acme/x", serviceId: "s", outcome: "success" as const }
   expect({ ...common, kind: "dispatch" as const, dispatch: { command: "c" } }).type.toBeAssignableTo<OfferedCallEntry>()

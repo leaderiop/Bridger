@@ -17,7 +17,7 @@ import { keyOf } from "../Realm.js"
 import { CurrentScheduler, type Scheduler, type StepOwner } from "../Scheduler.js"
 import { DEFAULT, type HostSnapshot, type PluginId, type PluginRef } from "../Snapshot.js"
 
-const idOf = (ref: PluginRef): PluginId => typeof ref === "string" ? { id: ref, realm: DEFAULT } : ref
+const idOf = (ref: PluginRef): PluginId => typeof ref === "string" ? { id: ref, realm: DEFAULT } : { id: ref.id, realm: ref.realm ?? DEFAULT }
 
 /** Something that the host would do now, or a wait that would end, if the test let it. */
 export interface PendingStep {

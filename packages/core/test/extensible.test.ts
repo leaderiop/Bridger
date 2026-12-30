@@ -38,7 +38,7 @@ it.effect("BEH-BR-168: a plugin extends a service of another, with other argumen
   expect(yield* Effect.flip(priceOf(host, "none"))).toBe("no price")
   yield* host.remove("twice")
   expect([yield* priceOf(host), starts]).toEqual([100, 1])
-  expect((yield* host.inspect("free")).contributions).toMatchObject([{ registry: "test/Prices", id: "free" }])
+  expect((yield* host.inspect("free")).contributions).toMatchObject([{ registry: "test/Prices/extensions", id: "free" }])
 }))
 
 it.effect("BEH-BR-168: the lowest priority sees a call first", () => Effect.gen(function* () {

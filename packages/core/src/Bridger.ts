@@ -191,10 +191,10 @@ const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices,
   return { keys, services }
 })
 
-/** The host lives as long as the scope. Fails only when a `Layer` base does. */
 /** As it was given. */
 const shownLimit = (limit: Duration.Duration): Duration.Duration | "forever" => Duration.isFinite(limit) ? limit : "forever"
 
+/** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never, const Requires extends ReadonlyArray<Port> = readonly []>(options: BridgerOptions<EBase, Requires> = {}): Effect.Effect<Host, EBase, Scope.Scope | IdentifiersOf<Requires>> => Effect.gen(function* () {
   yield* checkOptions(options)
   yield* checkPorts(options.requires ?? [])

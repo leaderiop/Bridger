@@ -1,14 +1,18 @@
 // One service that other plugins extend, because its owner lets them (references/core BEH-BR-168; ADR-BR-056).
-import { Cause, type Context, Effect, Exit, Option, type Scope, Stream } from "effect"
-import { extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
+import { Cause, Context, Duration, Effect, Exit, Option, type Scope, Stream } from "effect"
+import { extensionMismatch, pointed, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type AnyStream, type Method, type Work } from "./internal/members.js"
 import { Interception, type MandatoryInterception } from "./Interception.js"
+import { addressed, type Addressed, type Declaring } from "./internal/addressed.js"
 import { contributorsUp } from "./internal/contributorsUp.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
 import { identified } from "./Telemetry.js"
+import { isPositiveFinite } from "./internal/duration.js"
+import { nested } from "./internal/nested.js"
+import { ownTime } from "./internal/ownTime.js"
 import type { Runs } from "./internal/work.js"
 
 /** What stands in front of a member. `next` comes first, as a caller can leave optional arguments out. */
@@ -48,21 +52,52 @@ export interface Extensible<S, Registry = Extensions<S>> {
   readonly service: S
 }
 
+export interface ExtensibleOptions extends ContributionRegistry.RegistryOptions {
+  /**
+   * How long an extension may take for itself, in one call of a member that is an `Effect` or returns one: the time inside `next` is not its own, and a `Stream` has no limit.
+   * After that it is interrupted, and the call ends with a defect that names it. Default: no limit, so that one that hangs holds up its callers.
+   */
+  readonly stepTimeout?: Duration.Input
+}
+
 type Extending = Pick<ContributionRegistry.RegistryEntry<unknown>, "id" | "owner">
 type Run<Made> = (...args: ReadonlyArray<unknown>) => Made
 const isStep = (value: unknown): value is Method => typeof value === "function"
 
-interface Point<S> {
+const nameOfPoint = (key: Context.Key<unknown, unknown>): string => {
+  const contract = providedBy(key)
+  return contract ? `${contract.name}/extensions@${contract.version.split(".", 1)[0]}` : `${key.key}/extensions`
+}
+/** The identifier of the extension point of the service `Self`. */
+type ExtensionsOf<Self> = ContributionRegistry.PointId<readonly ["extensions", Self]>
+/**
+ * The key for the extension point of a service: its owner, or the application with `opening`, provides the `registry` under it, and whoever extends the service requires it. It follows
+ * from the key of the service, so an extension works in every application that has opened that. With a contract it has the version of that, and both sides are compared when either is installed or replaced.
+ */
+export function pointOf<Self, S, M extends Members>(contract: Contract<Self, S, M>): Contract<ExtensionsOf<Self>, ContractExtensions<S>> & Addressed<Extension<S>, Declaring>
+export function pointOf<I, S>(key: Context.Key<I, S>): Context.Key<ExtensionsOf<I>, Extensions<S>> & Addressed<Extension<S>, Declaring>
+export function pointOf<I, S>(key: Context.Key<I, S>): Context.Key<ExtensionsOf<I>, Extensions<S> | ContractExtensions<S>> & Addressed<Extension<S>, Declaring> {
+  const id = nameOfPoint(key), contract = providedBy(key)
+  const own = contract ? pointed<ExtensionsOf<I>, ContractExtensions<S>, Members>(id, contract.version, Object.fromEntries(contract.methods.map((name) => [name, { local: true } as const])))
+    : Context.Service<ExtensionsOf<I>, Extensions<S>>(id)
+  // A key is an effect that needs itself, and the check does not see that `Self` is the same while it is generic.
+  // @effect-diagnostics-next-line missingEffectContext:off
+  return Object.assign(own, addressed<Extension<S>>(id))
+}
+
+interface Opened<S> {
   readonly registry: Extensions<S> | ContractExtensions<S>
   /** The service with all that extends it. */
   readonly extend: (inner: S) => S
 }
-const pointOf = <I, S>(key: Context.Key<I, S>, options: ContributionRegistry.RegistryOptions): Effect.Effect<Point<S>, never, Scope.Scope> => Effect.gen(function* () {
+const opened = <I, S>(key: Context.Key<I, S>, { stepTimeout, ...options }: ExtensibleOptions): Effect.Effect<Opened<S>, never, Scope.Scope> => Effect.gen(function* () {
   const { name = key.key } = options, contract = providedBy(key), wrong = referenceProblem(key, "provides")
   /** What can be extended, once that is known: a service without a contract has to be there for that. */
   let members: ReadonlySet<string> | undefined = contract && new Set(contract.methods)
   if (wrong !== undefined) throw new Error(`extensible ${name}: ${wrong}`)
-  const registry = yield* ContributionRegistry.make<Extension<S>>({ ...options, name })
+  const limit = stepTimeout === undefined ? undefined : Duration.fromInputUnsafe(stepTimeout)
+  if (limit && !isPositiveFinite(limit)) throw new Error(`extensible ${name}: \`stepTimeout\` must be more than 0, and end`)
+  const registry = yield* ContributionRegistry.make<Extension<S>>({ name: nameOfPoint(key), ...options })
 
   const stepOf = (extension: object, member: string): Method | undefined => {
     const step: unknown = Object.hasOwn(extension, member) ? Reflect.get(extension, member) : undefined
@@ -73,7 +108,7 @@ const pointOf = <I, S>(key: Context.Key<I, S>, options: ContributionRegistry.Reg
   const told = new WeakSet<object>()
   /** Those that extend it for the realm of the call, with those whose plugin sleeps until then. */
   const extending = (member: string) => Effect.gen(function* () {
-    yield* contributorsUp(name)
+    yield* contributorsUp(registry.name)
     const { entries } = yield* registry.view
     for (const entry of entries) {
       const unknown = Object.keys(entry.value).find((name) => members && !members.has(name))
@@ -115,8 +150,10 @@ const pointOf = <I, S>(key: Context.Key<I, S>, options: ContributionRegistry.Reg
       const answered = registry.use(id, (extension) => {
         const step = stepOf(extension, member), { ofNext, ofStep } = watched(first, member)
         if (!step) return Effect.result(inside(...args))
-        const next = shown((...given) => Effect.tapCause(inside(...given), ofNext))
-        return Effect.result(Effect.tapCause(Effect.suspend(() => effect(step(next, ...args), `${member} of ${id}`)), ofStep))
+        const running = (away: <A, E, R>(other: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) =>
+          Effect.suspend(() => effect(step(shown((...given) => away(Effect.tapCause(inside(...given), ofNext))), ...args), `${member} of ${id}`))
+        const ran = limit ? ownTime(limit, () => new Error(`it took more than ${Duration.format(limit)} for itself`), running) : running((other) => other)
+        return Effect.result(Effect.tapCause(nested(`${registry.name} ${id}`, () => `${member} calls itself through the service, without an end: call \`next\` for the member as it was`)(ran), ofStep))
       })
       return Effect.matchEffect(answered, {
         onFailure: (error) => error._tag === "ContributionUnavailable" ? inside(...args) : Effect.die(error),
@@ -181,10 +218,10 @@ const pointOf = <I, S>(key: Context.Key<I, S>, options: ContributionRegistry.Reg
  * Lives as long as the scope, as the registry does. A method is called once to see what it returns, and does its work only when that runs, as any
  * that returns an `Effect` should. With a contract in place of the key, whoever extends the service says for which version, and that is checked.
  */
-export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
-export function make<I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
-export function make<I, S>(key: Context.Key<I, S>, inner: S, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Extensible<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
-  return Effect.map(pointOf(key, options), ({ extend, registry }) => ({ registry, service: extend(inner) }))
+export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, inner: NoInfer<S>, options?: ExtensibleOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
+export function make<I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options?: ExtensibleOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
+export function make<I, S>(key: Context.Key<I, S>, inner: S, options: ExtensibleOptions = {}): Effect.Effect<Extensible<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
+  return Effect.map(opened(key, options), ({ extend, registry }) => ({ registry, service: extend(inner) }))
 }
 
 export interface Opening<S, Registry = Extensions<S>> {
@@ -198,8 +235,8 @@ export interface Opening<S, Registry = Extensions<S>> {
  * whoever gets it from the host gets it with the extensions, but for the plugin that provides it. Until the service is there, nobody can tell whether an extension names a member
  * that it does not have; then a warning does.
  */
-export function opening<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Opening<S, ContractExtensions<S>>, never, Scope.Scope>
-export function opening<I, S>(key: Context.Key<I, S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Opening<S>, never, Scope.Scope>
-export function opening<I, S>(key: Context.Key<I, S>, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Opening<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
-  return Effect.map(pointOf(key, options), ({ extend, registry }) => ({ registry, interception: Interception.mandatory({ id: `extensible ${options.name ?? key.key}`, key, wrap: (service) => extend(service) }) }))
+export function opening<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ExtensibleOptions): Effect.Effect<Opening<S, ContractExtensions<S>>, never, Scope.Scope>
+export function opening<I, S>(key: Context.Key<I, S>, options?: ExtensibleOptions): Effect.Effect<Opening<S>, never, Scope.Scope>
+export function opening<I, S>(key: Context.Key<I, S>, options: ExtensibleOptions = {}): Effect.Effect<Opening<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
+  return Effect.map(opened(key, options), ({ extend, registry }) => ({ registry, interception: Interception.mandatory({ id: `extensible ${options.name ?? key.key}`, key, wrap: (service) => extend(service) }) }))
 }

@@ -1,7 +1,7 @@
 // What a list of plugins comes to (behaviour 18), with registrations as plain data and operations that only say that they were asked for: no host.
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, identity } from "effect"
-import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceError, ReplaceRolledBack, UnknownPlugin, type DesiredPlugin, type Plugin } from "../src/index.js"
+import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceRolledBack, UnknownPlugin, type DesiredPlugin, type Plugin } from "../src/index.js"
 import type { OperationError } from "../src/Errors.js"
 import { defaultRealm, realmOf } from "../src/Realm.js"
 import { makeReconcile, type Hosting } from "../src/Reconcile.js"
@@ -93,7 +93,7 @@ it.effect("BEH-BR-155: whose a plugin is, is asked again at each action", () => 
 it.effect("BEH-BR-157: what goes wrong with one plugin ends the changes to that one, with the cause of a failed replace", () => Effect.gen(function* () {
   const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [], ours), cause = new InvalidDefinition({ id: "a", reason: "r" })
   become(unlocked, a, OFF)
-  const { calls, reconcile } = making(registry, (call): Effect.Effect<void, OperationError> => call === "replace a" ? Effect.fail(new ReplaceError({ ...id("a"), cause })) : Effect.void)
+  const { calls, reconcile } = making(registry, (call): Effect.Effect<void, OperationError> => call === "replace a" ? Effect.fail(cause) : Effect.void)
   const report = yield* reconcile([listing(service("a", A, [])), listing(b.def, { config: 1 })])
   expect(calls).toEqual(["replace a", "reconfigure b"])
   expect(report).toMatchObject({ replaced: [], enabled: [], reconfigured: [id("b")], rejected: [{ ...id("a"), reason: cause }] })

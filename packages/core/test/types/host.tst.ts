@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { type RemoveAllFailed, type ReconcileError, AuditSink, IdGenerator, NextConfig, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceError, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
+import { type DefinitionError, type RemoveAllFailed, type ReconcileError, AuditSink, IdGenerator, NextConfig, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
 import { TestHost } from "../../src/testing/TestHost.js"
 
 declare const host: Bridger.Host
@@ -104,6 +104,13 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(realm.awaitSettled).type.toBeCallableWith([{ id: "b", realm: "tenant" }])
   expect(realm.remove).type.toBeCallableWith({ id: "b", realm: "tenant" })
   expect(host.awaitSettled).type.not.toBeCallableWith("a")
+  // The definition in place of the id says which configuration fits.
+  const tuned = Plugin.define({ id: "tuned", config: Schema.Struct({ port: Schema.Number }) }, () => Effect.void)
+  expect(host.reconfigure).type.toBeCallableWith(tuned, NextConfig.value({ port: 1 }))
+  expect(host.reconfigure).type.not.toBeCallableWith(tuned, NextConfig.value({ prot: 1 }))
+  expect(host.reconfigure).type.toBeCallableWith("tuned", NextConfig.value({ prot: 1 }))
+  expect(host.reconfigure).type.toBeCallableWith({ id: "tuned", realm: "tenant" }, NextConfig.source)
+  expect(host.remove).type.toBeCallableWith(tuned)
   expect(host.reconcile).type.toBeCallableWith([], { prune: false })
   expect(host.reconcile).type.not.toBeCallableWith([], { prune: { drain: "1 second" } })
   expect(Desired.overlay).type.not.toBeCallableWith([], [placed])
@@ -116,7 +123,7 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.restart("a")).e).type.toBe<Stop>()
   expect(effectOf(handle.restart()).e).type.toBe<Stop>()
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
-  type Replace = Stop | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable
+  type Replace = Stop | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable
   const plain = Plugin.group({ id: "suite" }, []), limits: ReplaceOptions = {}
   expect(host.replace(plain)).type.toBe<Effect.Effect<PluginHandle<never>, Replace>>()
   expect(host.replace(plain, { config: NextConfig.source, drain: "forever" })).type.toBe<Effect.Effect<PluginHandle<never>, Replace>>()
