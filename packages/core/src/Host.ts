@@ -16,6 +16,7 @@ import type { LazyTrigger } from "./internal/manifest.js"
 import type { Arrangement } from "./Arrangement.js"
 import { CONTRIBUTORS, LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
 import { CurrentInjection } from "./Injection.js"
+import { Plugins } from "./Installed.js"
 import { contributorsToCome, declaredIn, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, stillHeld, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
@@ -50,7 +51,7 @@ import { policyWithin, UNBOUND } from "./Policy.js"
 import { callingRealm, callingOwner } from "./Principal.js"
 import { ActivePlugin, isOver, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, standing, upAfter, withService } from "./Resolver.js"
+import { available, checkInstall, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, standing, untilLimit, upAfter, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
@@ -307,7 +308,7 @@ const leasedOrLost = <A, E>(acquire: Effect.Effect<A, E, Scope.Scope>): Effect.E
   return yield* Effect.onError(restore(Scope.provide(acquire, own)), (cause) => Scope.close(own, Exit.failCause(cause)))
 }))
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
-  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>()), scheduler = yield* CurrentScheduler, injection = yield* CurrentInjection
+  const plugins = new Plugins(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>()), scheduler = yield* CurrentScheduler, injection = yield* CurrentInjection
   const { audit, callLog: log } = options
   const configurations = makeConfigurations({ source: options.config, buildTimeout: options.buildTimeout, fingerprinter: options.fingerprinter, fingerprintTimeout: options.controls.fingerprintTimeout })
   /** For a record that others follow from before it is written. Without a sink there is none, and no identifier is used up. */
@@ -316,12 +317,15 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   let shownAudit: HostSnapshot["audit"] = showing(audit, "dropped")
 
   // ---- observation
-  const snapshotAt = (revision: number): HostSnapshot => ({
-    hostId: options.hostId, revision, plugins: Array.from(plugins.values(), (r) => snapshotOf(registry, r, options.staleFailureLimit)),
-    availableServiceIds: availableIn(registry, present(realms.get(DEFAULT), "the default realm")),
-    realms: Array.from(realms.values(), (realm) => ({ id: realm.id, isolatedServiceIds: [...realm.isolated].sort(), availableServiceIds: availableIn(registry, realm) })),
-    audit: shownAudit
-  })
+  const snapshotAt = (revision: number): HostSnapshot => {
+    const availableIn = available(registry)
+    return {
+      hostId: options.hostId, revision, plugins: Array.from(plugins.values(), (r) => snapshotOf(registry, r, options.staleFailureLimit)),
+      availableServiceIds: availableIn(defaultRealm),
+      realms: Array.from(realms.values(), (realm) => ({ id: realm.id, isolatedServiceIds: [...realm.isolated].sort(), availableServiceIds: availableIn(realm) })),
+      audit: shownAudit
+    }
+  }
 
   // ---- records
   /** A text of the plugin's own, which only the application can know to be fit for a record. */
@@ -629,12 +633,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { injection.isHere(nameOf(r)); builds.follows(w, r, status); lazies.follows(w, r, status) } }), { installedAs }: Transitions = transitions
+  const cleanup = { each: options.closeTimeout, share: untilLimit(registry, "share") }
   const stops: Stops = makeStops({
-    registry, revisions, scheduler, transitions, telemetry, drainTimeout: options.drainTimeout, closeTimeout: options.closeTimeout, nextRecordId,
+    registry, revisions, scheduler, transitions, telemetry, drainTimeout: options.drainTimeout, cleanup, nextRecordId,
     // Each needs the other: an operation begins a stop, and the end of that carries the operation out. No stop ends before both are there.
     fulfil: (...end) => operations.fulfil(...end)
   })
-  const close: Close = makeClose({ registry, revisions, stops, audit, drainTimeout: options.drainTimeout, endLists: oversight.endLists, onClose: options.onClose })
+  const close: Close = makeClose({ registry, revisions, stops, audit, endLists: oversight.endLists, onClose: options.onClose })
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
   const deliveryTo = (owner: Owner) => captures.deliveryTo(toPlugin(registry, owner))
@@ -642,7 +647,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   yield* watchMandatory()
   yield* watchArrangements()
   const builds: Builds = makeBuilds({
-    ...options, registry, revisions, scheduler, transitions, stops, activationScopes, nextRecordId, deliveryTo, injection,
+    ...options, registry, revisions, scheduler, transitions, stops, activationScopes, cleanup, nextRecordId, deliveryTo, injection,
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
     runtimeOf: (owner, cause, watch) => makeRuntime(owner.registration, owner.running, watch, leasesIn(owner.registration.realm, deliveryTo(owner)), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })

@@ -28,8 +28,10 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
   return {
     // By difference, as several hosts may share the gauge.
     show: (states) => {
-      for (const state of new Set([...shown.keys(), ...states])) {
-        const count = states.filter((x) => x === state).length, change = count - (shown.get(state) ?? 0)
+      const counts = new Map(Array.from(shown.keys(), (state) => [state, 0]))
+      for (const state of states) counts.set(state, (counts.get(state) ?? 0) + 1)
+      for (const [state, count] of counts) {
+        const change = count - (shown.get(state) ?? 0)
         if (change !== 0) Metric.withAttributes(plugins, { state }).modifyUnsafe(change, context)
         shown.set(state, count)
       }

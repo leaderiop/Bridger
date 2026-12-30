@@ -6,6 +6,7 @@ import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
 import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, NotActive, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type DefinitionError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
 import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
+import { Plugins } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -155,7 +156,7 @@ export const dependentsFirst = <A, E>(registry: Registry, plugins: ReadonlyArray
 
 /** Goes through the steps without taking them: says what each would be refused for once those before it are done. */
 const rehearsal = (registry: Registry, realm: Realm) => {
-  const plugins = new Map(registry.plugins), then: Registry = { ...registry, plugins }
+  const plugins = Plugins.of(registry.plugins.values()), then: Registry = { ...registry, plugins }
   /** Children go with the run that mounted them. */
   const withoutChildren = (parent: Registration) => {
     for (const child of childrenOf(then, parent)) {

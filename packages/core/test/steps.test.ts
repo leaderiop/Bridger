@@ -8,7 +8,7 @@ import { makeReconcile, type Hosting } from "../src/Reconcile.js"
 import { become, incoming, OFF, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
 import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
-import { ask, drive, origin, stop, unlocked, world } from "./world.js"
+import { ask, drive, origin, stop, unlimited, unlocked, world } from "./world.js"
 
 const ours = { scope: "default" }
 const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
@@ -115,7 +115,7 @@ it.effect("BEH-BR-157: what concerns the whole list ends it, and a fault of the 
   const last = making(registry, undefined, Effect.suspend(() => ++asked > 2 ? Effect.fail(unavailable) : Effect.void))
   expect(yield* errorOf(last.reconcile([]))).toEqual(unavailable)
   expect(last.calls).toEqual(["remove a", "remove b"])
-  expect(yield* errorOf(making({ ...registry, life: { state: "closing", origin } }).reconcile([]))).toEqual(new HostClosed())
+  expect(yield* errorOf(making({ ...registry, life: { state: "closing", origin, limits: unlimited } }).reconcile([]))).toEqual(new HostClosed())
 }))
 
 it.effect("BEH-BR-153, 155: the list is read at the call, and each step that stops a plugin gets its limits", () => Effect.gen(function* () {

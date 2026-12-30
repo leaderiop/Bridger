@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { type Context, Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
 import { Bridger, CloseReport, IdGenerator, Plugin } from "../src/index.js"
 import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass, the, based } from "./support.js"
-import { it } from "./watched.js"
+import { it, plants } from "./watched.js"
 
 const leaky = <I>(name: string, key: Context.Key<I, string>, message = "busy") => service(name, key, [], [], Effect.die(message))
 
@@ -44,7 +44,7 @@ it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers 
   const gate = yield* Deferred.make<void>()
   const using = [yield* holding(host, A, yield* Deferred.make<void>()), yield* holding(host, B, gate)]
   yield* settle
-  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "20 seconds" }))
+  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "40 seconds" }))
   yield* settle
   yield* pass("4999 millis")
   yield* pass("1 millis")
@@ -68,7 +68,7 @@ it.effect("BEH-BR-106: a host without a drain limit reports nobody as slow, and 
     const gate = yield* Deferred.make<void>()
     yield* holding(host, A, gate)
     yield* settle
-    const closing = yield* Effect.forkChild(host.shutdown())
+    const closing = yield* Effect.forkChild(host.shutdown({ timeout: "3 minutes" }))
     yield* settle
     yield* pass(drainTimeout === "forever" ? "59 seconds" : "9 seconds")
     yield* Deferred.succeed(gate, undefined)
@@ -88,7 +88,7 @@ it.effect("BEH-BR-106: the report is about the close alone, and waiting for a bu
   for (const fiber of before) yield* Fiber.join(fiber)
   yield* host.install(Plugin.fromLayer({ id: "b", requires: [A], provides: [], build: Layer.effectDiscard(Deferred.await(built)) }))
   yield* settle
-  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "1 second" }))
+  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "6 seconds" }))
   yield* settle
   yield* pass("2 seconds")
   yield* Deferred.succeed(built, undefined)
@@ -102,7 +102,7 @@ it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke
   yield* settle
   yield* runtime.reportFailure(Cause.fail("lost"))
   yield* pass("4 seconds")
-  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "30 seconds" }))
+  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "1 minute" }))
   yield* settle
   yield* pass("29 seconds")
   expect(using.pollUnsafe()).toBeUndefined()
@@ -143,7 +143,7 @@ it.effect("BEH-BR-105, 109: calls share one shutdown under the first limit, and 
   const { close, host } = yield* installed([service("a", A, [])])
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
-  const first = yield* Effect.forkChild(host.shutdown({ timeout: "10 seconds" }))
+  const first = yield* Effect.forkChild(host.shutdown({ timeout: "20 seconds" }))
   yield* settle
   const second = yield* Effect.forkChild(host.shutdown({ timeout: "1 second" })), scope = yield* Effect.forkChild(close)
   yield* settle
@@ -228,3 +228,55 @@ it("BEH-BR-111: a program without Effect gets the report before it disposes of t
   expect(report).toMatchObject({ stopped: [id("a")], failed: [] })
   await runtime.dispose()
 })
+
+it.effect("BEH-BR-105, 107: the time of a shutdown bounds all of it: builds, calls and cleanups that hang, one after the other", () => Effect.gen(function* () {
+  yield* plants("fibers")
+  const { close, host } = yield* installed([
+    // Each cleans up only after those that need it.
+    service("a", A, [], [], Effect.never), service("b", B, [A], [], Effect.never), service("c", C, [B], [], Effect.never)
+  ], { shutdownTimeout: "10 seconds", closeTimeout: "forever" })
+  yield* host.install(Plugin.fromLayer({ id: "hangs", build: Layer.effectDiscard(Effect.never) }))
+  yield* host.install(Plugin.fromLayer({ id: "stubborn", build: Layer.effectDiscard(Effect.uninterruptible(Effect.never)) }))
+  // It cannot be interrupted either.
+  yield* Effect.forkDetach(host.use(C, () => Effect.uninterruptible(Effect.never)))
+  yield* settle
+  const closing = yield* Effect.forkChild(host.shutdown())
+  yield* pass("5 seconds")
+  expect((yield* host.snapshot).plugins.map((p) => p.id)).toEqual(["a", "b", "c", "stubborn"])
+  // Half of what is left for each: the call, then the cleanups of "c", "b" and "a".
+  yield* pass("4 seconds")
+  expect(closing.pollUnsafe()).toBeUndefined()
+  yield* pass("1 second")
+  const report = yield* Fiber.join(closing), message = "a finalizer is still running, and the shutdown has to go on"
+  expect(report).toMatchObject({ stopped: [], forced: [id("c")] })
+  expect(report.durationMs).toBeGreaterThan(9000)
+  expect(report.durationMs).toBeLessThan(10_000)
+  expect(report.failed.map((x) => [x.id, x.cause, x.message])).toEqual([["c", "drain", "1 still in use, though interrupted"], ...["a", "b", "c"].map((name) => [name, "cleanup", message]), ["stubborn", "cleanup", `the host closed before it was done; then its cleanup failed: ${message}`]])
+  yield* close
+}))
+
+it.effect("BEH-BR-107: a cleanup that hangs leaves time for that of its provider", () => Effect.gen(function* () {
+  yield* plants("fibers")
+  const log: Array<string> = []
+  const { host } = yield* installed([service("a", A, [], log, Effect.sleep("2 seconds")), service("b", B, [A], [], Effect.never)], { shutdownTimeout: "10 seconds" })
+  const closing = yield* Effect.forkChild(host.shutdown())
+  yield* pass("10 seconds")
+  expect(yield* Fiber.join(closing)).toMatchObject({ stopped: [id("a")], failed: [{ id: "b", cause: "cleanup" }], durationMs: 7000 })
+  expect(log).toEqual(["a closed"])
+}))
+
+it.effect("BEH-BR-105: a build, a load and a source of configuration that hang are cut short halfway", () => Effect.gen(function* () {
+  const { layer, lines } = logged()
+  yield* Effect.gen(function* () {
+    const { host } = yield* installed([], { shutdownTimeout: "10 seconds", config: () => Effect.never })
+    yield* host.install(Plugin.define({ id: "configured", config: Schema.Struct({ n: Schema.Number }) }, () => Effect.void))
+    const lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", requires: [], provides: [{ serviceId: A.key }] }, load: Effect.never })
+    yield* host.install(lazy)
+    yield* host.install(service("user", B, [A]))
+    yield* settle
+    const closing = yield* Effect.forkChild(host.shutdown())
+    yield* pass("5 seconds")
+    expect(yield* Fiber.join(closing)).toMatchObject({ stopped: [], failed: [], durationMs: 5000 })
+  }).pipe(Effect.provide(layer))
+  expect(lines.filter((line) => line.includes("did not start"))).toHaveLength(2)
+}))

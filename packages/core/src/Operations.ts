@@ -11,7 +11,7 @@ import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
 import { isStop, letsStart, verdictOn, verdictOnAbort, type Asked, type AtRest, type Given, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { awaitBuild, become, canReturn, configOf, conflict, define, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
+import { awaitBuild, become, canReturn, configOf, conflict, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
 import type { Startable } from "./RefusalList.js"
 import { present } from "./internal/present.js"
 import { checkAgain, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
@@ -29,7 +29,7 @@ export interface Operations {
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, restAfter, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, letGo, move }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, restAfter, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, letGo, move, redefine }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -73,7 +73,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
         else delete r.fallback
         // What it was woken for was meant for the other one.
         letGo(w, r, "ended")
-        define(w, r, def)
+        redefine(w, r, def)
         r.discardedFailures = 0
         keep(r, config)
         if (turnedOffBy(r.status) !== "operator") enter(w, r, trigger)

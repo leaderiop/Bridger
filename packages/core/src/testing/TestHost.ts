@@ -144,7 +144,9 @@ const makeFaults = () => {
   /** Of those that fail one load only. */
   const hasFailed = new Set<Fault>()
   const failing = (kind: Fault["kind"], plugin: PluginId) => Array.from(active).some(({ fault }) => fault.kind === kind && Equal.equals(fault.plugin, plugin))
+  let scopeCloses = false
   const injection: Injection = {
+    waitsForBuilds: () => !scopeCloses,
     isHere: (plugin) => { for (const x of active) if (Equal.equals(x.fault.plugin, plugin)) x.hasFound = true },
     loadOf: (plugin, { load }) => Effect.suspend(() => {
       const once = Array.from(active).find(({ fault }) => fault.kind === "loadFails" && Equal.equals(fault.plugin, plugin) && !hasFailed.has(fault))
@@ -189,16 +191,20 @@ const makeFaults = () => {
       yield* Effect.forkScoped(acting(fault))
     })
   }
-  return { injection, within }
+  /** The clock of a test stands still while its scope closes, so the time that a build may take to end would never pass. */
+  const letBuildsGo = Effect.sync(() => { scopeCloses = true })
+  return { injection, letBuildsGo, within }
 }
 
 type Make<H> = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Effect.Effect<H, EBase, Scope.Scope | Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator>>
 type LayerOf<H> = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Layer.Layer<Host | H, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
 
 const make: Make<TestHost> = (options) => Effect.gen(function* () {
-  const { injection, within } = makeFaults()
+  const { injection, letBuildsGo, within } = makeFaults()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
   const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentInjection, injection), Effect.provideService(IdGenerator, ids))
+  // Added after those of the host, so it runs before them.
+  yield* Effect.addFinalizer(() => letBuildsGo)
   return { ...host, inject: within(host) }
 })
 const makeStepped: Make<SteppedHost> = (options) => Effect.gen(function* () {

@@ -10,8 +10,10 @@ export interface Injection {
   readonly loadOf: (plugin: PluginId, def: Plugin.Lazy) => Plugin.Lazy["load"]
   /** What the host builds for a run of `plugin`. */
   readonly layerOf: (plugin: PluginId, def: Plugin.Any) => Plugin.Any["build"]
+  /** Whether a closing host gives a build that runs some time to end. */
+  readonly waitsForBuilds: () => boolean
 }
 /** That of every host, unless a test injects faults. */
-export const nothingInjected: Injection = { isHere: () => {}, loadOf: (_plugin, { load }) => load, layerOf: (_plugin, { build }) => build }
+export const nothingInjected: Injection = { isHere: () => {}, loadOf: (_plugin, { load }) => load, layerOf: (_plugin, { build }) => build, waitsForBuilds: () => true }
 /** Read once, when a host is made. */
 export const CurrentInjection = Context.Reference<Injection>("@bridger/core/internal/Injection", { defaultValue: () => nothingInjected })

@@ -608,7 +608,7 @@ it.effect("BEH-BR-067: interrupting the caller ends its wait, not the removal", 
 // ---- the close of the host (behaviour 12)
 it.effect("BEH-BR-075, 105, 107: a closing host takes over running and parked stops, refuses leases, and takes back what is left after its limit", () => Effect.gen(function* () {
   const log: Array<string> = []
-  const { close, host } = yield* installed([...chain(log), service("c", C, [], log)], { shutdownTimeout: "10 seconds" })
+  const { close, host } = yield* installed([...chain(log), service("c", C, [], log)], { shutdownTimeout: "20 seconds" })
   const using = [yield* holding(host, B, yield* Deferred.make<void>(), log), yield* holding(host, C, yield* Deferred.make<void>(), log)]
   yield* settle
   const parked = yield* Effect.forkChild(Effect.flip(host.remove("a", { drain: "1 second", onDrainTimeout: "park" })))
@@ -842,7 +842,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
     // Every third has a gate that takes its time, refuses, fails or never answers.
     const { asked, guarded } = gate(() => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => [
       () => Effect.fail(new GateRefused({ reason: "no" })), () => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.void)))
-    const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 1000, auditTimeout: "1 minute", gateTimeout: 500, fingerprintTimeout: 500, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), kept = seed % 2 === 0 ? wired(made) : made, asking = seed % 3 === 0 ? guarded(kept) : kept
+    const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 10_000, auditTimeout: "1 minute", gateTimeout: 500, fingerprintTimeout: 500, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), kept = seed % 2 === 0 ? wired(made) : made, asking = seed % 3 === 0 ? guarded(kept) : kept
     // Every fifth has a fingerprinter that takes its time, fails or never answers.
     const { stamped } = fingerprints(({ value }) => Effect.andThen(pause, Effect.suspend(() => [() => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.succeed(stamp(value)))))
     const { close, host }: Effect.Success<typeof made> = yield* seed % 5 === 0 ? stamped(asking) : asking
@@ -875,7 +875,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
     const early = pick(4) === 0
     if (early) { yield* TestClock.adjust(pick(2000)); yield* settle }
     else { for (let i = 0; i < 60 && all.pollUnsafe() === undefined; i++) { yield* TestClock.adjust(500); yield* settle } expect(all.pollUnsafe(), `seed ${seed}: a call never ended`).toBeDefined() }
-    const reported = pick(2) === 0 ? yield* Effect.forkChild(host.shutdown({ timeout: pick(1500) })) : undefined
+    const reported = pick(2) === 0 ? yield* Effect.forkChild(host.shutdown({ timeout: 5000 + pick(10_000) })) : undefined
     const closing = yield* Effect.forkChild(close)
     for (let i = 0; i < 60 && (closing.pollUnsafe() === undefined || all.pollUnsafe() === undefined); i++) { yield* TestClock.adjust(500); yield* settle }
     expect([closing.pollUnsafe() !== undefined, all.pollUnsafe() !== undefined], `seed ${seed}: the host never closed`).toEqual([true, true])
