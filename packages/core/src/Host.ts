@@ -68,14 +68,14 @@ export interface ReplaceOptions extends StopOptions {
 
 type Fallback = Plugin.Installable | undefined
 /** `ReplaceRolledBack` only of a call that names a `rollback`. */
-type Replaced<Rollback extends Fallback> = Effect.Effect<PluginHandle, StopError | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ([Rollback] extends [undefined] ? never : ReplaceRolledBack)>
+type Replaced<Rollback extends Fallback, Raw = unknown> = Effect.Effect<PluginHandle<Raw>, StopError | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ([Rollback] extends [undefined] ? never : ReplaceRolledBack)>
 
 /** Whether the call can fail with this, as `Replaced` says of it. */
 const isErrorWith = <Rollback extends Fallback>(rollback: Rollback | undefined, error: ErrorOf<"replace">): error is Effect.Error<Replaced<Rollback>> => error._tag !== "ReplaceRolledBack" || rollback !== undefined
 
 /** What stands after the plugin. One that is known to have no schema needs nothing there. */
 type Instead<Raw, Options> = [Raw] extends [never] ? [next?: typeof NextConfig.source, options?: Options] : [next: NextConfig<NoInfer<Raw>>, options?: Options]
-export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, ...how: Instead<Raw, ReplaceOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback>
+export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, ...how: Instead<Raw, ReplaceOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback, Raw>
 
 export interface ShutdownOptions extends OperationOptions {
   /** How long the whole close waits for leases before it takes them back. Default: the host's `shutdownTimeout`. */
@@ -91,7 +91,7 @@ export interface RealmOperations<E> {
    * Registers the plugin and returns; it does not wait for the build. Providers may be installed in any order: a plugin
    * starts by itself once all it requires is active. A plugin that cannot start is a state, not an error of this call.
    */
-  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, InstallError | E>
+  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle<Raw>, InstallError | E>
   /**
    * Stops the plugin, after every plugin that uses it, and forgets it. Those others stay installed and wait for another
    * provider. New calls are refused at once; running ones may finish. Interrupting the caller does not stop the removal.
@@ -104,7 +104,7 @@ export interface RealmOperations<E> {
    * a record of its own. A child goes with its parent. When one cannot be removed the call fails, and what went before stays removed: call it
    * again. What somebody installs meanwhile is left alone.
    */
-  readonly removeAll: (options?: StopOptions) => Effect.Effect<void, RemoveError | E>
+  readonly removeAll: (options?: StopOptions) => Effect.Effect<void, Exclude<RemoveError, UnknownPlugin> | E>
   /**
    * Stops the plugin with this id as `remove` does, puts the new definition in its place and lets it start; it does not wait
    * for the new build. The definition and its configuration are checked before anything stops, that of the source for a plugin
@@ -337,6 +337,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // ---- the host's members
   const link: HostLink = {
     hostId: options.hostId,
+    declaredChanges: (name) => Stream.catch(Stream.mapEffect(Stream.suspend(() => revisions.changes), () => link.declaredContributions(name)), () => Stream.empty),
     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
     wake: (trigger, options) => withNames("wake", LINK_WAKE, options)(lazies.wake(trigger, options))
   }
@@ -350,7 +351,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       state: Effect.sync(() => isInstalled(registry, r) ? r.status.state : "uninstalled"),
       requireActive: (options = {}) => withNames("requireActive", TIMEOUT, options)(activeOnceSettled([{ id: plugin, find: mine }], options.timeout)),
       remove: (options) => on({ operation: "remove" }, mine, plugin, options),
-      restart: (options) => on({ operation: "restart" }, mine, plugin, options)
+      restart: (options) => on({ operation: "restart" }, mine, plugin, options),
+      reconfigure: (next, options) => on({ operation: "reconfigure", config: ownFrom(next) }, mine, plugin, options)
     }
   }
 

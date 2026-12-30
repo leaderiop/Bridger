@@ -13,7 +13,7 @@ const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config
 
 describe("children", () => {
   it("are mounted in a scope, and refused like any plugin", () => {
-    expect(runtime.install(kid)).type.toBe<Effect.Effect<ChildHandle, ChildInstallError, Scope.Scope>>()
+    expect(runtime.install(kid)).type.toBe<Effect.Effect<ChildHandle<never>, ChildInstallError, Scope.Scope>>()
     expect(runtime.install).type.toBeCallableWith(tuned, { config: { port: "1" }, disabled: true })
     expect(runtime.install).type.not.toBeCallableWith(tuned, { config: { port: 1 } })
     expect(runtime.install).type.not.toBeCallableWith(kid, { config: { port: "1" } })

@@ -1,5 +1,5 @@
 // What a helper outside the host, such as `Proposals`, can ask of the host whose code it runs in (references/core BEH-BR-245 and 250).
-import { Context, Effect, Option } from "effect"
+import { Context, Effect, Option, Stream } from "effect"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
 import type { LazyTrigger, PluginManifest } from "./internal/manifest.js"
 import type { Names } from "./internal/options.js"
@@ -41,17 +41,19 @@ export interface HostLink {
   readonly hostId?: string
   /** All of them, in every realm: it loads and starts nothing. What the view of the registry lacks of these is not there, for whatever reason. */
   readonly declaredContributions: (registry: string) => Effect.Effect<ReadonlyArray<DeclaredContribution>, HostClosed>
+  /** The same now, and again after each change of the host, until that closes. */
+  readonly declaredChanges: (registry: string) => Stream.Stream<ReadonlyArray<DeclaredContribution>>
   readonly wake: Wake
 }
 export const HostLink: {
   /**
    * That of the host whose plugin's code, or whose callback, the fiber runs. Other code provides `Option.some(host.link)`. Anybody
-   * can provide another one, which may declare nothing, and whoever reads it cannot tell; it gives no more than its two members do.
+   * can provide another one, which may declare nothing, and whoever reads it cannot tell; it gives no more than its members do.
    */
   readonly reference: Context.Reference<Option.Option<HostLink>>
   /** Of no host: it declares nothing and wakes nobody. For a test of a helper by itself. */
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { declaredContributions: () => Effect.succeed([]), wake: () => Effect.succeed({ triggered: [] }) }
+  none: { declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }) }
 }

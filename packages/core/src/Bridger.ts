@@ -189,6 +189,9 @@ const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices,
 })
 
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
+/** As it was given. */
+const shownLimit = (limit: Duration.Duration): Duration.Duration | "forever" => Duration.isFinite(limit) ? limit : "forever"
+
 export const make = <EBase = never, const Requires extends ReadonlyArray<Port> = readonly []>(options: BridgerOptions<EBase, Requires> = {}): Effect.Effect<Host, EBase, Scope.Scope | IdentifiersOf<Requires>> => Effect.gen(function* () {
   yield* checkOptions(options)
   yield* checkPorts(options.requires ?? [])
@@ -210,22 +213,24 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     calls = yield* makeCallLogWriter({ log: callLog.value, nextId, timeout: Duration.fromInputUnsafe(options.callLogTimeout ?? "1 second") })
   }
   const own = yield* buildBase(options.base ?? base({ provides: [], build: Layer.empty }))
-  const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
+  const limits = {
+    concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
+    buildTimeout: Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds"),
+    closeTimeout: limitOf(options.closeTimeout ?? "30 seconds"),
+    drainTimeout: limitOf(options.drainTimeout ?? "30 seconds"),
+    shutdownTimeout: Duration.fromInputUnsafe(options.shutdownTimeout ?? "60 seconds")
+  }
   const staleFailureLimit = options.staleFailureLimit ?? 3
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), ...limits, concurrency: limits.concurrency === Infinity ? "unbounded" : limits.concurrency, closeTimeout: shownLimit(limits.closeTimeout), drainTimeout: shownLimit(limits.drainTimeout), staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => withService(own, Host, host),
     interceptions: [...options.interceptions ?? []],
     mandatoryInterceptions: [...options.mandatoryInterceptions ?? []],
     catalog: new Map((options.interceptionCatalog ?? []).map((interception) => [interception.id, interception])),
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
-    concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
-    buildTimeout,
-    closeTimeout: limitOf(options.closeTimeout ?? "30 seconds"),
-    drainTimeout: limitOf(options.drainTimeout ?? "30 seconds"),
-    shutdownTimeout: Duration.fromInputUnsafe(options.shutdownTimeout ?? "60 seconds"),
+    ...limits,
     nextId,
     attribution: options.attribution ?? {},
     audit,

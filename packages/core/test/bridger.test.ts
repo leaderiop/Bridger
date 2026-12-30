@@ -47,8 +47,8 @@ it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode t
   const plain = yield* Bridger.make()
   const { hostId } = yield* plain.snapshot
   expect(yield* plain.controls).toMatchObject({ hostId, buildTimeout: Duration.seconds(60), idGenerator: "default" })
-  const set = yield* Bridger.make({ buildTimeout: "2 minutes", auditTimeout: "5 seconds", attribution: { requireReason: ["remove"] } }).pipe(Effect.provide(counter()))
-  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false, gate: false, fingerprinter: false, accessPolicy: false, refusalList: false, capabilityPolicy: false, callLog: false }, mandatory: [], callLog: { failed: 0, dropped: 0, refused: 0, onFailure: "drop", queue: 0 }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, gateTimeout: 60_000, fingerprintTimeout: 5_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
+  const set = yield* Bridger.make({ buildTimeout: "2 minutes", concurrency: "unbounded", closeTimeout: "forever", auditTimeout: "5 seconds", attribution: { requireReason: ["remove"] } }).pipe(Effect.provide(counter()))
+  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false, gate: false, fingerprinter: false, accessPolicy: false, refusalList: false, capabilityPolicy: false, callLog: false }, mandatory: [], callLog: { failed: 0, dropped: 0, refused: 0, onFailure: "drop", queue: 0 }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, gateTimeout: 60_000, fingerprintTimeout: 5_000, buildTimeout: 120_000, concurrency: "unbounded", closeTimeout: "forever", drainTimeout: 30_000, shutdownTimeout: 60_000, staleFailureLimit: 3, idGenerator: "provided" })
 })))
 
 it.effect("BEH-BR-011, 038: the base says which services it gives, and under which key objects", () => Effect.gen(function* () {

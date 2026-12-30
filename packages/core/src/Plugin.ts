@@ -75,7 +75,7 @@ export interface RuntimeShape {
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, ChildInstallError, Scope.Scope>
+  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle<Raw>, ChildInstallError, Scope.Scope>
   /**
    * Asks `check` again and again while the plugin is active: it fails when the plugin is not well. It is for the build, which has the state
    * to look at. A plugin has one check, of as many things as you like. As with `background`, it sees none of the services of the build.

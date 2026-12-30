@@ -23,6 +23,12 @@ export const HostControlsData = Schema.Struct({
   gateTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
   /** The effective limit of one build, defaults applied. */
   buildTimeout: Schema.DurationFromMillis,
+  /** How many plugins are built at once. */
+  concurrency: Schema.Union([Schema.Natural, Schema.Literal("unbounded")]),
+  /** Those of the host: a plugin, a call and `shutdown` can have limits of their own. */
+  closeTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
+  drainTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
+  shutdownTimeout: Schema.DurationFromMillis,
   staleFailureLimit: Schema.Natural,
   /** Whether the application supplied an `IdGenerator`. */
   idGenerator: Schema.Literals(["default", "provided"]),

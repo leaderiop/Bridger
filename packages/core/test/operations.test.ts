@@ -1383,3 +1383,15 @@ it.effect("BEH-BR-024, 059: a handle restarts its own installation, also after a
   yield* host.install(service("a", A, []))
   expect(yield* Effect.flip(handle.restart())).toMatchObject({ _tag: "UnknownPlugin", ...id("a") })
 }))
+
+it.effect("BEH-BR-017: a handle reconfigures its own installation, and none that came after it", () => Effect.gen(function* () {
+  const { host } = yield* closable(), seen: Array<number> = [], plugin = Plugin.define({ id: "p", config: Schema.Struct({ port: Schema.Number }) }, ({ config }) => Effect.sync(() => { seen.push(config.port) }))
+  const handle = yield* host.install(plugin, { config: { port: 1 } })
+  yield* handle.requireActive()
+  yield* handle.reconfigure(NextConfig.value({ port: 2 }))
+  yield* handle.requireActive()
+  expect(seen).toEqual([1, 2])
+  yield* host.remove("p")
+  yield* host.install(plugin, { config: { port: 3 } })
+  expect(yield* Effect.flip(handle.reconfigure(NextConfig.value({ port: 4 })))).toMatchObject({ _tag: "UnknownPlugin" })
+}))

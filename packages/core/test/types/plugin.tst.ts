@@ -103,7 +103,7 @@ test("background work is given a scope of its own and nothing else; the scope it
   const start = (runtime: Plugin.RuntimeShape) => runtime.background("loop", Effect.scope)
   expect(start).type.toBe<(runtime: Plugin.RuntimeShape) => Effect.Effect<void, never, Scope.Scope>>()
   // @ts-expect-error it uses types/Db, which this work does not have: get it in make first
-  void ((runtime: Plugin.RuntimeShape) => runtime.background("loop", Db))
+  expect((runtime: Plugin.RuntimeShape) => runtime.background("loop", Db)).type.not.toBe<never>()
   expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.void, { onFailure: "restart", schedule: Schedule.forever })
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { onFailure: "ignore", schedule: Schedule.forever })
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { schedule: Schedule.forever })
