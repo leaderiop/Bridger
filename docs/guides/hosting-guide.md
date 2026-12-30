@@ -139,7 +139,9 @@ Without one the plugin gets what the configuration source has, or its defaults
 if it can do without any setting. `replace` and `reconfigure` take a `NextConfig`,
 because there the plugin may already have a configuration of its own, and must
 not lose it unnoticed: `NextConfig.value({ … })` gives it a new one, and
-`NextConfig.source` goes back to the source.
+`NextConfig.source` goes back to the source. For `replace`, `NextConfig.current` keeps
+what the plugin has; when that does not fit the new version the call fails before
+anything stops. `configFrom` of `inspect` says whether a plugin has one of its own.
 
 `reconcile` brings the host to a list: it installs what is missing, replaces
 what changed, and removes only what this `scope` installed earlier. The order
@@ -155,6 +157,9 @@ It fails with `NotActive` when a plugin does not run, and the message says why,
 as in "plugin example/mailer failed: no route to host". It fails with
 `EntriesRejected` when an entry was refused. Do not ask `requireActive` instead:
 **after a refused upgrade the old version still runs**, so that succeeds.
+
+The same list again does not start a plugin that has failed: a loop that applies it
+every minute would repeat the same failing build. With `retryFailed: true` it does.
 
 With `atomic: true` the list is applied as a whole or not at all. Use it when
 one plugin takes over from another, as when `sqlite-db` leaves the list and
@@ -309,8 +314,13 @@ default,globex
 database closed
 ```
 
-`removeAll` removes the plugins one after the other, the latest first. When one
-cannot be removed the call fails and says which; call it again to go on.
+`removeAll` removes all plugins at the same time, but each only after those that need
+it. When one cannot be removed the call fails and says which; call it again to go on.
+
+A handle also has the `snapshot` of its realm and the `changes` of that, for a page that
+shows one tenant. A tenant whose plugins hang while they start does not keep those of
+another from starting: at most four build at once, and one realm never takes the
+last place while it holds another.
 
 ### One list for several tenants
 
@@ -409,9 +419,10 @@ reaches `host.use` too.
 ## Inspecting a host
 
 - `host.snapshot` has every plugin with its state. A `waiting` one has
-  `missingServiceIds`, and a `failed` one has `failure`.
+  `missingServiceIds`, a `failed` one has `failure`, and a `starting` one a `phase`:
+  `queued` waits for one of the places of the builds.
 - `host.inspect(id)` has the details of one plugin: its leases, background
-  work, children and listeners.
+  work, children and listeners, and where its configuration is from.
 - `host.changes` streams snapshots, and `host.events` what happens. The events
   are a diagnostic feed, not an audit trail.
 

@@ -1395,3 +1395,49 @@ it.effect("BEH-BR-017: a handle reconfigures its own installation, and none that
   yield* host.install(plugin, { config: { port: 3 } })
   expect(yield* Effect.flip(handle.reconfigure(NextConfig.value({ port: 4 })))).toMatchObject({ _tag: "UnknownPlugin" })
 }))
+
+it.effect("BEH-BR-050, 054: a replace can keep what the plugin has, as it is when the call is decided; that has to fit the new definition before anything stops", () => Effect.gen(function* () {
+  const { records, wired } = audit(), built: Array<string> = [], { host } = yield* wired(closable({ config: () => Effect.succeed(port(1)) })), from = Effect.map(host.inspect("a"), ({ configFrom }) => configFrom)
+  yield* host.install(tunable(built), { config: port(7) })
+  yield* host.awaitIdle()
+  expect(yield* from).toBe("caller")
+  yield* host.replace(tunable(built), NextConfig.current)
+  yield* host.awaitIdle()
+  expect([yield* from, records.findLast((r) => r.operation === "replace")]).toMatchObject(["caller", { configFrom: { before: "caller", after: "caller" } }])
+  const strict = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ url: Schema.String }), build: Layer.succeed(A, "x") })
+  expect(yield* Effect.flip(host.replace(strict, NextConfig.current))).toMatchObject({ _tag: "ConfigInvalid", ...id("a") })
+  // Its turn comes only after the call that was there first.
+  const until = yield* Deferred.make<void>()
+  yield* holding(host, A, until)
+  const first = yield* fork(host.reconfigure("a", NextConfig.value(port(8)), { drain: "forever" }))
+  yield* settle
+  yield* Deferred.succeed(until, undefined)
+  yield* Fiber.join(first)
+  yield* host.replace(tunable(built), NextConfig.current)
+  yield* host.awaitIdle()
+  yield* host.reconfigure("a", NextConfig.source)
+  yield* host.awaitIdle()
+  expect(yield* from).toBe("source")
+  yield* host.replace(tunable(built), NextConfig.current)
+  yield* host.awaitIdle()
+  expect([yield* from, built]).toEqual(["source", ["7 info", "7 info", "8 info", "8 info", "1 info", "1 info"]])
+}))
+
+it.effect("BEH-BR-041: a handle turns its own installation off and on, has it try again and describes it, and speaks for no later one", () => Effect.gen(function* () {
+  const { host } = yield* closable(), state = { fails: false }
+  const handle = yield* host.install({ ...service("a", A, []), build: Layer.effect(A, Effect.suspend(() => state.fails ? Effect.fail("down") : Effect.succeed("x"))) })
+  yield* handle.requireActive()
+  yield* handle.disable()
+  expect(yield* handle.state).toBe("disabled")
+  state.fails = true
+  yield* handle.enable()
+  yield* host.awaitIdle()
+  expect(yield* handle.inspect).toMatchObject({ ...id("a"), state: "failed" })
+  state.fails = false
+  yield* handle.retry()
+  yield* handle.requireActive()
+  yield* handle.remove()
+  yield* host.install(service("a", A, []))
+  const late: ReadonlyArray<Effect.Effect<unknown, unknown>> = [handle.disable(), handle.enable(), handle.retry(), handle.inspect]
+  for (const call of late) expect(yield* Effect.flip(call)).toMatchObject({ _tag: "UnknownPlugin" })
+}))

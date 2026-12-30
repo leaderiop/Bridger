@@ -2,13 +2,13 @@
 import { Deferred, Effect, Equal, Exit, Fiber, Option, Stream, type Duration } from "effect"
 import type { Builds } from "./Builds.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
-import { asFound, broughtBack, keep, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
+import { asFound, askedOf, broughtBack, keep, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
 import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, type ConfigFingerprintUnavailable, type Conflict, type DefinitionError, type OperationError, type Refusal } from "./Errors.js"
 import type { StopOptions } from "./Handle.js"
 import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
-import { isStop, letsStart, verdictOn, verdictOnAbort, type Asked, type AtRest, type Verdict } from "./Legality.js"
+import { isStop, letsStart, verdictOn, verdictOnAbort, type Asked, type AtRest, type Given, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { awaitBuild, become, canReturn, configOf, conflict, define, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
@@ -23,7 +23,7 @@ import { about, type Transitions } from "./Transitions.js"
 
 export interface Operations {
   /** Has an operation approved, recorded and carried out, whatever has to stop or be waited for first. `find` is asked again after every wait: by then the plugin may be gone, or be another installation. */
-  readonly operate: <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<Registration, ErrorOf<R["operation"]>>
+  readonly operate: <R extends Given>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<Registration, ErrorOf<R["operation"]>>
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   readonly abort: (ask: Ask, target: PluginId) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
@@ -46,9 +46,9 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Operations => {
   /** The definition that it brings; without one that of the plugin counts. */
-  const definitionOf = (request: Asked | Request) => request.operation === "replace" ? request.def : undefined
+  const definitionOf = (request: Given) => request.operation === "replace" ? request.def : undefined
   /** Why a definition that it brings cannot take the place of the one that is there. */
-  const unfit = (r: Registration, request: Asked) => {
+  const unfit = (r: Registration, request: Given) => {
     if (request.operation !== "replace") return undefined
     const { def, fallback } = request, check = (def: Plugin.Installable) => checkAgain(registry, r, def, turnedOffBy(r.status) === "operator")
     const cause = check(def) ?? (fallback && (fallback.def.id !== r.def.id ? new InvalidDefinition({ id: fallback.def.id, reason: `the definition to roll back to is not one of ${r.def.id}` }) : check(fallback.def)))
@@ -92,7 +92,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   /** One call of an operation while it is being decided, which can take several rounds: each wait begins another one. */
   interface Asking {
     readonly call: Call
-    readonly request: Asked
+    readonly given: Given
     readonly limits: Required<Pick<StopOptions, "drain" | "onDrainTimeout">>
     readonly by: "operator" | "system"
     /** The plugin whose build or finalizer makes the call. */
@@ -108,6 +108,8 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     /** Held while it reads that: later calls on the plugin wait for it. */
     turn: { readonly r: Registration; readonly done: Deferred.Deferred<void> } | undefined
   }
+  /** The same once there is such a plugin. */
+  interface AskingOf extends Asking { readonly request: Asked }
   type Attempt = Effect.Effect<Outcome<void, OperationError>, OperationError>
   /** Yields what is left to wait for once the operation is recorded: from there on it no longer depends on the caller. */
   type Decided = Effect.Effect<Attempt, OperationError>
@@ -119,13 +121,13 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     asking.turn = undefined
   }
   /** Nothing of that name is installed. A child that this call has waited for went with its parent, which is what a removal wanted. */
-  const notThere = ({ awaited, request }: Asking, asked: PluginId): Decided => {
-    if (request.operation !== "remove" || !awaited?.parent) return Effect.fail(new UnknownPlugin(asked))
+  const notThere = ({ awaited, given }: Asking, asked: PluginId): Decided => {
+    if (given.operation !== "remove" || !awaited?.parent) return Effect.fail(new UnknownPlugin(asked))
     const leak = leakOf(awaited)
     return leak ? Effect.fail(leak) : Effect.succeed(Effect.succeed(NOOP))
   }
   /** What is wrong with the call itself, whatever the plugin does just now. */
-  const refusalOf = ({ request, step }: Asking, r: Registration): OperationError | undefined => {
+  const refusalOf = ({ request, step }: AskingOf, r: Registration): OperationError | undefined => {
     const refused = unfit(r, request)
     if (refused) return refused
     // It waits for a build, which may need the place that the build around this call takes.
@@ -135,7 +137,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   const refuse = (report: UnderLock["report"], r: Registration, error: ConfigInvalid | ConfigFingerprintUnavailable) =>
     Effect.andThen(error instanceof ConfigInvalid ? report((w) => { w.event({ type: "config-rejected", ...about(r), message: error.message }) }) : Effect.void, Effect.fail(error))
   /** Has the configuration that the call brings read, refused, or applied if nothing has to stop for that. Nothing when it goes with the operation. */
-  const configured = ({ report }: UnderLock, asking: Asking, r: Registration, verdict: Verdict, again: Attempt): Decided | undefined => {
+  const configured = ({ report }: UnderLock, asking: AskingOf, r: Registration, verdict: Verdict, again: Attempt): Decided | undefined => {
     const { by, call, reads, request } = asking
     // What a rollback brings back the plugin has had before.
     if (by === "system") return undefined
@@ -155,23 +157,23 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       case "goes with the operation": return undefined
     }
   }
-  const cleanupRetried = (lock: UnderLock, { outcome }: Asking, r: Registration, { failure, leaks, of }: Leaked): Decided => {
+  const cleanupRetried = (lock: UnderLock, { outcome }: AskingOf, r: Registration, { failure, leaks, of }: Leaked): Decided => {
     const cleaned = Deferred.makeUnsafe<void>()
     become(lock, r, { state: "failed", phase: "cleaning", of, failure, over: cleaned })
     return Effect.as(Effect.forkDetach(cleanAgain(r, of, leaks, cleaned, outcome)), Deferred.await(outcome))
   }
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
-  const accepted = ({ call, limits, request }: Asking, r: Registration, then: Attempt): Decided => {
+  const accepted = ({ call, limits, request }: AskingOf, r: Registration, then: Attempt): Decided => {
     const fallback = request.operation === "replace" ? request.fallback : undefined
     if (!fallback) return Effect.succeed(then)
     const guarded = Effect.flatMap(then, (outcome) => Exit.isFailure(outcome.exit) ? Effect.succeed(outcome) : Effect.map(Effect.exit(guard(call, r, fallback, limits)), (exit) => ({ ...outcome, exit })))
     return Effect.map(Effect.forkDetach(guarded), Fiber.join)
   }
-  const carriedOut = ({ commit }: UnderLock, asking: Asking, r: Registration, write: (w: Writer) => void, then: Attempt): Decided => Effect.andThen(commit((w) => Effect.sync(() => write(w))), accepted(asking, r, then))
+  const carriedOut = ({ commit }: UnderLock, asking: AskingOf, r: Registration, write: (w: Writer) => void, then: Attempt): Decided => Effect.andThen(commit((w) => Effect.sync(() => write(w))), accepted(asking, r, then))
   const flightOf = ({ call, limits: { drain, onDrainTimeout }, outcome }: Asking, r: Registration, request: Request): Flight =>
     ({ request, origin: call.origin, target: r, expiry: Effect.sleep(limitOf(drain)), onDrainTimeout, outcome, over: Deferred.makeUnsafe(), settled: false })
   /** The verdict brings what each case needs. */
-  const byVerdict = (under: UnderLock, asking: Asking, r: Registration, verdict: Exclude<Verdict, { readonly kind: "going" | "waits" }>): Decided => {
+  const byVerdict = (under: UnderLock, asking: AskingOf, r: Registration, verdict: Exclude<Verdict, { readonly kind: "going" | "waits" }>): Decided => {
     const { by, outcome } = asking, ends = Deferred.await(outcome)
     switch (verdict.kind) {
       case "stops": return carriedOut(under, asking, r, (w) => beginStop(w, r, verdict.status, flightOf(asking, r, verdict.request), false, { trigger: "operator" }), ends)
@@ -196,11 +198,10 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       }
     }
   }
-  const decide = (call: Call, given: Asked, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
-    // What a rollback brings back keeps what was recorded of it when it was stored.
-    const request = by === "system" ? given : asFound(given, call), { operation } = request
+  const decide = (call: Call, given: Given, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
+    const { operation } = given
     const asking: Asking = {
-      call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: stopEndsAfter(registry, yield* heldHere),
+      call, given, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: stopEndsAfter(registry, yield* heldHere),
       outcome: Deferred.makeUnsafe(), awaited: undefined, found: undefined, reads: call, turn: undefined
     }
     const attempt: Attempt = Effect.flatten(revisions.locked((under): Decided => {
@@ -208,7 +209,8 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       const r = find()
       if (r === undefined) return notThere(asking, asked)
-      asking.found = r
+      // What a rollback brings back keeps what was recorded of it when it was stored.
+      const request = by === "system" ? askedOf(r, given) : asFound(r, given, call), now: AskingOf = Object.assign(asking, { found: r, request })
       /** For what an earlier call does with the plugin, or a stop or a cleanup that has to end first. */
       const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), operation, wait))
       const reason = outdated(call, r)
@@ -217,13 +219,13 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(waits(Deferred.await(r.configuring)), attempt))
       const verdict = verdictOn(registry, r, request)
       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))
-      const refused = refusalOf(asking, r)
+      const refused = refusalOf(now, r)
       if (refused) return Effect.fail(refused)
-      const settled = configured(under, asking, r, verdict, attempt)
+      const settled = configured(under, now, r, verdict, attempt)
       if (settled) return settled
       // One that stops nothing waits only for a step that already runs.
       if ((isStop(request) || verdict.kind === "waits") && asking.waitsForCaller(r)) return Effect.fail(new WouldDeadlock(nameOf(r)))
-      if (verdict.kind !== "waits") return byVerdict(under, asking, r, verdict)
+      if (verdict.kind !== "waits") return byVerdict(under, now, r, verdict)
       asking.awaited = r
       const { status } = verdict, over = status.state === "stopping" ? stepOf(r, status.running) : Deferred.await(status.over)
       return Effect.succeed(Effect.andThen(waits(over), attempt))
@@ -232,7 +234,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     return { ...end, exit: Exit.map(end.exit, () => present(asking.found, `the plugin of ${operation}`)) }
   })
   /** What a call can be refused for before its request is recorded (BEH-BR-188, step 4). All of it is asked again when the call is decided. */
-  const checked = (find: () => Registration | undefined, asked: PluginId, request: Asked): Effect.Effect<Found, OperationError> => Effect.gen(function* () {
+  const checked = (find: () => Registration | undefined, asked: PluginId, request: Given): Effect.Effect<Found, OperationError> => Effect.gen(function* () {
     const r = find()
     if (r === undefined) return yield* new UnknownPlugin(asked)
     const refused = unfit(r, request)
@@ -240,15 +242,15 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     return yield* Effect.catch(configurations.prepare(r, request), (error) => refuse(revisions.report, r, error))
   })
   /** What the call would have start, as things are. A value that a run can take over starts nothing. */
-  const startedBy = (find: () => Registration | undefined, given: Asked) => (found: Found): Startable | undefined => {
+  const startedBy = (find: () => Registration | undefined, given: Given) => (found: Found): Startable | undefined => {
     const r = find()
     if (!r) return undefined
-    const request = asFound(given, found), verdict = verdictOn(registry, r, request)
+    const request = asFound(r, given, found), verdict = verdictOn(registry, r, request)
     if (!letsStart(r, request, verdict) || configurations.settle(r, request, found, false).kind === "in place") return undefined
     return { def: definitionOf(request) ?? r.def, realm: r.realm.id }
   }
   /** `ErrorOf` is what the tables of behaviour 08 leave possible for the operation, which the compiler cannot read from them. */
-  const operate = <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => {
+  const operate = <R extends Given>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => {
     const operation: R["operation"] = request.operation, def = definitionOf(request)
     return lending(ask(operation, { target, installed: installedAs(find), ...only("def", def), check: checked(find, target, request), starts: startedBy(find, request) }, (call) => decide(call, request, find, target, options))).pipe(failingAs(operation))
   }

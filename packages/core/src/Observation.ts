@@ -3,8 +3,9 @@ import { HashSet } from "effect"
 import { providedBy, requiredBy } from "./Contract.js"
 import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
+import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, incoming, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { codeOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
@@ -64,7 +65,7 @@ export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimi
   switch (status.state) {
     case "dormant": return { ...common, state: "dormant", triggers: def.manifest ? triggersOf(def.manifest) : [] }
     case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(registry, r.realm, def), ...(discardedFailures >= staleFailureLimit && { flapping: { discardedFailures } }) }
-    case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(registry, r, runOf(r)?.providers), loading: isUnderway(status) && !codeOf(r) }
+    case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(registry, r, runOf(r)?.providers), phase: isBuilding(status) && !codeOf(r) ? "loading" : status.phase }
     case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(registry, r, status.running.providers), health: status.running.health }
     case "stopping": return { ...common, state: "stopping", reason: reasonOf(registry, r, status), next: nextOf(registry, r, status), parked: status.phase === "parked" }
     case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, r.realm, def) }
@@ -84,7 +85,7 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
   const { status } = r, pending = pendingOf(r), running = runOf(r), used = new Set([...r.def.requires, ...r.def.optional ?? []].map(({ key }) => key))
   return { ...snapshotOf(registry, r, staleFailureLimit), revision, contracts: contractsOf(r, running?.providers), leases: running?.leases.size ?? 0,
     parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
-    interceptions: interceptionsOf(registry, r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
+    configFrom: originOf(r), interceptions: interceptionsOf(registry, r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
     listeners: Array.from(running?.listeners ?? [], ({ dropped, id, key, priority }) => ({ event: key.id, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], ({ id, policed, registry }) => ({ registry, id, policed })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
 }

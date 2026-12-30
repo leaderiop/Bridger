@@ -2,10 +2,10 @@
 import type { Duration, Effect } from "effect"
 import type { OperationContext, OperationOptions } from "./Attribution.js"
 import type { NextConfig } from "./NextConfig.js"
-import type { CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, NotActive, RemoveError, StopError, UnknownPlugin, WouldDeadlock } from "./Errors.js"
+import type { CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DefinitionError, HostClosed, NotActive, Refusal, RemoveError, StopError, UnknownPlugin, WouldDeadlock } from "./Errors.js"
 import type { Interceptions } from "./Interception.js"
 import type { InstallPolicy } from "./Policy.js"
-import type { PluginId, PluginState } from "./Snapshot.js"
+import type { PluginId, PluginInspection, PluginState } from "./Snapshot.js"
 import type { Names } from "./internal/options.js"
 
 export const OPERATION: Names<OperationOptions> = { context: true }
@@ -55,6 +55,12 @@ export interface PluginHandle<Raw = unknown> {
   readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */
   readonly restart: (options?: StopOptions) => Effect.Effect<void, StopError>
+  /** `Host.disable`, `enable` and `retry` for this installation only; `UnknownPlugin` once it has ended. */
+  readonly disable: (options?: StopOptions) => Effect.Effect<void, StopError>
+  readonly enable: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
+  readonly retry: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
+  /** `Host.inspect` for this installation only; `UnknownPlugin` once it has ended. */
+  readonly inspect: Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
   /** `Host.reconfigure` for this installation only, with a configuration that fits the plugin; `UnknownPlugin` once it has ended. A method, so that a list can hold the handles of different plugins. */
   reconfigure(next: NextConfig<Raw>, options?: StopOptions): Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
 }

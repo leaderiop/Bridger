@@ -165,7 +165,7 @@ describe("BEH-BR-246: the load", () => {
   it.effect("is part of the build, and shows", () => Effect.gen(function* () {
     const gate = yield* Deferred.make<void>(), { a, host } = yield* woken({ load: (code) => Effect.as(Deferred.await(gate), code) })
     yield* settle
-    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", loading: true, lazy: { loaded: false } })
+    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", phase: "loading", lazy: { loaded: false } })
     yield* Deferred.succeed(gate, undefined)
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toMatchObject({ state: "active", lazy: { loaded: true } })
@@ -179,7 +179,7 @@ describe("BEH-BR-246: the load", () => {
   it.effect("is over once the build itself runs", () => Effect.gen(function* () {
     const { host } = yield* woken({ load: (code) => Effect.succeed({ ...code, build: Layer.effect(A, Effect.never) }) })
     yield* settle
-    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", loading: false, lazy: { loaded: true } })
+    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", phase: "building", lazy: { loaded: true } })
   }))
   const other = service("a", B, [])
   const cases: ReadonlyArray<readonly [string, NonNullable<Parameters<typeof lazily>[1]>, string]> = [

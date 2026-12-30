@@ -1,5 +1,5 @@
 // Making the plugins of a realm match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
-import { Cause, Effect, Equal, Exit, Option, Semaphore } from "effect"
+import { Cause, Deferred, Effect, Equal, Exit, Option, Semaphore } from "effect"
 import type { Origin } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
@@ -12,7 +12,7 @@ import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
 import { notOneOf, unknownName, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
-import { isLeaving, type Asked } from "./Legality.js"
+import { isLeaving, verdictOn, type Asked } from "./Legality.js"
 import { isAsListed, withMembers } from "./Observation.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import * as Plugin from "./Plugin.js"
@@ -29,6 +29,8 @@ export interface ReconcileOptions extends StopOptions {
   readonly scope?: string
   /** Removes the plugins of the scope that the list does not name. Default: true. */
   readonly prune?: boolean
+  /** Also starts the listed plugins that have failed and are as the list wants them, as `retry` does. Default: false, so that a list applied again and again does not repeat a build that fails. */
+  readonly retryFailed?: boolean
   /**
    * All of the list or nothing. The call also waits until the listed plugins have started. When a change is not possible, or one of them
    * has failed, before the call or by it, or waits for a service that nobody is about to bring, every change is taken back, the last one first, and the call fails:
@@ -38,7 +40,7 @@ export interface ReconcileOptions extends StopOptions {
    */
   readonly atomic?: boolean
 }
-export const RECONCILE: Names<ReconcileOptions> = { ...STOP, scope: true, prune: true, atomic: true }
+export const RECONCILE: Names<ReconcileOptions> = { ...STOP, scope: true, prune: true, retryFailed: true, atomic: true }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
 /** What a call with `atomic` fails with besides. `WouldDeadlock`: its caller holds a plugin, or is a build or a finalizer of one, and the call would wait for that; nothing changed. */
@@ -54,6 +56,8 @@ export interface ReconcileReport {
   readonly enabled: ReadonlyArray<PluginId>
   readonly disabled: ReadonlyArray<PluginId>
   readonly removed: ReadonlyArray<PluginId>
+  /** Only with `retryFailed`. */
+  readonly retried: ReadonlyArray<PluginId>
   readonly unchanged: ReadonlyArray<PluginId>
   /** The first thing that went wrong with it; nothing more was done to it then. Changes made before that stay, and are listed. */
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
@@ -69,7 +73,7 @@ type Action =
   | { readonly do: "replace"; readonly def: Plugin.Installable; readonly config: Own }
   /** Without a value the plugin gives up the one it has. */
   | { readonly do: "reconfigure"; readonly config: Own }
-  | { readonly do: "disable" | "enable" | "remove" }
+  | { readonly do: "disable" | "enable" | "remove" | "retry" }
 /** All that one plugin needs, in this order. */
 interface Step {
   readonly target: PluginId
@@ -79,6 +83,8 @@ interface Step {
 }
 interface Diff {
   readonly steps: ReadonlyArray<Step>
+  /** Of a step that stops something: those of the others that do, and whose plugin needs this one. */
+  readonly usersOf: (step: Step) => ReadonlyArray<Step>
   readonly unchanged: ReadonlyArray<PluginId>
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
   readonly expectedActive: ReadonlyArray<PluginId>
@@ -138,9 +144,11 @@ const reachable = <X>(from: X, next: (x: X) => ReadonlyArray<X>): ReadonlySet<X>
   for (const x of found) for (const y of next(x)) found.add(y)
   return found
 }
-/** Each after those that go before it, and otherwise as they were. Those on a cycle do not wait for each other. */
+/** Which of them go before each. Those on a cycle do not wait for each other. */
+const waitsAmong = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyMap<X, ReadonlyArray<X>> => new Map(items.map((x) => [x, before(x).filter((y) => !reachable(y, before).has(x))]))
+/** Each after those that go before it, and otherwise as they were. */
 const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyArray<X> => {
-  const waitsFor = new Map(items.map((x) => [x, before(x).filter((y) => !reachable(y, before).has(x))])), left = new Set(items), result: Array<X> = []
+  const waitsFor = waitsAmong(items, before), left = new Set(items), result: Array<X> = []
   while (left.size > 0) for (const x of left) if (!present(waitsFor.get(x), "an item to order").some((y) => left.has(y))) {
     left.delete(x)
     result.push(x)
@@ -148,6 +156,18 @@ const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>)
     break
   }
   return result
+}
+
+/** Runs `run` for all at the same time, but for those that need one of the others: each goes once all that need it have ended, however that went. */
+const usersFirst = <X, A, E>(items: ReadonlyArray<X>, usersOf: (x: X) => ReadonlyArray<X>, run: (x: X) => Effect.Effect<A, E>): Effect.Effect<Array<A>, E> => Effect.suspend(() => {
+  const waitsFor = waitsAmong(items, usersOf), ended = new Map(items.map((x) => [x, Deferred.makeUnsafe<void>()])), endOf = (x: X) => present(ended.get(x), "an item to run")
+  // No two wait for each other, so each of these ends.
+  return Effect.forEach(items, (x) => Effect.andThen(Effect.forEach(present(waitsFor.get(x), "an item to run"), (y) => Deferred.await(endOf(y)), { discard: true }), Effect.ensuring(run(x), Deferred.succeed(endOf(x), undefined))), { concurrency: "unbounded" })
+})
+/** The same for plugins as they are now. */
+export const dependentsFirst = <A, E>(registry: Registry, plugins: ReadonlyArray<Registration>, run: (r: Registration) => Effect.Effect<A, E>): Effect.Effect<Array<A>, E> => {
+  const providers = providersAmong([...registry.plugins.values()]), uses = new Map(plugins.map((r) => [r, reachable(r, providers)]))
+  return usersFirst(plugins, (r) => plugins.filter((x) => x !== r && present(uses.get(x), "a plugin that goes").has(r)), run)
 }
 
 /** Goes through the steps without taking them: says what each would be refused for once those before it are done. */
@@ -163,7 +183,7 @@ const rehearsal = (registry: Registry, realm: Realm) => {
   return ({ actions, leaves, target }: Step): DefinitionError | undefined => {
     const name = keyOf(target), r = plugins.get(name)
     if (leaves !== "nothing") {
-      const { def, disabled } = leaves, isNew = actions.some((x) => x.do === "replace" || x.do === "enable")
+      const { def, disabled } = leaves, isNew = actions.some((x) => x.do === "replace" || x.do === "enable" || x.do === "retry")
       const error = r === undefined ? checkInstall(then, { realm }, def, disabled) : isNew ? checkAgain(then, { realm }, def, disabled) : undefined
       if (error) return error
     }
@@ -182,7 +202,7 @@ interface Domain { readonly realm: Realm; readonly scope: string }
 const isPartOf = ({ realm, scope }: Domain) => (r: Registration): boolean => r.realm === realm && r.scope === scope
 
 /** A function of the list and the registrations alone, so that the same two always give the same steps. */
-const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, prune: boolean): Diff => {
+const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, retryFailed }: { readonly prune: boolean; readonly retryFailed: boolean }): Diff => {
   const { realm } = domain, isOwn = isPartOf(domain)
   const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = []
   for (const entry of desired) listed.set(idOf(entry), (listed.get(idOf(entry)) ?? 0) + 1)
@@ -196,11 +216,14 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
     if (r && !isOwn(r)) return new DuplicatePlugin(target)
     return checkDefinition(entry.plugin) ?? misnamed(registry, entry, target) ?? (r && mismatched(r, entry, target)) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
   }
+  /** One that failed to close is not for a list to start: somebody has to see to what it left. */
+  const withRetry = (r: Registration, actions: ReadonlyArray<Action>): ReadonlyArray<Action> =>
+    retryFailed && actions.length === 0 && verdictOn(registry, r, { operation: "retry" }).kind === "starts" ? [{ do: "retry" }] : actions
   for (const entry of desired) {
     const target = { id: idOf(entry), realm: realm.id }, r = find(registry, target), reason = refusalOf(entry, target, r), { config, disabled = false, plugin: def } = entry
     if (reason) { rejected.push({ ...target, reason }); continue }
     const policy = policyWithin(UNBOUND, { ...entry, mandatoryInterceptions: (entry.mandatoryInterceptionIds ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
-    const actions: ReadonlyArray<Action> = r ? actionsFor(r, entry) : [{ do: "install", def, config: ownOf(config), disabled, policy }]
+    const actions: ReadonlyArray<Action> = r ? withRetry(r, actionsFor(r, entry)) : [{ do: "install", def, config: ownOf(config), disabled, policy }]
     if (actions.length === 0) unchanged.push(target)
     else entries.push({ target, actions, leaves: { def, disabled, policy } })
   }
@@ -223,7 +246,7 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
     return !reason
   })
   const wanted = new Set(desired.filter(({ disabled = false, plugin }) => !disabled && !Plugin.isLazy(plugin)).map(idOf))
-  return { steps, unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id })) }
+  return { steps, usersOf: (step) => present(inUseBy.get(step), "a step that stops"), unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id })) }
 }
 
 /** What a list, or a call with `atomic` that takes it back, makes of a plugin. */
@@ -239,11 +262,12 @@ const shapedBy = (before: Shape | undefined, action: Action): Shape | undefined 
     case "replace": return { ...x, def: action.def, override: action.config.override }
     case "reconfigure": return { ...x, override: action.config.override }
     case "enable": return { ...x, isOff: false }
+    case "retry": return x
     case "disable": return { ...x, isOff: true }
   }
 }
-/** What gives the plugin the shape again that it had `before` the action. */
-const opposite = (action: Action, before: Shape | undefined): Action => {
+/** What gives the plugin the shape again that it had `before` the action. Nothing for a `retry`, which leaves the shape alone. */
+const opposite = (action: Action, before: Shape | undefined): Action | undefined => {
   if (action.do === "install") return { do: "remove" }
   const { def, isOff, override, policy } = present(before, "an installed plugin"), config = { override }
   switch (action.do) {
@@ -251,6 +275,7 @@ const opposite = (action: Action, before: Shape | undefined): Action => {
     case "replace": return { do: "replace", def, config }
     case "reconfigure": return { do: "reconfigure", config }
     case "enable": return { do: "disable" }
+    case "retry": return undefined
     case "disable": return { do: "enable" }
   }
 }
@@ -274,10 +299,10 @@ export interface Hosting {
   readonly refusal: (def: Plugin.Installable, realm: Realm) => string | undefined
   readonly tell: (event: { readonly type: "reconcile-partial"; readonly realm: string; readonly scope: string; readonly correlationId: string; readonly notUndone: ReadonlyArray<PluginId & { readonly action: Action["do"] }> }) => Effect.Effect<void>
 }
-const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfigured", enable: "enabled", disable: "disabled", remove: "removed" } as const satisfies Record<Action["do"], keyof ReconcileReport>
+const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfigured", enable: "enabled", disable: "disabled", remove: "removed", retry: "retried" } as const satisfies Record<Action["do"], keyof ReconcileReport>
 
 const reportOf = ({ expectedActive, rejected, unchanged }: Diff): { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } =>
-  ({ installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [...unchanged], rejected: [...rejected], expectedActive: [...expectedActive] })
+  ({ installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], retried: [], unchanged: [...unchanged], rejected: [...rejected], expectedActive: [...expectedActive] })
 /** It concerns the whole list, and no plugin of it. */
 const isOfList = (reason: { readonly _tag: string }): reason is ReconcileError | UnknownRealm => {
   switch (reason._tag) {
@@ -312,7 +337,7 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
       case "replace": return operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target, limits)
       case "reconfigure": return operate(ask, { operation: "reconfigure", config: action.config }, own, target, limits)
       case "disable": case "remove": return operate(ask, { operation: action.do }, own, target, limits)
-      case "enable": return operate(ask, { operation: "enable" }, own, target)
+      case "enable": case "retry": return operate(ask, { operation: action.do }, own, target)
     }
   }
   /** The error of an operation, if it has one; whatever else ended it ends the caller too. */
@@ -328,13 +353,24 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
   })
   const carryOut = ({ ask, mayGoOn }: ListCall, found: Diff, domain: Domain, limits: StopOptions) => Effect.gen(function* () {
     const report = reportOf(found)
-    for (const { actions, target } of found.steps) for (const action of actions) {
-      yield* mayGoOn
-      const reason = yield* wrongWith(perform(ask, target, action, domain, limits))
-      if (!reason) { report[LISTS[action.do]].push(target); continue }
-      if (isOfList(reason)) return yield* reason
-      report.rejected.push({ ...target, reason })
-      break
+    /** What was done of one step, and what stopped it. */
+    const take = ({ actions, target }: Step) => Effect.gen(function* () {
+      const made: Array<Action["do"]> = []
+      for (const action of actions) {
+        yield* mayGoOn
+        const reason = yield* wrongWith(perform(ask, target, action, domain, limits))
+        if (reason && isOfList(reason)) return yield* reason
+        if (reason) return { target, made, reason }
+        made.push(action.do)
+      }
+      return { target, made }
+    })
+    const removes = found.steps.filter(({ leaves }) => leaves === "nothing"), others = found.steps.filter(({ leaves }) => leaves !== "nothing")
+    // Nothing but what it uses itself has to wait for a plugin that is slow to go.
+    const taken = [...yield* usersFirst(removes, (step) => found.usersOf(step).filter((x) => removes.includes(x)), take), ...yield* Effect.forEach(others, take)]
+    for (const { made, reason, target } of taken) {
+      for (const x of made) report[LISTS[x]].push(target)
+      if (reason) report.rejected.push({ ...target, reason })
     }
     yield* mayGoOn
     return report
@@ -343,8 +379,10 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
   const takeBack = ({ mayGoOn, undoing }: ListCall, applied: ReadonlyArray<Applied>, domain: Domain, limits: StopOptions) => Effect.gen(function* () {
     const undone: Array<ApplyRolledBack["undone"][number]> = [], notUndone: Array<PartialApply["notUndone"][number]> = []
     for (const { action, before, made, target } of applied.toReversed()) {
+      const back = opposite(action, before)
+      if (!back) continue
       const left = shapedBy(before, action), isAsLeft = (r: Registration) => left !== undefined && isShape(r, left)
-      const reason = yield* Effect.matchEffect(mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(undoing(made), target, opposite(action, before), domain, limits, isAsLeft)) })
+      const reason = yield* Effect.matchEffect(mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(undoing(made), target, back, domain, limits, isAsLeft)) })
       const change = { ...target, action: action.do }
       if (!reason) undone.push(change)
       else notUndone.push({ ...change, reason: reason._tag === "UnknownPlugin" ? new ChangedSinceApply(target) : reason })
@@ -389,11 +427,11 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
     for (const { action, target } of applied) report[LISTS[action.do]].push(target)
     return report
   })
-  return (given: ReadonlyArray<DesiredPlugin>, { atomic = false, drain, onDrainTimeout, prune = true, scope = "default", ...options }: ReconcileOptions = {}) => {
+  return (given: ReadonlyArray<DesiredPlugin>, { atomic = false, drain, onDrainTimeout, prune = true, retryFailed = false, scope = "default", ...options }: ReconcileOptions = {}) => {
     const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
     const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
     return (realm: Realm): Effect.Effect<ReconcileReport, ReconcileError | UnknownRealm | ApplyError> => {
-      const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, prune)
+      const domain = { realm, scope }, turn = turnOf(realm), now = () => diff(registry, desired, domain, { prune, retryFailed })
       const call = byList<ReconcileReport, ReconcileError | UnknownRealm | ApplyError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => Effect.acquireUseRelease(list.waits(Semaphore.take(turn, 1)), () => Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
         yield* standing(registry, realm) // the wait for its turn may have been long

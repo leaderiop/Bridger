@@ -6,7 +6,7 @@ import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints
 import { it } from "./watched.js"
 
 const one = (id: string) => ({ id, realm: "default" })
-const lists = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [], expectedActive: [] }
+const lists = { installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], retried: [], unchanged: [], rejected: [], expectedActive: [] }
 /** Each list of changes by the ids in it; of what was rejected also the error. */
 const shown = ({ expectedActive: _, ...report }: ReconcileReport) => Object.fromEntries(Object.entries(report).flatMap(([name, found]: [string, ReadonlyArray<{ readonly id: string; readonly reason?: { readonly _tag: string } }>]) =>
   found.length === 0 ? [] : [[name, found.map((x) => x.reason ? `${x.id} ${x.reason._tag}` : x.id)]]))
@@ -598,3 +598,34 @@ it("BEH-BR-153: overlay puts lists together, later over earlier, `config` object
   expect([Object.getPrototypeOf(evil), Object.keys(evil)]).toEqual([Object.prototype, ["x", "__proto__"]])
   expect(the(Desired.overlay([listing(a, { config: { x: 1 } })], [{ id: "a", config: undefined }]).entries[0]).config).toBeUndefined()
 })
+
+it.effect("BEH-BR-153: a plugin that has failed is as listed, unless the list retries: then each call has it build again", () => Effect.gen(function* () {
+  const { host } = yield* closable(), handle = { fails: true }
+  const flaky = { ...service("a", A, []), build: Layer.effect(A, Effect.suspend(() => handle.fails ? Effect.fail("down") : Effect.succeed("a"))) }, list = [listing(flaky), listing(b)]
+  yield* host.reconcile(list)
+  yield* host.awaitIdle()
+  expect(shown(yield* host.reconcile(list))).toEqual({ unchanged: ["a", "b"] })
+  handle.fails = false
+  expect(shown(yield* host.reconcile(list, { retryFailed: true }))).toEqual({ retried: ["a"], unchanged: ["b"] })
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
+  expect(shown(yield* host.reconcile(list, { retryFailed: true, atomic: true }))).toEqual({ unchanged: ["a", "b"] })
+}))
+
+it.effect("BEH-BR-322: what an atomic list has retried has nothing to take back", () => Effect.gen(function* () {
+  const { host } = yield* closable(), list = [listing(broken("a"))]
+  yield* host.reconcile(list)
+  yield* host.awaitIdle()
+  expect(yield* Effect.flip(host.reconcile(list, { retryFailed: true, atomic: true }))).toMatchObject({ _tag: "ApplyRolledBack", failed: [{ ...one("a"), reason: { _tag: "ActivationFailed" } }], undone: [] })
+}))
+
+it.effect("BEH-BR-153: plugins that do not need each other go at the same time, and a provider once those that need it are gone", () => Effect.gen(function* () {
+  const { host } = yield* closable(), until = yield* Deferred.make<void>()
+  yield* host.reconcile([a, b, service("d", D, [])].map((x) => listing(x)))
+  yield* host.awaitIdle()
+  yield* holding(host, B, until)
+  const going = yield* fork(host.reconcile([], { drain: "forever" }))
+  yield* settle
+  expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "stopping" })
+  yield* Deferred.succeed(until, undefined)
+  expect(shown(yield* yield* Fiber.join(going))).toEqual({ removed: ["b", "a", "d"] })
+}))

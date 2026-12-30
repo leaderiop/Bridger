@@ -78,8 +78,9 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   const nothing = () => Effect.void
   const places = makePlaces({
     limit: concurrency,
-    builds: () => Array.from(plugins.values(), ({ status }) => status).filter(isBuilding),
-    isAnyQueued: () => Array.from(plugins.values()).some(({ status }) => isQueued(status)),
+    builds: () => Array.from(plugins.values()).flatMap(({ realm, status }) => isBuilding(status) ? [{ realm, place: status.place }] : []),
+    queue: () => Array.from(plugins.values()).filter(({ status }) => isQueued(status)),
+    isShared: () => registry.realms.size > 1,
     // Nothing that a snapshot shows changes, unless another build can begin.
     change: (isNeeded) => Effect.suspend(() => revisions.locked(({ commit }) => isNeeded() ? commit(nothing) : Effect.void))
   })
@@ -159,7 +160,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     for (const r of plugins.values()) if (r.status.state === "waiting" && isReady(registry, r) && !turnsAway(w, r, r.status.since ?? w.origin()))
       move(w, r, queued(r.status.since && (yield* contextAfter(r.status.since))), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
     const here = yield* Effect.context<never>()
-    const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, status: r.status }] : [])
+    const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, realm: r.realm, status: r.status }] : [])
     // Also for those that find no place yet: each belongs to the change that made it ready.
     for (const { status } of queue) status.madeReadyIn ??= here
     queue.sort((a, b) => a.status.activation - b.status.activation)

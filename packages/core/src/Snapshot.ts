@@ -29,7 +29,7 @@ export const PrincipalRef = Object.assign(Principal, {
     }
   }
 })
-/** A bare string means the plugin of that id in the "default" realm. */
+/** A bare string means the plugin of that id in the realm that is asked: "default" for the host, its own for a `RealmHandle`. */
 export type PluginRef = string | PluginId
 
 export const PluginState = Schema.Literals(["dormant", "waiting", "starting", "active", "stopping", "failed", "disabled"])
@@ -116,7 +116,7 @@ export type StopLeft = typeof StopLeft.Type
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "retireRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** What a `reconcile` does to a plugin. */
-export const ListOperation = Schema.Literals(["install", "replace", "reconfigure", "enable", "disable", "remove"])
+export const ListOperation = Schema.Literals(["install", "replace", "reconfigure", "enable", "disable", "remove", "retry"])
 export type ListOperation = typeof ListOperation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, that nothing has needed it for long, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "refused-digest", "shutdown"])
@@ -139,7 +139,7 @@ export const PluginSnapshot = Schema.Union([
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running,
     /** Its build has begun, and still waits for its code. */
-    loading: Schema.Boolean
+    phase: Schema.Literals(["queued", "loading", "building", "clearing"])
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running, health: Health }),
   Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: StopNext,
@@ -176,6 +176,14 @@ export const HostSnapshot = Schema.Struct({
   audit: trail({ dropped: Schema.Natural })
 })
 export type HostSnapshot = typeof HostSnapshot.Type
+/** One realm of that: what a page for one tenant needs, and nothing of the others. */
+export const RealmSnapshot = Schema.Struct({ ...HostSnapshot.fields.realms.value.fields, revision: Schema.Natural, plugins: Schema.Array(PluginSnapshot) })
+export type RealmSnapshot = typeof RealmSnapshot.Type
+/** Nothing when the host has no such realm. */
+export const snapshotOfRealm = ({ plugins, realms, revision }: HostSnapshot, id: string): RealmSnapshot | undefined => {
+  const realm = realms.find((x) => x.id === id)
+  return realm && { ...realm, revision, plugins: plugins.filter((x) => x.realm === id) }
+}
 
 /** How the host closed. One plugin can be in more than one list: its callers had to be interrupted, and then it stopped. */
 export const CloseReport = Schema.Struct({
@@ -221,6 +229,10 @@ export const ContractDescriptor = Schema.Struct({
 })
 export type ContractDescriptor = typeof ContractDescriptor.Type
 
+/** Where the configuration of a plugin comes from: a call gave it, the source has it, or its definition takes none. "unknown": it takes one only if its code says so, which is not loaded, and its manifest names none. */
+export const ConfigOrigin = Schema.Literals(["caller", "source", "none", "unknown"])
+export type ConfigOrigin = typeof ConfigOrigin.Type
+
 /** One plugin's own view: its entry in the snapshot, so also why it does not run, and what it holds now. */
 export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.fieldsAssign({
   /** Of the snapshot this describes: compare it to know whether two reads show one moment. */
@@ -235,6 +247,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
   /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with the host, with its realm, its own installation or that of a parent; "mandatory" for those that nothing can leave away. */
   interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["host", "realm", "install", "inherited", "mandatory"]), id: Schema.optionalKey(Schema.String) })),
+  /** Whether `reconfigure` or `install` gave it a configuration of its own, "caller", or it has that of the source. Never the value. */
+  configFrom: ConfigOrigin,
   /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
