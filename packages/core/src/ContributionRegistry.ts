@@ -216,11 +216,11 @@ const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds"
         const contribution = found(id, realm)
         if (!contribution) return Effect.fail(new ContributionUnavailable({ id }))
         const on = holding([contribution])
-        return { on, use: (runLeased) => runWithin(runLeased, on, Effect.suspend(() => run(contribution.entry.value)), { timeout, first: contributionOf(id) }) }
+        return { on, use: (runLeased) => runWithin(runLeased, Effect.suspend(() => run(contribution.entry.value)), { timeout, first: contributionOf(id) }) }
       })),
       useAll: (run, { timeout } = {}) => Effect.flatMap(asked, (realm) => leasing(() => {
         const view = only(upToDate(), realm), on = holding(allThere().filter(({ entry }) => isFor(realm)(entry)))
-        return { on, use: (runLeased) => runWithin(runLeased, on, Effect.suspend(() => run(view)), { timeout }) }
+        return { on, use: (runLeased) => runWithin(runLeased, Effect.suspend(() => run(view)), { timeout }) }
       })),
       acquire: (id) => Effect.flatMap(asked, (realm) => leased(() => {
         const contribution = found(id, realm)

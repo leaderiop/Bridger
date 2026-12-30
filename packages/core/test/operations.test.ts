@@ -1,7 +1,7 @@
 // Behaviours 07 and 08: replace, restart, reconfigure, disable, enable, retry, abort and retryCleanup, seen only through the host's own members.
 import { readFileSync } from "node:fs"
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, HashSet, Layer, Option, Schema, SchemaGetter, Scope, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, SchemaGetter, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { NextConfig, Bridger, Conflict, HeldPlugins, IdGenerator, Plugin, type StopOptions } from "../src/index.js"
 import { A, audit, B, brief, by, C, chain, closable, D, entry, fork, failureOf, holding, id, installed, pass, recorder, service, settle, states, broken as failing, the, errorOf, field, matching, including } from "./support.js"
@@ -1332,7 +1332,7 @@ it.effect("BEH-BR-050, 072, 088, 101: of several reasons to refuse a call the fi
   const refused = { unfit: "ReplaceError", misfit: "ConfigInvalid", restart: "remove", enable: "remove", retry: "remove", retryCleanup: "remove", abort: "remove" }
   expect(yield* refusals).toEqual(refused)
   // As a caller that holds the plugin it is told that before it is told of the removal, if it asks for a stop.
-  expect(yield* refusals.pipe(Effect.provideService(HeldPlugins, HashSet.make(id("a"))))).toEqual({ ...refused, restart: "WouldDeadlock" })
+  expect(yield* refusals.pipe(Effect.provideService(HeldPlugins, [{ plugin: id("a"), isOver: () => false }]))).toEqual({ ...refused, restart: "WouldDeadlock" })
   yield* Deferred.succeed(gate, undefined)
   yield* Fiber.join(removing)
 }))

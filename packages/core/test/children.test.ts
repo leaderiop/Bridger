@@ -1,9 +1,9 @@
 // Plugins that a plugin mounts, and groups of them (references/core behaviour 14).
 import { expect } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Schema, Scope } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { NextConfig, type AuditRecord, type Bridger, CurrentTransition, HeldPlugins, HostSnapshot, Plugin, PluginInspection, type PluginHandle } from "../src/index.js"
-import { A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, rising, settle, states, told, pass, fork, broken, the, matching } from "./support.js"
+import { NextConfig, type AuditRecord, type Bridger, CurrentTransition, HostSnapshot, Plugin, PluginInspection, type PluginHandle } from "../src/index.js"
+import { heldIds, A, audit, B, brief, C, closable, D, entry, failureOf, gate, holding, id, installed, logged, recorder, service, rising, settle, states, told, pass, fork, broken, the, matching } from "./support.js"
 import { it } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -699,7 +699,7 @@ it.effect("BEH-BR-122, 125: children have children, and all of them go from the 
 it.effect("BEH-BR-088: whoever uses a child cannot wait for its parent to stop", () => Effect.gen(function* () {
   const { host } = yield* installed([parent(mounting(service("kid", A, [])))])
   yield* host.use(A, () => Effect.gen(function* () {
-    expect(HashSet.has(yield* HeldPlugins, id("app/kid"))).toBe(true)
+    expect(yield* heldIds).toContain("app/kid")
     expect(yield* Effect.flip(host.remove("app"))).toMatchObject({ _tag: "WouldDeadlock", ...id("app") })
   }))
 }))

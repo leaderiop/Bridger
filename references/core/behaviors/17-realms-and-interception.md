@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)<br>0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)<br>0.25 (2026-12-29): BEH-BR-147: `reconcile` and `awaitSettled` act in the realm they are called on, and a list names no realm (CCR-BR-112); BEH-BR-150: an event may say which realm it concerns (CCR-BR-111); BEH-BR-151 and 152: the key of an interception is compared with that of the provider (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-151: `isThere` asks a `CapabilityPolicy` (CCR-BR-108)<br>0.23 (2026-12-29): The `consumer` of a `wrap` is a `PluginId`; `mandatory` exists; Source: `Wrapping.ts` (CCR-BR-107)<br>0.22 (2026-12-29): `DeclaredContribution` has its `PluginId` (CCR-BR-106)<br>0.21 (2026-12-29): `IncompatibleContract` has its `PluginId` (CCR-BR-105)<br>0.20 (2026-12-29): `EntryOwner` is gone (CCR-BR-103)<br>0.19 (2026-12-29): BEH-BR-146: `BridgerOptions.shared` limits what the default realm may hold (CCR-BR-087)<br>0.18 (2026-12-29): BEH-BR-145, 147: `defineRealm` and `Host.realm` give a `RealmHandle`, which replaces the `realm` options (CCR-BR-086)<br>0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)<br>0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)<br>0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)<br>0.25 (2026-12-29): BEH-BR-147: `reconcile` and `awaitSettled` act in the realm they are called on, and a list names no realm (CCR-BR-112); BEH-BR-150: an event may say which realm it concerns (CCR-BR-111); BEH-BR-151 and 152: the key of an interception is compared with that of the provider (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-151: `isThere` asks a `CapabilityPolicy` (CCR-BR-108)<br>0.23 (2026-12-29): The `consumer` of a `wrap` is a `PluginId`; `mandatory` exists; Source: `Wrapping.ts` (CCR-BR-107)<br>0.22 (2026-12-29): `DeclaredContribution` has its `PluginId` (CCR-BR-106)<br>0.21 (2026-12-29): `IncompatibleContract` has its `PluginId` (CCR-BR-105)<br>0.20 (2026-12-29): `EntryOwner` is gone (CCR-BR-103)<br>0.19 (2026-12-29): BEH-BR-146: `BridgerOptions.shared` limits what the default realm may hold (CCR-BR-087)<br>0.18 (2026-12-29): BEH-BR-145, 147: `defineRealm` and `Host.realm` give a `RealmHandle`, which replaces the `realm` options (CCR-BR-086)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -497,6 +497,16 @@ REQUIREMENT: When the host captures a provider's service for a consumer
 ```
 
 ```
+REQUIREMENT: What `wrap` is given, by an ordinary or a mandatory
+             interception, MUST have every member of the service (29,
+             BEH-BR-275) as an enumerable property of its own, whoever
+             provides the service and whatever wrapped it before, except
+             one that the object itself defines as not enumerable. So
+             `{ ...service, get }` MUST keep all other members, and a method
+             of the copy MUST run on the service itself (CCR-BR-151).
+```
+
+```
 REQUIREMENT: An `Interception` MUST be made by `Interception.make`, which
              checks at compile time that `wrap` takes and returns the
              service of `key`. An object that did not go through it MUST NOT
@@ -603,7 +613,12 @@ as it is not defined by anybody. So an application without realms had to
 repeat `interceptions` with every installation, or to use `mandatoryInterceptions`, which is
 outside everything else and also reaches `Host.use`. The option is of the
 host, and not of the "default" realm, because `config` and `mandatoryInterceptions` of the
-host reach every realm too.
+host reach every realm too. (7) Until CCR-BR-151 `{ ...service, get }`
+lost what the class of the service gives it, as a copy takes only what an
+object has itself. The compiler does not see that when the service has an
+interface for its type, so the plugin found out at its first call. A getter is
+read once for a copy, as with any object: an interception that changes one
+member of a service with a value that changes writes a getter for it.
 
 ## BEH-BR-152: An interception changes neither leases nor other consumers
 

@@ -1,7 +1,7 @@
 // Standing in front of a service without anybody noticing (BEH-BR-275, 282).
 import { expect, it } from "@effect/vitest"
 import { Context, Effect, Exit, Schema } from "effect"
-import { isService, membersOf, methodsOf, runningAs, viewOf } from "../src/internal/members.js"
+import { copyable, isService, membersOf, methodsOf, runningAs, viewOf } from "../src/internal/members.js"
 import { field, untyped } from "./support.js"
 import { stock } from "./calls.js"
 
@@ -33,7 +33,21 @@ it("a view is the service to all who use it: class, state, identity of methods, 
   Effect.runSync(view.adjust("x"))
   expect(called).toEqual(["has", "get", "adjust"])
   const list = { size: 1, *[Symbol.iterator]() { yield this.size }, f: () => 1 }, shown = viewOf(list, plain)
-  expect([[...shown], Object.keys(shown), Object.keys(view)]).toEqual([[1], ["size", "f"], Object.keys(real)])
+  expect([[...shown], Object.keys(shown)]).toEqual([[1], ["size", "f"]])
+})
+
+it("a copy of a view has all of the service, also what its classes give it, but not what an object hides itself", () => {
+  const real = stock()
+  expect(Object.keys(Object.assign({}, viewOf(real, plain))).sort()).toEqual([...membersOf(real)].sort())
+  const hiding = Object.defineProperty({ f: () => 1 }, "secret", { value: () => 2 })
+  expect(Object.keys(viewOf(hiding, plain))).toEqual(["f"])
+})
+
+it("what is copied whole as it is stays itself", () => {
+  const literal = { f: () => 1 }, real = stock()
+  for (const same of [literal, "text", new Date(0), () => 1, viewOf(real, plain)]) expect(copyable(same)).toBe(same)
+  expect(Object.keys(Object.assign({}, copyable(real))).sort()).toEqual([...membersOf(real)].sort())
+  expect(copyable(real)).toBeInstanceOf(real.constructor)
 })
 
 it("what is no object is left alone, and a function is one method", () => {

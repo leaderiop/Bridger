@@ -1,8 +1,8 @@
 // A plugin that is installed by its manifest: what starts it, how its code comes, and when it goes back (references/core behaviour 27).
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream } from "effect"
-import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HeldPlugins, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
-import { A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
+import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
+import { heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 const Ping = Event.emit<number>("test/ping")
@@ -404,7 +404,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     expect((yield* told(events)).filter((x) => x.startsWith("dropped"))).toEqual([])
   }))
   it.effect("reaches no listener that has heard it already, and holds nothing of whoever sent it", () => Effect.gen(function* () {
-    const heard: Array<unknown> = [], first: Array<unknown> = [], { emit, host } = yield* hearing({ load: () => Effect.succeed({ ...Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.on(Ping, () => Effect.map(HeldPlugins, (x) => { heard.push([...x].map((y) => y.id)) })))) }), meta: { version: "1.0.0" } }) })
+    const heard: Array<unknown> = [], first: Array<unknown> = [], { emit, host } = yield* hearing({ load: () => Effect.succeed({ ...Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (bus) => bus.on(Ping, () => Effect.map(heldIds, (x) => { heard.push(x) })))) }), meta: { version: "1.0.0" } }) })
     yield* host.install(listening(first, "other"))
     yield* host.install(service("a", A, []))
     yield* host.awaitIdle()

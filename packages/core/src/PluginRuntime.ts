@@ -5,7 +5,7 @@ import { runAs } from "./CodeContext.js"
 import { ResolutionRefused, ServiceUnavailable } from "./Errors.js"
 import { checkNames, type Names } from "./internal/options.js"
 import { optionalServicesOf } from "./internal/servicesOf.js"
-import { leasing, type Leases } from "./Lease.js"
+import { holdingNothing, leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
 import { actingAs } from "./Principal.js"
@@ -188,5 +188,5 @@ export const watchHealth = (r: Registration, { check, every, failureThreshold, t
       yield* count(Option.getOrElse(end, () => Exit.fail(`no answer in ${Duration.toMillis(timeout)} ms`)))
     })))
   })
-  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(identified(nameOf(r)), CurrentCorrelation.with(""))
+  return Effect.raceFirst(Effect.forever(Effect.andThen(Effect.sleep(every), once)), Deferred.await(leaving)).pipe(holdingNothing, identified(nameOf(r)), CurrentCorrelation.with(""))
 }

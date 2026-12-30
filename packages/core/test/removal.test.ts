@@ -1,9 +1,9 @@
 // Behaviours 06, 08 and 09: removing plugins while others use them, seen only through the host's own members.
 import { expect } from "@effect/vitest"
-import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
+import { Clock, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, References, Schedule, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { NextConfig, GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HeldPlugins, HostEvent, HostSnapshot, Plugin, type StopOptions, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, brief, broken, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, fork, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching, based } from "./support.js"
+import { NextConfig, GateRefused, Annotation, AuditWriteFailed, Bridger, type ChildHandle, Event, HostEvent, HostSnapshot, Plugin, type StopOptions, verifyAuditSequence } from "../src/index.js"
+import { heldIds, including, A, audit, B, brief, broken, C, chain, closable, containing, D, diamond, entry, errorOf, failureOf, fingerprints, fork, gate, holding, id, installed, logged, recorder, service, settle, stamp, states, told, the, field, matching, based } from "./support.js"
 import { it } from "./watched.js"
 
 // ---- removal (behaviour 06)
@@ -261,7 +261,7 @@ it.effect("BEH-BR-082: useAll leases all or none, once per plugin, and hands ser
   expect(yield* host.inspect("a")).toMatchObject({ leases: 0 })
   expect(yield* host.useAll({ B, C, A, again: B }, (services) => Effect.gen(function* () {
     expect(yield* host.inspect("a")).toMatchObject({ leases: 1 })
-    expect(yield* HeldPlugins).toEqual(HashSet.make(id("a"), id("b")))
+    expect(yield* heldIds).toEqual(["a", "b"])
     return services
   }))).toEqual({ A: "a", B: "b", C: "base", again: "b" })
   expect(yield* host.inspect("b")).toMatchObject({ leases: 0 })
@@ -345,15 +345,38 @@ it.effect("BEH-BR-083, 088: overlapping scoped leases of one fiber are carried u
     yield* lease(one, { A })
     yield* lease(two, { A, B })
     yield* lease(three, { B })
-    expect(yield* HeldPlugins).toEqual(HashSet.make(id("a"), id("b")))
+    expect(yield* heldIds).toEqual(["a", "b"])
     yield* Scope.close(one, Exit.void)
-    expect(yield* HeldPlugins).toEqual(HashSet.make(id("a"), id("b")))
+    expect(yield* heldIds).toEqual(["a", "b"])
     yield* Scope.close(two, Exit.void)
-    expect(yield* HeldPlugins).toEqual(HashSet.make(id("b")))
+    expect(yield* heldIds).toEqual(["b"])
     yield* Scope.close(three, Exit.void)
-    expect(yield* HeldPlugins).toEqual(HashSet.make(id("b")))
+    expect(yield* heldIds).toEqual(["b"])
   }).pipe(Effect.scoped))
-  expect(yield* HeldPlugins).toEqual(HashSet.empty())
+  expect(yield* heldIds).toEqual([])
+}))
+
+it.effect.each(["use", "useAll", "lease"] as const)("BEH-BR-088: work that outlives the %s it was started in holds the plugin no longer, and may stop it", (how) => Effect.gen(function* () {
+  const { host } = yield* installed(chain()), go = yield* Deferred.make<void>(), told: Array<unknown> = []
+  const start = Effect.tap(Effect.forkDetach(Effect.gen(function* () {
+    // As long as the lease lasts nobody can tell whether its holder waits for this.
+    told.push(yield* heldIds, failureOf(yield* Effect.exit(host.remove("b"))), failureOf(yield* Effect.exit(host.awaitIdle())))
+    yield* Deferred.await(go)
+    told.push(yield* heldIds)
+    yield* host.awaitIdle()
+    yield* host.remove("b")
+  })), () => settle)
+  // That of the outer call still lasts, and counts by itself.
+  const outlived = yield* host.use(A, () => Effect.gen(function* () {
+    const work = yield* { use: host.use(B, () => start), useAll: host.useAll({ B }, () => start), lease: Effect.scoped(Effect.andThen(host.lease({ B }), start)) }[how]
+    expect(yield* heldIds).toEqual(["a"])
+    return work
+  }))
+  yield* Deferred.succeed(go, undefined)
+  yield* Fiber.join(outlived)
+  const refused = (name: string) => including({ _tag: "WouldDeadlock", ...id(name) })
+  expect(told).toEqual([["a", "b"], refused("b"), refused("b"), []])
+  expect(states(yield* host.snapshot)).toEqual({ a: "active" })
 }))
 
 it.effect("BEH-BR-088: a wait for a plugin the caller holds, builds or closes fails at once and changes nothing", () => Effect.gen(function* () {
@@ -373,7 +396,7 @@ it.effect("BEH-BR-088: a wait for a plugin the caller holds, builds or closes fa
   const self = Plugin.fromLayer({ id: "self", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const inside = yield* Bridger.Host
     seen.push(yield* Effect.flip(inside.remove("self")))
-    expect(HashSet.size(yield* HeldPlugins)).toBe(0)
+    expect(yield* heldIds).toEqual([])
     yield* Effect.addFinalizer(() => Effect.map(Effect.flip(inside.remove("self")), (e) => { seen.push(e) }).pipe(Effect.orDie))
   })) })
   yield* host.use(A, () => host.install(self))

@@ -2,8 +2,9 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Predicate, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
+import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HeldPlugins, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
 import { checkDefinition } from "../src/internal/definition.js"
+import { stillHeld } from "../src/Lease.js"
 import { closeAfter } from "./watched.js"
 
 export class A extends Context.Service<A, string>()("test/A") {}
@@ -75,6 +76,8 @@ export const holding = <I>(host: Bridger.Host, key: Context.Key<I, string>, gate
   Effect.forkChild(Effect.exit(host.use(key, (x) => Effect.as(Deferred.await(gate), x).pipe(Effect.onExit((exit) => Effect.sync(() => { log.push(Exit.isSuccess(exit) ? "callback done" : "callback interrupted") }))))))
 export const failureOf = (exit: Exit.Exit<unknown, unknown>) => Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
 /** What a call fails with, whichever call it is. */
+/** The ids of the plugins that the fiber still holds. */
+export const heldIds = Effect.map(HeldPlugins, (holds) => Array.from(stillHeld(holds), ({ id }) => id).sort())
 export const errorOf = (call: Effect.Effect<unknown, unknown>) => Effect.flip(call)
 /** What vitest matches in part. Its own functions return `any`. */
 export const containing = (text: string): unknown => expect.stringContaining(text)

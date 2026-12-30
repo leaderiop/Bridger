@@ -16,7 +16,7 @@ import type { LazyTrigger } from "./internal/manifest.js"
 import { LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
 import { CurrentInjection } from "./Injection.js"
 import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
-import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
+import { HeldPlugins, makeLeases, stillHeld, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
 import type { ConfigSource } from "./ConfigSource.js"
@@ -384,7 +384,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** For a call that would wait for any plugin. */
   const notHolding = Effect.gen(function* () {
     // Any of them would do; the one whose code runs says most.
-    const [waiting] = [...Option.toArray(yield* CurrentTransition), ...(yield* HeldPlugins)]
+    const [waiting] = [...Option.toArray(yield* CurrentTransition), ...stillHeld(yield* HeldPlugins)]
     if (waiting) return yield* new WouldDeadlock(waiting)
   })
 

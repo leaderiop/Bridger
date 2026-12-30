@@ -1,8 +1,8 @@
 // Using a service when it is there, without requiring it (references/core behaviour 15).
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
-import { NextConfig, Actor, Bridger, CurrentActor, CurrentTransition, Event, HeldPlugins, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
-import { A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including, based, loaded } from "./support.js"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope } from "effect"
+import { NextConfig, Actor, Bridger, CurrentActor, CurrentTransition, Event, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
+import { heldIds, A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including, based, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 /** What a build has: the runtime, and the ways to its optional services. */
@@ -130,7 +130,7 @@ it.effect("BEH-BR-131: use of an optional service is none without the service, a
   expect(yield* a.use(() => Effect.die("ran"))).toEqual(Option.none())
   yield* host.install(service("a", A, [], log))
   yield* host.awaitIdle()
-  expect(yield* a.use((a) => Effect.map(HeldPlugins, (held) => [a, HashSet.has(held, id("a"))]))).toEqual(Option.some(["a", true]))
+  expect(yield* a.use((a) => Effect.map(heldIds, (held) => [a, held.includes("a")]))).toEqual(Option.some(["a", true]))
   expect(yield* Effect.flip(a.use(() => Effect.fail("no")))).toBe("no")
   // Another service that `run` misses is its own failure, not the absence of this one.
   expect(yield* Effect.flip(a.use(() => host.use(C, Effect.succeed)))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "test/C" })
@@ -365,7 +365,7 @@ it.effect("BEH-BR-136: a run holds its providers and is part of nothing else", (
   const { host } = yield* installed([service("a", A, []), Plugin.fromLayer({ id: "ui", requires: [Bridger.Host, Bridger.Events], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     const inside = yield* Bridger.Host, events = yield* Bridger.Events, { whenAvailable } = yield* Plugin.Runtime
     yield* whenAvailable({ a: yield* Plugin.Optional(A) }, () => Effect.gen(function* () {
-      told.push(yield* Effect.flip(inside.remove("a")), Option.isNone(yield* CurrentTransition), HashSet.size(yield* HeldPlugins), yield* CurrentActor)
+      told.push(yield* Effect.flip(inside.remove("a")), Option.isNone(yield* CurrentTransition), (yield* heldIds).length, yield* CurrentActor)
       yield* events.on(Told, () => Effect.sync(() => { told.push("heard") }))
       yield* Effect.logWarning("from the run")
     }))

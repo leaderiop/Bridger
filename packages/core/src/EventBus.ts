@@ -1,5 +1,5 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, HashSet, Option, Scope, type Duration, type Types } from "effect"
+import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, type Types } from "effect"
 import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
@@ -11,7 +11,7 @@ import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isCount } from "./internal/isCount.js"
 import { checkNames, type Names } from "./internal/options.js"
 import { RuleMissing } from "./Errors.js"
-import { giveUp, HeldPlugins, holdingAs, leasing, noLeases, reserve, revoke, ScopedPlugins, type Reserved } from "./Lease.js"
+import { giveUp, holdingAs, holdingNothing, leasing, noLeases, reserve, revoke, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
 import { hears } from "./Realm.js"
@@ -386,8 +386,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     const calls = heard.map((listener) => listener.key === key
       ? start(dispatch, listener, () => listener.run(args), reserve({ on: heldBy(listener), by: Option.none() }))
       : failedWith(listener, Cause.die(heardUnderOtherKey(listener))))
-    return Effect.all(calls, { discard: true }).pipe(
-      Effect.provideService(HeldPlugins, HashSet.empty()), Effect.provideService(ScopedPlugins, HashSet.empty()))
+    return holdingNothing(Effect.all(calls, { discard: true }))
   }
 
   const bus: EventBus = {

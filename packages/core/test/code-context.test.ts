@@ -1,9 +1,9 @@
 // What the host lets a plugin's code see of whoever caused it to run, for each kind of run (BEH-BR-036, 088, 131, 144, 187, 292).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Layer, Option, Schema, Scope } from "effect"
-import { NextConfig, Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentTransition, Event, HeldPlugins, Plugin } from "../src/index.js"
+import { NextConfig, Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentTransition, Event, Plugin } from "../src/index.js"
 import { ActivePlugin } from "../src/Registration.js"
-import { A, B, C, ann, closable, pass, service, settle } from "./support.js"
+import { heldIds, A, B, C, ann, closable, pass, service, settle } from "./support.js"
 import { it } from "./watched.js"
 
 class Outside extends Context.Service<Outside, string>()("test/Outside") {}
@@ -22,7 +22,7 @@ const seeing = (seen: Seen, run: string) => Effect.gen(function* () {
     `owner ${Option.match(yield* ActivePlugin, { onNone: () => "-", onSome: ({ registration }) => registration.def.id })}`,
     `acts for ${Option.match(yield* CurrentPlugin.get, { onNone: () => "-", onSome: ({ id }) => id })}`,
     `step ${Option.match(yield* CurrentTransition, { onNone: () => "-", onSome: ({ id }) => id })}`,
-    `held ${orNone([...(yield* HeldPlugins)].map(({ id }) => id).sort())}`,
+    `held ${orNone(yield* heldIds)}`,
     `actor ${(yield* CurrentActor).id.replace("bridger:", "")}`, `labels ${orNone(labels)}`,
     `part of ${Option.getOrElse(yield* CurrentCorrelation.get, () => "-")}`
   ].join(", ")

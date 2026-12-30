@@ -1,6 +1,6 @@
 // How an operation takes its turn and rolls back (BEH-BR-049, 072), without a host: nothing is built, and no call is recorded or approved.
 import { expect } from "@effect/vitest"
-import { Deferred, Duration, Effect, Exit, Fiber, HashSet, identity, Option, Schema } from "effect"
+import { Deferred, Duration, Effect, Exit, Fiber, identity, Option, Schema } from "effect"
 import { CurrentTransition, HeldPlugins, ReplaceRolledBack } from "../src/index.js"
 import type { Builds } from "../src/Builds.js"
 import { makeConfigurations } from "../src/Configuration.js"
@@ -49,7 +49,7 @@ it.effect("BEH-BR-072, 088: only the source that is read for a plugin cannot wai
   a.configuring = read
   const retry = operations.operate(ask, { operation: "retry" }, () => find(registry, id("a")), id("a"))
   expect(yield* Effect.flip(Effect.provideService(retry, CurrentTransition, Option.some(id("a"))))).toMatchObject({ _tag: "WouldDeadlock", ...id("a") })
-  const waiting = yield* Effect.forEach([Effect.provideService(retry, CurrentTransition, Option.some(id("b"))), Effect.provideService(retry, HeldPlugins, HashSet.make(id("a")))], (call) => Effect.forkScoped(call))
+  const waiting = yield* Effect.forEach([Effect.provideService(retry, CurrentTransition, Option.some(id("b"))), Effect.provideService(retry, HeldPlugins, [{ plugin: id("a"), isOver: () => false }])], (call) => Effect.forkScoped(call))
   yield* settle
   expect(waiting.map((call) => call.pollUnsafe())).toEqual([undefined, undefined])
   delete a.configuring

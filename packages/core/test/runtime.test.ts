@@ -1,8 +1,8 @@
 // What a running plugin does beside answering calls, and how it fails (references/core behaviour 10).
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
-import { Bridger, CurrentTransition, HeldPlugins, NextConfig, Plugin, type PluginId } from "../src/index.js"
-import { A, B, brief, C, chain, closable, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, the } from "./support.js"
+import { Bridger, CurrentTransition, NextConfig, Plugin, type PluginId } from "../src/index.js"
+import { heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -337,7 +337,7 @@ it.effect("BEH-BR-088: work is no step of the plugin: it may wait for the host, 
   const go = yield* Deferred.make<void>(), carried: Array<unknown> = []
   const { host } = yield* closable()
   yield* host.install(working(({ background }) => background("self", Effect.gen(function* () {
-    carried.push(yield* CurrentTransition, [...yield* HeldPlugins])
+    carried.push(yield* CurrentTransition, yield* heldIds)
     yield* host.awaitIdle()
     yield* Deferred.await(go)
     yield* host.disable("a")
@@ -362,7 +362,7 @@ it.effect.each(["background", "whenAvailable"] as const)("BEH-BR-083, 088: %s th
   const start = Effect.gen(function* () {
     const ended = yield* Deferred.make<void>()
     yield* host.use(A, () => host.use(Starter, (x) => x.start(Effect.gen(function* () {
-      held.push(Array.from(yield* HeldPlugins, (p) => p.id).sort())
+      held.push(yield* heldIds)
       yield* Deferred.await(ended)
       restarted.push(failureOf(yield* Effect.exit(host.restart("a"))))
     }))))
@@ -421,11 +421,11 @@ it.effect("BEH-BR-092: a check uses what the plugin requires and provides, and n
   const used: Array<unknown> = []
   const { host } = yield* installed([service("b", B, [])])
   yield* host.install(Plugin.fromLayer({ id: "a", requires: [B], provides: [A], build: Layer.succeed(A, "own"), health: {
-    check: Effect.gen(function* () { used.push(yield* A, yield* B, (yield* Effect.serviceOption(C))._tag, [...yield* HeldPlugins]) }), every: "1 second", timeout: "1 second", failureThreshold: 1 } })).pipe(Effect.provideService(C, "caller"))
+    check: Effect.gen(function* () { used.push(yield* A, yield* B, (yield* Effect.serviceOption(C))._tag, yield* heldIds) }), every: "1 second", timeout: "1 second", failureThreshold: 1 } })).pipe(Effect.provideService(C, "caller"))
   yield* host.awaitIdle()
   yield* settle
   yield* pass("1 second")
-  expect(used).toEqual(["own", "b", "None", [id("a")]])
+  expect(used).toEqual(["own", "b", "None", ["a"]])
 }))
 
 it.effect("BEH-BR-093: a check that takes too long has failed, even one that cannot be interrupted", () => Effect.gen(function* () {
