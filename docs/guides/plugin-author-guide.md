@@ -495,6 +495,11 @@ tenants, say it with `forRealm`. An id that the application or a plugin of the
 default realm has is taken in every tenant. This keeps lists apart; it does not
 protect one tenant from the code of another.
 
+The same goes for a plugin that requires `Bridger.Host`: `host.use(Db)` or
+`host.remove("db")` in a plugin of `acme` is about `acme`, so one definition
+works in an application with tenants and in one without. To act elsewhere, say
+where: `{ id: "db", realm: "default" }`, or the handle that `host.realm("default")` gives.
+
 ### Wrapping a service for every plugin
 
 An interception gives each plugin its own view of a service. Give it to the

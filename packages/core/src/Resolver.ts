@@ -30,6 +30,8 @@ export const withService = <I, S>({ keys, services }: BaseServices, key: Context
 export interface Registry {
   /** They belong to the "default" realm. */
   readonly base: BaseServices
+  /** The services of `base` as that realm gets them: its `Bridger.Host` acts there. */
+  readonly baseFor: (realm: Realm) => BaseServices["services"]
   readonly realms: ReadonlyMap<string, Realm>
   /** Around every service that a plugin gets (`BridgerOptions.interceptions`). */
   readonly interceptions: Interceptions
@@ -58,7 +60,7 @@ const keyFor = (r: Registration, realm: Realm, serviceId: string) => sharesSlot(
 /** The active provider of a service for a plugin of `realm`. One that is still building does not count: its services are not published. */
 export const resolve = (registry: Registry, realm: Realm, serviceId: string): Provider | undefined => {
   const base = baseKeyFor(registry, realm, serviceId)
-  if (base) return { owner: "base", key: base, services: registry.base.services }
+  if (base) return { owner: "base", key: base, services: registry.baseFor(realm) }
   for (const registration of registry.plugins.values()) {
     const { status } = registration
     if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue

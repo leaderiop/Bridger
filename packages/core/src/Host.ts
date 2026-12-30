@@ -44,7 +44,7 @@ import { policyWithin, UNBOUND } from "./Policy.js"
 import { callingOwner } from "./Principal.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, type Life, type Registry, standing, withService } from "./Resolver.js"
+import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, standing, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
@@ -177,7 +177,10 @@ export interface RealmHandle extends RealmOperations<UnknownRealm> {
   readonly id: string
 }
 
-/** Its own operations are about the "default" realm, but for a plugin that is named with another: `{ id, realm }`. */
+/**
+ * Its own operations are about the realm of whoever has it: a plugin that gets `Bridger.Host` acts in its own realm, as code in
+ * `realm.use` does in that one, and the application in "default". `{ id, realm }` names a plugin of another realm, and `realm(id)` gives all the operations there.
+ */
 export interface Host extends RealmOperations<never> {
   /**
    * Defines a realm, and gives what installs into it and looks up services there: the services that `isolate` lists mean the
@@ -457,8 +460,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
   const realmHandle = (id: string): RealmHandle => ({ id, ...operationsIn({ id, reaches: "itself", realm: realmNamed(id), gone: Effect.fail }) })
 
-  const host: Host = {
-    ...operationsIn({ id: DEFAULT, reaches: "any realm", realm: Effect.succeed(defaultRealm), gone: Effect.die }),
+  /** What does not depend on a realm. */
+  const everywhere: Omit<Host, keyof RealmOperations<never>> = {
     link, wake: link.wake, declaredContributions: link.declaredContributions,
     defineRealm: (id, given, asked) => {
       const realm = realmOf(id, given)
@@ -504,6 +507,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         : Effect.timeoutOrElse(idle, { duration: timeout, orElse: () => Effect.flatMap(revisions.snapshot, (snapshot) => Effect.fail(new IdleTimeout({ snapshot }))) })
     }))
   }
+  /** As it is for code of that realm. A realm is not retired while a plugin is in it, so only code that kept the host for longer finds it gone. */
+  const hostIn = (id: string): Host => ({ ...operationsIn({ id, reaches: "any realm", realm: Effect.orDie(realmNamed(id)), gone: Effect.die }), ...everywhere })
+  const host = hostIn(DEFAULT)
 
   // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.
   const busScope = yield* Scope.make()
@@ -513,7 +519,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const there = [...plugins.values()].filter((r) => r.def.id === id && hears(r.realm.id, realm))
       return there.length === 0 ? [{ id, realm: realm ?? DEFAULT, state: "uninstalled" }] : there.map((r) => inactiveOf(registry, r) ?? { ...nameOf(r), state: "active" })
     } })
-  const registry: Registry & { life: Life } = { base: withService(options.base(host), Events, bus), realms, interceptions: options.interceptions, mandatoryInterceptions: options.mandatoryInterceptions, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const base = withService(options.base(host), Events, bus), inRealms = new WeakMap<Realm, BaseServices["services"]>([[defaultRealm, base.services]])
+  /** One for each realm, so that the plugins of one share it. */
+  const baseFor = (realm: Realm) => {
+    const services = inRealms.get(realm) ?? Context.merge(base.services, options.base(hostIn(realm.id)).services)
+    inRealms.set(realm, services)
+    return services
+  }
+  const registry: Registry & { life: Life } = { base, baseFor, realms, interceptions: options.interceptions, mandatoryInterceptions: options.mandatoryInterceptions, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   const oversight = makeOversight({ ...options, redacted, registry })
   const captures = makeCaptures({ log, nextId: options.nextId, policy: options.capabilities, resolutionTimeout: options.resolutionTimeout, tell: (refused) => revisions.report((w) => { w.event({ type: "resolution-refused", ...refused }) }) })
   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
