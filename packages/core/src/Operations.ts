@@ -3,7 +3,7 @@ import { Deferred, Effect, Equal, Exit, Fiber, Option, Stream, type Duration } f
 import type { Builds } from "./Builds.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import { asFound, broughtBack, keep, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
-import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, type ConfigFingerprintUnavailable, type Conflict, type InstallError, type OperationError, type Refusal } from "./Errors.js"
+import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceError, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, type ConfigFingerprintUnavailable, type Conflict, type DefinitionError, type OperationError, type Refusal } from "./Errors.js"
 import type { StopOptions } from "./Handle.js"
 import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
@@ -54,7 +54,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     return cause && new ReplaceError({ ...nameOf(r), cause })
   }
   /** Carries out what an operation comes to when nothing of the plugin runs: the refusal, a change to make, or nothing to do. */
-  const changeFor = (r: Registration, verdict: AtRest, trigger: Why["trigger"]): Conflict | InstallError | ((w: Writer) => void) | undefined => {
+  const changeFor = (r: Registration, verdict: AtRest, trigger: Why["trigger"]): Conflict | DefinitionError | ((w: Writer) => void) | undefined => {
     switch (verdict.kind) {
       case "refused": return conflict(r, verdict.pending)
       case "nothing": return undefined

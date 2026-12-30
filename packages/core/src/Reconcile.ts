@@ -3,7 +3,7 @@ import { Cause, Effect, Equal, Exit, Option, Semaphore } from "effect"
 import type { Origin } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
-import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, NotActive, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type InstallError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
+import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, NotActive, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type DefinitionError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
 import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
@@ -160,7 +160,7 @@ const rehearsal = (registry: Registry, realm: Realm) => {
       withoutChildren(child)
     }
   }
-  return ({ actions, leaves, target }: Step): Exclude<InstallError, UnknownRealm> | undefined => {
+  return ({ actions, leaves, target }: Step): DefinitionError | undefined => {
     const name = keyOf(target), r = plugins.get(name)
     if (leaves !== "nothing") {
       const { def, disabled } = leaves, isNew = actions.some((x) => x.do === "replace" || x.do === "enable")
