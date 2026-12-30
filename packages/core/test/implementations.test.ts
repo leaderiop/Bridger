@@ -1,6 +1,6 @@
 // Several implementations of one contract in one place: checked, called through one service, and asked for proposals (references/core BEH-BR-168, 233, 235 and 236).
 import { expect } from "@effect/vitest"
-import { Annotation, Bridger, Broker, Contract, ContributionRegistry, ContributionUnavailable, CurrentActor, Plugin, Proposals } from "../src/index.js"
+import { Annotation, Bridger, Broker, Contract, ContributionRegistry, ContributionUnavailable, CurrentActor, HostLink, Plugin, Proposals } from "../src/index.js"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect"
 import { ann, containing, closable, entry, errorOf, failureOf, field, fork, id, pass, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
@@ -324,4 +324,44 @@ it.effect("BEH-BR-236: who is asked keeps what the caller holds, and has the cal
   yield* pass("5 seconds")
   expect(seen).toEqual(["WouldDeadlock"])
   expect(yield* Fiber.join(asking)).toEqual(Exit.succeed({ proposals: [], failures: [{ id: "a", reason: "timeout" }] }))
+}))
+
+it.effect("BEH-BR-236: a veto that a manifest declares counts until its plugin runs, and one that sleeps is woken", () => Effect.gen(function* () {
+  interface RuleShape { readonly judge: (n: number) => Effect.Effect<string> }
+  const Rule = Context.Service<RuleShape>("test/Rule@1"), judge = Contract.method({ payload: Schema.Number, success: Schema.String })
+  const judging = Contract.proposal(Rule, { version: "1.0.0", methods: { judge } }), rules = yield* ContributionRegistry.make({ name: "rules", contract: judging })
+  const { host } = yield* closable()
+  const rule = (name: string, role?: "veto" | "advisory", build: Effect.Effect<void, string> = Effect.void) => Plugin.lazy({
+    manifest: { manifestVersion: 1, id: name, version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: name, ...(role && { role }) }] },
+    load: Effect.succeed(Plugin.fromLayer({ id: name, requires: [], provides: [], meta: { version: "1.0.0" }, build: Layer.effectDiscard(Effect.andThen(build, rules.add(name, { judge: (n) => Effect.succeed(`${name} ${n}`) }, { implements: judging }))) }))
+  })
+  const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [] }), yield* host.defineRealm("beta", { isolate: [] })]
+  yield* host.install(rule("limit", "veto"))
+  yield* host.install(rule("hint", "advisory"))
+  yield* host.install(rule("plain"))
+  yield* acme.install(rule("acme-only", "veto"))
+  const collected = (realm: string) => Proposals.collect(rules.forRealm(realm), "judge", 1, { timeout: "1 second" }).pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
+  expect(yield* errorOf(collected("beta"))).toMatchObject({ _tag: "ProposalsFailed", failures: [{ id: "limit", reason: "absent" }] })
+  const there = yield* host.awaitIdle()
+  expect(Object.fromEntries(there.plugins.map((x) => [x.id, x.state]))).toEqual({ limit: "active", hint: "dormant", plain: "dormant", "acme-only": "dormant" })
+  expect(yield* collected("beta")).toEqual({ failures: [], proposals: [{ id: "limit", version: "1.0.0", value: "limit 1" }] })
+  expect(yield* errorOf(collected("acme"))).toMatchObject({ failures: [{ id: "acme-only" }] })
+  // Off or broken is not "allowed" either. The report leaves it to the caller, and removing the plugin ends it.
+  yield* host.disable("limit")
+  const reported = yield* Proposals.collect(rules.forRealm("beta"), "judge", 1, { timeout: "1 second", onFailure: "report", required: ["limit"] }).pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
+  expect(reported).toEqual({ failures: [{ id: "limit", reason: "absent" }], proposals: [] })
+  yield* host.remove("limit")
+  expect(yield* collected("beta")).toEqual({ failures: [], proposals: [] })
+  yield* beta.install(rule("broken", "veto", Effect.fail("no disk")))
+  yield* host.wake({ _tag: "OnContribution", registry: "rules", id: "broken" }, { realm: "beta" })
+  yield* host.awaitIdle()
+  expect(yield* errorOf(collected("beta"))).toMatchObject({ failures: [{ id: "broken", reason: "absent" }] })
+}))
+
+it.effect("BEH-BR-236: code that a host runs knows of its vetoes by itself", () => Effect.gen(function* () {
+  const proposing = Contract.proposal(Order, { version: "2.3.0", methods: { place, status } }), registry = yield* ContributionRegistry.make({ name: "orders", contract: proposing }), { host } = yield* closable()
+  yield* host.install(Plugin.lazy({ manifest: { manifestVersion: 1, id: "limit", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "orders", id: "limit", role: "veto" }] }, load: Effect.never }))
+  const collect = Proposals.collect(registry, "status", "x", { timeout: "1 second" })
+  expect(yield* errorOf(host.use(Bridger.Events, () => collect))).toMatchObject({ failures: [{ id: "limit", reason: "absent" }] })
+  expect(yield* collect).toEqual({ failures: [], proposals: [] })
 }))

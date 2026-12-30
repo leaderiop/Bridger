@@ -7,8 +7,11 @@ export const HostControlsData = Schema.Struct({
   hostId: Schema.String,
   /** The ports that were there when the host was made. */
   wired: Schema.Struct({ audit: Schema.Boolean, gate: Schema.Boolean, fingerprinter: Schema.Boolean, accessPolicy: Schema.Boolean, refusalList: Schema.Boolean, capabilityPolicy: Schema.Boolean, callLog: Schema.Boolean }),
-  /** What is mandatory for every service of the host, without `realm`, and for the services of a realm. An installation can add to it: `PluginSnapshot.mandatoryServiceIds`. */
-  mandatory: Schema.Array(Schema.Struct({ realm: Schema.optionalKey(Schema.String), serviceIds: Schema.Array(Schema.String) })),
+  /**
+   * The services with a mandatory interception, for the whole host, without `realm`, or for a realm. An installation can add to it: `PluginSnapshot.mandatoryServiceIds`.
+   * `unprovided`: those that no base service and no installed plugin provides there now. An interception of one is not in force: its id may be misspelt.
+   */
+  mandatory: Schema.Array(Schema.Struct({ realm: Schema.optionalKey(Schema.String), serviceIds: Schema.Array(Schema.String), unprovided: Schema.Array(Schema.String) })),
   /**
    * What the call log has missed since the host was made. `failed`: `record` did not take the entry. `dropped`: there was no room, or the host closed.
    * `refused`: calls that did not give their result, or did not begin, for one of these reasons. `queue` is 0 without a log.

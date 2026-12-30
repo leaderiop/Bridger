@@ -44,7 +44,7 @@ import { policyWithin, UNBOUND } from "./Policy.js"
 import { callingOwner } from "./Principal.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, standing, withService } from "./Resolver.js"
+import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, standing, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
@@ -460,6 +460,17 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
   const realmHandle = (id: string): RealmHandle => ({ id, ...operationsIn({ id, reaches: "itself", realm: realmNamed(id), gone: Effect.fail }) })
 
+  /** The services with a mandatory interception, for the whole host or for one realm, and those of them that nothing provides there. */
+  const mandatoryIn = (realm?: Realm): HostControls["mandatory"][number] => {
+    const serviceIds = serviceIdsOf(realm ? realm.mandatoryInterceptions : options.mandatoryInterceptions), where = realm ? [realm] : [...realms.values()]
+    return { ...(realm && { realm: realm.id }), serviceIds, unprovided: serviceIds.filter((serviceId) => !where.some((x) => isProvided(registry, x, serviceId))) }
+  }
+  /** One for a misspelt service protects nothing, and nobody would hear of it. */
+  const watchMandatory = (realm?: Realm) => options.stallWarning === "never" || mandatoryIn(realm).serviceIds.length === 0 ? Effect.void : Effect.suspend(() => {
+    const { unprovided } = mandatoryIn(realm)
+    return unprovided.length === 0 ? Effect.void : Effect.logWarning(`Bridger: a mandatory interception ${realm ? `of realm ${realm.id}` : "of the host"} is for ${unprovided.join(", ")}, which nobody provides: is the key the right one?`)
+  }).pipe(Effect.delay(options.stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
+
   /** What does not depend on a realm. */
   const everywhere: Omit<Host, keyof RealmOperations<never>> = {
     link, wake: link.wake, declaredContributions: link.declaredContributions,
@@ -471,7 +482,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         return realms.has(id) ? Effect.fail(new DuplicateRealm({ id })) : Effect.void
       })
       return withNames("defineRealm", { ...REALM, ...OPERATION }, { ...given, ...asked })(oversight.byCaller(asked)("defineRealm", { target: { id, realm: id }, check }, () => Effect.map(revisions.commit((): Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed> =>
-        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm); return realmHandle(id) }))), done)))
+        isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.andThen(check, Effect.sync(() => { realms.set(id, realm); return realmHandle(id) }))), done)).pipe(Effect.tap(() => watchMandatory(realm))))
     },
     retireRealm: (id, asked) => {
       const check = Effect.flatMap(realmNamed(id), (): Effect.Effect<void, RealmInUse> => {
@@ -495,7 +506,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     offerCallEntry: makeOfferCallEntry(log, Effect.map(callingOwner, (caller) => toCaller(registry, caller, defaultRealm).consumer)),
     controls: Effect.sync(() => {
       const trail = audit?.trail()
-      const mandatory = [{ serviceIds: serviceIdsOf(options.mandatoryInterceptions) }, ...Array.from(realms.values(), ({ id, mandatoryInterceptions: mandatory }) => ({ realm: id, serviceIds: serviceIdsOf(mandatory) }))].filter(({ serviceIds }) => serviceIds.length > 0)
+      const mandatory = [mandatoryIn(), ...Array.from(realms.values(), mandatoryIn)].filter(({ serviceIds }) => serviceIds.length > 0)
       return { ...options.controls, mandatory, callLog: log?.counts() ?? NO_CALLS, ...(trail && { auditPosition: { lastWritten: trail.lastWritten, lastNumbered: trail.lastNumbered } }) }
     }),
     awaitIdle: ({ timeout, ...rest } = {}) => withNames("awaitIdle", TIMEOUT, rest)(Effect.gen(function* () {
@@ -543,6 +554,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
   const deliveryTo = (owner: Owner) => captures.deliveryTo(toPlugin(registry, owner))
   yield* Effect.forkIn(captures.followPolicy, activationScopes)
+  yield* watchMandatory()
   const builds: Builds = makeBuilds({
     ...options, registry, revisions, scheduler, transitions, stops, activationScopes, nextRecordId, deliveryTo, injection,
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.

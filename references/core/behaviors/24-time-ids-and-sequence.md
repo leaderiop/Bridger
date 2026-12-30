@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-24                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.23                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-29): `callLog` and the ports of 29 exist (CCR-BR-108)<br>0.21 (2026-12-29): BEH-BR-212: the ports of 28 and 29 are in `wired`, and `mandatory` beside it (CCR-BR-107)<br>0.20 (2026-12-29): BEH-BR-212: `CloseTail` is one state with its numbers (CCR-BR-081)<br>0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
+> | Change History | 0.23 (2026-12-30): BEH-BR-212: `mandatory` says what nobody provides (CCR-BR-142)<br>0.22 (2026-12-29): `callLog` and the ports of 29 exist (CCR-BR-108)<br>0.21 (2026-12-29): BEH-BR-212: the ports of 28 and 29 are in `wired`, and `mandatory` beside it (CCR-BR-107)<br>0.20 (2026-12-29): BEH-BR-212: `CloseTail` is one state with its numbers (CCR-BR-081)<br>0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
 
 ---
 
@@ -287,7 +287,7 @@ interface HostControls {
   }
   readonly closed: Effect.Effect<CloseTail>            // resolves after the host scope has closed and the
                                                        // audit writer's final flush has ended (12, BEH-BR-108)
-  readonly mandatory: readonly { readonly realm?: string; readonly serviceIds: readonly ServiceId[] }[]   // 28, BEH-BR-265
+  readonly mandatory: readonly { readonly realm?: string; readonly serviceIds: readonly ServiceId[]; readonly unprovided: readonly ServiceId[] }[]   // 28, BEH-BR-265
   readonly callLog: {                                  // 29, BEH-BR-276, BEH-BR-279
     readonly failed: number                            // record calls that failed, died or timed out
     readonly dropped: number                           // entries dropped (full queue, host closing)
@@ -310,7 +310,7 @@ interface HostControlsData {
   readonly staleFailureLimit: number                   // BEH-BR-039
   readonly idGenerator: "default" | "provided"
   readonly auditPosition?: { readonly lastWritten: number; readonly lastNumbered: number }
-  readonly mandatory: readonly { readonly realm?: string; readonly serviceIds: readonly string[] }[]   // 28, BEH-BR-265
+  readonly mandatory: readonly { readonly realm?: string; readonly serviceIds: readonly string[]; readonly unprovided: readonly string[] }[]   // 28, BEH-BR-265
   readonly callLog: { readonly failed: number; readonly dropped: number; readonly refused: number;
                       readonly onFailure: "drop" | "refuse"; readonly queue: number }
 }

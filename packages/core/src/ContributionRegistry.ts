@@ -291,7 +291,7 @@ const implementing = <A>({ contract, range, withheld, ...options }: ContractOpti
     add: (id, value, options) => put(id, value, options, fitting(id, options?.implements)),
     forRealm: (realm) => {
       const its = reader(Effect.succeed(realm))
-      readers.set(its, registry)
+      readers.set(its, { registry, realm })
       return its
     }
   }

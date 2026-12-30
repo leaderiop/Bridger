@@ -2,6 +2,7 @@
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Layer, Schema, Scope } from "effect"
 import { AccessDenied, AccessPolicy, type AccessDecision, type AccessRequest, Bridger, type CompanionAccessRequest, ContributionRegistry, CurrentPlugin, Event, HostControlsData, Interception, type Manifest, Plugin, type PluginPrincipal } from "../src/index.js"
+import { TestClock } from "effect/testing"
 import { TestHost } from "../src/testing/TestHost.js"
 import { A, B, closable, errorOf, failureOf, id, installed, logged, next, recorder, service, settle, states, the } from "./support.js"
 import { it } from "./watched.js"
@@ -133,8 +134,8 @@ describe("BEH-BR-265: what can be seen of it", () => {
     yield* host.defineRealm("r", { isolate: [], mandatoryInterceptions: [around(B)] })
     yield* host.defineRealm("s", { isolate: [] })
     const controls = yield* host.controls
-    expect(controls).toMatchObject({ wired: { accessPolicy: true }, mandatory: [{ serviceIds: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"] }] })
-    expect(yield* Schema.encodeEffect(HostControlsData)(controls)).toMatchObject({ mandatory: [{ serviceIds: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"] }] })
+    expect(controls).toMatchObject({ wired: { accessPolicy: true }, mandatory: [{ serviceIds: ["test/A", "test/B"], unprovided: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"], unprovided: ["test/B"] }] })
+    expect(yield* Schema.encodeEffect(HostControlsData)(controls)).toMatchObject({ mandatory: [{ serviceIds: ["test/A", "test/B"], unprovided: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"], unprovided: ["test/B"] }] })
     yield* host.install({ ...open(runtimes), build: Layer.effectDiscard(Effect.andThen(registry.add("x", "v"), bare.add("y", "v"))) })
     yield* host.awaitIdle()
     expect((yield* host.inspect("app")).contributions).toEqual([{ registry: "menu", id: "x", policed: true }, { registry: "bare", id: "y", policed: false }])
@@ -181,3 +182,23 @@ describe("BEH-BR-269: `ask`, for the bus of a companion", () => {
     expect(failureOf(yield* Effect.exit(ask(publish, { principal: copy })))).toMatchObject({ _tag: "PrincipalForged" })
   }))
 })
+
+it.effect("BEH-BR-265: a mandatory interception of a service that nobody provides is told once, and shown until somebody does", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), around = (key: Context.Key<unknown, string>) => Interception.mandatory({ key, wrap: (x) => x })
+  yield* Effect.gen(function* () {
+    const { host } = yield* closable({ mandatoryInterceptions: [around(A), around(B)], stallWarning: "30 seconds" })
+    const acme = yield* host.defineRealm("acme", { isolate: [A], mandatoryInterceptions: [around(A)] })
+    // It need not run: what counts is that it is installed.
+    yield* host.install(service("b", B, []), { disabled: true })
+    yield* TestClock.adjust("31 seconds")
+    const text = (whose: string) => `Warn Bridger: a mandatory interception ${whose} is for test/A, which nobody provides: is the key the right one?`
+    expect(lines.toSorted()).toEqual([text("of realm acme"), text("of the host")])
+    // In one realm is enough for the host, but not for another realm.
+    yield* host.install(service("a", A, []), { disabled: true })
+    expect((yield* host.controls).mandatory).toEqual([{ serviceIds: ["test/A", "test/B"], unprovided: [] }, { realm: "acme", serviceIds: ["test/A"], unprovided: ["test/A"] }])
+    yield* acme.install(service("a", A, []), { disabled: true })
+    expect((yield* host.controls).mandatory).toMatchObject([{ unprovided: [] }, { unprovided: [] }])
+    yield* TestClock.adjust("60 seconds")
+    expect(lines).toHaveLength(2)
+  }).pipe(Effect.provide(layer))
+}))
