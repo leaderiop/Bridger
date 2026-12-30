@@ -759,6 +759,10 @@ restart of the plugins that use the service, and one in a tenant changes only th
 tenant's calls. A plugin cannot extend a service whose owner does not offer this:
 there, the application decides, with `interceptions`.
 
+When an extension has a bug, the caller gets that error as if it were the service's.
+The log says whose it is: `extension discount of example/Prices, from plugin
+example/discount, failed in priceOf`.
+
 If the plugins come from packages of their own, give `Extensible.make` the
 [contract](#versions-of-a-service) in place of the key, and provide the extension
 point as `Extensible.ContractExtensions`. An extension then says what it was
