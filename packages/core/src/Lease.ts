@@ -15,19 +15,25 @@ import { absenteeOf, accepts, isClosing, resolve, resolveKey, type Registry } fr
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
+/** Something that keeps a plugin from stopping, such as a lease. A fiber may outlive it: then it holds the plugin no longer. */
+export interface Hold { readonly plugin: PluginId; readonly isOver: () => boolean }
 /**
- * The plugins that the fiber, or one it was forked from, holds a lease on: a wait for one of them to stop would never end.
- * Whoever continues a holder's work on another fiber copies the holder's set, never a smaller one.
+ * What the fiber, or one it was forked from, holds: a wait for a plugin to stop would never end as long as one of these keeps it.
+ * Whoever continues a holder's work on another fiber copies all of them.
  */
-export const HeldPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridger/core/HeldPlugins", { defaultValue: HashSet.empty })
+export const HeldPlugins = Context.Reference<ReadonlyArray<Hold>>("@bridger/core/HeldPlugins", { defaultValue: () => [] })
 /** Those of them that a scoped lease holds. It may last as long as work that outlives the call it was started from, where a `use` ends with that call. */
-export const ScopedPlugins = Context.Reference<HashSet.HashSet<PluginId>>("@bridger/core/ScopedPlugins", { defaultValue: HashSet.empty })
+export const ScopedPlugins = Context.Reference<ReadonlyArray<Hold>>("@bridger/core/ScopedPlugins", { defaultValue: () => [] })
+/** The plugins that these still keep from stopping. */
+export const stillHeld = (holds: ReadonlyArray<Hold>): HashSet.HashSet<PluginId> => HashSet.fromIterable(holds.filter(({ isOver }) => !isOver()).map(({ plugin }) => plugin))
 /** Lets code hold what `holder` does, in a context that starts without it. */
 export const holdingAs = (holder: Context.Context<never>) => <R>(context: Context.Context<R>): Context.Context<R> =>
   context.pipe(Context.add(HeldPlugins, Context.get(holder, HeldPlugins)), Context.add(ScopedPlugins, Context.get(holder, ScopedPlugins)))
+/** Runs what nobody waits for who holds anything. */
+export const holdingNothing = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.updateContext(work, holdingAs(Context.empty()))
 
 /** The scoped leases of each fiber that has taken one: they may overlap, and end in any order. */
-const scopedLeases = new WeakMap<Fiber.Fiber<unknown, unknown>, Map<Lease, ReadonlyArray<PluginId>>>()
+const scopedLeases = new WeakMap<Fiber.Fiber<unknown, unknown>, Map<Lease, ReadonlyArray<Hold>>>()
 /**
  * From the first of them on, what the fiber holds follows its scoped leases whatever context it runs in. A plain update
  * would not last: Effect puts an earlier context back at the end of a span, or of anything else that provides something. That
@@ -36,14 +42,14 @@ const scopedLeases = new WeakMap<Fiber.Fiber<unknown, unknown>, Map<Lease, Reado
 const scopedLeasesOf = (fiber: Fiber.Fiber<unknown, unknown>) => {
   const known = scopedLeases.get(fiber)
   if (known) return known
-  const own = new Map<Lease, ReadonlyArray<PluginId>>(), setContext = fiber.setContext.bind(fiber)
-  /** For each set made here, the one without the fiber's own leases. */
-  const inherited = new WeakMap<HashSet.HashSet<PluginId>, HashSet.HashSet<PluginId>>()
-  const withOwn = (context: Context.Context<never>, set: typeof HeldPlugins) => {
-    const before = Context.get(context, set), others = inherited.get(before) ?? before
-    const held = [...own.values()].flat().reduce((plugins, plugin) => HashSet.add(plugins, plugin), others)
+  const own = new Map<Lease, ReadonlyArray<Hold>>(), setContext = fiber.setContext.bind(fiber)
+  /** For each list made here, the one without the fiber's own leases. */
+  const inherited = new WeakMap<ReadonlyArray<Hold>, ReadonlyArray<Hold>>()
+  const withOwn = (context: Context.Context<never>, list: typeof HeldPlugins) => {
+    const before = Context.get(context, list), others = inherited.get(before) ?? before
+    const held = own.size === 0 ? others : [...others, ...[...own.values()].flat()]
     inherited.set(held, others)
-    return held === before ? context : Context.add(context, set, held)
+    return held === before ? context : Context.add(context, list, held)
   }
   fiber.setContext = (context) => setContext(withOwn(withOwn(context, HeldPlugins), ScopedPlugins))
   scopedLeases.set(fiber, own)
@@ -85,20 +91,21 @@ const release = (lease: Lease) => {
 }
 /** Until the lease has ended: whoever holds it releases it, or the interruption that takes it back does. */
 export const untilReleased = (lease: Lease): Effect.Effect<void> => Effect.suspend(() =>
-  Array.from(lease.on.keys()).some(({ leases }) => leases.has(lease)) ? Deferred.await(lease.ended ??= Deferred.makeUnsafe()) : Effect.void)
+  isReleased(lease) ? Effect.void : Deferred.await(lease.ended ??= Deferred.makeUnsafe()))
 /** A lease that `fiber` itself holds until `release`: it has no child to end, so revoking interrupts the fiber. */
 const takeFor = (fiber: Fiber.Fiber<unknown, unknown>, what: Pick<Lease, "on" | "over">): Lease => {
   // Released here too, as the scope may outlive the fiber that a revocation ends.
   const lease = take({ ...what, by: Context.get(fiber.context, ActivePlugin), interrupt: Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease))) })
   return lease
 }
-const pluginsOf = ({ on }: Pick<Lease, "on">): ReadonlyArray<PluginId> => Array.from(on.values()).flatMap(({ plugin }) => plugin ? [plugin] : [])
+const isReleased = (lease: Lease): boolean => !Array.from(lease.on.keys()).some(({ leases }) => leases.has(lease))
+const holdsOf = (lease: Lease): ReadonlyArray<Hold> => Array.from(lease.on.values()).flatMap(({ plugin }) => plugin ? [{ plugin, isOver: () => isReleased(lease) }] : [])
 /** Takes the lease that `decide` asks for, in the same step, until the scope closes. The fiber holds its plugins for that long. */
 export const leased = <A, E>(decide: () => Pick<Lease, "on" | "over"> & { readonly value: A } | Effect.Effect<never, E>): Effect.Effect<A, E, Scope.Scope> => Effect.uninterruptible(Effect.withFiber((fiber) => {
   const decided = decide()
   if (Effect.isEffect(decided)) return decided
   const { value, ...what } = decided, lease = takeFor(fiber, what), own = scopedLeasesOf(fiber)
-  own.set(lease, pluginsOf(lease))
+  own.set(lease, holdsOf(lease))
   fiber.setContext(fiber.context)
   return Effect.as(Effect.addFinalizer(() => Effect.sync(() => {
     release(lease)
@@ -147,7 +154,7 @@ const endOf = <A, E>({ revoked }: Lease, exit: Exit.Exit<A, E>): End<A, E> => {
   return own ? { state: "ended", exit: Exit.failCause(own) } : { state: "taken back", of: revoked }
 }
 
-/** Runs `work`, once, in a child that the host can end, and `watch` beside it. When `watch` is over or interrupted the child is ended, and then the lease. */
+/** Runs `work`, once, in a child that holds the plugins of the lease and that the host can end, and `watch` beside it. When `watch` is over or interrupted the child is ended, and then the lease. */
 export type RunLeased = <A, E, R, W>(work: Effect.Effect<A, E, R>, watch: (child: Fiber.Fiber<A, E>) => Effect.Effect<W>) => Effect.Effect<{ readonly watched: W; readonly end: End<A, E> }, never, R>
 /** What to hold a lease on, and what to do with it. */
 export interface Leasing<A, E, R> extends Pick<Lease, "on" | "over"> {
@@ -177,7 +184,7 @@ export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<
   if (Effect.isEffect(decided)) return decided
   // The lease may be taken back before the child exists: the interruption then waits for it, or until `use` has ended without one.
   const { use, reserved = reserve({ ...decided, by: Context.get(fiber.context, ActivePlugin) }) } = decided, { child, lease } = reserved
-  const run: RunLeased = (work, watch) => Effect.flatMap(Effect.forkChild(work), (fiber) => {
+  const run: RunLeased = (work, watch) => Effect.flatMap(Effect.forkChild(Effect.updateService(work, HeldPlugins, (held) => [...held, ...holdsOf(lease)])), (fiber) => {
     Deferred.doneUnsafe(child, Exit.succeed(fiber))
     // If the lease ended first, the finalizers of `work` would find a closed provider (BEH-BR-084).
     return Effect.ensuring(restore(watch(fiber)), Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))).pipe(
@@ -186,8 +193,8 @@ export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<
   return Effect.ensuring(use(run), Effect.sync(() => giveUp(reserved)))
 }))
 
-/** Runs `work` under its lease on `on`, as one that holds the plugins of that, for `timeout` at most and not beyond the caller's deadline. A timeout names `first`, and `tell` hears of it. */
-export const runWithin = <A, E, R>(run: RunLeased, on: Lease["on"], work: Effect.Effect<A, E, R>, { first, tell = Effect.void, timeout }: {
+/** Runs `work` under its lease, for `timeout` at most and not beyond the caller's deadline. A timeout names `first`, and `tell` hears of it. */
+export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>, { first, tell = Effect.void, timeout }: {
   readonly timeout: Duration.Input | undefined
   /** What the call asked for first. */
   readonly first?: Leased | undefined
@@ -201,8 +208,7 @@ export const runWithin = <A, E, R>(run: RunLeased, on: Lease["on"], work: Effect
     yield* run(Effect.void, () => Effect.void)
     return yield* expired(0)
   }
-  const held = pluginsOf({ on }).reduce((set, plugin) => HashSet.add(set, plugin), yield* HeldPlugins)
-  const { end, watched: inTime } = yield* run(Effect.provideService(work, HeldPlugins, held), (child) =>
+  const { end, watched: inTime } = yield* run(work, (child) =>
     limit === undefined ? Effect.as(Fiber.await(child), true) : Effect.map(Effect.timeoutOption(Fiber.await(child), limit), Option.isSome))
   if (limit !== undefined && !inTime) return yield* expired(limit, end.state === "ended" ? ownFailure(end.exit) : undefined)
   return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ of: end.of }))
@@ -265,7 +271,7 @@ export const makeLeases = (
         if (Effect.isEffect(admitted)) return admitted
         const { first, on, span, taking } = admitted, scope = Scope.makeUnsafe()
         const work = Effect.ensuring(Effect.suspend(() => run(taking(route, scope))), Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)), Effect.provideService(CalledIn, realm.id))
-        return { on, over: begin(), use: (runLeased) => runWithin(runLeased, on, work, {
+        return { on, over: begin(), use: (runLeased) => runWithin(runLeased, work, {
           timeout, first: first === undefined ? undefined : { kind: "service", id: first },
           tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ of }) => of.id === first)?.plugin))
         }).pipe(Effect.withSpan("bridger.lease", span, { captureStackTrace: false })) }

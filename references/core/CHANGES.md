@@ -158,6 +158,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)
 - 0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)
 - 0.51 (2026-12-29): INV-BR-013: Source names `Configuration.ts` (CCR-BR-093)
 - 0.50 (2026-12-29): INV-BR-005: Source names `Stops.ts` (CCR-BR-092)
@@ -215,6 +216,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.18 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)
 - 0.17 (2026-11-11): `PackageSelf` and `packageSelf` in the contracts and manifests table, the self-description every `@bridger/*` package exports (SPEC-AUDIT-09 G1 coupling, second pass) (CCR-BR-041)
 - 0.16 (2026-11-11): `HostControlsData` in the types row (G1) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.15 (2026-11-11): `DrainTimeout` carries `realm` and `target` as `{ id, realm }` (C2) (SPEC-AUDIT-05); Handoff row names `ReplaceOptions.cold` and `ReconcileOptions.cold` (H9); `CloseTail` and `HostControls.closed`, and the `AuditSink` row's losses after the close report (C6, C5) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -237,6 +239,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.99 (2026-12-29): CCR-BR-108 row (CCR-BR-108)
+- 0.98 (2026-12-29): CCR-BR-107 row (CCR-BR-107)
 - 0.97 (2026-12-29): CCR-BR-106 row (CCR-BR-106)
 - 0.96 (2026-12-29): CCR-BR-105 row (CCR-BR-105)
 - 0.95 (2026-12-29): CCR-BR-104 row (CCR-BR-104)
@@ -621,6 +625,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.21 (2026-12-28): Source: `Annotation.Deadline` counts (CCR-BR-060)
+- 0.20 (2026-12-28): Source: `background` exists (CCR-BR-053)
+- 0.19 (2026-12-28): BEH-BR-088 names `retryCleanup` (CCR-BR-051)
 - 0.18 (2026-12-28): Source; BEH-BR-084 a callback's own failure outlives a revocation (CCR-BR-049)
 - 0.17 (2026-12-28): `HeldPlugins` and `CurrentTransition` hold `PluginId` records; events name their plugin by `plugin` (CCR-BR-047)
 - 0.18 (2026-11-22): the bound includes `closeTimeout` (improvement report 03, R1)

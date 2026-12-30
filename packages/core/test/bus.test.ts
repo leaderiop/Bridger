@@ -1,8 +1,8 @@
 import { describe, expect } from "@effect/vitest"
-import { Cause, Context, Deferred, Effect, Exit, Fiber, HashSet, Layer, Logger, Option, References, Schema, Scope } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HeldPlugins, HostEvent, NextConfig, type OrderOptions, Plugin } from "../src/index.js"
-import { A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
+import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HostEvent, NextConfig, type OrderOptions, Plugin } from "../src/index.js"
+import { heldIds, A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const Told = Event.emit<number>("test/told")
@@ -755,7 +755,7 @@ it.effect("BEH-BR-144: a listener runs for the dispatcher, not as the dispatcher
   const seen: Record<string, unknown> = {}, look = (mode: string) => Effect.gen(function* () {
     const labels = yield* Annotation.current
     seen[mode] = {
-      actor: (yield* CurrentActor).id, correlation: Option.getOrUndefined(yield* CurrentCorrelation.get), labels: labels.keys, held: Array.from(yield* HeldPlugins, (p) => p.id).sort(), transition: Option.isSome(yield* CurrentTransition),
+      actor: (yield* CurrentActor).id, correlation: Option.getOrUndefined(yield* CurrentCorrelation.get), labels: labels.keys, held: yield* heldIds, transition: Option.isSome(yield* CurrentTransition),
       mine: Option.isSome(yield* Effect.serviceOption(Mine)), log: (yield* References.CurrentLogAnnotations).dispatcher, span: Option.isSome(yield* Effect.option(Effect.currentSpan))
     }
     return mode
@@ -768,7 +768,7 @@ it.effect("BEH-BR-144: a listener runs for the dispatcher, not as the dispatcher
     yield* events.emit(Told, 1)
     yield* events.parallel(Asked, 1)
     yield* events.ask(Found, 1)
-    yield* Effect.gen(function* () { final.push((yield* CurrentActor).id, Option.isSome(yield* Effect.serviceOption(Mine)), HashSet.has(yield* HeldPlugins, id("p"))); return "" }).pipe(events.waterfall(Wrapped, 1))
+    yield* Effect.gen(function* () { final.push((yield* CurrentActor).id, Option.isSome(yield* Effect.serviceOption(Mine)), (yield* heldIds).includes("p")); return "" }).pipe(events.waterfall(Wrapped, 1))
     yield* settle
   }).pipe(Annotation.add(Label, "x"), Annotation.add(Hidden, "y"), CurrentCorrelation.with("c-1"), Effect.provideService(CurrentActor, { kind: "user", id: "ada" }), Effect.provideService(Mine, "m"), Effect.annotateLogs({ dispatcher: "yes" }), Effect.withSpan("dispatch"))
   yield* host.use(A, () => dispatch)

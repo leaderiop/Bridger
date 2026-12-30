@@ -1,19 +1,20 @@
 // What a plugin's code sees of whoever caused it to run (references/core BEH-BR-036, 083, 088, 131, 144, 187, 250 and 292). Nothing else sets this.
-import { Context, Effect, HashSet, Option } from "effect"
+import { Context, Effect, Option } from "effect"
 import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { Actor, Correlation, CurrentActor } from "./Attribution.js"
 import { HostLink } from "./HostLink.js"
 import { Carried } from "./internal/principal.js"
 import { closedContext } from "./internal/closedContext.js"
-import { HeldPlugins, ScopedPlugins } from "./Lease.js"
+import { HeldPlugins, ScopedPlugins, stillHeld, type Hold } from "./Lease.js"
 import { ActivePlugin, nameOf, type Owner, type Registration } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
 /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
 export const CurrentTransition = Context.Reference<Option.Option<PluginId>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
-const heldBy = (step: Option.Option<PluginId>, held: HashSet.HashSet<PluginId>) => Option.match(step, { onNone: () => held, onSome: (name) => HashSet.add(held, name) })
-/** The plugins that the calling fiber keeps from stopping. */
-export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, heldBy)
+/** Nobody says when a step is over to a fiber that outlives it: such work belongs in `background` (BEH-BR-088). */
+const heldBy = (step: Option.Option<PluginId>, held: ReadonlyArray<Hold>): ReadonlyArray<Hold> => [...held, ...Option.toArray(step).map((plugin) => ({ plugin, isOver: () => false }))]
+/** The plugins that the calling fiber keeps from stopping now. */
+export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, (step, held) => stillHeld(heldBy(step, held)))
 
 /** One kind of run of a plugin's code. */
 export type Run =
@@ -37,15 +38,14 @@ interface Sees {
   /** On whose behalf it acts. */
   readonly actsFor: Owner | undefined
   readonly step: Option.Option<PluginId>
-  readonly held: HashSet.HashSet<PluginId>
-  /** Those of `held` that a scoped lease holds. */
-  readonly scoped: HashSet.HashSet<PluginId>
+  readonly held: ReadonlyArray<Hold>
+  /** Those of `held` that are scoped leases. */
+  readonly scoped: ReadonlyArray<Hold>
   readonly annotations: Annotations
   readonly correlation: Effect.Effect<Option.Option<string>>
   readonly link: Option.Option<HostLink>
 }
-const nobody = HashSet.empty<PluginId>()
-const holdsNothing = { held: nobody, scoped: nobody }
+const holdsNothing = { held: [], scoped: [] }
 const partOfNothing = { annotations: Annotations.empty, correlation: Effect.succeedNone }
 /** Asked each time, as a finalizer keeps the context of its build but belongs to the stop. */
 const partOfItsChange = (r: Registration) => ({ annotations: Annotations.empty, correlation: Effect.sync(() => Option.fromUndefinedOr(r.correlation)) })
@@ -63,7 +63,7 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
       const scoped = Context.get(caller, ScopedPlugins)
       return { ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
     }
-    case "health": return { ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: HashSet.make(nameOf(run.owner.registration)), scoped: nobody, ...partOfNothing }
+    case "health": return { ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: Context.get(caller, HeldPlugins), scoped: [], ...partOfNothing }
     // Whoever asks waits for the answer, so it carries what they hold.
     case "participant": return {
       owner: Option.none(), actsFor: run.owner, step: Context.get(caller, CurrentTransition), held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins),
@@ -71,10 +71,10 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
       link: Context.get(caller, HostLink.reference)
     }
     case "listener": {
-      const { annotations, awaited, correlationId, owner } = run, held = Context.get(caller, HeldPlugins)
+      const { annotations, awaited, correlationId, owner } = run
       return {
         owner: Option.fromUndefinedOr(owner), actsFor: owner, step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
-        held: owner ? HashSet.add(held, nameOf(owner.registration)) : held, scoped: Context.get(caller, ScopedPlugins), annotations, correlation: Effect.succeed(correlationId), link: Option.some(run.link)
+        held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins), annotations, correlation: Effect.succeed(correlationId), link: Option.some(run.link)
       }
     }
   }
