@@ -3,7 +3,7 @@ import { Cause, type Context, Effect, Exit, Option, type Scope, Stream } from "e
 import { extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
-import { extendableOf, isService, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
+import { extendableOf, isService, runningAs, viewOf, type AnyStream, type Method, type Work } from "./internal/members.js"
 import { Interception, type MandatoryInterception } from "./Interception.js"
 import { contributorsUp } from "./internal/contributorsUp.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -11,7 +11,6 @@ import { ActivePlugin, nameOf } from "./Registration.js"
 import { identified } from "./Telemetry.js"
 import type { Runs } from "./internal/work.js"
 
-type AnyStream = Stream.Stream<unknown, unknown, unknown>
 /** What stands in front of a member. `next` comes first, as a caller can leave optional arguments out. */
 type Step<M> = M extends (...args: infer Args) => infer Made ? [Made] extends [Work | AnyStream] ? (next: M, ...args: Args) => Made : never
   : M extends Work ? (next: M) => M : never

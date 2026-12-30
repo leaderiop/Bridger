@@ -1,8 +1,9 @@
 // Seeing the members of a service, and standing in front of them, whatever kind of object it is (references/core BEH-BR-275, 276 and 282).
-import { Effect, Exit } from "effect"
+import { Effect, Exit, Stream } from "effect"
 
 /** An effect of which nothing more is known. What it needs is for whoever runs it. */
 export type Work = Effect.Effect<unknown, unknown, unknown>
+export type AnyStream = Stream.Stream<unknown, unknown, unknown>
 export type Method = (...args: ReadonlyArray<unknown>) => unknown
 const isMethod = (value: unknown): value is Method => typeof value === "function"
 /** An effect that is no function: a key of `Context` is both, and somebody who gets one wants the key. */
@@ -20,9 +21,12 @@ const chainOf = (service: object): ReadonlyArray<object> => {
 }
 /** What a service has, by name: its own and what its classes give it, private to nobody but a symbol. A service that is a function, or no object at all, has none. */
 export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : chainOf(service).flatMap((x) => Object.getOwnPropertyNames(x)).filter((name) => name !== "constructor"))
+/** Several members under one name, as in `{ orders: { list, get } }`: an object literal of which each part does something. One that also holds a value is that value's, and may be written to. */
+const isGroup = (value: unknown): value is object => isObject(value) && Reflect.getPrototypeOf(value) === Object.prototype
+  && Object.keys(value).length > 0 && Object.keys(value).every((name) => { const part = read(value, name); return isMethod(part) || isWork(part) || Stream.isStream(part) })
 /** Whether anything of it can be called or run. What the language itself has, such as a list or a map, is a value and no service: some of it would not work through a view. */
 export const isService = (value: unknown): boolean => isMethod(value) || (isObject(value) && !Effect.isEffect(value) && Object.prototype.toString.call(value) === "[object Object]"
-  && [...membersOf(value)].some((name) => { const member = read(value, name); return isMethod(member) || isWork(member) }))
+  && [...membersOf(value)].some((name) => { const member = read(value, name); return isMethod(member) || isWork(member) || Stream.isStream(member) || isGroup(member) }))
 /** Those of them that can be called. */
 export const methodsOf = (service: object): ReadonlyMap<string, Method> => new Map([...membersOf(service)].flatMap((name) => {
   const member = read(service, name)
@@ -57,6 +61,9 @@ export interface Around {
   readonly method: (name: string, method: Method) => (args: ReadonlyArray<unknown>) => unknown
   /** One that is itself an effect. */
   readonly work?: (work: Work, name: string) => Work
+  readonly stream?: (stream: AnyStream, name: string) => AnyStream
+  /** Several under one name. */
+  readonly group?: (group: object, name: string) => object
 }
 const views = new WeakSet<object>()
 const isLike = <S>(service: S, view: unknown): view is S => typeof view === typeof service
@@ -67,7 +74,7 @@ const isLike = <S>(service: S, view: unknown): view is S => typeof view === type
  * its classes give it, which a copy of the service itself would leave out. Nobody can change the service through it, as it is that of all who
  * use it, but where its class has a setter for that.
  */
-export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
+export const viewOf = <S>(service: S, { group, method: around, stream, work }: Around): S => {
   if (isCallable(service)) {
     const view = calledBy(service, around("", service))
     return isLike(service, view) ? view : service
@@ -83,6 +90,8 @@ export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
   }
   const shown = (name: PropertyKey, value: unknown): unknown => {
     if (isWork(value)) return work && typeof name === "string" ? once(name, value, () => runningAs(value, work(value, name))) : value
+    if (stream && typeof name === "string" && Stream.isStream(value)) return once(name, value, () => stream(value, name))
+    if (group && typeof name === "string" && isGroup(value)) return once(name, value, () => group(value, name))
     if (!isCallable(value)) return value
     return once(name, value, () => calledBy(value, typeof name === "string" ? around(name, value) : (args) => Reflect.apply(value, target, args)))
   }
