@@ -43,6 +43,19 @@ const keepFor = (lock: Pick<UnderLock, "assertLocked">, r: Registration, woken: 
   else if (status.state === "stopping") become(lock, r, { ...status, course: { kind: "idle", woken } })
 }
 
+/** Whether it is asleep, or on its way up from there: what it contributes comes once it runs. */
+const isComingUp = (r: Registration): boolean => {
+  if (!Plugin.isLazy(r.def)) return false
+  switch (r.status.state) {
+    case "dormant": case "waiting": case "starting": return true
+    case "stopping": return isIdling(r)
+    case "active": case "failed": case "disabled": return false
+  }
+}
+/** The lazy plugins that do not run yet and declare something for that registry, for whoever asks it in that realm. */
+export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
+  isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry))
+
 const statusOf = (r: Registration): DeclaredContribution["status"] => {
   switch (r.status.state) {
     case "active": return "active"

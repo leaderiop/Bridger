@@ -7,7 +7,7 @@ import * as Plugin from "../Plugin.js"
 import { byCodeUnit } from "./byCodeUnit.js"
 import { declaredIn } from "./declared.js"
 import { isPositiveFinite } from "./duration.js"
-import { engineOf, LISTS, manifestProblem, type PluginManifest } from "./manifest.js"
+import { engineOf, LISTS, manifestProblem, triggersOf, type PluginManifest } from "./manifest.js"
 import { notOneOf, unknownName, type Names } from "./options.js"
 import { VERSION } from "./version.js"
 
@@ -90,6 +90,7 @@ const disagreementOf = (def: Plugin.Declared, id: string, manifest: PluginManife
 const ownId = (id: string, parentId: string | undefined, known: string) => parentId !== undefined && id === `${parentId}/${known}` ? known : id
 const lazyProblem = ({ holdTimeout, idle, manifest, meta }: Plugin.Lazy): string | undefined => {
   if (manifest.digest !== undefined && meta.digest !== manifest.digest) return "manifest: digest is not the one given beside it"
+  if (triggersOf(manifest).length === 0) return "manifest: nothing can start it, as it has no provides, contributions or activation"
   if (idle !== undefined && !isPositiveFinite(idle)) return "idle is not a positive finite duration"
   return isPositiveFinite(holdTimeout) ? undefined : "holdTimeout is not a positive finite duration"
 }

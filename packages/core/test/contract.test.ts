@@ -253,7 +253,7 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   expect([yield* service.isThere, yield* service.use(({ append }) => append("four")), seen]).toEqual([true, Option.some(4), ["there"]])
   // From outside a contract asks the same.
   expect(yield* host.use(wants, ({ append }) => append("four"))).toBe(4)
-  expect(yield* refused(host.use(audit("2.4.0"), () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
+  expect(yield* refused(host.use(audit("2.4.0"), () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable", provider: { state: "other-version", required: "^2.4.0" } })
   expect(yield* refused(host.useAll({ a: wants, b: wants.range("~2.4") }, () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
 }))
 

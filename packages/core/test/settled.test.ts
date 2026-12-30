@@ -138,7 +138,7 @@ it.effect("BEH-BR-040: a realm tells of its own plugins", () => Effect.gen(funct
 }))
 
 it.effect("BEH-BR-040, 157: what a list wants to run is in its report, whatever was changed, and `requireActive` checks it", () => Effect.gen(function* () {
-  const { host } = yield* closable(), lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [], requires: [] }, load: Effect.never })
+  const { host } = yield* closable(), lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [], requires: [], activation: [{ _tag: "OnEvent", eventId: "x" }] }, load: Effect.never })
   const a = service("a", A, []), bad = broken("bad"), list = [{ plugin: a }, { plugin: bad }, { plugin: lazy }, { plugin: service("off", D, []), disabled: true }]
   const wanted = [id("a"), id("bad")]
   expect((yield* host.reconcile(list)).expectedActive).toEqual(wanted)

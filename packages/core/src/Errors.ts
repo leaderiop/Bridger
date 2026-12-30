@@ -182,14 +182,23 @@ export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupErr
 export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {
   override get message(): string { return `${named(this)} ${heldUpBy(this.leases)} when the time was up: ${named(this.target ?? this)} ${leftAs(this.stop)}` }
 }
+/** What an active provider has, where the key asks for something else. `required` is a range. */
+export const OtherVersion = Schema.Struct({ state: Schema.Literal("other-version"), of: Schema.Union([PluginId, Schema.Literal("base")]), required: Schema.String, provided: Schema.optionalKey(Schema.String) })
+export type OtherVersion = typeof OtherVersion.Type
 /**
  * No active plugin provides the service now. `provider`: the plugin that would, and why it was not active at that moment. Absent when none
- * is installed that provides it to the realm of the caller, whatever other realms have, and when the host closes.
+ * is installed that provides it to the realm of the caller, whatever other realms have, and when the host closes. With "other-version" it
+ * is active, or a base service, but not in a version that the key accepts.
  */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", {
-  ...Service, provider: Schema.optionalKey(InactivePlugin)
+  ...Service, provider: Schema.optionalKey(Schema.Union([InactivePlugin, OtherVersion]))
 }) {
-  override get message() { return `${this.serviceId} is not available${this.provider ? `: ${named(this.provider)}, which provides it, ${whyInactive(this.provider)}` : ""}` }
+  override get message() {
+    const { provider, serviceId } = this
+    if (!provider) return `${serviceId} is not available`
+    if (provider.state === "other-version") return `${serviceId} ${provider.required} is not available: ${providerName(provider.of)} provides ${provider.provided ?? "it without a version"}`
+    return `${serviceId} is not available: ${named(provider)}, which provides it, ${whyInactive(provider)}`
+  }
 }
 /**
  * The service is there, but its provider declares it under another key object of the same id: usually a package that is

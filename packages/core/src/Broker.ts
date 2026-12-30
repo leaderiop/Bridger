@@ -4,17 +4,18 @@ import { CurrentCall } from "./CallLog.js"
 import type { Contract, ContractRange } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { ContributionUnavailable, type LeaseRevoked } from "./Errors.js"
+import { contributorsUp } from "./internal/contributorsUp.js"
 
 /** One call of the service, as it is made. */
 export interface Call { readonly method: string; readonly args: ReadonlyArray<unknown> }
-/** Who answers a call, by id; asked again, once, if there is none of that id. Such as `first` and `byKey(…)`. */
+/** Who answers a call, by id, of those that have its method; asked again, once, if there is none of that id. Such as `first` and `byKey(…)`. */
 export type Select<A> = (view: ContributionRegistry.RegistryView<A, ContributionRegistry.ImplementationEntry<A>>, call: Call) => string | undefined
 export interface Broker<Shape> {
   /** What the implementations are added to. To exchange one restarts nobody who uses the service. */
   readonly registry: ContributionRegistry.ContractRegistry<Shape>
   /**
    * The service to provide, in `base` or by one plugin. Each call keeps the implementation that it goes to until it has ended, or its
-   * stream has. It fails with what the contract declares and nothing else: `BrokerOptions.unavailable` says how when nobody answers.
+   * stream has. A lazy plugin whose manifest declares an implementation is started first. It fails with what the contract declares and nothing else: `BrokerOptions.unavailable` says how when nobody answers.
    */
   readonly service: Shape
 }
@@ -49,9 +50,10 @@ const stands = <Shape>(members: object, methods: ReadonlyArray<string>): members
 export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeout, name = contract.key, range, select = first, unavailable }: BrokerOptions<Shape>): Effect.Effect<Broker<Shape>, never, Scope.Scope> => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ name, contract, ...(range !== undefined && { range }), ...(drainTimeout !== undefined && { drainTimeout }) })
   /** Does `use` with the one that the call goes to. If that is not there any more, one is chosen once more. */
-  const reaching = <A, R>(call: Call, use: (id: string) => Effect.Effect<A, Unavailable, R>, isLast = false): Effect.Effect<A, Unavailable, R> => Effect.flatMap(registry.view, (view) => {
-    const id = select(view, call)
-    if (id === undefined) return Effect.fail(new ContributionUnavailable({ id: name }))
+  const reaching = <A, R>(call: Call, use: (id: string) => Effect.Effect<A, Unavailable, R>, isLast = false): Effect.Effect<A, Unavailable, R> => Effect.flatMap(registry.view, ({ entries: all, revision }) => {
+    // One of an earlier minor version may lack the method.
+    const entries = all.filter(({ methods }) => methods.includes(call.method)), id = select({ entries, revision }, call)
+    if (id === undefined || !entries.some((entry) => entry.id === id)) return Effect.fail(new ContributionUnavailable({ id: name }))
     return isLast ? use(id) : Effect.catchTag(use(id), "ContributionUnavailable", () => reaching(call, use, true))
   })
   const call = (value: Shape, { args, method }: Call): unknown => {
@@ -59,15 +61,17 @@ export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeou
     if (typeof member !== "function") throw new Error(`broker ${name}: ${method} of the implementation is no function`)
     return Reflect.apply(member, value, args)
   }
+  /** Those whose plugin sleeps are there to choose from too. */
+  const chosen = <A, R>(call: Call, use: (id: string) => Effect.Effect<A, Unavailable, R>) => Effect.andThen(contributorsUp(name), reaching(call, use))
   const service: object = Object.fromEntries(Object.entries(contract.methods).map(([method, spec]) => [method, (...args: ReadonlyArray<unknown>): unknown => {
     const at = { method, args }
-    if ("stream" in spec && spec.stream === true) return Stream.unwrap(Effect.map(Effect.catch(reaching(at, registry.acquire), (why) => unavailable(why, at)), (value) => {
+    if ("stream" in spec && spec.stream === true) return Stream.unwrap(Effect.map(Effect.catch(chosen(at, registry.acquire), (why) => unavailable(why, at)), (value) => {
       const stream = call(value, at)
       if (!Stream.isStream(stream)) throw new Error(`broker ${name}: ${method} of the implementation returned no Stream`)
       return stream
     }))
     // What the implementation answers comes as a value, a failure too: any error beside that is one of the registry.
-    const answered = reaching(at, (id) => Effect.catchTag(registry.use(id, (value) => Effect.flatMap(CurrentCall.get, (current) => {
+    const answered = chosen(at, (id) => Effect.catchTag(registry.use(id, (value) => Effect.flatMap(CurrentCall.get, (current) => {
       // That of another service, whose method calls this one, has gone to nobody here.
       if (Option.isSome(current) && current.value.serviceId === contract.key) current.value.contributed(id)
       const answer = call(value, at)

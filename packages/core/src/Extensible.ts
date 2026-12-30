@@ -4,6 +4,7 @@ import { extensionMismatch, providedBy, referenceProblem, type Contract, type Co
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
+import { contributorsUp } from "./internal/contributorsUp.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
 import { identified } from "./Telemetry.js"
@@ -37,7 +38,7 @@ export interface Extensible<S, Registry = Extensions<S>> {
   readonly registry: Registry
   /**
    * The service to provide. Each call goes through the extensions that there are for its realm when it begins, and keeps the plugin of
-   * each while that one works. One that is gone by then is passed over. A call fails with what the service declares and nothing else: when an
+   * each while that one works. A lazy plugin whose manifest declares an extension is started first; one that is gone by then is passed over. A call fails with what the service declares and nothing else: when an
    * extension had to go in the middle of it, `LeaseRevoked` is a defect. The owner's own methods call each other without extensions.
    */
   readonly service: S
@@ -58,8 +59,8 @@ const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionReg
     const step: unknown = Object.hasOwn(extension, member) ? Reflect.get(extension, member) : undefined
     return isStep(step) ? step : undefined
   }
-  /** Those that extend it for the realm of the call. */
-  const extending = (member: string) => Effect.map(registry.view, ({ entries }) => entries.filter(({ value }) => stepOf(value, member) !== undefined))
+  /** Those that extend it for the realm of the call, with those whose plugin sleeps until then. */
+  const extending = (member: string) => Effect.map(Effect.andThen(contributorsUp(name), registry.view), ({ entries }) => entries.filter(({ value }) => stepOf(value, member) !== undefined))
   /** The caller gets a defect of an extension as if it were one of the service: the log says whose it is. */
   const watched = ({ id, owner }: Extending, member: string) => {
     const passedOn = new Set<unknown>(), defectsOf = (cause: Cause.Cause<unknown>) => cause.reasons.filter(Cause.isDieReason)

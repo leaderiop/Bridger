@@ -17,6 +17,7 @@ import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEven
 import { hears } from "./Realm.js"
 import { DEFAULT } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
+import type { IsWork, Whole } from "./internal/work.js"
 
 export type { EventMode } from "./internal/eventMode.js"
 
@@ -142,6 +143,8 @@ interface OnOptions { readonly emit: ListenerOptions; readonly parallel: Awaited
 type SuccessOf<X> = X extends Effect.Effect<infer A, unknown, unknown> ? A : never
 /** Compared by the success alone: an `Effect` of anything is assignable to an `Effect<void>`. */
 type Ruling<Mode, Returned> = [Mode] extends ["check"] ? [SuccessOf<Returned>] extends [void] ? unknown : "a rule returns nothing: it refuses by failing" : unknown
+/** An event whose result is an `Effect` may have one. */
+type Running<Result, Returned> = IsWork<Result> extends true ? unknown : Whole<SuccessOf<Returned>>
 
 /**
  * A listener lives as long as the scope it is registered in; one of a plugin hears events while the plugin starts and runs. While it
@@ -153,7 +156,7 @@ type Ruling<Mode, Returned> = [Mode] extends ["check"] ? [SuccessOf<Returned>] e
 export interface EventBus {
   /** A listener of a `check` event returns nothing: it lets pass, or fails. One that returns a value, such as `false`, does not compile, and is a defect of the dispatch. */
   readonly on: <Args extends EventArgs, Result, E, Mode extends Exclude<EventMode, "waterfall">, Returned extends Effect.Effect<NoInfer<Result>, NoInfer<E>>>(
-    event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Returned & Ruling<Mode, Returned>, options?: OnOptions[Mode]
+    event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Returned & Ruling<Mode, Returned> & Running<Result, Returned>, options?: OnOptions[Mode]
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Takes part in the outcome. `next`, after the payload, runs the rest of the chain, at most once; without it the listener answers in place of the rest. */
   readonly around: <Args extends EventArgs, Result, E>(

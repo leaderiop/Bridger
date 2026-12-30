@@ -13,9 +13,9 @@ import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
 import { INSTALL, OPERATION, STOP, TIMEOUT, type InstallOptions, type PluginHandle, type StopOptions } from "./Handle.js"
 import type { LazyTrigger } from "./internal/manifest.js"
-import { LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
+import { CONTRIBUTORS, LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
 import { CurrentInjection } from "./Injection.js"
-import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
+import { contributorsToCome, declaredIn, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, stillHeld, type UseOptions } from "./Lease.js"
 import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
@@ -45,7 +45,7 @@ import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, hears, HOST_SERVICE, REALM, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { failingFor, makeReconcile, RECONCILE, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
-import { callingOwner } from "./Principal.js"
+import { callingRealm, callingOwner } from "./Principal.js"
 import { ActivePlugin, isOver, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
 import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, standing, upAfter, withService } from "./Resolver.js"
@@ -340,7 +340,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     hostId: options.hostId,
     declaredChanges: (name) => Stream.catch(Stream.mapEffect(Stream.suspend(() => revisions.changes), () => link.declaredContributions(name)), () => Stream.empty),
     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
-    wake: (trigger, options) => withNames("wake", LINK_WAKE, options)(lazies.wake(trigger, options))
+    wake: (trigger, options) => withNames("wake", LINK_WAKE, options)(lazies.wake(trigger, options)),
+    awaitContributors: (name, options = {}) => withNames("awaitContributors", CONTRIBUTORS, options)(Effect.flatMap(options.realm === undefined ? callingRealm : Effect.succeed(options.realm), (realm) => Effect.suspend(() => {
+      const toCome = contributorsToCome(registry, name, realm)
+      if (toCome.length === 0) return Effect.void
+      const wakes = toCome.flatMap((r) => (r.def.manifest?.contributions ?? []).filter((x) => x.registry === name).slice(0, 1).map(({ id }) =>
+        Effect.catchTag(lazies.wake({ _tag: "OnContribution", registry: name, id }, { realm: r.realm.id }), "UnknownRealm", () => Effect.void)))
+      // One that waits for the caller comes up only after the call.
+      const awaited = Effect.flatMap(heldHere, (held) => settledOf(() => toCome.filter((r) => isInstalled(registry, r) && !isHeldUp(registry, held)(r)), () => undefined, undefined, () => Effect.void))
+      return Effect.andThen(Effect.all(wakes, { discard: true }), Effect.catchTag(awaited, "WouldDeadlock", () => Effect.void))
+    })))
   }
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
 

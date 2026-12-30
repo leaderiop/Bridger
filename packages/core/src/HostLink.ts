@@ -20,6 +20,7 @@ export interface LinkWakeOptions extends WakeOptions {
  */
 export const WAKE: Names<WakeOptions> = { correlationId: true }
 export const LINK_WAKE: Names<LinkWakeOptions> = { ...WAKE, realm: true }
+export const CONTRIBUTORS: Names<Pick<LinkWakeOptions, "realm">> = { realm: true }
 export interface WakeReport { readonly triggered: ReadonlyArray<PluginId> }
 /** Starts the plugins that are `dormant` and that the trigger names in that realm. It does not wait for them. */
 export type Wake = (trigger: LazyTrigger, options?: LinkWakeOptions) => Effect.Effect<WakeReport, UnknownRealm | HostClosed>
@@ -44,6 +45,11 @@ export interface HostLink {
   /** The same now, and again after each change of the host, until that closes. */
   readonly declaredChanges: (registry: string) => Stream.Stream<ReadonlyArray<DeclaredContribution>>
   readonly wake: Wake
+  /**
+   * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
+   * runs, or stays down. It waits for none that comes up only after the code that asks, and for nothing when none sleeps. `realm` as for `wake`.
+   */
+  readonly awaitContributors: (registry: string, options?: Pick<LinkWakeOptions, "realm">) => Effect.Effect<void, HostClosed>
 }
 export const HostLink: {
   /**
@@ -55,5 +61,5 @@ export const HostLink: {
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }) }
+  none: { declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
 }

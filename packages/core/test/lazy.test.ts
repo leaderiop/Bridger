@@ -1,8 +1,8 @@
 // A plugin that is installed by its manifest: what starts it, how its code comes, and when it goes back (references/core behaviour 27).
 import { describe, expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream } from "effect"
-import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
-import { heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
+import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream, type Scope } from "effect"
+import { NextConfig, IdGenerator, Annotation, Bridger, Broker, Contract, Event, Extensible, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
+import { closable, problemOf, heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 const Ping = Event.emit<number>("test/ping")
@@ -700,3 +700,44 @@ it.effect("BEH-BR-253: the record of what woke a plugin names the plugin that as
   yield* host.awaitIdle()
   expect([yield* woken, heard]).toEqual([[["ear", "caller", "bridger:system"]], [1]])
 }))
+
+it.effect("BEH-BR-168, 250: an extension and an implementation whose plugin sleeps count, also after it was idle", () => Effect.gen(function* () {
+  class Prices extends Context.Service<Prices, { readonly of: (n: number) => Effect.Effect<number> }>()("test/Prices") {}
+  class Pay extends Context.Service<Pay, { readonly pay: (n: number) => Effect.Effect<string>; readonly fast: (n: number) => Effect.Effect<string> }>()("test/Pay@1") {}
+  const method = Contract.method({ payload: Schema.Number, success: Schema.String }), PayC = Contract.make(Pay, { version: "1.1.0", methods: { pay: method, fast: method } })
+  const prices = yield* Extensible.make(Prices, { of: Effect.succeed }, { name: "prices" }), pays = yield* Broker.make(PayC, { name: "pays", range: "^1.0", unavailable: Effect.die })
+  const sleeper = (id: string, registry: string, add: Effect.Effect<void, unknown, Scope.Scope>) => Plugin.lazy({
+    manifest: { manifestVersion: 1, id, version: "1.0.0", provides: [], requires: [], contributions: [{ registry, id }] }, idle: "1 minute",
+    load: Effect.succeed(Plugin.define({ id, meta: { version: "1.0.0" } }, () => add))
+  })
+  const { host } = yield* closable(), seen = <A, E>(ask: Effect.Effect<A, E>) => host.use(Bridger.Events, () => ask)
+  yield* host.install(sleeper("tax", "prices", prices.registry.add("tax", { of: (next, n) => Effect.map(next(n), (x) => x * 1.2) })))
+  yield* host.install(sleeper("bank", "pays", pays.registry.add("bank", { pay: (n) => Effect.succeed(`bank ${n}`), fast: (n) => Effect.succeed(`fast ${n}`) }, { implements: PayC })))
+  expect([yield* seen(prices.service.of(100)), yield* seen(pays.service.pay(1))]).toEqual([120, "bank 1"])
+  yield* pass("2 minutes")
+  expect((yield* host.awaitIdle()).plugins.map(({ state }) => state)).toEqual(["dormant", "dormant"])
+  expect(yield* seen(prices.service.of(100))).toBe(120)
+  // One of an earlier version stands first, and has no `fast`.
+  yield* pays.registry.add("old", untyped({ pay: () => Effect.succeed("old") }), { priority: -1, implements: Contract.at(PayC, "1.0.0", { methods: ["pay"] }) })
+  expect([yield* seen(pays.service.pay(1)), yield* seen(pays.service.fast(2))]).toEqual(["old", "fast 2"])
+}))
+
+it.effect("BEH-BR-250: whoever asks from the build of a sleeping contributor does not wait for itself", () => Effect.gen(function* () {
+  class Prices extends Context.Service<Prices, { readonly of: (n: number) => Effect.Effect<number> }>()("test/Prices") {}
+  const prices = yield* Extensible.make(Prices, { of: Effect.succeed }, { name: "prices" }), { host } = yield* closable()
+  const seen: Array<number> = []
+  yield* host.install(Plugin.lazy({
+    manifest: { manifestVersion: 1, id: "tax", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "prices", id: "tax" }] },
+    load: Effect.succeed(Plugin.define({ id: "tax", meta: { version: "1.0.0" } }, () => Effect.gen(function* () {
+      seen.push(yield* prices.service.of(1))
+      yield* prices.registry.add("tax", { of: () => Effect.succeed(7) })
+    })))
+  }))
+  expect(yield* host.use(Bridger.Events, () => prices.service.of(1))).toBe(7)
+  expect(seen).toEqual([1])
+}))
+
+it("BEH-BR-244: a manifest that names nothing to start the plugin by is refused", () => {
+  expect(problemOf(Plugin.lazy({ manifest: { manifestVersion: 1, id: "a", version: "1.0.0", provides: [], requires: [] }, load: Effect.never })))
+    .toBe("manifest: nothing can start it, as it has no provides, contributions or activation")
+})

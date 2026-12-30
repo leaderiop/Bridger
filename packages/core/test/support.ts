@@ -156,7 +156,7 @@ export const withHealth = (plugin: Plugin.Any, check: Effect.Effect<unknown, unk
   ...plugin, build: Layer.effectContext(Effect.gen(function* () {
     const { checkHealth } = yield* Plugin.Runtime, services = Context.merge(yield* Effect.context<unknown>(), yield* Layer.build(plugin.build))
     // Not all of the context: with that the check would pass for the build.
-    yield* checkHealth(Effect.provideContext(check, Context.pick(...plugin.requires, ...plugin.provides)(services)), { every: "1 second", timeout: "1 second", failureThreshold: 1, ...options })
+    yield* checkHealth(Effect.asVoid(Effect.provideContext(check, Context.pick(...plugin.requires, ...plugin.provides)(services))), { every: "1 second", timeout: "1 second", failureThreshold: 1, ...options })
     return Context.pick(...plugin.provides)(services)
   }))
 })

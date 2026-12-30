@@ -103,3 +103,10 @@ test("the id may be any string, and the schema generic", () => {
   expect(host.install).type.toBeCallableWith(tuned(Settings, () => Effect.void), { config: { host: "h", retries: "1" } })
   expect(maybe(Db)).type.toBeAssignableTo<Plugin.Any>()
 })
+
+test("a service may lack a member that is optional, and give work where its type says so", () => {
+  class Loose extends Context.Service<Loose, { readonly read: () => Effect.Effect<Effect.Effect<string>>; readonly hint?: () => Effect.Effect<void> }>()("types/Loose") {}
+  const read = () => Effect.succeed(Effect.succeed("x"))
+  expect(Plugin.define({ id: "p", provides: { loose: Loose } }, () => Effect.succeed({ loose: { read } }))).type.toBeAssignableTo<Plugin.Any>()
+  expect(Plugin.define({ id: "p", provides: { loose: Loose } }, () => Effect.succeed({ loose: { read, hint: () => Effect.void } }))).type.toBeAssignableTo<Plugin.Any>()
+})

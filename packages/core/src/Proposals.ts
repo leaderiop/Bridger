@@ -122,17 +122,17 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
 
 /**
  * The vetoes that manifests declare for that realm. One that the registry lacks counts as absent, whether its plugin does not run or has
- * not added it: to take one out of the decision, remove its plugin. Those that sleep are woken, so that the next call finds them.
+ * not added it: to take one out of the decision, remove its plugin.
  */
 const declaredVetoes = (registry: string, realm: string): Effect.Effect<ReadonlyArray<string>> => Effect.flatMap(HostLink.reference, Option.match({
   onNone: () => Effect.succeed([]),
-  onSome: (link) => Effect.gen(function* () {
-    // A closing host cannot say, and then nobody can decide.
-    const vetoes = (yield* Effect.orDie(link.declaredContributions(registry))).filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm))
-    // One whose plugin runs has nothing to wake.
-    yield* Effect.forEach(vetoes.filter(({ status }) => status !== "active"), ({ id, owner }) => Effect.ignore(link.wake({ _tag: "OnContribution", registry, id }, { realm: owner.realm })), { discard: true })
-    return vetoes.map(({ id }) => id)
-  })
+  // A closing host cannot say, and then nobody can decide.
+  onSome: (link) => Effect.map(Effect.orDie(link.declaredContributions(registry)), (all) => all.filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm)).map(({ id }) => id))
+}))
+/** Starts those whose plugin sleeps, whatever their role. One that takes longer than that is not there. */
+const awake = (registry: string, realm: string, limit: Duration.Duration): Effect.Effect<void> => Effect.flatMap(HostLink.reference, Option.match({
+  onNone: () => Effect.void,
+  onSome: (link) => Effect.asVoid(Effect.timeoutOption(Effect.orDie(link.awaitContributors(registry, { realm })), limit))
 }))
 
 type Asked<A> = ContractReader<A> | ContractRegistry<A>
@@ -185,6 +185,8 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
     return failed((yield* isStill(entry)) ? "defect" : "withdrawn")
   }))
 
+  const waits = yield* withinDeadline(yield* Annotation.current, timeout)
+  if (waits !== "past") yield* awake(name, realm, Duration.millis(waits))
   const vetoes = yield* declaredVetoes(name, realm), { entries } = yield* registry.view
   const answers = yield* Effect.forEach(entries, (entry) => Effect.map(ask(entry), (answer) => ({ entry, answer })), { concurrency })
   const absent = [...new Set([...required, ...vetoes])].filter((id) => !entries.some((entry) => entry.id === id))

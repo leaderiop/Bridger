@@ -89,10 +89,10 @@ or that takes too long, refuses: the verdict names it with the reason.
 - **A rule that a manifest declares with `role: "veto"` has to be there.** If its
   plugin runs and has not added it, as with a misspelt id, every decision is refused
   with `NoAnswer` and "absent".
-- **A plugin that sleeps** refuses the first decision when its manifest declares the
-  rule with `role: "veto"`. That wakes it, so try again. `host.useAll` is what makes
-  such a rule known here. In code that no host runs, provide `HostLink.reference`
-  with `Option.some(host.link)`.
+- **A plugin that sleeps** is started first when its manifest declares something for
+  the registry, and `timeout` limits that wait too. `host.useAll` is what makes such a
+  plugin known here. In code that no host runs, provide `HostLink.reference` with
+  `Option.some(host.link)`.
 
 For a plain question with no codes and no limits, an event is shorter: see
 [letting other plugins refuse](../plugin-author-guide.md#letting-other-plugins-refuse).
