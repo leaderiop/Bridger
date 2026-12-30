@@ -27,6 +27,37 @@ it("BEH-BR-151: an interception may be an object of a class", () => {
   expect(Interception.make(new Tagging()).wrap("a", { id: "p", realm: "default" })).toBe("x(a)")
 })
 
+it.effect("BEH-BR-151: `{ ...service }` keeps the methods of a class, whoever provides the service and whatever wrapped it before", () => Effect.gen(function* () {
+  interface CounterShape { readonly add: (n: number) => Effect.Effect<number>; readonly name: string; readonly total: Effect.Effect<number> }
+  class Counter extends Context.Service<Counter, CounterShape>()("test/Counter") {}
+  class Counting implements CounterShape {
+    #total = 0
+    get name() { return "counting" }
+    get total() { return Effect.sync(() => this.#total) }
+    add(n: number) { return Effect.sync(() => this.#total += n) }
+  }
+  /** One that an interception makes, with methods of its class again. */
+  class Doubling implements CounterShape {
+    constructor(readonly inner: CounterShape) {}
+    get name() { return `twice ${this.inner.name}` }
+    get total() { return this.inner.total }
+    add(n: number) { return this.inner.add(2 * n) }
+  }
+  const named = (by: string) => Interception.make({ key: Counter, wrap: (inner) => ({ ...inner, name: `${by}(${inner.name})` }) })
+  const interceptions = [named("a"), Interception.make({ key: Counter, wrap: (inner) => new Doubling(inner) }), named("b")]
+  const provider = Plugin.fromLayer({ id: "counter", requires: [], provides: [Counter], build: Layer.sync(Counter, () => new Counting()) })
+  for (const [options, plugins] of [[{}, [provider]], [{ base: based(Counter, new Counting()) }, []]] as const) {
+    const got: Array<unknown> = [], { host } = yield* closable({ ...options, interceptions })
+    const user = Plugin.fromLayer({ id: "user", requires: [Counter], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+      const counter = yield* Counter
+      got.push(counter.name, yield* counter.add(2), yield* counter.total)
+    })) })
+    yield* Effect.forEach([...plugins, user], (plugin) => host.install(plugin))
+    yield* host.requireActive(["user"])
+    expect(got).toEqual(["b(twice a(counting))", 4, 4])
+  }
+}))
+
 it.effect("BEH-BR-151: those of the realm come first, then its own or, without any, those of the parent", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = []
   const inR = yield* host.defineRealm("r", { isolate: [], interceptions: [tag("R1"), tag("R2")] })

@@ -2,7 +2,7 @@
 import { Context, Effect } from "effect"
 import { Annotation } from "./Annotations.js"
 import type { Consumer, Interception, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
-import { isService, runningAs, viewOf, type Work } from "./internal/members.js"
+import { copyable, isService, runningAs, viewOf, type Work } from "./internal/members.js"
 import type { Keys } from "./Plugin.js"
 import { refOf } from "./Principal.js"
 import type { Realm } from "./Realm.js"
@@ -27,7 +27,7 @@ export const interceptionsOf = (registry: Wrappers, r: Registration): ReadonlyAr
 
 const isFor = <S, For>(wrapper: Wrapper<unknown, For>, { key }: Context.Key<unknown, S>): wrapper is Wrapper<S, For> => wrapper.key.key === key
 const wrapped = <S, For>(all: ReadonlyArray<Wrapper<unknown, For>>, consumer: For, key: Context.Key<unknown, S>, service: S): S =>
-  all.reduce<S>((inner, wrapper) => isFor(wrapper, key) ? wrapper.wrap(inner, consumer) : inner, service)
+  all.reduce<S>((inner, wrapper) => isFor(wrapper, key) ? wrapper.wrap(copyable(inner), consumer) : inner, service)
 const consumerOf = ({ running }: Owner): Consumer => ({ kind: "plugin", principal: refOf(running.principal) })
 
 /**

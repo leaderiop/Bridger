@@ -11,7 +11,8 @@ export interface Wrapper<S, For> {
   readonly key: Context.Key<unknown, S>
   /**
    * Called for each plugin by itself: once per start for a service it requires, and at each use of an optional one. If it throws,
-   * the plugin does not get the service: it does not start, or that use of it fails.
+   * the plugin does not get the service: it does not start, or that use of it fails. `{ ...service, get }` changes one member and
+   * keeps the others, also of a service that is an instance of a class. A getter is read once for such a copy.
    */
   // A method, so that one list can hold those of different services: `key` says which is which.
   wrap(service: S, consumer: For): S

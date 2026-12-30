@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.107 (2026-12-29): CCR-BR-119 registered (CCR-BR-119)
+- 0.106 (2026-12-29): CCR-BR-118 registered (CCR-BR-118)
 - 0.105 (2026-12-29): CCR-BR-117 registered (CCR-BR-117)
 - 0.104 (2026-12-29): CCR-BR-109 to 116 registered (CCR-BR-116)
 - 0.103 (2026-12-29): CCR-BR-108 registered (CCR-BR-108)
@@ -788,6 +790,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)
+- 0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
 - 0.15 (2026-12-29): BEH-BR-151: `Interception.make` checks what `wrap` returns (CCR-BR-076)
 - 0.14 (2026-12-28): Source: `Registration.ts` (CCR-BR-070)
 - 0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)
