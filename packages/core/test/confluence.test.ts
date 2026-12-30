@@ -37,7 +37,7 @@ it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states 
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
     const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realm(realm)).install(lazies[at] ? lazily(defs[at]) : defs[at])
-      : op === "wake" ? host.wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }, { realm }) : host[op]({ id: at, realm }))
+      : op === "wake" ? (yield* host.realm(realm)).wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }) : host[op]({ id: at, realm }))
     if (Exit.isSuccess(exit)) switch (op) {
       case "install": case "enable": enabled.set(name, { at, realm, on: true }); break
       case "disable": enabled.set(name, { at, realm, on: false }); break

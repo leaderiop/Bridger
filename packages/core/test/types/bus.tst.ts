@@ -104,3 +104,15 @@ test("around and observe are for waterfall", () => {
   expect(events.observe).type.not.toBeCallableWith(Wrapped, () => Effect.asVoid(Db))
   expect(events.observe).type.not.toBeCallableWith(Asked, () => Effect.void)
 })
+
+test("a rule refuses by failing: one that returns a value does not compile", () => {
+  const Can = Event.check<number, "no" | "low">("a/can"), look: Effect.Effect<boolean> = Effect.succeed(true)
+  expect(events.on).type.toBeCallableWith(Can, (n: number) => n > 1 ? Effect.fail("no" as const) : n > 0 ? Effect.fail("low" as const) : Effect.void)
+  expect(events.on).type.toBeCallableWith(Can, () => Effect.gen(function* () { if (yield* look) yield* Effect.fail("no" as const) }))
+  expect(events.on).type.not.toBeCallableWith(Can, () => look)
+  expect(events.on).type.not.toBeCallableWith(Can, () => Effect.fail("other" as const))
+  events.on(Can, (n) => n > 1 ? Effect.fail("no") : Effect.void)
+  // Of the other kinds nothing changes.
+  expect(events.on).type.toBeCallableWith(Asked, () => Effect.succeed(1))
+  expect(events.on).type.not.toBeCallableWith(Asked, () => look)
+})

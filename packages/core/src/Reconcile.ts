@@ -59,7 +59,7 @@ export interface ReconcileReport {
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
   /**
    * All that the list wants to run, whatever was changed: each plugin that it names and that is neither `disabled` nor lazy, a rejected one
-   * too. `requireActive(report.expectedActive)` waits for them, and fails unless all of them run.
+   * too, which may run as it was before: so `requireApplied(report)` is what tells whether the list has come up, and not `requireActive` of these.
    */
   readonly expectedActive: ReadonlyArray<PluginId>
 }

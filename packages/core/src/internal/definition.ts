@@ -9,6 +9,7 @@ import { declaredIn } from "./declared.js"
 import { isPositiveFinite } from "./duration.js"
 import { isCount } from "./isCount.js"
 import { engineOf, LISTS, manifestProblem, type PluginManifest } from "./manifest.js"
+import { notOneOf, unknownName, type Names } from "./options.js"
 import { VERSION } from "./version.js"
 
 const fieldsOf = (config: Schema.Codec<unknown, unknown>): ReadonlyArray<PropertyKey> => {
@@ -45,6 +46,17 @@ const listsProblem = (def: Plugin.Declared): string | undefined => {
   for (const [a, b] of [["requires", "provides"], ["requires", "optional"], ["provides", "optional"]] as const)
     for (const id of ids[a]) if (ids[b].has(id)) return `${id} is in both ${a} and ${b}`
   return undefined
+}
+const META: Names<Plugin.Meta> = { version: true, digest: true, description: true, tags: true }
+const DECLARED: Names<Plugin.Declared> = { id: true, requires: true, provides: true, optional: true, meta: true, manifest: true }
+// The brand is there in the types only.
+const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, health: true, closeTimeout: true, group: true, build: true }
+const LAZY: Names<Plugin.Lazy> = { ...DECLARED, _tag: true, load: true, idle: true, holdTimeout: true }
+/** A field that nobody reads, usually one that is misspelt: the types let it pass in a value that was made elsewhere. */
+const fieldsProblem = (def: Plugin.Installable): string | undefined => {
+  const known = Plugin.isLazy(def) ? LAZY : CODE, field = unknownName(known, def), ofMeta = unknownName(META, def.meta)
+  if (field !== undefined) return `the field ${notOneOf(known, field)}`
+  return ofMeta === undefined ? undefined : `in its meta the field ${notOneOf(META, ofMeta)}`
 }
 /** Of what only the code says. */
 const codeProblem = (def: Plugin.Any): string | undefined => {
@@ -90,7 +102,7 @@ const problem = (def: Plugin.Installable, parentId: string | undefined): string 
   if (!isName(def.id)) return "id is empty, not a string, or has surrounding whitespace"
   const { manifest } = def, broken = manifest === undefined ? undefined : manifestProblem(manifest)
   if (broken !== undefined) return broken
-  const wrong = listsProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
+  const wrong = fieldsProblem(def) ?? listsProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
   if (wrong !== undefined || !manifest) return wrong
   const field = Plugin.isLazy(def) ? undefined : disagreementOf(def, ownId(def.id, parentId, manifest.id), manifest, "of the manifest"), range = engineOf(manifest)
   if (field !== undefined) return `manifest: ${field} is not that of the definition`
@@ -105,7 +117,7 @@ export const checkDefinition = (def: Plugin.Installable, parentId?: string): Inv
 /** What is wrong with the code that a lazy definition has loaded, if it is a definition at all. */
 export const checkLoaded = (code: Plugin.Any, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
   if (Plugin.isLazy(code)) return { differsIn: "lazy" }
-  const breaks = isName(code.id) ? listsProblem(code) ?? codeProblem(code) : "id is empty, not a string, or has surrounding whitespace"
+  const breaks = isName(code.id) ? fieldsProblem(code) ?? listsProblem(code) ?? codeProblem(code) : "id is empty, not a string, or has surrounding whitespace"
   if (breaks !== undefined) return { breaks }
   const differsIn = disagreementOf(code, code.id, manifest, { is: meta.digest })
   return differsIn === undefined ? undefined : { differsIn }

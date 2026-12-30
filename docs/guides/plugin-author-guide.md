@@ -105,6 +105,7 @@ keys. A host cannot tell the two apart. Rules worth remembering:
 | `yield* Mailer` for a service that `optional` lists | `"example/audit: make uses example/Mailer, which is optional: get it with Plugin.Optional"` |
 | a member is missing | `"example/mailer: make does not return example/Mailer as mailer: send is missing"` |
 | a method gets a service by itself | `"example/store: make does not return example/Reader as reader: read uses example/Database, which a method does not have: get it in make"` |
+| a method starts work that goes on after it returns | `"example/mailer: make does not return example/Mailer as mailer: send uses Scope.Scope, which a method does not have: work that outlives the call is for Plugin.Runtime.start"` |
 | a method has an error that the service does not declare | `"example/store: make does not return example/Reader as reader: read can fail with NotFound, which example/Reader does not declare"` |
 | a method takes or returns something else | the same, with `read takes other parameters` or `read returns another type` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
@@ -168,9 +169,43 @@ too long during the call, and with `KeyMismatch`, when two packages have a key o
 their own for it. A method that calls it declares those errors or handles them.
 Do not use
 `Effect.serviceOption(Mailer)`: the service comes and goes, so it is never in the
-context of a plugin, and the build fails. For work
-beside the plugin, such as a loop, use `background` of `Plugin.Runtime`: it
-decides what a failure means, which a bare fork does not.
+context of a plugin, and the build fails.
+
+## Work that goes on beside the calls
+
+`Plugin.Runtime` has two ways to run work of the plugin. `background` is for
+`make`: the work belongs to what `make` acquires, and is gone if the build
+fails. `start` is for a method: the call returns at once, and the work goes on
+until it ends or the plugin stops.
+
+```ts product
+// digest.ts
+import { Plugin } from "@bridger/core"
+import { Console, Context, Effect } from "effect"
+
+export class Digest extends Context.Service<Digest, {
+  readonly prepare: (name: string) => Effect.Effect<void>
+}>()("example/Digest") {}
+
+export const digest = Plugin.define({
+  id: "example/digest",
+  provides: { digest: Digest }
+}, () => Effect.gen(function* () {
+  const { background, start } = yield* Plugin.Runtime
+  yield* background("clean up", Effect.forever(Effect.andThen(Effect.sleep("1 hour"), Console.log("old digests are gone"))))
+  return {
+    digest: {
+      prepare: (name) => start(`digest for ${name}`, Effect.andThen(Effect.sleep("1 minute"), Console.log(`the digest of ${name} is ready`)))
+    }
+  }
+}))
+```
+
+When the work fails, the plugin fails. With `onFailure: "restart"` it begins
+again, and with `"ignore"` the failure is only logged. `host.inspect` lists all
+of it. A bare fork has none of this. Do not wrap `background` in
+`Effect.scoped` inside a method: that scope ends with the call, and the work
+with it.
 
 ## Versions of a service
 
@@ -276,7 +311,7 @@ const program = Effect.scoped(Effect.gen(function* () {
     { plugin: notifier },
     { plugin: mailer, config: { host: "smtp.example", retries: 2 } }
   ], { scope: "app", context }).pipe(CurrentCorrelation.with("release-1.4"))
-  yield* host.requireActive(report.expectedActive)
+  yield* host.requireApplied(report)
   yield* Console.log(`${report.installed.length} installed, ${report.rejected.length} rejected`)
 
   yield* host.use(Writer, ({ write }) => write("a-1", "two chairs"))
@@ -328,10 +363,13 @@ in `rejected` and goes on with the others.
 
 A plugin whose build fails is installed all the same, so it is in `installed`.
 `awaitIdle` does not tell you either: it succeeds with failed plugins. That is
-what `requireActive(report.expectedActive)` above is for: it succeeds when all
-that the list wants to run does run. `expectedActive` also has a plugin that
-was replaced or left as it was; only disabled and lazy ones are not in it.
-Otherwise it fails with `NotActive`, and the message says why, as in "plugin example/mailer failed: no route to host".
+what `requireApplied(report)` above is for: it succeeds when every entry was
+taken and all that the list wants to run does run. That includes a plugin that
+was replaced or left as it was; only disabled and lazy ones do not count.
+It fails with `NotActive` when a plugin does not run, and the message says why,
+as in "plugin example/mailer failed: no route to host". It fails with
+`EntriesRejected` when an entry was refused. Do not ask `requireActive` instead:
+**after a refused upgrade the old version still runs**, so that succeeds.
 
 With `atomic: true` the list is applied as a whole or not at all. Use it when
 one plugin takes over from another, as when `sqlite-db` leaves the list and
@@ -557,6 +595,10 @@ event example/posting lacks a rule that it requires: plugin example/limits is no
 over the limit of 250
 ```
 
+**A rule refuses by failing, and returns nothing.** One that returns a value, such
+as `Effect.succeed(total <= 250)`, does not compile. In code that is not typed it
+ends the `check` with a defect, so nothing passes by mistake.
+
 `requiredFrom` names the plugins that the event cannot do without. **Leave it
 out and a rule that is not running lets everything pass:** `check` succeeds
 when nobody objects. For rules that may or may not be installed that is right.
@@ -645,8 +687,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   const acme = yield* host.defineRealm("acme", { isolate: [] })
   const globex = yield* host.defineRealm("globex", { isolate: [] })
   yield* menu.add("home", "Home")
-  const { expectedActive } = yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }])
-  yield* acme.requireActive(expectedActive)
+  yield* acme.requireApplied(yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }]))
   yield* globex.install(page("example/page", "Settings of Globex"))
   yield* host.awaitIdle()
 

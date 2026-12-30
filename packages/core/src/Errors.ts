@@ -294,6 +294,10 @@ const OfApply = {
 const changeName = (x: typeof Applied.Type) => `${x.action} of ${named(x)}`
 const whatFailed = (failed: ReadonlyArray<PluginId & { readonly reason: { readonly message: string } }>, undone: ReadonlyArray<typeof Applied.Type>) =>
   `${failed.map((x) => `${named(x)}: ${x.reason.message}`).join("; ")}${undone.length === 0 ? "" : `; undone: ${undone.map(changeName).join(", ")}`}`
+/** `requireApplied` was given the report of a list that was not applied as a whole. `rejected`: what is not as the list wants it, and why. It may run all the same, as it was before. */
+export class EntriesRejected extends Schema.TaggedError<EntriesRejected>()("EntriesRejected", { rejected: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
+  override get message() { return `the list was not applied as a whole: ${whatFailed(this.rejected, [])}` }
+}
 /** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh, or will. */
 export class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", OfApply) {
   override get message() { return `the list was not applied: ${whatFailed(this.failed, this.undone)}` }

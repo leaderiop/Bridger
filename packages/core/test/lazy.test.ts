@@ -1,7 +1,7 @@
 // A plugin that is installed by its manifest: what starts it, how its code comes, and when it goes back (references/core behaviour 27).
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream } from "effect"
-import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HeldPlugins, HostLink, Plugin, type EventBus, type HostEvent, type Manifest } from "../src/index.js"
+import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HeldPlugins, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
 import { A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -51,7 +51,7 @@ describe("BEH-BR-244: dormant", () => {
     const kid = lazily(service("kid", B, [])).plugin, seen: Array<unknown> = []
     const app = Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
       const { install } = yield* Plugin.Runtime
-      seen.push(yield* errorOf(Effect.scoped(install(Object.assign({}, service("kid", B, []), kid)))))
+      seen.push(yield* errorOf(Effect.scoped(install(untyped<Plugin.Any>(kid)))))
     })) })
     yield* installed([app])
     expect(seen).toMatchObject([{ _tag: "InvalidDefinition", reason: "a child cannot be lazy" }])
@@ -114,12 +114,33 @@ describe("BEH-BR-245: what wakes one", () => {
     expect(yield* host.wake({ _tag: "OnContribution", registry: "menu", id: "x" })).toEqual({ triggered: [id("a")] })
     expect(yield* host.wake(forA)).toEqual({ triggered: [] })
     expect(yield* host.link.wake(PING, { realm: "shop" })).toEqual({ triggered: [{ id: "a", realm: "shop" }] })
-    expect(yield* errorOf(host.wake(PING, { realm: "none" }))).toMatchObject({ _tag: "UnknownRealm", id: "none" })
+    expect(yield* errorOf(host.link.wake(PING, { realm: "none" }))).toMatchObject({ _tag: "UnknownRealm", id: "none" })
     yield* host.awaitIdle()
     expect([here.loads, there.loads]).toEqual([1, 1])
     // A service that is not isolated is the same one for every realm.
     yield* host.install(lazily(service("d", D, [])).plugin)
-    expect(yield* host.wake({ _tag: "OnService", serviceId: "test/D" }, { realm: "shop" })).toEqual({ triggered: [id("d")] })
+    expect(yield* shop.wake({ _tag: "OnService", serviceId: "test/D" })).toEqual({ triggered: [id("d")] })
+  }))
+  it.effect("wake acts in the realm of who calls it", () => Effect.gen(function* () {
+    const { host } = yield* installed([]), acme = yield* host.defineRealm("acme", { isolate: [A] })
+    const here = lazily(service("a", A, [])), there = lazily(service("a", A, []))
+    yield* host.install(here.plugin)
+    yield* acme.install(there.plugin)
+    // Both ways that a plugin has: the host that it requires, and the link that a helper reads.
+    const waker = (name: string, wake: (host: Host) => Effect.Effect<unknown, unknown>) => Plugin.fromLayer({ id: name, requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, wake)) })
+    yield* acme.install(waker("by-host", (host) => host.wake(forA)))
+    yield* host.awaitIdle()
+    expect([here.loads, there.loads]).toEqual([0, 1])
+    yield* acme.remove("a")
+    yield* acme.install(there.plugin)
+    yield* acme.install(waker("by-link", (host) => host.link.wake(forA)))
+    yield* host.awaitIdle()
+    expect([here.loads, there.loads]).toEqual([0, 2])
+    yield* acme.remove("a")
+    yield* acme.remove("by-host")
+    yield* acme.remove("by-link")
+    yield* host.retireRealm("acme")
+    expect(yield* errorOf(acme.wake(forA))).toMatchObject({ _tag: "UnknownRealm", id: "acme" })
   }))
   it.effect("a closed host wakes nobody and lists nothing", () => Effect.gen(function* () {
     const a = lazily(service("a", A, [])), { close, host } = yield* installed([])
@@ -306,7 +327,7 @@ describe("BEH-BR-248: reconcile, gate and records", () => {
 })
 
 describe("BEH-BR-250: what is declared", () => {
-  it.effect("is read from the manifests of all that are not active, in order, and loads nothing", () => Effect.gen(function* () {
+  it.effect("is read from the manifests of all, in order, and loads nothing", () => Effect.gen(function* () {
     const { host } = yield* installed([]), shop = yield* host.defineRealm("aisle", { isolate: [A, B, C, D] }), target = { deep: [1] }
     const with_ = (...ids: ReadonlyArray<string>) => ({ manifest: { contributions: [...ids.map((x) => ({ registry: "hooks", id: x, role: "veto" as const, target })), { registry: "other", id: "z" }] } })
     const a = lazily(service("a", A, []), with_("2", "1")), b = lazily(service("b", B, []), { ...with_("x"), load: () => Effect.fail("no") }), c = lazily(service("c", C, [D]), with_("x"))
@@ -327,7 +348,7 @@ describe("BEH-BR-250: what is declared", () => {
     yield* host.enable("a")
     yield* host.wake(forA)
     yield* host.awaitIdle()
-    expect(yield* listed).toEqual(["default b x load-failed", "default c x waking"])
+    expect(yield* listed).toEqual(["default a 1 active", "default a 2 active", "default b x load-failed", "default c x waking"])
   }))
   it.effect("code that the host runs has its link; other code has none, and `none` declares nothing", () => Effect.gen(function* () {
     const seen: Array<[string, boolean | undefined]> = [], { host } = yield* installed([])

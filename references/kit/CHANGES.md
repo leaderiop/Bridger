@@ -63,6 +63,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.39 (2026-12-29): `unmount` belongs to the handle of a child (CCR-KT-017)
+- 0.38 (2026-12-29): `ConfigInvalid` and `ConfigFingerprintUnavailable` also from `replace` (CCR-KT-016)
 - 0.37 (2026-12-28): `DuplicateProvider.provider`; `ActivationFailed.code` (CCR-KT-014)
 - 0.36 (2026-12-27): `UpdateRefused` and `StartRefused` rows (CCR-LD-013)
 - 0.35 (2026-12-27): `OutboundRefused` and `OutboundUnknown` rows (CCR-RM-013)

@@ -9,12 +9,12 @@ import { only } from "./internal/only.js"
 import { onItsOwn } from "./internal/rescued.js"
 import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
-import { actingOwner, refOf } from "./Principal.js"
+import { actingOwner, callingRealm, refOf } from "./Principal.js"
 import { hears, sharesSlot, type Realm } from "./Realm.js"
 import { become, isIdling, nameOf, turnedOffBy, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
 import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
-import { DEFAULT, type PluginId } from "./Snapshot.js"
+import type { PluginId } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
 
@@ -43,10 +43,9 @@ const keepFor = (lock: Pick<UnderLock, "assertLocked">, r: Registration, woken: 
   else if (status.state === "stopping") become(lock, r, { ...status, course: { kind: "idle", woken } })
 }
 
-/** Nothing for an active one: it has added what it adds. */
-const statusOf = (r: Registration): DeclaredContribution["status"] | undefined => {
+const statusOf = (r: Registration): DeclaredContribution["status"] => {
   switch (r.status.state) {
-    case "active": return undefined
+    case "active": return "active"
     case "dormant": return "dormant"
     case "waiting": case "starting": return "waking"
     case "stopping": return isIdling(r) ? "idling" : "inactive"
@@ -54,11 +53,10 @@ const statusOf = (r: Registration): DeclaredContribution["status"] | undefined =
     case "disabled": return r.status.by === "refusal-list" ? "refused" : "inactive"
   }
 }
-/** What the manifests of the plugins that are not active say of a registry, by realm, plugin and id (BEH-BR-250). */
-export const declaredIn = ({ plugins }: Registry, registry: string): ReadonlyArray<DeclaredContribution> => Array.from(plugins.values()).flatMap((r) => {
-  const status = statusOf(r)
-  return status ? (r.def.manifest?.contributions ?? []).filter((x) => x.registry === registry).map((x) => ({ ...x, owner: nameOf(r), status })) : []
-}).sort((a, b) => byCodeUnit(a.owner.realm, b.owner.realm) || byCodeUnit(a.owner.id, b.owner.id) || byCodeUnit(a.id, b.id))
+/** What the manifests of the plugins say of a registry, by realm, plugin and id (BEH-BR-250). */
+export const declaredIn = ({ plugins }: Registry, registry: string): ReadonlyArray<DeclaredContribution> => Array.from(plugins.values()).flatMap((r) =>
+  (r.def.manifest?.contributions ?? []).filter((x) => x.registry === registry).map((x) => ({ ...x, owner: nameOf(r), status: statusOf(r) }))
+).sort((a, b) => byCodeUnit(a.owner.realm, b.owner.realm) || byCodeUnit(a.owner.id, b.owner.id) || byCodeUnit(a.id, b.id))
 
 export interface Lazies {
   /** Part of every change: starts what was woken, or is needed now, and all that this needs in turn. */
@@ -141,12 +139,12 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return starting.filter(({ status }) => turnedOffBy(status) === undefined).map(nameOf)
   })
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
-  const wake: Lazies["wake"] = (trigger, { correlationId, realm: id = DEFAULT } = {}) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
+  const wake: Lazies["wake"] = (trigger, { correlationId, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
     if (isClosing(registry)) return yield* new HostClosed()
     const realm = registry.realms.get(id)
     if (!realm) return yield* new UnknownRealm({ id })
     return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(correlationId), owner) }
-  })))
+  }))))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
     const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.key.id)(r))
     if (named().every((r) => verdictOnTrigger(r) === "ignores")) return Effect.void

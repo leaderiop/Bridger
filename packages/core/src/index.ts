@@ -17,7 +17,7 @@ export { Desired, type DesiredChange, type DesiredPatch, type DesiredPlugin } fr
 export { HostEvent } from "./Events.js"
 export type { ChildHandle, InstallOptions, OnDrainTimeout, PluginHandle, StopOptions } from "./Handle.js"
 export type { Host, RealmHandle, RealmOperations, Replace, ReplaceOptions, ShutdownOptions } from "./Host.js"
-export { HostLink, type DeclaredContribution, type Wake, type WakeOptions, type WakeReport } from "./HostLink.js"
+export { HostLink, type DeclaredContribution, type LinkWakeOptions, type Wake, type WakeOptions, type WakeReport } from "./HostLink.js"
 export * as Generation from "./Generation.js"
 export { IdGenerator } from "./IdGenerator.js"
 export { CurrentTransition } from "./CodeContext.js"

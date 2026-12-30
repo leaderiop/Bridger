@@ -1,5 +1,5 @@
 // What a running plugin does beside answering calls: its background work, what it does while other services are there, and its health check (references/core behaviours 10 and 15).
-import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedule, Stream } from "effect"
+import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedule, type Scope, Stream } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { ResolutionRefused, ServiceUnavailable } from "./Errors.js"
@@ -47,11 +47,14 @@ const WHEN_AVAILABLE: Names<Plugin.WhenAvailableOptions> = { name: true, onFailu
 const BACKGROUND: Names<Plugin.BackgroundOptions> = { onFailure: true, schedule: true }
 
 export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
-  /** Runs `work` until it ends, or this scope or the activation does. */
+  /** Runs `work` until it ends, or the activation does. */
+  const besideUntilStop = <E>(work: Effect.Effect<void, E>) => Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
+  /** The same, until this scope ends. */
   const beside = <E>(work: Effect.Effect<void, E>) => Effect.gen(function* () {
-    const fiber = yield* Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
+    const fiber = yield* besideUntilStop(work)
     // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
     yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Fiber.interrupt(fiber)), { startImmediately: true })
+    return fiber
   })
   /** What a failed run leads to: true when it is to run again, once its time has come. */
   const failedRun = (what: string, policy: Background["policy"], next: (input: unknown) => Effect.Effect<unknown, unknown>, restarts: () => number) => (cause: Cause.Cause<unknown>) => Effect.gen(function* () {
@@ -72,31 +75,35 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   const optionals = (def.optional ?? []).map((key) => optionalOf(leases, key))
   let registered = 0
 
+  /** `run` says how long the work goes on at most. */
+  const backgroundWith = <R>(run: (work: Effect.Effect<void>) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
+    const { onFailure: policy = "fail-plugin", schedule = RESTARTS } = options
+    checkNames(`plugin ${def.id}, background ${name}`, BACKGROUND, options)
+    const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
+    // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
+    const supervise = Effect.gen(function* () {
+      const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(schedule), () => work.restarts)
+      while (true) {
+        const fiber = yield* Effect.forkChild(Effect.scoped(effect))
+        work.state = "running"
+        const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, messagesOf(end)))))
+        work.state = "between restarts"
+        if (Exit.isSuccess(exit) || !(yield* handle(exit.cause)) || !(yield* mayRunAgain)) return
+        work.restarts++
+      }
+    })
+    return Effect.suspend(() => {
+      // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
+      running.background = [...running.background.filter((x) => x.state !== "over" || x.name !== name), work]
+      // Not a finalizer of the work: a scope that has ended already has it end before it begins. Uninterruptible, so that work which was started is always observed.
+      return Effect.uninterruptible(Effect.map(run(supervise), (fiber) => { fiber.addObserver(() => { work.state = "over" }) }))
+    })
+  }
+
   const runtime: Plugin.RuntimeShape = {
     plugin: nameOf(registration), install, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
-    background: (name, effect, options = {}) => {
-      const { onFailure: policy = "fail-plugin", schedule = RESTARTS } = options
-      checkNames(`plugin ${def.id}, background ${name}`, BACKGROUND, options)
-      const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
-      // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
-      const supervise = Effect.gen(function* () {
-        const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(schedule), () => work.restarts)
-        while (true) {
-          const fiber = yield* Effect.forkChild(Effect.scoped(effect))
-          work.state = "running"
-          const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, messagesOf(end)))))
-          work.state = "between restarts"
-          if (Exit.isSuccess(exit) || !(yield* handle(exit.cause)) || !(yield* mayRunAgain)) return
-          work.restarts++
-        }
-      }).pipe(Effect.ensuring(Effect.sync(() => { work.state = "over" })))
-      return Effect.suspend(() => {
-        // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
-        running.background = [...running.background.filter((x) => x.state !== "over" || x.name !== name), work]
-        return beside(supervise)
-      })
-    },
+    background: backgroundWith(beside), start: backgroundWith(besideUntilStop),
     whenAvailable: (given, run, options = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options
       checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)

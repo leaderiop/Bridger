@@ -177,10 +177,12 @@ The last line comes from the end of the program, when the host closes.
 - **`host.wake` does not wait.** It returns the plugins that it woke. Wait with
   `awaitSettled`, as above, and look at the state it returns: the plugin may
   have failed.
-- **`host.wake` looks in the realm "default".** For another tenant, name it:
-  `host.wake(trigger, { realm: "acme" })`.
-- **A plugin wakes others with `HostLink`.** `yield* HostLink.reference` in its
-  code gives an `Option` of the link to its host, which has `wake`.
+- **`host.wake` looks in one realm.** That is "default" for the application, and
+  the plugin's own for a plugin that requires `Bridger.Host`. For another tenant,
+  use its handle: `acme.wake(trigger)`.
+- **A helper wakes plugins with `HostLink`.** `yield* HostLink.reference` in code
+  that a host runs gives an `Option` of the link to it, which has `wake`. It looks
+  in the realm of the plugin that the code runs for.
 
 ### The event that woke it
 
