@@ -227,6 +227,11 @@ class Removed extends Error {
 type Told = Extract<HostEvent, { readonly type: "listener-failed" | "listener-overflow" }>
 export type Tell = (event: Told extends infer T ? T extends Told ? Omit<T, "hostId" | "seq" | "timestamp" | "revision"> : never : never) => Effect.Effect<void>
 
+/** The other key would leave them out or be misread. Only those that listen now count: a plugin that is loaded anew brings a key object of its own. */
+const refuseOtherKey = (key: Declared, listeners: ReadonlyArray<Listener>) => {
+  const other = listeners.find((listener) => listener.key !== key)
+  if (other) throw heardUnderOtherKey(other)
+}
 /** The types cannot tell two keys of one id apart, nor can the bus tell whether they differ: only the object that both import is safe (ADR-BR-011). */
 const heardUnderOtherKey = ({ key: { id }, owner }: Listener) =>
   new Error(`event ${id} has two keys, which may differ in their payload: ${owner ? `plugin ${owner.registration.def.id}` : "the application"} listens with another one than this; is a package bundled twice?`)
@@ -264,9 +269,6 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     if (!accepts.includes(mode) || first !== mode) throw new Error(`event ${id} is of mode "${first}", not for ${used}${first === mode ? "" : ` with a key of mode "${mode}"`}`)
     if (known.ofRealm !== ofRealm) throw new Error(`event ${id} has two keys, and only one says which realm it concerns`)
     if (known.hasRequired !== hasRequired) throw new Error(`event ${id} has two keys, and only one says whose rules it requires`)
-    // Only those that listen now: a plugin that is loaded anew brings a key object of its own.
-    const other = of(id).find((listener) => listener.key !== key)
-    if (other) throw heardUnderOtherKey(other)
     declared.set(id, known)
   }
   /** Like the services of its plugin, but from the build on: a plugin that listens before it reads a state misses no change of it. */
@@ -287,6 +289,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     const { maxInFlight, prepend = false, priority = 0, serialised } = options
     checkNames(`a listener of ${key.id}`, LISTENER, options)
     claim(key, `\`${used}\``, used === "on" ? ["emit", "parallel", "check", "ask"] : ["waterfall"])
+    refuseOtherKey(key, of(key.id))
     if (!Number.isFinite(priority)) throw new Error(`event ${key.id}: the priority of a listener must be a finite number`)
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
     yield* permitted(policy, { kind: "listen", event: key.id, style: used })
@@ -327,6 +330,8 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     if (realm !== undefined && !isRealm(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
     const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
     const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
+    // Without them a rule would not be asked, or an answer be missing. `emit` waits for nobody: there they only fail themselves.
+    if (mode !== "emit") refuseOtherKey(key, listeners)
     yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
     return { dispatch, listeners, realm }
   })
@@ -387,7 +392,9 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
       register(event, "around", (registered) => ({ ...registered, by: "around", run: (args: Args, next: Effect.Effect<Result, E>) => listener(...args, next) }), options),
     observe: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, exit: Exit.Exit<Result, E>]) => Effect.Effect<unknown, unknown>>, options?: ListenerOptions) =>
       register(event, "observe", (registered) => ({ ...registered, by: "observe", run: (args: Args, exit: Exit.Exit<Result, E>) => listener(...args, exit) }), options),
-    emit: (event, ...args) => Effect.flatMap(begin(event, "emit", args), ({ dispatch, listeners }) => Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true })),
+    emit: (event, ...args) => Effect.flatMap(begin(event, "emit", args), ({ dispatch, listeners }) => Effect.andThen(
+      Effect.forEach(listeners.filter((x) => x.key !== event), (listener) => failedWith(listener, Cause.die(heardUnderOtherKey(listener))), { discard: true }),
+      Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true }))),
     parallel: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners: heard } = yield* begin(event, "parallel", args), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
       const call = (listener: (typeof listeners)[number]) => invoke(dispatch, listener, () => listener.run(args))
