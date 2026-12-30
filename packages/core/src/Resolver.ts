@@ -280,6 +280,13 @@ const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray
 }
 /** Every activation that captured a service of `r`, or that `r` has mounted: built, building or stopping. */
 export const dependentsOf = (registry: Registry, r: Registration) => dependentsIn(registry)(r)
+/** `r` and all that comes up after it, whether that runs or not: its members, what requires a service of it, and what comes up after those. */
+export const upAfter = ({ plugins }: Registry, r: Registration): ReadonlyArray<Registration> => {
+  const found = new Set([r])
+  // The loop also reaches what it adds.
+  for (const first of found) for (const x of plugins.values()) if (x.parent?.registration === first || isRequiredBy(first, x)) found.add(x)
+  return [...found]
+}
 /** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
 export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
   // Many ways can lead to one plugin; it is asked once.

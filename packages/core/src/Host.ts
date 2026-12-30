@@ -43,9 +43,9 @@ import { defaultRealm, hears, HOST_SERVICE, REALM, realmOf, type Realm, type Rea
 import { failingFor, makeReconcile, RECONCILE, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
 import { callingOwner } from "./Principal.js"
-import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
+import { ActivePlugin, isOver, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, standing, withService } from "./Resolver.js"
+import { availableIn, checkInstall, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, standing, upAfter, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
@@ -56,8 +56,10 @@ import { serviceIdsOf, toCaller, toPlugin } from "./Wrapping.js"
 
 export interface ReplaceOptions extends StopOptions {
   /**
-   * Put in the place of the new definition should that fail to start, once; the call then waits for the new build. That is a
-   * second replacement, not an undo: its build runs its effects again. Without it the plugin stays `failed`.
+   * Put in the place of the new definition should that fail to start, once, with the configuration that the plugin has now. If that
+   * does not fit, the call fails with `ConfigInvalid` before anything stops. The call then waits for the new build, and until the plugins
+   * that need this one have started again, or cannot. That is a second replacement, not an undo: its build runs its effects again.
+   * Without it the plugin stays `failed`.
    */
   readonly rollback?: Plugin.Installable
 }
@@ -98,8 +100,8 @@ export interface RealmOperations<E> {
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `rollback` names it: then the call waits for the build, and fails with
    * `ReplaceRolledBack` after a failed one. The plugin's own configuration goes with the old definition, so the call says what the
-   * new one gets, as `reconfigure` does, unless it has no schema; a rollback to the very definition that the plugin had brings back
-   * what it was configured with. A disabled plugin stays disabled.
+   * new one gets, as `reconfigure` does, unless it has no schema; a rollback brings back what the plugin was
+   * configured with. A disabled plugin stays disabled.
    */
   readonly replace: Replace
   /**
@@ -563,7 +565,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
   const children: Children = makeChildren({ access: options.access, refusalList: options.refusalList, link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf, configurations })
-  const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
+  // One that waits for a plugin that the caller holds comes up only after the call.
+  const restAfter = (owner: Owner) => Effect.catchTag(settledOf(() => isOver(owner) ? [] : upAfter(registry, owner.registration), () => undefined, undefined, () => Effect.void), "WouldDeadlock", () => Effect.void)
+  const operations: Operations = makeOperations({ registry, restAfter, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
     install: (ask, { realm, scope }, def, config, options) => installs(ask, { id: realm.id, realm: standing(registry, realm) }, def, config, options, scope),

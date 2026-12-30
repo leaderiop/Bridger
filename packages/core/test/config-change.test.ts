@@ -43,7 +43,7 @@ it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and app
   const found = yield* of.prepare(a, asked), change = { paths: ["n"], fingerprints: [{ path: "n", fingerprint: stamp(2) }] }, request = asFound(asked, found)
   expect(found.configChange).toEqual(change)
   expect({ override: a.override, value: valueOf(a) }).toEqual(before)
-  const settled = of.settle(a, request, found.read, false)
+  const settled = of.settle(a, request, found, false)
   expect(settled).toMatchObject({ kind: "in place", isNoop: false, paths: ["n"] })
   expect(found.against && isConfiguredAs(a, found.against)).toBe(true)
   if (settled.kind === "in place") yield* settled.apply
@@ -51,7 +51,7 @@ it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and app
   expect(found.against && isConfiguredAs(a, found.against)).toBe(false)
   // A field that no run takes over goes with the restart, and one that does not fit goes nowhere.
   const other = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2, m: 3 })) } as const
-  expect(of.settle(a, other, (yield* of.prepare(a, other)).read, false)).toEqual({ kind: "goes with the operation" })
+  expect(of.settle(a, other, (yield* of.prepare(a, other)), false)).toEqual({ kind: "goes with the operation" })
   expect(yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom(NextConfig.value({})) }))).toBeInstanceOf(ConfigInvalid)
 }))
 
@@ -59,8 +59,8 @@ it.effect("BEH-BR-188: a configuration is read again for another definition, unl
   const { a, of } = yield* running, plain = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2 })) } as const
   const found = yield* of.prepare(a, plain)
   define(unlocked, a, { ...a.def })
-  expect(of.settle(a, asFound(plain, found), found.read, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
-  const settled = of.settle(a, plain, undefined, false)
+  expect(of.settle(a, asFound(plain, found), found, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
+  const settled = of.settle(a, plain, {}, false)
   expect(settled.kind === "unread" && of.settle(a, plain, yield* settled.read, false).kind).toBe("in place")
 }))
 
@@ -68,7 +68,7 @@ it.effect("BEH-BR-101, 102: when it is decided a configuration is kept, taken ov
   const { a, of } = yield* running
   const settled = (config: ReturnType<typeof ownOf>, onlyStores = false) => Effect.gen(function* () {
     const request = { operation: "reconfigure", config } as const
-    return of.settle(a, request, (yield* of.prepare(a, request)).read, onlyStores)
+    return of.settle(a, request, yield* of.prepare(a, request), onlyStores)
   })
   // The run has this value from the source: only where it comes from changes.
   const stored = yield* settled(ownOf({ n: 1 }))
@@ -78,10 +78,10 @@ it.effect("BEH-BR-101, 102: when it is decided a configuration is kept, taken ov
   expect(yield* settled(ownOf({ n: 1, m: 2 }))).toEqual({ kind: "goes with the operation" })
   expect(yield* settled(ownOf({ n: 1, m: 2 }), true)).toMatchObject({ kind: "in place", isNoop: false })
   // One that brings none has nothing to read; a `replace` has what the source holds read, of which the records say only where it comes from.
-  expect([yield* of.prepare(a, { operation: "restart" }), of.settle(a, { operation: "restart" }, undefined, false)]).toEqual([{}, { kind: "goes with the operation" }])
+  expect([yield* of.prepare(a, { operation: "restart" }), of.settle(a, { operation: "restart" }, {}, false)]).toEqual([{}, { kind: "goes with the operation" }])
   const request = { operation: "replace", def: a.def, config: ownOf(undefined) } as const, found = yield* of.prepare(a, request)
   expect(found).toEqual({ configFrom: { before: "caller", after: "source" }, against: { override: a.override, value: Option.some({ n: 1 }) }, read: { def: a.def, result: Exit.succeed({ n: 1 }) } })
-  expect([of.settle(a, request, undefined, false).kind, of.settle(a, request, found.read, false).kind]).toEqual(["unread", "goes with the operation"])
+  expect([of.settle(a, request, {}, false).kind, of.settle(a, request, found, false).kind]).toEqual(["unread", "goes with the operation"])
 }))
 
 it.effect("BEH-BR-050, 054: a replace has the source read only for a plugin with a run to lose", () => Effect.gen(function* () {

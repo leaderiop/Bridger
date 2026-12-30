@@ -446,7 +446,13 @@ the mailer is waiting
 - **The old version starts afresh.** What it held in memory is gone ([keep it in
   a plugin of its own](./cookbook/06-keep-state.md)), and what the new one did
   outside the program, such as a migration, stays done.
-- **Its configuration comes back** with the very definition that the plugin had.
+- **The plugin's configuration comes back.** The old version gets what the
+  plugin was configured with before the call, also when you build that version
+  again. If its schema refuses that configuration, the call fails with
+  `ConfigInvalid` and nothing stops.
+- **Plugins that need this one are back too.** The call waits until each of them
+  runs again, has failed, or waits for something else, so you can use them right
+  after it.
 
 For several plugins that have to change together, use `reconcile` with
 `atomic: true`, as above. That also takes back a version that waits.

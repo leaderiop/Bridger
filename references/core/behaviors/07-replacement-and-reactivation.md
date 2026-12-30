@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-07                                               |
-> | Revision       | 0.28                                                        |
+> | Revision       | 0.29                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)<br>0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)<br>0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
+> | Change History | 0.29 (2026-12-30): BEH-BR-049, 050, 054: a rollback keeps the configuration, and ends once the dependents are at rest (CCR-BR-150)<br>0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
 
 ---
 
@@ -117,6 +117,18 @@ REQUIREMENT: With `rollback`, `replace` MUST, once the swap
 ```
 
 ```
+REQUIREMENT: When the plugin runs after that outcome, that of the new
+             definition or that of the rollback, the call MUST NOT end while
+             a member of the plugin, or a plugin that requires a service of
+             it, directly or through others, is still on its way to another
+             state (05 — Activation, BEH-BR-040). How that ends
+             MUST NOT change what the call ends with. The wait MUST end when
+             that activation does, and MUST leave out what comes up only once
+             the caller lets go of a plugin that it holds (09 — Leases,
+             BEH-BR-088; CCR-BR-150).
+```
+
+```
 REQUIREMENT: Once the forward `replace` has recorded its intent, the wait and
              the rollback MUST run in the host's own fibers: interrupting
              the caller ends only its wait (BEH-BR-067). A rollback MUST be
@@ -175,6 +187,17 @@ a rollback is a second `replace` that runs the previous definition's build
 side effects again: it is not compensation (BEH-BR-048). Without
 `rollback` the plugin stays `failed`, so that the call does not wait for a build
 unless asked.
+
+**Settled here (CCR-BR-150).** Until now only the very object that the plugin
+had been installed with brought its override back. A program that makes the old
+version again, from a function or another module, lost it: the rollback failed
+for want of a configuration, or ran with that of the source. Whether two
+objects are one version cannot be told in general, but whether a configuration
+fits a schema can, and before anything stops. The call also ended while the
+plugins that need this one were still starting, so that the first call after
+"restored" could fail. It already waits for a build, so it waits for them too.
+A dependent that fails is no reason to roll back: `requireActive` tells, and
+`reconcile` with `atomic` takes a whole list back.
 A plugin that must keep in-memory state across `replace` declares a handoff
 ([34 — State Handoff](./34-state-handoff.md), BEH-BR-345); stop-then-start is
 unchanged.
@@ -253,6 +276,17 @@ REQUIREMENT: The definition of `rollback` MUST be checked like
              dependency edges MUST be reserved until the call completes, so
              that no `install` during the new build can make the rollback
              impossible (CCR-BR-052).
+```
+
+```
+REQUIREMENT: When the plugin has a configuration override, and the definition
+             of `rollback` is neither the one that the plugin has nor a lazy
+             one not loaded, the host MUST decode that override with the
+             schema of that definition before anything is stopped. If it does
+             not fit, the call MUST fail with `ConfigInvalid`, whose message
+             says that it is about the definition to roll back to, MUST emit
+             `config-rejected`, and MUST leave all of that untouched
+             (CCR-BR-150).
 ```
 
 ```
@@ -364,9 +398,9 @@ REQUIREMENT: `replace` MUST drop the plugin's configuration override. With
              CCR-BR-076). The choice MUST be given for every definition with
              a schema; it MAY be left out only for one that is known to have
              none. A rollback (BEH-BR-049) MUST bring
-             the dropped override back when its definition is the very one
-             the forward `replace` took out, and MUST read the source
-             otherwise (CCR-BR-052).
+             the dropped override back, whichever definition it names, and
+             MUST read the source when there was none (CCR-BR-150, changing
+             CCR-BR-052).
 ```
 
 ```
@@ -399,9 +433,9 @@ REQUIREMENT: `replace` MUST, by state:
 
 The override is dropped because the new definition may declare a different
 schema: an old override decoded against it would fail, or decode into
-something nobody intended. That reason does not hold for a rollback to the
-definition the override belonged to, which without it would come back as
-something else than what ran before. A definition whose schema asks for
+something nobody intended. That reason does not hold for a rollback: it names
+the way back to what ran before, and its definition is checked against the
+override before anything stops (BEH-BR-050). A definition whose schema asks for
 another configuration is given it by the call that brings it: `replace` and
 then `reconfigure` would first build it with a configuration it refuses. The
 call names the source as well as a value, because a caller that forgot the

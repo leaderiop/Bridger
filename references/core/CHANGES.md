@@ -235,6 +235,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.97 (2026-12-29): CCR-BR-106 row (CCR-BR-106)
+- 0.96 (2026-12-29): CCR-BR-105 row (CCR-BR-105)
 - 0.95 (2026-12-29): CCR-BR-104 row (CCR-BR-104)
 - 0.94 (2026-12-29): CCR-BR-103 row (CCR-BR-103)
 - 0.93 (2026-12-29): CCR-BR-102 row (CCR-BR-102)
@@ -467,6 +469,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)
+- 0.28 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)
 - 0.27 (2026-12-28): Source: the options `listenerConcurrency` and `emitDepthCap` and the base service `Bridger.Events` exist (CCR-BR-061)
 - 0.26 (2026-12-28): Source: the option `fingerprintTimeout` exists (CCR-BR-059)
 - 0.25 (2026-12-28): Source: the option `gateTimeout` exists (CCR-BR-058)
@@ -562,6 +566,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.13 (2026-12-28): BEH-BR-049 what the rollback waits for, when it steps back and where it runs, `ReplaceRolledBack` carries the realm; BEH-BR-050 the rollback definition is checked and reserved; BEH-BR-054 a rollback brings the override back (CCR-BR-052)
+- 0.12 (2026-12-28): Source: `retry` exists (CCR-BR-051)
+- 0.11 (2026-12-28): Source; BEH-BR-050 `ReplaceError` carries the realm (CCR-BR-050)
 - 0.12 (2026-11-22): BEH-BR-055 `CleanupError.causes` (improvement report 03, R2)
 - 0.11 (2026-11-21): BEH-BR-049 `ReplaceOptions.onFailure` and `ReplaceRolledBack` (improvement report 01, L4, R4)
 - 0.10 (2026-11-11): BEH-BR-050 a child's sub-scope close or unmount ends a parked `replace`'s intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
