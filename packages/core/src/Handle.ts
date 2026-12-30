@@ -59,6 +59,9 @@ export interface PluginHandle<Raw = unknown> {
   readonly disable: (options?: StopOptions) => Effect.Effect<void, StopError>
   readonly enable: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
   readonly retry: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
+  /** `Host.abort` and `retryCleanup` for this installation only; `UnknownPlugin` once it has ended. */
+  readonly abort: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
+  readonly retryCleanup: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>
   /** `Host.inspect` for this installation only; `UnknownPlugin` once it has ended. */
   readonly inspect: Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
   /** `Host.reconfigure` for this installation only, with a configuration that fits the plugin; `UnknownPlugin` once it has ended. A method, so that a list can hold the handles of different plugins. */

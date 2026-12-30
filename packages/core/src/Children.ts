@@ -1,7 +1,7 @@
 // The plugins that a plugin mounts: how a child comes, and how it goes before its parent does (references/core behaviour 14). `fateOf` says whether it has to go, and `Stops` stops it.
 import { Effect, Option, Scope, Stream } from "effect"
 import { decidedChild, type AccessPolicyShape } from "./AccessPolicy.js"
-import { correlated, correlation, following, type OperationContext, type Origin } from "./Attribution.js"
+import { correlated, correlation, CurrentActor, following, type OperationContext, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf, type Configurations } from "./Configuration.js"
@@ -137,11 +137,11 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
         case "removed": case "parent-stops": case "parent-ends": return false
       }
     }
-    const parent = present(r.parent, "the parent of a child"), { mounted } = parent, from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted
+    const parent = present(r.parent, "the parent of a child"), { mounted } = parent, actor = asked?.actor ?? (yield* CurrentActor), from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted
     yield* following(from)(revisions.locked(({ commit }) => stays() ? commit((w) => Effect.sync(() => {
       const drive = alone(from)
       if (asked) {
-        const { actor: { display, id, kind }, reason } = asked
+        const { display, id, kind } = actor, { reason } = asked
         note(w, "unmount-requested", r, { ...from, recordId: mounted.recordId }, { requestedBy: { actor: { id, kind, ...only("display", display) }, ...only("reason", reason) } }, from.recordId)
       }
       parent.bond = { state: "leaving", by, drive }

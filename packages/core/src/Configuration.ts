@@ -23,6 +23,8 @@ export const ownFrom = (next: NextConfig): Own => {
     case "value": return { override: { raw: copied(next.value) } }
     case "source": return { override: undefined }
   }
+  // Untyped code may give the configuration itself.
+  throw new Error("this is no NextConfig: give the configuration as NextConfig.value(...), or NextConfig.source")
 }
 /** Gives it to the plugin for its own. */
 export const keep = (r: Registration, { override }: Own) => {

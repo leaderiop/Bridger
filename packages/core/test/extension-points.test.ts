@@ -45,8 +45,8 @@ it.effect("BEH-BR-163: the application arranges a registry that a plugin has mad
 }))
 
 it.effect("BEH-BR-250: a plugin that has not added what its manifest declares is told of, once it has been active for a while", () => Effect.gen(function* () {
-  const { layer, lines } = logged(), manifest = { manifestVersion: 1 as const, id: "orders", version: "1.0.0", provides: [], requires: [{ serviceId: Menu.key }], contributions: [{ registry: "shell/menuu", id: "orders" }] }
-  const { host } = yield* installed([shell, Plugin.define({ id: "orders", requires: [Menu], meta: { version: "1.0.0" }, manifest }, () => Effect.flatMap(Menu, (menu) => menu.add("orders", "")))]).pipe(Effect.provide(layer))
+  const { layer, lines } = logged(), declares = { contributions: [{ registry: "shell/menuu", id: "orders" }] }
+  const { host } = yield* installed([shell, Plugin.define({ id: "orders", requires: [Menu], meta: { version: "1.0.0" }, declares }, () => Effect.flatMap(Menu, (menu) => menu.add("orders", "")))]).pipe(Effect.provide(layer))
   yield* settle
   yield* TestClock.adjust("30 seconds").pipe(Effect.provide(layer))
   yield* settle
@@ -108,19 +108,16 @@ it("BEH-BR-138: an event with a version that is none, or with half of what it ne
 })
 
 // ---- a test host that goes on by itself
-it.live("BEH-BR-178, 180: a TestHost with automatic steps goes on by itself, and still injects faults", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ steps: "automatic" })
+it.live("BEH-BR-178, 180: a TestHost goes on by itself, and still injects faults", () => Effect.gen(function* () {
+  const host = yield* TestHost.make()
   yield* host.install(shell)
   yield* (yield* host.install(page("a"))).requireActive()
-  expect(yield* host.pending).toEqual([])
   const broken = yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject({ kind: "buildFails", plugin: { id: "b", realm: "default" } })
     return yield* Effect.flip((yield* host.install(page("b"))).requireActive())
   }))
   expect(broken).toMatchObject({ _tag: "NotActive" })
   yield* host.remove("shell").pipe(Effect.ignore)
-  const wrong: object = { steps: "auto" }
-  expect(failureOf(yield* Effect.exit(TestHost.make(wrong)))).toMatchObject({ message: `TestHost: steps must be "manual" or "automatic", and is "auto"` })
 }))
 
 it("BEH-BR-226: a range that names what its lowest version lacks is still the same requirement", () => {

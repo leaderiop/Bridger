@@ -718,7 +718,7 @@ it.effect("BEH-BR-168, 250: an extension and an implementation whose plugin slee
   expect((yield* host.awaitIdle()).plugins.map(({ state }) => state)).toEqual(["dormant", "dormant"])
   expect(yield* seen(prices.service.of(100))).toBe(120)
   // One of an earlier version stands first, and has no `fast`.
-  yield* pays.registry.add("old", untyped({ pay: () => Effect.succeed("old") }), { priority: -1, implements: Contract.at(PayC, "1.0.0", { methods: ["pay"] }) })
+  yield* pays.registry.add("old", { pay: () => Effect.succeed("old") }, { priority: -1, implements: Contract.at(PayC, "1.0.0", { methods: ["pay"] }) })
   expect([yield* seen(pays.service.pay(1)), yield* seen(pays.service.fast(2))]).toEqual(["old", "fast 2"])
 }))
 

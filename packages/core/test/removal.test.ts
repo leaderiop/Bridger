@@ -230,7 +230,7 @@ it.effect("BEH-BR-081: a service that is not there names the plugin that would p
   yield* holding(host, B, last)
   yield* settle
   const closing = yield* fork(close)
-  expect([yield* why, states(yield* host.snapshot)]).toMatchObject([nobody, { b: "stopping" }])
+  expect([yield* why, states(yield* host.snapshot)]).toMatchObject([[false, "the host is closing or closed"], { b: "stopping" }])
   yield* Deferred.succeed(last, undefined)
   yield* Fiber.join(closing)
 }))
@@ -619,7 +619,7 @@ it.effect("BEH-BR-075, 105, 107: a closing host takes over running and parked st
   const closing = yield* Effect.forkChild(close)
   yield* settle
   expect(yield* Fiber.join(running)).toMatchObject({ _tag: "HostClosed" })
-  expect(yield* Effect.flip(host.use(A, Effect.succeed))).toMatchObject({ _tag: "ServiceUnavailable" })
+  expect(yield* Effect.flip(host.use(A, Effect.succeed))).toMatchObject({ _tag: "HostClosed" })
   for (const plugin of (yield* host.snapshot).plugins) expect(plugin).toMatchObject({ state: "stopping", reason: "shutdown", next: "gone", parked: false })
   yield* TestClock.adjust("9999 millis")
   expect(log).toEqual([])
@@ -641,7 +641,7 @@ it.effect("BEH-BR-105: one limit covers the whole close, and nothing is granted 
   yield* settle
   const closing = yield* Effect.forkChild(close)
   yield* settle
-  expect(yield* Effect.flip(host.use(C, Effect.succeed))).toMatchObject({ _tag: "ServiceUnavailable", serviceId: "test/C" })
+  expect(yield* Effect.flip(host.use(C, Effect.succeed))).toMatchObject({ _tag: "HostClosed" })
   yield* TestClock.adjust("10 seconds")
   yield* settle
   expect(closing.pollUnsafe()).toEqual(Exit.void)

@@ -24,7 +24,8 @@ export const Actor: { readonly system: Actor; readonly unattributed: Actor } = {
 }
 
 export interface OperationContext {
-  readonly actor: Actor
+  /** Default: `CurrentActor`. */
+  readonly actor?: Actor
   readonly reason?: string
   /** Joins this change to everything else that one request caused. Default: `CurrentCorrelation`, else a new id. */
   readonly correlationId?: string
@@ -32,7 +33,7 @@ export interface OperationContext {
   readonly annotations?: Annotations
 }
 export interface OperationOptions {
-  /** Counts instead of `CurrentActor`, as a whole. */
+  /** What it leaves out is that of the calling fiber. */
   readonly context?: OperationContext
 }
 
@@ -108,7 +109,7 @@ export const lacksReason = ({ requireReason = [] }: AttributionPolicy, reason: s
 const isBlank = (text: string | undefined) => text === undefined || text.trim() === ""
 /** Who asks, why, and with which labels; `alsoFor` are the changes that the operation would bring about. Fails before anything is looked at or changed (BEH-BR-189). */
 export const checkAttribution = (operation: Mutation, given: OperationContext | undefined, policy: AttributionPolicy, alsoFor: () => ReadonlyArray<Mutation> = () => []) => Effect.gen(function* () {
-  const { actor, reason }: OperationContext = given ?? { actor: yield* CurrentActor }
+  const actor = given?.actor ?? (yield* CurrentActor), reason = given?.reason
   const { require = false } = policy
   // The default stands for "nobody" and is honest about it; any other reserved id would pass for the host.
   if (isBlank(actor.id) || (actor.id.startsWith("bridger:") && (require || actor.id !== Actor.unattributed.id))) return yield* new Unattributed({ operation })

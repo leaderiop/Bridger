@@ -109,7 +109,7 @@ it.effect("BEH-BR-163: `arrange` renames, moves and hides entries, wherever they
   yield* host.remove("pages")
   yield* menu.add("secret", "mine")
   const odd = yield* ContributionRegistry.make<string>({ name: "odd", arrange: ({ value }) => Option.some({ value, priority: NaN }) })
-  expect(failureOf(yield* Effect.exit(odd.add("x", "x")))).toMatchObject({ message: "registry odd: arrange gives x a priority that is no finite number" })
+  expect(failureOf(yield* Effect.exit(odd.add("x", "x")))).toMatchObject({ message: "registry odd: arrange of the registry gives x a priority that is no finite number" })
 }))
 
 it.effect("BEH-BR-250: a list shows what sleeping plugins declare in the place that it will have, for the realm that asks", () => {

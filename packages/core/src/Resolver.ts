@@ -229,10 +229,10 @@ const checkIn = (registry: Registry, { parent, realm }: Site, def: Installable):
   // Its parent runs already, and mounts what it needs.
   if (parent && isLazy(def)) return new InvalidDefinition({ id: def.id, reason: "a child cannot be lazy" })
   const forAll = realm.provideNonIsolated === "refuse" ? def.provides.find(({ key }) => !realm.isolated.has(key)) : undefined
-  if (forAll) return new InvalidDefinition({ id: def.id, reason: `non-isolated-provide-in-realm: ${forAll.key}` })
+  if (forAll) return new InvalidDefinition({ id: def.id, reason: `non-isolated-provide-in-realm: ${forAll.key}: list it in \`isolate\` of the realm, or install the plugin in the default realm` })
   // Not the optional ones: that they are missing is no mistake.
   const stray = [...def.provides, ...def.requires].find(({ key }) => !mayExist(registry, realm, key))
-  return stray && new InvalidDefinition({ id: def.id, reason: `not-shared: ${stray.key}` })
+  return stray && new InvalidDefinition({ id: def.id, reason: `not-shared: ${stray.key}: list it in \`shared\` of the host if every realm may have the same one, or in \`isolate\` of the realm that has its own` })
 }
 /** The first failing check, in the order of BEH-BR-018, once its realm is known. A disabled plugin holds no service, so the last three wait for `enable`. */
 export const checkInstall = (registry: Registry, site: Site, def: Installable, disabled: boolean): DefinitionError | undefined => {

@@ -1,7 +1,7 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 // `message` is for people and its text may change; programs read `_tag` and the fields.
 import { Schema } from "effect"
-import { type Blocker, Causes, DEFAULT, Failure, HostSnapshot, InactivePlugin, isMoving, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+import { type Blocker, Causes, DEFAULT, Failure, InactivePlugin, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -71,7 +71,7 @@ export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | Operati
 /** The configuration fingerprinter gave no usable answer; `message` says why, without its own words. Nothing changed. */
 export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Mutation, message: Schema.String }) {}
 
-/** The definition breaks a rule of BEH-BR-003, or its manifest is none or says something else ("manifest: …"), or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>"); `reason` names the rule. Nothing was registered. */
+/** The definition breaks a rule of BEH-BR-003, or its manifest is none or says something else ("manifest: …"), or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>: …"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>: …"); `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `the definition of plugin ${this.id} is refused: ${this.reason}` }
 }
@@ -189,7 +189,7 @@ export const OtherVersion = Schema.Struct({ state: Schema.Literal("other-version
 export type OtherVersion = typeof OtherVersion.Type
 /**
  * No active plugin provides the service now. `provider`: the plugin that would, and why it was not active at that moment. Absent when none
- * is installed that provides it to the realm of the caller, whatever other realms have, and when the host closes. With "other-version" it
+ * is installed that provides it to the realm of the caller, whatever other realms have. With "other-version" it
  * is active, or a base service, but not in a version that the key accepts.
  */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", {
@@ -212,6 +212,10 @@ export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch"
 /** What a lease is on. The host itself holds a `listener` (by its event) while it runs, and a `plugin` while it checks its health; no caller gets an error about those. */
 export const Leased = Schema.Struct({ kind: Schema.Literals(["service", "contribution", "generation", "listener", "plugin"]), id: Schema.String })
 export type Leased = typeof Leased.Type
+/** A defect: a service was called after its plugin had closed. Whoever called it has kept it for longer than `use` or the scope of `lease` lasts, or than its own plugin runs. */
+export class ServiceEnded extends Schema.TaggedError<ServiceEnded>()("ServiceEnded", { ...Service, provider: PluginId }) {
+  override get message() { return `${this.serviceId} was called after ${named(this.provider)}, which provided it, had stopped: do not keep a service, but call it inside use, or hold it with lease` }
+}
 /** The callback was interrupted because what it used had to go: the provider of the service, the contribution, or that value of the generation. What the callback did outside the program is not undone. */
 export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", { of: Leased }) {
   override get message() { return `${this.of.kind} ${this.of.id} had to go, so the callback was interrupted` }
@@ -243,7 +247,7 @@ export class ContributionUnavailable extends Schema.TaggedError<ContributionUnav
 }
 
 /** Why there is no lease. */
-export type LeaseError = ServiceUnavailable | KeyMismatch | ResolutionRefused
+export type LeaseError = HostClosed | ServiceUnavailable | KeyMismatch | ResolutionRefused
 /** Why a callback did not run, or not to its end. */
 export type UseError = LeaseError | LeaseRevoked | LeaseTimeout
 
@@ -269,9 +273,6 @@ export class RuleMissing extends Schema.TaggedError<RuleMissing>()("RuleMissing"
   event: Schema.String, plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled, Schema.Struct({ ...Plugin, state: Schema.Literal("active") })])).check(Schema.isMinLength(1))
 }) {
   override get message() { return `event ${this.event} lacks a rule that it requires: ${this.plugins.map((x) => `${named(x)} ${x.state === "active" ? "does not listen" : whyAbsent(x)}`).join("; ")}` }
-}
-export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {
-  override get message() { return `the host was not idle in time: ${this.snapshot.plugins.filter(isMoving).map((plugin) => `${named(plugin)} is ${plugin.state}`).join(", ") || "it is now"}` }
 }
 /** `ids`: those that still build, stop or wait for one that does. */
 export class SettleTimeout extends Schema.TaggedError<SettleTimeout>()("SettleTimeout", { ids: Schema.Array(PluginId) }) {
@@ -313,6 +314,10 @@ const whatFailed = (failed: ReadonlyArray<PluginId & { readonly reason: { readon
 /** `requireApplied` was given the report of a list that was not applied as a whole. `rejected`: what is not as the list wants it, and why. It may run all the same, as it was before. */
 export class EntriesRejected extends Schema.TaggedError<EntriesRejected>()("EntriesRejected", { rejected: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
   override get message() { return `the list was not applied as a whole: ${whatFailed(this.rejected, [])}` }
+}
+/** `removeAll` could not remove these, and why. All others are gone. */
+export class RemoveAllFailed extends Schema.TaggedError<RemoveAllFailed>()("RemoveAllFailed", { failed: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
+  override get message() { return `not all plugins were removed: ${whatFailed(this.failed, [])}` }
 }
 /** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh, or will. */
 export class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", OfApply) {

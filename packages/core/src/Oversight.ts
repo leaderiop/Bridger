@@ -19,7 +19,7 @@ import { isClosing, untilClosing, type Registry } from "./Resolver.js"
 import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
-type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor"> & { /** Never the caller's to say. */ readonly onBehalfOf: PrincipalRef | undefined }
+type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & { readonly actor: Actor } & { /** Never the caller's to say. */ readonly onBehalfOf: PrincipalRef | undefined }
 /** What the gate was told of, so that its approval holds for nothing else (BEH-BR-218). */
 export interface Approval {
   /** Of a call that brings its own definition, that one; else the one that was installed, if there was one. */

@@ -126,6 +126,8 @@ export interface Background {
   restarts: number
   /** Once over it does not run again. */
   state: "running" | "between restarts" | "over"
+  /** Begun with `start`, for somebody who called: until it is over the plugin is in use. */
+  readonly isAsked: boolean
 }
 
 export interface HealthCheck {

@@ -58,12 +58,14 @@ export interface Around {
   /** One that is itself an effect. */
   readonly work?: (work: Work, name: string) => Work
 }
+const views = new WeakSet<object>()
 const isLike = <S>(service: S, view: unknown): view is S => typeof view === typeof service
 /**
  * `service` for all who use it, down to its class and its symbols, but that its methods and effects go through `around`. It keeps
  * no state of its own, and its methods run on the service itself: they do not come here for each other. A service that is itself a
  * function is a method named "", and what else it has is left alone. A copy, such as `{ ...service }`, has all of it: also what
- * its classes give it, which a copy of the service itself would leave out.
+ * its classes give it, which a copy of the service itself would leave out. Nobody can change the service through it, as it is that of all who
+ * use it, but where its class has a setter for that.
  */
 export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
   if (isCallable(service)) {
@@ -87,11 +89,16 @@ export const viewOf = <S>(service: S, { method: around, work }: Around): S => {
   const names = [...membersOf(service), ...chainOf(service).flatMap((x) => Object.getOwnPropertySymbols(x)).filter((name) => isMethod(read(service, name)))]
   const view: unknown = Object.create(target, Object.fromEntries(names.map((name) => [name, {
     enumerable: !Object.hasOwn(target, name) || Object.prototype.propertyIsEnumerable.call(target, name), configurable: true,
-    get: () => shown(name, Reflect.get(target, name)), set: (value: unknown) => { Reflect.set(target, name, value) }
+    get: () => shown(name, Reflect.get(target, name)), set: (value: unknown) => {
+      if (!chainOf(target).some((x) => Reflect.getOwnPropertyDescriptor(x, name)?.set)) throw new Error(`${String(name)} of a service cannot be replaced, as all who use the service would get that: make a copy, { ...service, ${String(name)} }`)
+      Reflect.set(target, name, value)
+    }
   }])))
-  return isLike(service, view) ? view : service
+  if (!isLike(service, view)) return service
+  views.add(Object.preventExtensions(view))
+  return view
 }
-/** `service` in a form of which a copy has everything: itself, unless its classes give it some of what it has. */
+/** `service` for somebody who wraps it: a copy has everything, and the service itself cannot be changed. */
 export const copyable = <S>(service: S): S =>
-  !isObject(service) || !isService(service) || [...membersOf(service)].every((name) => Object.hasOwn(service, name)) ? service
+  !isObject(service) || !isService(service) || views.has(service) ? service
     : viewOf(service, { method: (_name, method) => (args) => Reflect.apply(method, service, args) })

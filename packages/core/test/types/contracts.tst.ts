@@ -35,7 +35,8 @@ test("a local contract lists every member", () => {
   expect(Contract.local).type.not.toBeCallableWith(Store, { version, members: ["get", "all", "more"] })
 })
 test("a reference stands for its key", () => {
-  expect<Plugin.IdentifiersOf<[typeof store, ReturnType<typeof store.range>]>>().type.toBe<Store>()
+  const ranged = store.range("^1")
+  expect<Plugin.IdentifiersOf<[typeof store, typeof ranged]>>().type.toBe<Store>()
   expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [store.range("^1")], provides: [], build: Layer.effectDiscard(Store) })
   expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(store) })
 })
@@ -65,7 +66,7 @@ test("a contribution says what it implements by a contract, and only where the r
   expect(registry.add).type.toBeCallableWith("a", shape, { implements: store })
   expect(registry.add).type.toBeCallableWith("a", shape, { implements: Contract.at(store, "1.0.0", { methods: ["get"] }), priority: 1 })
   for (const wrong of [version, store.range("^1"), Store, { version, methods: ["get"] }] as const) expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: wrong })
-  expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: Contract.make(Context.Service<"Other", { readonly get: Shape["get"] }>("a/Other@1"), { version, methods: { get } }) })
+  expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: Contract.make(Context.Service<"Other", { readonly get: Shape["get"]; readonly more: Shape["get"] }>("a/Other@1"), { version, methods: { get, more: get } }) })
   expect(registry.add).type.not.toBeCallableWith("a", shape)
   expect(plain.add).type.toBeCallableWith("a", shape)
   expect(plain.add).type.not.toBeCallableWith("a", shape, { implements: store })
@@ -95,4 +96,7 @@ test("a range says which members its lowest version may not have", () => {
   expect<Wider["all"]>().type.toBe<Shape["all"] | undefined>()
   expect<Wider["get"]>().type.toBe<Shape["get"]>()
   expect(store.range).type.not.toBeCallableWith("^1.0", { sometimes: ["none"] })
+  // Who gets it by the plain key would be told that it has them all.
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(wider) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(Store) })
 })

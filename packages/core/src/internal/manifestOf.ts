@@ -1,0 +1,37 @@
+import { Schema, type Context } from "effect"
+import { providedBy, requiredBy } from "../Contract.js"
+import type { PluginManifest, Ref } from "./manifest.js"
+import { only } from "./only.js"
+
+/** What only its author knows of a plugin. The rest is in the definition, and its `config` too, unless you give another here. */
+export type ManifestDetails = Omit<PluginManifest, "manifestVersion" | "id" | "version" | "description" | "provides" | "requires" | "optional">
+const referenceOf = ({ key: serviceId }: Context.Key<unknown, unknown>, contract: ReturnType<typeof providedBy>): Ref => contract ? { serviceId, version: contract.version, methods: contract.methods } : { serviceId }
+const neededBy = (key: Context.Key<unknown, unknown>): Ref => {
+  const needed = requiredBy(key)
+  return { ...referenceOf(key, needed?.contract), ...only("range", needed?.range) }
+}
+/** With the JSON Schema of what `install` takes. A schema that has none says at least that there is a configuration. */
+const configOf = (config: Schema.Codec<unknown, unknown>, volatile: ReadonlyArray<string> = []): Pick<PluginManifest, "config"> => {
+  const schemaOf = () => { try { return Schema.toJsonSchemaDocument(config, { onExcessProperty: "error" }) } catch { return {} } }
+  return { config: { schema: schemaOf(), volatile } }
+}
+/** A definition, as `Plugin.Any` has it. */
+interface Described {
+  readonly id: string
+  readonly requires: ReadonlyArray<Context.Key<unknown, unknown>>
+  readonly provides: ReadonlyArray<Context.Key<unknown, unknown>>
+  readonly optional?: ReadonlyArray<Context.Key<unknown, unknown>>
+  readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string }
+  readonly manifest?: PluginManifest
+  readonly config?: Schema.Codec<unknown, unknown>
+  readonly volatile?: ReadonlyArray<string>
+}
+/** Not checked: it may lack a version, or have a detail that no manifest has. */
+export const manifestOf = ({ config, id, manifest, meta, optional = [], provides, requires, volatile }: Described, given: ManifestDetails): PluginManifest => {
+  const details = { ...manifest, ...given }
+  return {
+    ...(config && configOf(config, volatile)), ...details, manifestVersion: 1, id, version: meta?.version ?? "", ...only("description", meta?.description),
+    provides: provides.map((key) => referenceOf(key, providedBy(key))), requires: requires.map(neededBy),
+    ...(optional.length > 0 && { optional: optional.map(neededBy) }), ...only("digest", given.digest ?? meta?.digest)
+  }
+}
