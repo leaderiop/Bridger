@@ -1,5 +1,5 @@
 // One definition once per tenant: which provider a service means where (references/core behaviour 17, BEH-BR-145 to 150).
-import { expect } from "@effect/vitest"
+import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect"
 import { NextConfig, GateRefused, Bridger, DuplicateRealm, HostClosed, HostSnapshot, InvalidDefinition, Plugin, RealmInUse, ServiceUnavailable, UnknownRealm } from "../src/index.js"
 import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing, D, based } from "./support.js"
@@ -355,3 +355,58 @@ it.effect("BEH-BR-042, 148: a plugin that waits for its turn to build does not l
   expect(where(yield* host.snapshot)).toMatchObject({ "b@default": "active" })
   yield* close
 }))
+
+describe("BEH-BR-145: the host that code of a realm has acts in that realm", () => {
+  /** Hands out the host as its plugin has it. */
+  const insider = (got: Array<Bridger.Host>) => Plugin.fromLayer({ id: "insider", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Host, (host) => { got.push(host) })) })
+  const plain = (id: string) => Plugin.fromLayer({ id, requires: [], provides: [], build: Layer.empty })
+  const own = <I>(key: Context.Key<I, string>, text: string) => Plugin.fromLayer({ id: "db", requires: [], provides: [key], build: Layer.succeed(key, text) })
+  const inside = Effect.gen(function* () {
+    const { host } = yield* closable(), acme = yield* host.defineRealm("acme", { isolate: [A] }), got: Array<Bridger.Host> = []
+    yield* host.install(own(A, "shared"))
+    yield* host.install(service("common", B, []))
+    yield* acme.install(own(A, "acme's"))
+    yield* acme.install(insider(got))
+    yield* host.awaitIdle()
+    const [its] = got
+    if (!its) return yield* Effect.die("it did not start")
+    return { acme, host, its }
+  })
+  const at = (realm: string, id: string) => ({ id, realm })
+
+  it.effect("a plugin uses, installs, lists and removes there", () => Effect.gen(function* () {
+    const { host, its } = yield* inside
+    expect([yield* its.use(A, Effect.succeed), yield* its.use(B, Effect.succeed)]).toEqual(["acme's", "common"])
+    expect((yield* its.install(service("mine", C, []), { disabled: true }).pipe(Effect.flip))._tag).toBe("InvalidDefinition")
+    expect((yield* its.install(plain("mine"))).plugin).toEqual(at("acme", "mine"))
+    expect(yield* its.reconcile([{ plugin: plain("listed") }])).toMatchObject({ installed: [at("acme", "listed")], removed: [] })
+    yield* its.requireActive(["mine", "listed"])
+    expect((yield* its.inspect("db")).realm).toBe("acme")
+    yield* its.remove("db")
+    expect((yield* host.snapshot).plugins.map(({ id, realm }) => `${realm} ${id}`).toSorted()).toEqual(["acme insider", "acme listed", "acme mine", "default common", "default db"])
+    expect(yield* host.use(A, Effect.succeed)).toBe("shared")
+  }))
+  it.effect("another realm has to be named, and what is not of a realm is the same", () => Effect.gen(function* () {
+    const { host, its } = yield* inside
+    expect(yield* Effect.flatMap(its.realm("default"), (shared) => shared.use(A, Effect.succeed))).toBe("shared")
+    yield* its.disable(at("default", "db"))
+    expect((yield* host.snapshot).plugins.find(({ id, realm }) => id === "db" && realm === "default")?.state).toBe("disabled")
+    expect(yield* its.snapshot).toBe(yield* host.snapshot)
+    expect(yield* host.use(Bridger.Host, Effect.succeed)).toBe(host)
+  }))
+  it.effect("so does what `use` of its handle gives, one for all of them, and a shared service keeps the host that it was built with", () => Effect.gen(function* () {
+    const { acme, host, its } = yield* inside
+    expect(yield* acme.use(Bridger.Host, Effect.succeed)).toBe(its)
+    const Reader = Context.Service<{ readonly read: Effect.Effect<string, unknown> }>("test/Reader")
+    yield* host.install(Plugin.fromLayer({ id: "reader", requires: [Bridger.Host], provides: [Reader], build: Layer.effect(Reader, Effect.map(Bridger.Host, (shared) => ({ read: shared.use(A, Effect.succeed) }))) }))
+    yield* host.awaitIdle()
+    expect(yield* acme.use(Reader, ({ read }) => read)).toBe("shared")
+  }))
+  it.effect("one that was kept beyond the realm finds it gone", () => Effect.gen(function* () {
+    const { acme, host, its } = yield* inside
+    yield* acme.remove("insider")
+    yield* acme.remove("db")
+    yield* host.retireRealm("acme")
+    expect(failureOf(yield* Effect.exit(its.use(B, Effect.succeed)))).toEqual(new UnknownRealm({ id: "acme" }))
+  }))
+})

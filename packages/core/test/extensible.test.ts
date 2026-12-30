@@ -1,8 +1,8 @@
 // A service that other plugins extend, because its owner lets them (references/core BEH-BR-168).
 import { expect } from "@effect/vitest"
-import { Bridger, ContributionUnavailable, Extensible, Plugin } from "../src/index.js"
-import { Context, Deferred, Effect, Exit, Fiber, Scope, Stream } from "effect"
-import { closable, containing, entry, failureOf, fork, installed, settle, untyped } from "./support.js"
+import { Bridger, Contract, ContributionUnavailable, Extensible, Plugin } from "../src/index.js"
+import { Context, Deferred, Effect, Exit, Fiber, Schema, Scope, Stream } from "effect"
+import { closable, containing, entry, errorOf, failureOf, fork, installed, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 interface PricesShape {
@@ -117,4 +117,50 @@ it.effect("BEH-BR-168: an extension that fails with ContributionUnavailable has 
   const { registry, service } = yield* Extensible.make(Stock, { take: () => Effect.succeed("taken") })
   yield* registry.add("x", { take: () => Effect.fail(new ContributionUnavailable({ id: "elsewhere" })) })
   expect(yield* Effect.flip(service.take())).toMatchObject({ id: "elsewhere" })
+}))
+
+// ---- a service with a contract
+interface TaxShape {
+  readonly of: (order: { readonly cents: number }) => Effect.Effect<number>
+  readonly rate: (country: string) => Effect.Effect<number>
+}
+class Tax extends Context.Service<Tax, TaxShape>()("test/Tax@1") {}
+const rate = Contract.method({ payload: Schema.String, success: Schema.Number })
+const taxAt = (version: string) => Contract.make(Tax, { version, methods: { of: Contract.method({ payload: Schema.Struct({ cents: Schema.Number }), success: Schema.Number }), rate } })
+/** As another copy of the package has it, where an order also has a country. */
+const taxWithCountry = (version: string) => Contract.makeUnchecked(Tax, { version, methods: { of: Contract.method({ payload: Schema.Struct({ cents: Schema.Number, country: Schema.optionalKey(Schema.String) }), success: Schema.Number }), rate } })
+const tax: TaxShape = { of: ({ cents }) => Effect.succeed(cents / 5), rate: () => Effect.succeed(20) }
+const free: Extensible.Extension<TaxShape> = { of: () => Effect.succeed(0) }
+
+it.effect("BEH-BR-168: with a contract, an extension has to know the members that it changes as the owner does", () => Effect.gen(function* () {
+  const { registry, service } = yield* Extensible.make(taxAt("1.2.0"), tax)
+  const refused = (provided?: string, mismatchedMethods: ReadonlyArray<string> = []) => ({ _tag: "IncompatibleContract", serviceId: "test/Tax@1", dependent: { registry: "test/Tax@1" }, provider: "application", required: "1.2.0", ...(provided && { provided }), missingMethods: [], mismatchedMethods })
+  // Older or newer: what a minor version may add for a caller is wrong for one who stands between.
+  for (const version of ["1.1.0", "1.3.0"]) expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: taxWithCountry(version) })))).toMatchObject(refused(version, ["of"]))
+  expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: Contract.at(taxAt("1.2.0"), "1.0.0", { methods: ["rate"] }) })))).toMatchObject(refused("1.0.0", ["of"]))
+  expect(yield* errorOf(Effect.scoped(registry.add("x", free, untyped(undefined))))).toMatchObject(refused())
+  expect((yield* registry.view).entries).toEqual([])
+  // The other version matters only for what it changes.
+  yield* registry.add("rate", { rate: () => Effect.succeed(5) }, { extends: taxWithCountry("1.1.0") })
+  yield* registry.add("old", free, { extends: taxAt("1.0.0"), priority: 1 })
+  expect([yield* service.of({ cents: 100 }), yield* service.rate("FR")]).toEqual([0, 5])
+}))
+
+it.effect("BEH-BR-168: members without schemas have to be of the same minor version", () => Effect.gen(function* () {
+  const at = (version: string) => Contract.local(Tax, { version, members: ["of", "rate"] }), { registry } = yield* Extensible.make(at("1.2.0"), tax)
+  for (const version of ["1.1.9", "1.3.0"]) expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: at(version) })))).toMatchObject({ provided: version, mismatchedMethods: ["of"] })
+  yield* registry.add("x", free, { extends: at("1.2.7") })
+}))
+
+it.effect("BEH-BR-168: the plugin is named, and its build fails; a contract that is none is a defect", () => Effect.gen(function* () {
+  class TaxExtended extends Context.Service<TaxExtended, Extensible.ContractExtensions<TaxShape>>()("test/TaxExtended") {}
+  const { host } = yield* closable()
+  yield* host.install(Plugin.define({ id: "tax", provides: { extended: TaxExtended } }, () => Effect.map(Extensible.make(taxAt("1.2.0"), tax), ({ registry }) => ({ extended: registry }))))
+  yield* host.install(Plugin.define({ id: "late", requires: [TaxExtended] }, () => Effect.flatMap(TaxExtended, (extended) => extended.add("late", free, { extends: taxWithCountry("1.1.0") }))))
+  yield* host.awaitIdle()
+  expect(yield* entry(host, "late")).toMatchObject({ state: "failed", failure: { message: containing("registry test/Tax@1 requires test/Tax@1 1.2.0, but plugin late provides 1.1.0, with another of") } })
+  expect(failureOf(yield* Effect.exit(Extensible.make(taxAt("2.0.0"), tax)))).toMatchObject({ message: containing("version 2.0.0 is not of the major in the service id") })
+  expect(failureOf(yield* Effect.exit(Extensible.make(taxAt("1.2.0").range("^1"), tax)))).toMatchObject({ message: containing("a range stands in provides") })
+  const { registry } = yield* Extensible.make(taxAt("1.2.0"), tax)
+  expect(failureOf(yield* Effect.exit(registry.add("x", free, { extends: taxAt("2.0.0") })))).toMatchObject({ message: containing("what x extends") })
 }))

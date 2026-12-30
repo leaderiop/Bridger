@@ -23,6 +23,12 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.99 (2026-12-29): CCR-BR-104 registered (CCR-BR-104)
+- 0.98 (2026-12-29): CCR-BR-103 registered (CCR-BR-103)
+- 0.97 (2026-12-29): CCR-BR-102 registered (CCR-BR-102)
+- 0.96 (2026-12-29): CCR-BR-101 registered (CCR-BR-101)
+- 0.95 (2026-12-29): CCR-BR-100 registered (CCR-BR-100)
+- 0.94 (2026-12-29): CCR-BR-099 registered (CCR-BR-099)
 - 0.93 (2026-12-29): CCR-BR-098 registered (CCR-BR-098)
 - 0.92 (2026-12-29): CCR-BR-097 registered (CCR-BR-097)
 - 0.91 (2026-12-29): CCR-BR-096 registered (CCR-BR-096)
@@ -219,6 +225,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.89 (2026-12-29): CCR-BR-098 row (CCR-BR-098)
+- 0.88 (2026-12-29): CCR-BR-097 row (CCR-BR-097)
+- 0.87 (2026-12-29): CCR-BR-096 row (CCR-BR-096)
+- 0.86 (2026-12-29): CCR-BR-095 row (CCR-BR-095)
 - 0.85 (2026-12-29): CCR-BR-094 row (CCR-BR-094)
 - 0.84 (2026-12-29): CCR-BR-093 row (CCR-BR-093)
 - 0.83 (2026-12-29): CCR-BR-092 row (CCR-BR-092)
@@ -744,6 +754,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.15 (2026-12-29): BEH-BR-151: `Interception.make` checks what `wrap` returns (CCR-BR-076)
+- 0.14 (2026-12-28): Source: `Registration.ts` (CCR-BR-070)
 - 0.13 (2026-12-28): Source: BEH-BR-151 and 152 exist; `wrap` is a method; `optional` hands out no service, so nothing is wrapped for it; the interceptions stay with the installation; the code "InterceptionFailed" (CCR-BR-068)
 - 0.12 (2026-12-28): Source: `packages/core` implements BEH-BR-145 to 150; BEH-BR-145 the keys are read at the call; BEH-BR-147 the realm of a child (CCR-BR-067)
 - 0.11 (2026-12-28): `PluginId` is the one record that names a plugin; the canonical key is for a stored or map key only (CCR-BR-047)
@@ -926,6 +938,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)
 - 0.11 (2026-11-22): BEH-BR-233 `within(range)` reports a misuse as the same defect as `make`, in the Effect channel, never a synchronous throw (report 02 D-10)
 - 0.10 (2026-11-11): BEH-BR-228 provider-side pairs ordered by dependent ID, then dependent realm (CL9) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-11): `IncompatibleContract` gains `dependentRealm` and `providerRealm`, absent for a registry, "base" and "application", so both sides are named by id and realm (BEH-BR-147; round-5 residual of C2) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -959,6 +972,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.12 (2026-11-11): BEH-BR-267 the loader's kill switch stops a revoked running plugin with `Host.remove`, never through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.11 (2026-11-11): BEH-BR-263 `ChildNotAllowed.parentId`/`childId` and `child-refused.childId` are `{ id, realm }` records, the `child` access request gains `childRealm` (C5); BEH-BR-267 step 4b keys its cell on an operator operation in flight (BEH-BR-072, whatever the state), then a system stop (BEH-BR-073), then the state (BEH-BR-071) (C6) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.10 (2026-11-11): BEH-BR-267 step 4b submits exactly the calls able to start, decided by the cell of BEH-BR-071 or, for `stopping`, BEH-BR-072 or BEH-BR-073, so `Conflict` cells of BEH-BR-072 and joins are not submitted; check 104 aligned (C9) (SPEC-AUDIT-05) (CCR-BR-037)

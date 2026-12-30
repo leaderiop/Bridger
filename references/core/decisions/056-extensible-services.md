@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-056                                              |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-12-29): Initial draft (CCR-BR-137) |
+> | Change History | 0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
 
 ---
 
@@ -25,6 +25,7 @@ A module often has to change what the service of another module does: a discount
 - The owner of a service decides. `Extensible.make(key, service)` gives the service to provide, and a `ContributionRegistry` of extensions for it. The owner provides that registry under a key of its own; a service whose owner does not is not open.
 - An extension is a function for each member that it changes. It gets the member as it was, `next`, and the arguments, and has the types of the member.
 - The extensions of a call are found when the call begins. So they come and go without a restart of any consumer, and they apply to every caller, `Host.use` included.
+- With a contract in place of the key, whoever extends the service says for which contract, and the members that it changes must have the same schemas there (CCR-BR-143).
 - It is a helper over the registry, as the `Broker` is. Uniqueness, order, realms, leases, `AccessPolicy` and `inspect` are those of the registry, and the host knows nothing of it.
 
 ## Alternatives considered
@@ -33,6 +34,7 @@ A module often has to change what the service of another module does: a discount
 - **Any plugin may give interceptions for the whole host.** Rejected: neither the owner nor the application would have agreed.
 - **The application opens the service of another module.** Not needed: the application has `interceptions`, which wrap without the owner's consent and are its own to give.
 - **Wrap once, when a consumer captures the service, as interceptions do.** Rejected: a consumer would keep the function of an extension that has stopped, or would have to restart whenever one comes or goes.
+- **Accept an extension for a later minor version, as for a consumer.** Rejected: an extension that does not know a new field drops it when it makes the arguments of `next` anew, and one that knows it finds it missing. A service without a contract has nothing to compare, as everywhere.
 - **A `waterfall` event before or after the work.** It stays right for one step that the owner names. It needs an event for each method, which the owner has to dispatch.
 
 ## Consequences

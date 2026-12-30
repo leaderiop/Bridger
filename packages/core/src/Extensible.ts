@@ -1,8 +1,10 @@
 // One service that other plugins extend, because its owner lets them (references/core BEH-BR-345; ADR-BR-056).
-import { type Context, Effect, type Scope, Stream } from "effect"
+import { type Context, Effect, Option, type Scope, Stream } from "effect"
+import { extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
-import { ContributionUnavailable } from "./Errors.js"
+import { ContributionUnavailable, IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
+import { ActivePlugin, nameOf } from "./Registration.js"
 
 type AnyStream = Stream.Stream<unknown, unknown, unknown>
 /** What stands in front of a member. `next` comes first, as a caller can leave optional arguments out. */
@@ -16,9 +18,21 @@ type Step<M> = M extends (...args: infer Args) => infer Made ? [Made] extends [W
 export type Extension<S> = { readonly [K in keyof S as [Step<S[K]>] extends [never] ? never : K]?: Step<S[K]> }
 /** The extension point: what the owner provides beside the service, and a plugin requires to extend it. The lowest `priority` is the first to see a call. */
 export type Extensions<S> = ContributionRegistry.Registry<Extension<S>>
-export interface Extensible<S> {
+export interface ExtendOptions<S> extends ContributionRegistry.AddOptions {
+  /** The contract of the service that the extension was written for: the extender's own copy. */
+  readonly extends: ContractClaim<unknown, S>
+}
+/** The extension point of a service with a contract. */
+export interface ContractExtensions<S> extends Omit<Extensions<S>, "add"> {
+  /**
+   * As `add` of any registry, but fails with `IncompatibleContract` unless each member that the extension changes has the same schemas in
+   * `extends` as in the owner's contract; for a member without schemas, unless both are of the same minor version.
+   */
+  readonly add: (id: string, extension: Extension<S>, options: ExtendOptions<S>) => Effect.Effect<void, DuplicateContribution | IncompatibleContract, Scope.Scope>
+}
+export interface Extensible<S, Registry = Extensions<S>> {
   /** Extensions come and go without a restart of whoever uses the service. */
-  readonly registry: Extensions<S>
+  readonly registry: Registry
   /**
    * The service to provide. Each call goes through the extensions that there are for its realm when it begins, and keeps the plugin of
    * each while that one works. One that is gone by then is passed over. Beside what the service declares, a call can fail with
@@ -30,10 +44,11 @@ export interface Extensible<S> {
 type Run<Made> = (...args: ReadonlyArray<unknown>) => Made
 const isStep = (value: unknown): value is Method => typeof value === "function"
 
-/** Lives as long as the scope, as the registry does. A method is called once to see what it returns, and does its work only when that runs, as any that returns an `Effect` should. */
-export const make = <I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Extensible<S>, never, Scope.Scope> => Effect.gen(function* () {
+const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S> | Extensible<S, ContractExtensions<S>>, never, Scope.Scope> => Effect.gen(function* () {
   const { name = key.key } = options, members = extendableOf(inner)
   if (!isService(inner)) throw new Error(`extensible ${name}: a plain value has nothing to extend`)
+  const contract = providedBy(key), wrong = referenceProblem(key, "provides")
+  if (wrong !== undefined) throw new Error(`extensible ${name}: ${wrong}`)
   const registry = yield* ContributionRegistry.make<Extension<S>>({ ...options, name })
 
   const stepOf = (extension: object, member: string): Method | undefined => {
@@ -88,16 +103,36 @@ export const make = <I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options: C
     },
     work: (work, member) => Effect.flatMap(extending(member), (ids) => effects(member, ids, () => work, (run) => run())())
   })
-  return {
-    service,
-    registry: {
-      ...registry,
-      add: (id, extension, options) => Effect.suspend(() => {
-        const names = Object.keys(extension), unknown = names.find((member) => !members.has(member) || !stepOf(extension, member))
-        if (unknown !== undefined) throw new Error(`extensible ${name}: ${id} extends ${unknown}, which is none of ${[...members].sort().join(", ")}, or not by a function`)
-        if (names.length === 0) throw new Error(`extensible ${name}: ${id} extends nothing`)
-        return registry.add(id, extension, options)
-      })
-    }
+  /** The members that it changes. */
+  const extendedBy = (id: string, extension: Extension<S>) => {
+    const names = Object.keys(extension), unknown = names.find((member) => !members.has(member) || !stepOf(extension, member))
+    if (unknown !== undefined) throw new Error(`extensible ${name}: ${id} extends ${unknown}, which is none of ${[...members].sort().join(", ")}, or not by a function`)
+    if (names.length === 0) throw new Error(`extensible ${name}: ${id} extends nothing`)
+    return names
   }
+  const unchecked: Extensions<S>["add"] = (id, extension, options) => Effect.suspend(() => {
+    extendedBy(id, extension)
+    return registry.add(id, extension, options)
+  })
+  if (!contract) return { service, registry: { ...registry, add: unchecked } }
+  /** Untyped code may leave the claim out. */
+  const checked = (id: string, extension: Extension<S>, { extends: claim, ...options }: Partial<ExtendOptions<S>> = {}) => Effect.gen(function* () {
+    const extended = extendedBy(id, extension)
+    const problem = claim && referenceProblem(claim, "provides")
+    if (problem !== undefined) throw new Error(`extensible ${name}: what ${id} extends: ${problem}`)
+    const mismatch = extensionMismatch(claim && providedBy(claim), contract, extended), plugin = Option.getOrUndefined(yield* ActivePlugin)
+    if (mismatch) return yield* new IncompatibleContract({ serviceId: contract.serviceId, dependent: { registry: name }, provider: plugin ? nameOf(plugin.registration) : "application", required: contract.version, ...mismatch })
+    return yield* registry.add(id, extension, options)
+  })
+  return { service, registry: { ...registry, add: checked } }
 })
+
+/**
+ * Lives as long as the scope, as the registry does. A method is called once to see what it returns, and does its work only when that runs, as any
+ * that returns an `Effect` should. With a contract in place of the key, whoever extends the service says for which version, and that is checked.
+ */
+export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
+export function make<I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
+export function make<I, S>(key: Context.Key<I, S>, inner: S, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Extensible<S> | Extensible<S, ContractExtensions<S>>, never, Scope.Scope> {
+  return opened(key, inner, options)
+}

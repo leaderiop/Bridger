@@ -4,10 +4,13 @@ import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
 import type { ContractReader, ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
+import { HostLink } from "./HostLink.js"
 import { contributors, readers } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
+import { present } from "./internal/present.js"
 import { callingRealm } from "./Principal.js"
+import { hears } from "./Realm.js"
 
 type PayloadOf<F> = F extends (payload: infer P) => Effect.Effect<unknown, unknown> | Stream.Stream<unknown, unknown> ? P : never
 type SuccessOf<F> = F extends (payload: never) => Effect.Effect<infer A, unknown> ? A : never
@@ -23,7 +26,7 @@ export interface Collected<V> {
 export interface CollectOptions {
   /** For each one asked. There is no default: how long this may take is for the caller to say. */
   readonly timeout: Duration.Input
-  /** The ids that must be there. */
+  /** The ids that must be there, beside each that the manifest of an installed plugin declares with `role: "veto"`. */
   readonly required?: ReadonlyArray<string>
   /** "refuse", the default: unless everybody answers, there is no proposal at all. "report": the caller reads `failures`, and decides. */
   readonly onFailure?: "refuse" | "report"
@@ -67,16 +70,33 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
 })
 
 /**
+ * The vetoes for that realm whose plugin does not run, for whatever reason: to take one out of the decision, remove its plugin. Those that
+ * sleep are woken, so that the next call finds them. Read before the view: one that is added in between is in both, and none is in neither.
+ */
+const declaredVetoes = (registry: string, realm: string): Effect.Effect<ReadonlyArray<string>> => Effect.flatMap(HostLink.reference, Option.match({
+  onNone: () => Effect.succeed([]),
+  onSome: (link) => Effect.gen(function* () {
+    // A closing host cannot say, and then nobody can decide.
+    const vetoes = (yield* Effect.orDie(link.declaredContributions(registry))).filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm))
+    yield* Effect.forEach(vetoes, ({ id, owner }) => Effect.ignore(link.wake({ _tag: "OnContribution", registry, id }, { realm: owner.realm })), { discard: true })
+    return vetoes.map(({ id }) => id)
+  })
+}))
+
+/**
  * Asks every contribution that a registry with a proposal contract has for the realm of the call, or for that of `forRealm`, each for `timeout` at most, and never twice. Each gets a copy of
  * `payload` and gives one of its answer; it sees no service of the caller, thus no transaction that is open. It takes a second longer
  * at most when somebody does not let itself be interrupted.
+ *
+ * A veto that a manifest declares, and whose plugin does not run, counts as one who does not answer. Only a host knows of those: in code
+ * that no host runs, provide `HostLink.reference` with `Option.some(host.link)`.
  *
  * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the
  * proposals went by is still so.
  */
 export const collect = <A, K extends keyof A & string>(from: ContractReader<A> | ContractRegistry<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, onFailure = "refuse", required = [], timeout }: CollectOptions): Effect.Effect<Collected<SuccessOf<A[K]>>, ProposalsFailed> => Effect.gen(function* () {
   // Of one realm from here on: each participant is asked in a fiber that runs for that one.
-  const registry = "forRealm" in from ? from.forRealm(yield* callingRealm) : from, asked = readers.get(registry)
+  const registry = "forRealm" in from ? from.forRealm(yield* callingRealm) : from, { realm, registry: asked } = present(readers.get(registry), "the registry of a reader")
   const { contract, name } = registry, spec = contract.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
   if (!gives<SuccessOf<A[K]>>(spec)) throw new Error(`proposals: registry ${name} has no proposal contract with a method ${method}`)
   if (!isPositiveFinite(timeout)) throw new Error("proposals: timeout must be a positive finite duration")
@@ -113,10 +133,11 @@ export const collect = <A, K extends keyof A & string>(from: ContractReader<A> |
     return failed((yield* isStill(entry)) ? "defect" : "withdrawn")
   }))
 
-  const { entries } = yield* registry.view
+  const vetoes = yield* declaredVetoes(name, realm), { entries } = yield* registry.view
   const answers = yield* Effect.forEach(entries, (entry) => Effect.map(ask(entry), (answer) => ({ entry, answer })), { concurrency })
+  const absent = [...new Set([...required, ...vetoes])].filter((id) => !entries.some((entry) => entry.id === id))
   const failures: ReadonlyArray<ProposalFailure> = [
-    ...[...new Set(required)].filter((id) => !entries.some((entry) => entry.id === id)).map((id) => ({ id, reason: "absent" as const })),
+    ...absent.map((id) => ({ id, reason: "absent" as const })),
     ...answers.flatMap(({ answer, entry: { id } }) => "failure" in answer ? [{ id, ...answer.failure }] : [])
   ]
   if (failures.length > 0 && onFailure === "refuse") return yield* Effect.fail(new ProposalsFailed({ registry: name, method, failures }))

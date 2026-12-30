@@ -136,3 +136,18 @@ it.effect("BEH-BR-040: a realm tells of its own plugins", () => Effect.gen(funct
   expect(shown(yield* host.awaitSettled(["a"]))).toEqual(["a active"])
   expect(shown(yield* host.awaitSettled([{ id: "p", realm: "acme" }]))).toEqual(["p failed"])
 }))
+
+it.effect("BEH-BR-040, 157: what a list wants to run is in its report, whatever was changed, and `requireActive` checks it", () => Effect.gen(function* () {
+  const { host } = yield* closable(), lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [], requires: [] }, load: Effect.never })
+  const a = service("a", A, []), bad = broken("bad"), list = [{ plugin: a }, { plugin: bad }, { plugin: lazy }, { plugin: service("off", D, []), disabled: true }]
+  const wanted = [id("a"), id("bad")]
+  expect((yield* host.reconcile(list)).expectedActive).toEqual(wanted)
+  yield* host.awaitIdle()
+  const again = yield* host.reconcile(list)
+  // Nothing was installed this time, and yet one of them does not run.
+  expect(again).toMatchObject({ installed: [], unchanged: [id("a"), id("bad"), id("lazy"), id("off")], expectedActive: wanted })
+  expect(yield* Effect.flip(host.requireActive(again.expectedActive))).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("bad"), state: "failed" }] })
+  const replaced = yield* host.reconcile([{ plugin: { ...broken("bad"), id: "a" } }, { plugin: service("b", B, []) }, { plugin: service("b", B, []) }])
+  expect(replaced).toMatchObject({ replaced: [id("a")], rejected: [id("b"), id("b")], expectedActive: [id("a"), id("b")] })
+  expect(yield* Effect.flip(host.requireActive(replaced.expectedActive))).toMatchObject({ plugins: [{ ...id("a"), state: "failed" }, { ...id("b"), state: "uninstalled" }] })
+}))

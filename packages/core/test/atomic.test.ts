@@ -42,11 +42,11 @@ it.effect("BEH-BR-322: when a provider of another id does not start, the one bef
 it.effect("BEH-BR-322: a list that works is reported as any other, once its plugins have started", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const report = yield* host.reconcile([listing(b), listing(a), listing(service("c", C, [B]), { disabled: true })], whole)
-  expect(report).toEqual({ installed: [id("a"), id("b"), id("c")], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [] })
+  expect(report).toEqual({ installed: [id("a"), id("b"), id("c")], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [], expectedActive: [id("b"), id("a")] })
   expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active", c: "disabled" })
 }))
 
-it.effect("BEH-BR-322: a list that leaves out what one of its plugins needs is not applied, unless that plugin waited before", () => Effect.gen(function* () {
+it.effect("BEH-BR-322: a list that leaves out what one of its plugins needs is not applied, also when that plugin waited before", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const refused = yield* Effect.flip(host.reconcile([listing(b)], whole))
   expect(refused).toMatchObject({ _tag: "ApplyRolledBack", failed: [{ ...id("b"), reason: { _tag: "NotActive", plugins: [{ state: "waiting", waitsFor: [{ serviceId: A.key }] }] } }] })
@@ -57,12 +57,11 @@ it.effect("BEH-BR-322: a list that leaves out what one of its plugins needs is n
   expect(yield* outcome(host.reconcile([listing(b)], whole))).toEqual(["ApplyRolledBack", ["b NotActive"], ["remove a"], []])
   expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
   yield* host.reconcile([listing(b)])
-  expect(yield* host.reconcile([listing(b), listing(service("c", C, []))], whole)).toMatchObject({ installed: [id("c")], unchanged: [id("b")] })
-  // It changes the one that waits, so that is part of what it is asked to bring about.
+  expect(yield* outcome(host.reconcile([listing(b), listing(service("c", C, []))], whole))).toEqual(["ApplyRolledBack", ["b NotActive"], ["install c"], []])
   expect(yield* outcome(host.reconcile([listing(service("b", B, [A]))], { ...whole, prune: false }))).toEqual(["ApplyRolledBack", ["b NotActive"], ["replace b"], []])
 }))
 
-it.effect("BEH-BR-322: what had failed before, and is left alone, takes nothing back", () => Effect.gen(function* () {
+it.effect("BEH-BR-322: what had failed before counts when the list names it, and no other does", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.reconcile([listing(broken("x"))])
   yield* host.awaitIdle()
@@ -70,7 +69,9 @@ it.effect("BEH-BR-322: what had failed before, and is left alone, takes nothing 
   const x = broken("y")
   yield* host.reconcile([listing(x)], { scope: "other" })
   yield* host.awaitIdle()
-  expect(yield* host.reconcile([listing(x), listing(b)], { ...whole, scope: "other" })).toMatchObject({ unchanged: [id("y")], installed: [id("b")] })
+  expect(yield* outcome(host.reconcile([listing(x), listing(b)], { ...whole, scope: "other" }))).toEqual(["ApplyRolledBack", ["y ActivationFailed"], ["install b"], []])
+  // Nothing to change does not mean that it runs.
+  expect(yield* outcome(host.reconcile([listing(x)], { ...whole, scope: "other" }))).toEqual(["ApplyRolledBack", ["y ActivationFailed"], [], []])
 }))
 
 it.effect("BEH-BR-322: a member that does not start counts as its group", () => Effect.gen(function* () {

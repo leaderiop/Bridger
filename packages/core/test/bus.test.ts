@@ -60,7 +60,6 @@ it.effect("BEH-BR-138: a second key of the same id is refused, also when only th
   const refused = (effect: Effect.Effect<unknown, unknown, Scope.Scope>) => Effect.map(Effect.exit(Effect.scoped(effect)), defect)
   const message = (event: string, whose: string) => `Error: event ${event} has two keys, which may differ in their payload: ${whose} listens with another one than this; is a package bundled twice?`
   expect(yield* refused(events.on(Other, hear))).toBe(message("test/told", "plugin p"))
-  expect(yield* refused(events.emit(Other, { total: 1 }))).toBe(message("test/told", "plugin p"))
   expect(yield* refused(events.around(OtherWrap, (_, next) => next))).toBe(message("test/wrapped", "plugin p"))
   expect(yield* refused(events.observe(OtherWrap, () => Effect.void))).toBe(message("test/wrapped", "plugin p"))
   expect(yield* refused(Effect.succeed("x").pipe(events.waterfall(OtherWrap, "y")))).toBe(message("test/wrapped", "plugin p"))
@@ -73,11 +72,35 @@ it.effect("BEH-BR-138: a second key of the same id is refused, also when only th
     yield* events.on(Other, hear)
     yield* events.emit(Other, { total: 2 })
     yield* settle
-    expect(yield* refused(events.emit(Told, 3))).toBe(message("test/told", "the application"))
   }))
   yield* events.emit(Told, 4)
   yield* settle
   expect(heard).toEqual([1, { total: 2 }])
+}))
+
+it.effect("BEH-BR-138, 141: who listens to an `emit` with another key fails alone, and is reported", () => Effect.gen(function* () {
+  const heard: Array<unknown> = [], Copy = Event.emit<{ readonly total: number }>("test/told"), hear = (x: unknown) => Effect.sync(() => { heard.push(x) })
+  // Its key came first, and is still not the one that is sent.
+  const { events, host } = yield* bus({}, [listening("third", (events) => events.on(Copy, hear))]), seen = yield* recorder(host)
+  yield* events.emit(Told, 1)
+  yield* settle
+  expect(heard).toEqual([])
+  expect(seen.filter(({ type }) => type === "listener-failed")).toMatchObject([{ event: "test/told", plugin: id("third"), message: "event test/told has two keys, which may differ in their payload: plugin third listens with another one than this; is a package bundled twice?" }])
+  yield* events.emit(Copy, { total: 2 })
+  yield* settle
+  expect(heard).toEqual([{ total: 2 }])
+}))
+
+it.effect("BEH-BR-138: a listener with another key is in nobody's way in a realm that it does not hear", () => Effect.gen(function* () {
+  const ofTenant = { realm: ({ tenant }: Tenant) => tenant }, Rule = Event.check<Tenant, string>("test/tenant-rule", ofTenant), Copy = Event.check<Tenant, string>("test/tenant-rule", ofTenant)
+  const { events, host } = yield* bus()
+  const globex = yield* host.defineRealm("globex", { isolate: [] })
+  yield* host.defineRealm("acme", { isolate: [] })
+  yield* globex.install(listening("rules", (events) => events.on(Copy, () => Effect.fail("no"))))
+  yield* host.awaitIdle()
+  yield* events.check(Rule, { tenant: "acme" })
+  // It is never left out of a decision that it is part of.
+  expect(defect(yield* Effect.exit(events.check(Rule, { tenant: "globex" })))).toContain("event test/tenant-rule has two keys")
 }))
 
 it.effect("BEH-BR-138: a plugin can be replaced by one that brings its own copy of the key", () => Effect.gen(function* () {

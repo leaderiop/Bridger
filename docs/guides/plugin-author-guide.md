@@ -269,7 +269,7 @@ const program = Effect.scoped(Effect.gen(function* () {
     { plugin: notifier },
     { plugin: mailer, config: { host: "smtp.example", retries: 2 } }
   ], { scope: "app", context }).pipe(CurrentCorrelation.with("release-1.4"))
-  yield* host.requireActive(report.installed)
+  yield* host.requireActive(report.expectedActive)
   yield* Console.log(`${report.installed.length} installed, ${report.rejected.length} rejected`)
 
   yield* host.use(Writer, ({ write }) => write("a-1", "two chairs"))
@@ -320,13 +320,15 @@ in `rejected` and goes on with the others.
 
 A plugin whose build fails is installed all the same, so it is in `installed`.
 `awaitIdle` does not tell you either: it succeeds with failed plugins. That is
-what `requireActive` above is for: it succeeds when all of the plugins run.
+what `requireActive(report.expectedActive)` above is for: it succeeds when all
+that the list wants to run does run. `expectedActive` also has a plugin that
+was replaced or left as it was; only disabled and lazy ones are not in it.
 Otherwise it fails with `NotActive`, and the message says why, as in "plugin example/mailer failed: no route to host".
 
 With `atomic: true` the list is applied as a whole or not at all. Use it when
 one plugin takes over from another, as when `sqlite-db` leaves the list and
 `pg-db` comes. The call waits until the listed plugins have started. If one
-fails, or needs a service that nobody provides, it takes every change back, so the old provider and what needs it run
+fails, had failed already, or needs a service that nobody provides, it takes every change back, so the old provider and what needs it run
 again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
 be taken back. Plugins that had stopped start afresh, and what one has done
 outside the program, such as a migration, stays done.
@@ -446,6 +448,13 @@ restart of the plugins that use the service, and one in a tenant changes only th
 tenant's calls. A plugin cannot extend a service whose owner does not offer this:
 there, the application decides, with `interceptions`.
 
+If the plugins come from packages of their own, give `Extensible.make` the
+[contract](#versions-of-a-service) in place of the key, and provide the extension
+point as `Extensible.ContractExtensions`. An extension then says what it was
+written for, with `add(id, extension, { extends: PricesContract })`, and is
+refused with `IncompatibleContract` if a method that it changes has other
+schemas now.
+
 ### One list for several tenants
 
 A `ContributionRegistry` is a list that plugins add to, such as a menu. The
@@ -469,8 +478,8 @@ const program = Effect.scoped(Effect.gen(function* () {
   const acme = yield* host.defineRealm("acme", { isolate: [] })
   const globex = yield* host.defineRealm("globex", { isolate: [] })
   yield* menu.add("home", "Home")
-  const { installed } = yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }])
-  yield* acme.requireActive(installed)
+  const { expectedActive } = yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }])
+  yield* acme.requireActive(expectedActive)
   yield* globex.install(page("example/page", "Settings of Globex"))
   yield* host.awaitIdle()
 
@@ -492,6 +501,11 @@ there for that realm. Everywhere else, such as in a web server that serves all
 tenants, say it with `forRealm`. An id that the application or a plugin of the
 default realm has is taken in every tenant. This keeps lists apart; it does not
 protect one tenant from the code of another.
+
+The same goes for a plugin that requires `Bridger.Host`: `host.use(Db)` or
+`host.remove("db")` in a plugin of `acme` is about `acme`, so one definition
+works in an application with tenants and in one without. To act elsewhere, say
+where: `{ id: "db", realm: "default" }`, or the handle that `host.realm("default")` gives.
 
 ### Wrapping a service for every plugin
 

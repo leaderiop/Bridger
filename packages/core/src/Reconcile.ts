@@ -15,7 +15,7 @@ import { present } from "./internal/present.js"
 import { isLeaving, type Asked } from "./Legality.js"
 import { isAsListed, withMembers } from "./Observation.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
-import type * as Plugin from "./Plugin.js"
+import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
@@ -31,7 +31,7 @@ export interface ReconcileOptions extends StopOptions {
   readonly prune?: boolean
   /**
    * All of the list or nothing. The call also waits until the listed plugins have started. When a change is not possible, or one of them
-   * fails or waits for a service that nobody is about to bring, every change is taken back, the last one first, and the call fails:
+   * has failed, before the call or by it, or waits for a service that nobody is about to bring, every change is taken back, the last one first, and the call fails:
    * `ApplyRolledBack`, or `PartialApply` when that did not work for all. Each step back is an ordinary change, with its own approval and records,
    * and leaves alone what another call has changed meanwhile. It is no transaction: others see the steps, plugins start afresh, and
    * what they did outside the program stays done. Default: false.
@@ -46,7 +46,7 @@ export type ApplyError = ApplyRolledBack | PartialApply | WouldDeadlock
 /** What a call can fail with, by its `atomic`. */
 export type ReconcileFailure<Atomic extends boolean> = ReconcileError | (Atomic extends true ? ApplyError : never)
 export type EntryError = Exclude<OperationError, ReconcileError | ReplaceError | ReplaceRolledBack | UnknownRealm> | Superseded | PolicyMismatch
-/** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. It tells what was changed, not what runs: `installed` also has a plugin whose build then fails. For that ask `requireActive`, or use `atomic`. */
+/** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. All that tells what was changed, not what runs: `installed` also has a plugin whose build then fails. */
 export interface ReconcileReport {
   readonly installed: ReadonlyArray<PluginId>
   readonly replaced: ReadonlyArray<PluginId>
@@ -57,6 +57,11 @@ export interface ReconcileReport {
   readonly unchanged: ReadonlyArray<PluginId>
   /** The first thing that went wrong with it; nothing more was done to it then. Changes made before that stay, and are listed. */
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
+  /**
+   * All that the list wants to run, whatever was changed: each plugin that it names and that is neither `disabled` nor lazy, a rejected one
+   * too. `requireActive(report.expectedActive)` waits for them, and fails unless all of them run.
+   */
+  readonly expectedActive: ReadonlyArray<PluginId>
 }
 
 type Action =
@@ -76,6 +81,7 @@ interface Diff {
   readonly steps: ReadonlyArray<Step>
   readonly unchanged: ReadonlyArray<PluginId>
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
+  readonly expectedActive: ReadonlyArray<PluginId>
 }
 
 /** Without a digest, equal versions prove nothing: that may be another build of it. */
@@ -205,7 +211,8 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
     if (reason) rejected.push({ ...step.target, reason })
     return !reason
   })
-  return { steps, unchanged, rejected }
+  const wanted = new Set(desired.filter(({ disabled = false, plugin }) => !disabled && !Plugin.isLazy(plugin)).map(idOf))
+  return { steps, unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id })) }
 }
 
 /** What a list, or a call with `atomic` that takes it back, makes of a plugin. */
@@ -258,8 +265,8 @@ export interface Hosting {
 }
 const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfigured", enable: "enabled", disable: "disabled", remove: "removed" } as const satisfies Record<Action["do"], keyof ReconcileReport>
 
-const reportOf = ({ rejected, unchanged }: Diff): { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } =>
-  ({ installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [...unchanged], rejected: [...rejected] })
+const reportOf = ({ expectedActive, rejected, unchanged }: Diff): { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } =>
+  ({ installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [...unchanged], rejected: [...rejected], expectedActive: [...expectedActive] })
 /** It concerns the whole list, and no plugin of it. */
 const isOfList = (reason: { readonly _tag: string }): reason is ReconcileError | UnknownRealm => {
   switch (reason._tag) {
@@ -343,9 +350,6 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
     const wrong = [...found.rejected, ...refusedStarts(found, domain.realm)]
     if (wrong.length > 0) return yield* new ApplyRolledBack({ failed: wrong, undone: [] })
     const applied: Array<Applied> = [], listed = () => watched.flatMap((x) => { const r = find(registry, x); return r ? withMembers(registry, r) : [] })
-    const earlier = new Set(listed().map(({ status }) => status))
-    /** One that did not run before, and that the call leaves alone, is no fault of the list. */
-    const isLeftAlone = ({ def, status }: Registration) => earlier.has(status) && !applied.some(({ target }) => target.id === def.id)
     const giveUp = (failed: ApplyRolledBack["failed"], halfDone: PartialApply["notUndone"] = []) => Effect.gen(function* () {
       const { notUndone, undone } = yield* takeBack(list, applied, domain, limits), left = [...halfDone, ...notUndone]
       if (left.length === 0) return yield* new ApplyRolledBack({ failed, undone })
@@ -368,7 +372,7 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
     }
     const lost = yield* Effect.flip(Effect.andThen(settled(watched), list.mayGoOn)).pipe(Effect.option), last = applied.at(-1)
     if (Option.isSome(lost)) return yield* last ? giveUp([{ ...last.target, reason: lost.value }]) : lost.value
-    const failed = yield* between(() => Effect.sync(() => listed().flatMap((r) => isAsListed(r) || isLeftAlone(r) ? [] : [{ ...nameOf(r), reason: whyNotIn(registry)(r) }])))
+    const failed = yield* between(() => Effect.sync(() => listed().flatMap((r) => isAsListed(r) ? [] : [{ ...nameOf(r), reason: whyNotIn(registry)(r) }])))
     if (failed.length > 0) return yield* giveUp(failed)
     const report = reportOf(found)
     for (const { action, target } of applied) report[LISTS[action.do]].push(target)
