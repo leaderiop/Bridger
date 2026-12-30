@@ -77,6 +77,9 @@ or that takes too long, refuses: the verdict names it with the reason.
   `allow` for the others. If it hangs, it refuses those too.
 - **A rule that must never block** does not belong here. Ask it with `collect` and
   `onFailure: "report"`, as the discounts are.
+- **A rule that a manifest declares with `role: "veto"` has to be there.** If its
+  plugin runs and has not added it, as with a misspelt id, every decision is refused
+  with `NoAnswer` and "absent".
 - **A plugin that sleeps** refuses the first decision when its manifest declares the
   rule with `role: "veto"`. That wakes it, so try again. `host.useAll` is what makes
   such a rule known here. In code that no host runs, provide `HostLink.reference`

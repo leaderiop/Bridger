@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.37                                                         |
+> | Revision       | 0.38                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -172,8 +172,8 @@ REQUIREMENT: The mode MUST be part of the key's type, so that registering a
 REQUIREMENT: The key of an `emit` event MUST NOT state a result or an error
              of its listeners: a listener of `emit` may fail with anything,
              as no emitter ever sees it (BEH-BR-141; CCR-BR-077). The key of
-             a `check` event MUST NOT state a result either: what a listener
-             of a rule returns counts for nothing (BEH-BR-142; CCR-BR-111).
+             a `check` event MUST NOT state a result either: a listener of a
+             rule returns nothing (BEH-BR-142; CCR-BR-111, CCR-BR-149).
 ```
 
 ```
@@ -554,7 +554,10 @@ REQUIREMENT: The key of a `parallel` event MUST select what a listener failure
 REQUIREMENT: `check` MUST run `on` listeners one at a time in order, up to
              the first that fails. That failure MUST end the dispatch and be
              its result; when none fails the dispatch MUST succeed with
-             nothing. What a listener returns MUST NOT count (CCR-BR-111).
+             nothing. A listener that succeeds with a value other than
+             `undefined` MUST end the dispatch with a defect that names the
+             event and whose rule it is, and the type of `on` MUST refuse one
+             whose success is not `void` (CCR-BR-149, changing CCR-BR-111).
 ```
 
 ```
@@ -606,13 +609,20 @@ the key. (1) `parallel` returns results in listener order, not
 completion order, so the result is deterministic. (2) A rule and a question
 are two modes, because one that serves both must read an answer from what a
 listener happens to return. A rule whose last effect returned a value would
-end the chain, and the rules after it would never run. `check` ignores what
-is returned; in `ask` only a listener that says `Option.some` has answered
+end the chain, and the rules after it would never run. In `ask` only a
+listener that says `Option.some` has answered
 (CCR-BR-111). (3) A listener defect in `parallel`, `check` or `ask` propagates as a defect of the dispatch, as a callback
 defect does under `use`. (4) A listener cut off by its plugin's removal is
 treated the same way: its result is missing, and a dispatch that skipped it
 would return a result that depends on when the removal happened (URS gap
 G23, CCR-BR-010).
+
+**Settled here (CCR-BR-149).** A rule that returns `false` most likely means to
+refuse. Ignoring the value let the action pass with nobody told. It cannot
+count as a refusal, as nothing says which error it stands for, so it is a
+mistake in the rule, and the action does not happen. A type that hides the
+value, such as an explicit `Effect<void>` around `Array.push`, leads to the
+same defect: whoever writes the rule sees it at the first dispatch.
 
 **Settled here (CCR-BR-129).** A `check` nobody listens to succeeds: most
 rules are optional, and the owner of an event cannot know them. It does know

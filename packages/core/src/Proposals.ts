@@ -101,15 +101,16 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
 })
 
 /**
- * The vetoes for that realm whose plugin does not run, for whatever reason: to take one out of the decision, remove its plugin. Those that
- * sleep are woken, so that the next call finds them. Read before the view: one that is added in between is in both, and none is in neither.
+ * The vetoes that manifests declare for that realm. One that the registry lacks counts as absent, whether its plugin does not run or has
+ * not added it: to take one out of the decision, remove its plugin. Those that sleep are woken, so that the next call finds them.
  */
 const declaredVetoes = (registry: string, realm: string): Effect.Effect<ReadonlyArray<string>> => Effect.flatMap(HostLink.reference, Option.match({
   onNone: () => Effect.succeed([]),
   onSome: (link) => Effect.gen(function* () {
     // A closing host cannot say, and then nobody can decide.
     const vetoes = (yield* Effect.orDie(link.declaredContributions(registry))).filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm))
-    yield* Effect.forEach(vetoes, ({ id, owner }) => Effect.ignore(link.wake({ _tag: "OnContribution", registry, id }, { realm: owner.realm })), { discard: true })
+    // One whose plugin runs has nothing to wake.
+    yield* Effect.forEach(vetoes.filter(({ status }) => status !== "active"), ({ id, owner }) => Effect.ignore(link.wake({ _tag: "OnContribution", registry, id }, { realm: owner.realm })), { discard: true })
     return vetoes.map(({ id }) => id)
   })
 }))
@@ -179,7 +180,7 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
  * `payload` and gives one of its answer; it sees no service of the caller, thus no transaction that is open. It takes a second longer
  * at most when somebody does not let itself be interrupted.
  *
- * A veto that a manifest declares, and whose plugin does not run, counts as one who does not answer. Only a host knows of those: in code
+ * A veto that a manifest declares, and that is not there, counts as one who does not answer: its plugin does not run, or has not added it. Only a host knows of those: in code
  * that no host runs, provide `HostLink.reference` with `Option.some(host.link)`.
  *
  * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the

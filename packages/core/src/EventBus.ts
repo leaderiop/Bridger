@@ -139,6 +139,10 @@ const LISTENER: Names<ListenerOptions> = { priority: true, prepend: true, maxInF
 interface AwaitedOptions extends OrderOptions { readonly maxInFlight?: never; readonly serialised?: never }
 interface OnOptions { readonly emit: ListenerOptions; readonly parallel: AwaitedOptions; readonly check: AwaitedOptions; readonly ask: AwaitedOptions }
 
+type SuccessOf<X> = X extends Effect.Effect<infer A, unknown, unknown> ? A : never
+/** Compared by the success alone: an `Effect` of anything is assignable to an `Effect<void>`. */
+type Ruling<Mode, Returned> = [Mode] extends ["check"] ? [SuccessOf<Returned>] extends [void] ? unknown : "a rule returns nothing: it refuses by failing" : unknown
+
 /**
  * A listener lives as long as the scope it is registered in; one of a plugin hears events while the plugin starts and runs. While it
  * runs it holds its plugin like a caller of `Host.use`, so that nothing it needs is closed under it.
@@ -147,8 +151,9 @@ interface OnOptions { readonly emit: ListenerOptions; readonly parallel: Awaited
  * can refuse or change what the host does; that is for the `OperationGate`.
  */
 export interface EventBus {
-  readonly on: <Args extends EventArgs, Result, E, Mode extends Exclude<EventMode, "waterfall">>(
-    event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]
+  /** A listener of a `check` event returns nothing: it lets pass, or fails. One that returns a value, such as `false`, does not compile, and is a defect of the dispatch. */
+  readonly on: <Args extends EventArgs, Result, E, Mode extends Exclude<EventMode, "waterfall">, Returned extends Effect.Effect<NoInfer<Result>, NoInfer<E>>>(
+    event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Returned & Ruling<Mode, Returned>, options?: OnOptions[Mode]
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Takes part in the outcome. `next`, after the payload, runs the rest of the chain, at most once; without it the listener answers in place of the rest. */
   readonly around: <Args extends EventArgs, Result, E>(
@@ -165,7 +170,7 @@ export interface EventBus {
   readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
   /** Every result, in the order of the listeners. */
   readonly parallel: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "parallel">, ...args: NoInfer<Args>) => Effect.Effect<ReadonlyArray<Result>, E>
-  /** One after the other, up to the first that fails. What a listener returns counts for nothing. With nobody to ask it succeeds, unless the event has `requiredFrom`. */
+  /** One after the other, up to the first that fails. With nobody to ask it succeeds, unless the event has `requiredFrom`. */
   readonly check: <Args extends EventArgs, E>(event: EventKey<Args, unknown, E, "check">, ...args: NoInfer<Args>) => Effect.Effect<void, E>
   /** One after the other, up to the first that answers with `Option.some`, or fails. `Option.none()` when nobody answers. */
   readonly ask: <Args extends EventArgs, Answer, E>(event: EventKey<Args, Option.Option<Answer>, E, "ask">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Answer>, E>
@@ -411,7 +416,11 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
         const { from, missing } = event.required, plugins = from.flatMap((id) => listeners.some(({ owner }) => owner?.registration.def.id === id) ? [] : unheard(id, realm))
         if (plugins.length > 0) return yield* Effect.fail(missing(plugins))
       }
-      for (const listener of listeners) yield* invoke(dispatch, listener, () => listener.run(args))
+      for (const listener of listeners) {
+        const returned = yield* invoke(dispatch, listener, () => listener.run(args))
+        // It may mean a refusal by it, such as `false`.
+        if (returned !== undefined) return yield* Effect.die(new Error(`event ${event.id}: the rule of ${whose(listener).plugin?.id ?? "the application"} returned a value: a rule refuses by failing, and returns nothing`))
+      }
     }),
     ask: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners } = yield* begin(event, "ask", args)

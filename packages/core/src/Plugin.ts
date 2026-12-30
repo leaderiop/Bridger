@@ -48,6 +48,11 @@ export interface RuntimeShape {
    */
   readonly background: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: BackgroundOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
+   * `background` for a method of a service, which has no scope to end with: the work goes on until it ends or the plugin does, whoever
+   * asked for it. In a build use `background`, whose work ends before what the build acquired is released, also when the build fails.
+   */
+  readonly start: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: BackgroundOptions) => Effect.Effect<void>
+  /**
    * Runs `run` with `services`, each got from `Plugin.Optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
    * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`. A service that is there under
@@ -236,7 +241,7 @@ type Failure<E> = E extends { readonly _tag: infer T extends string } ? T : "an 
 /** Why the member `A` is not an `S`, as far as that can be told: each reason, and none if there is no such difference. */
 type Reasons<A, S, Id extends string> =
   | (S extends (...args: infer P) => unknown ? A extends (...args: P) => unknown ? never : A extends (...args: never) => unknown ? "takes other parameters" : never : never)
-  | (Exclude<NeedsOf<Returned<A>>, NeedsOf<Returned<S>>> extends infer I ? I extends unknown ? `uses ${Needed<I>}, which a method does not have: get it in make` : never : never)
+  | (Exclude<NeedsOf<Returned<A>>, NeedsOf<Returned<S>>> extends infer I ? I extends unknown ? `uses ${Needed<I>}, which a method does not have: ${I extends Scope.Scope ? "work that outlives the call is for Plugin.Runtime.start" : "get it in make"}` : never : never)
   | (Exclude<ErrorsOf<Returned<A>>, ErrorsOf<Returned<S>>> extends infer E ? E extends unknown ? `can fail with ${Failure<E>}, which ${Id} does not declare` : never : never)
 /** What is left when no reason applies. */
 type Otherwise<A, S> = [A, S] extends [(...args: never) => unknown, (...args: never) => unknown] ? "returns another type"
@@ -336,13 +341,14 @@ function asManifest(given: unknown) { return given }
  * requires one of them starts it, as do an event of the manifest's `activation` and `Host.wake`; a call that only looks for
  * one does not. Loaded code runs with all the rights of the process.
  */
-export const lazy = ({ digest, holdTimeout = "60 seconds", idle, load, manifest: given }: LazyOptions): Lazy => {
+export const lazy = ({ digest, holdTimeout = "60 seconds", idle, load, manifest: given, ...unknown }: LazyOptions): Lazy => {
   const manifest = asManifest(given), { description, id, version } = manifest, code = digest ?? manifest.digest
   // Not before somebody asks: the manifest is not checked yet.
   let declared: ReturnType<typeof declaredIn> | undefined
   const keys = () => declared ??= declaredIn(manifest)
   return {
-    _tag: "LazyPlugin", id, manifest, load, holdTimeout, ...(idle !== undefined && { idle }),
+    // Whatever nobody reads goes along, so that the host refuses it by its name.
+    ...unknown, _tag: "LazyPlugin", id, manifest, load, holdTimeout, ...(idle !== undefined && { idle }),
     meta: { version, ...(code !== undefined && { digest: code }), ...(description !== undefined && { description }) },
     get requires() { return keys().requires },
     get provides() { return keys().provides },
@@ -363,9 +369,9 @@ export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { read
  * it out: the configuration source is then asked for the member by its own name, "<group>/<member>".
  */
 export const group = <const Raws extends ReadonlyArray<unknown>>(definition: { readonly id: string; readonly meta?: Meta }, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> => {
-  const { id, meta } = definition, listed: ReadonlyArray<Member> = [...members]
+  const { id, meta, ...unknown } = definition, listed: ReadonlyArray<Member> = [...members]
   const grouped: Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: ReadonlyArray<Member> } = {
-    ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
+    ...unknown, ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
     group: listed
   }
   return grouped

@@ -4,7 +4,7 @@ import type { CapabilityPolicyShape } from "./Capability.js"
 import { makeCaptures } from "./Captures.js"
 import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
 import type { AccessPolicyShape } from "./AccessPolicy.js"
-import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, HostClosed, IdleTimeout, NotActive, RealmInUse, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
+import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, EntriesRejected, HostClosed, IdleTimeout, NotActive, RealmInUse, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -12,7 +12,8 @@ import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
 import { INSTALL, OPERATION, STOP, TIMEOUT, type InstallOptions, type PluginHandle, type StopOptions } from "./Handle.js"
-import { WAKE, type HostLink, type Wake } from "./HostLink.js"
+import type { LazyTrigger } from "./internal/manifest.js"
+import { LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
 import { CurrentInjection } from "./Injection.js"
 import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, type UseOptions } from "./Lease.js"
@@ -166,6 +167,18 @@ export interface RealmOperations<E> {
    * `awaitSettled` tells the same as data, and `awaitIdle` succeeds whatever has failed.
    */
   readonly requireActive: (refs: ReadonlyArray<PluginRef>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, NotActive | WouldDeadlock | HostClosed | E>
+  /**
+   * All that the list of a `reconcile` wants is there and runs, or it fails: at once with `EntriesRejected` when the report has a rejected
+   * entry, as then the plugin may well run, but as it was before; and else as `requireActive` does. It goes by the report, and not
+   * by what others have changed since. With `atomic` the call itself has made sure of this.
+   */
+  readonly requireApplied: (report: ReconcileReport, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, EntriesRejected | NotActive | WouldDeadlock | HostClosed | E>
+  /**
+   * Starts the `dormant` plugins of this realm that a trigger names: those that provide a service, or whose manifest has the
+   * contribution or the event. `use` and `lease` start none, so a caller that wants a service of one wakes it first and then waits
+   * for it. It needs no approval, like any other consequence of an installation.
+   */
+  readonly wake: (trigger: LazyTrigger, options?: WakeOptions) => Effect.Effect<WakeReport, HostClosed | E>
   readonly inspect: (ref: PluginRef) => Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
 }
 
@@ -196,15 +209,9 @@ export interface Host extends RealmOperations<never> {
   readonly retireRealm: (id: string, operation?: OperationOptions) => Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | Refusal>
   /** What `defineRealm` gave for the realm, for code that was not there. */
   readonly realm: (id: string) => Effect.Effect<RealmHandle, UnknownRealm>
-  /**
-   * Starts the `dormant` plugins of a realm that a trigger names: those that provide a service, or whose manifest has the
-   * contribution or the event. `use` and `lease` start none, so a caller that wants a service of one wakes it first and then waits
-   * for it. It needs no approval, like any other consequence of an installation.
-   */
-  readonly wake: Wake
-  /** What the manifests of the plugins that are not active say that they add to the registry of that name, in every realm: it loads and starts nothing. */
+  /** What the manifests of the plugins say that they add to the registry of that name, in every realm: it loads and starts nothing. */
   readonly declaredContributions: HostLink["declaredContributions"]
-  /** The two above, for a helper that is not given the host. The code of a plugin has it as `HostLink.reference`. */
+  /** The one above and `wake`, for a helper that is not given the host. The code of a plugin has it as `HostLink.reference`. */
   readonly link: HostLink
   readonly snapshot: Effect.Effect<HostSnapshot>
   /** The current snapshot, then every later one, latest-wins, until the host closes. A state feed, not an audit trail. */
@@ -318,7 +325,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const link: HostLink = {
     hostId: options.hostId,
     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
-    wake: (trigger, options) => withNames("wake", WAKE, options)(lazies.wake(trigger, options))
+    wake: (trigger, options) => withNames("wake", LINK_WAKE, options)(lazies.wake(trigger, options))
   }
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
 
@@ -441,6 +448,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       },
       awaitSettled: (refs, options = {}) => withNames("awaitSettled", TIMEOUT, options)(Effect.andThen(into.realm, Effect.suspend(() => shownOnceSettled(refs.map(idOf), options.timeout)))),
       requireActive: (refs, options = {}) => withNames("requireActive", TIMEOUT, options)(Effect.andThen(into.realm, Effect.suspend(() => activeOnceSettled(refs.map(idOf).map((id) => ({ id, find: () => find(registry, id) })), options.timeout)))),
+      requireApplied: ({ expectedActive, rejected }, options = {}) => withNames("requireApplied", TIMEOUT, options)(Effect.andThen(into.realm, Effect.suspend((): Effect.Effect<void, EntriesRejected | NotActive | WouldDeadlock | HostClosed> =>
+        rejected.length > 0 ? Effect.fail(new EntriesRejected({ rejected })) : activeOnceSettled(expectedActive.map(idOf).map((id) => ({ id, find: () => find(registry, id) })), options.timeout)))),
+      wake: (trigger, options) => withNames("wake", WAKE, options)(Effect.andThen(into.realm, Effect.catchTag(lazies.wake(trigger, { ...options, realm: into.id }), "UnknownRealm", into.gone))),
       inspect: (ref) => revisions.between((revision): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed> => {
         if (isClosing(registry)) return Effect.fail(new HostClosed())
         const plugin = idOf(ref), r = find(registry, plugin)
@@ -464,7 +474,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   /** What does not depend on a realm. */
   const everywhere: Omit<Host, keyof RealmOperations<never>> = {
-    link, wake: link.wake, declaredContributions: link.declaredContributions,
+    link, declaredContributions: link.declaredContributions,
     defineRealm: (id, given, asked) => {
       const realm = realmOf(id, given)
       const check = Effect.suspend((): Effect.Effect<void, InvalidRealm | DuplicateRealm> => {

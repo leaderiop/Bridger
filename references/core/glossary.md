@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GLOSSARY                                             |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Glossary                          |
-> | Change History | 0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): The facade is gone: `Plugin.define` is core's (CCR-BR-124)<br>0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
+> | Change History | 0.31 (2026-12-30): Declared contribution: of active plugins too (CCR-BR-149)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): The facade is gone: `Plugin.define` is core's (CCR-BR-124)<br>0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
 
 ---
 
@@ -303,8 +303,8 @@ then loaded in its first build step (BEH-BR-244–246).
 ### Declared contribution, HostLink
 
 A **declared contribution** is a `contributions` entry of a plugin's
-manifest, reported by `Host.declaredContributions` while the plugin is not
-active. The **HostLink** is the narrow view (`declaredContributions`,
+manifest, reported by `Host.declaredContributions` in every state of the
+plugin. The **HostLink** is the narrow view (`declaredContributions`,
 `wake`) `Proposals` reads it through, carried in the fibers the host runs
 (BEH-BR-250, BEH-BR-236).
 

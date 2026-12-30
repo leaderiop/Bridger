@@ -76,7 +76,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a method that opens a scope for its caller": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: () => Effect.as(Effect.addFinalizer(() => Effect.void), ""), all } })`,
-    says(`"mail: make does not return app/Reader as reader: read uses Scope.Scope, which a method does not have: get it in make"`)
+    says(`"mail: make does not return app/Reader as reader: read uses Scope.Scope, which a method does not have: work that outlives the call is for Plugin.Runtime.start"`)
   ],
   "a stream that needs a service": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all: Stream.fromEffect(Effect.map(Db, ({ url }) => url)) } })`,

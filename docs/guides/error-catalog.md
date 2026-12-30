@@ -39,7 +39,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error; error (cause)* · origin: core · raised by: `install`, `replace`, `enable`; as the cause of a lazy plugin's failure in phase "load"
 
-- **Cause.** The definition is malformed (`id`, `reason`): bad id, duplicate key, key both required and provided, an invalid contract, or a manifest that does not agree with it (`reason` begins "manifest:"). Or it is in the wrong realm: it provides a service that its realm does not isolate ("non-isolated-provide-in-realm:"), or means a service of the default realm that `BridgerOptions.shared` does not list ("not-shared:"). In a list for `reconcile`, an entry has a field that nobody reads, such as `disable` for `disabled` (CCR-BR-131). For a lazy plugin, the loaded definition broke a rule that a manifest cannot carry — `volatile`, `health` or `handoff` — so the plugin is `failed` with phase "load" and the loaded definition is discarded (core BEH-BR-246, BEH-BR-346).
+- **Cause.** The definition is malformed (`id`, `reason`): bad id, duplicate key, key both required and provided, an invalid contract, or a manifest that does not agree with it (`reason` begins "manifest:"). Or it is in the wrong realm: it provides a service that its realm does not isolate ("non-isolated-provide-in-realm:"), or means a service of the default realm that `BridgerOptions.shared` does not list ("not-shared:"). In a list for `reconcile`, an entry has a field that nobody reads, such as `disable` for `disabled` (CCR-BR-131). So has the definition itself, such as `require` for `requires` (CCR-BR-149). For a lazy plugin, the loaded definition broke a rule that a manifest cannot carry — `volatile`, `health` or `handoff` — so the plugin is `failed` with phase "load" and the loaded definition is discarded (core BEH-BR-246, BEH-BR-346).
 - **Example.** A hand-written definition with `id: ""`; a lazily loaded definition whose `handoff` has an empty `version`.
 - **Fix.** Use `Plugin.define`, which reports most of these at compile time. For a load failure, fix the loaded definition, then `replace` or `retry`. For the wrong realm, install it through the handle of the right one, or add the service to that realm's `isolate`, or to `shared` if every tenant is to have it.
 
@@ -77,11 +77,19 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### NotActive
 
-*error* · origin: core · raised by: `requireActive` of the host (BEH-BR-040) and of a handle; in `failed` of `ApplyRolledBack` and `PartialApply`
+*error* · origin: core · raised by: `requireApplied`, and `requireActive` of the host (BEH-BR-040) and of a handle; in `failed` of `ApplyRolledBack` and `PartialApply`
 
 - **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
 - **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first.
+
+### EntriesRejected
+
+*error* · origin: core · raised by: `requireApplied` (BEH-BR-157)
+
+- **Cause.** The report of `reconcile` has rejected entries. `rejected` holds each with its reason. Such a plugin may still run, as it was before the list.
+- **Example.** An upgrade whose new definition is not valid: "the list was not applied as a whole: plugin mail: …", while the old mail plugin serves on.
+- **Fix.** Correct the entries and reconcile again. With `atomic: true` the call itself fails, and takes back what it changed.
 
 ### ReplaceError
 

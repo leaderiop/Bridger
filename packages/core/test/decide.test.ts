@@ -93,3 +93,16 @@ it.effect("INV-BR-046: the veto of a plugin that sleeps refuses, and has its say
   yield* host.awaitIdle()
   expect(yield* decide.pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))).toEqual({ _tag: "Refused", refusals: [{ _tag: "Refused", by: "limit", code: "too-high" }] })
 }))
+
+it.effect("INV-BR-046: a veto that its running plugin has not added refuses, and is there once it is added", () => Effect.gen(function* () {
+  const rules = yield* makeRules, { host } = yield* closable()
+  const limit = (added: string) => Plugin.define({
+    id: "limit", meta: { version: "1.0.0" },
+    manifest: { manifestVersion: 1, id: "limit", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: "limit", role: "veto" }, { registry: "rules", id: "hint", role: "advisory" }] }
+  }, () => rules.add(added, allows, yes))
+  const decided = Effect.andThen(host.awaitIdle(), host.use(Bridger.Events, () => Proposals.decide(rules, "judge", sale, { timeout: "1 second" })))
+  yield* host.install(limit("limt"))
+  expect(yield* decided).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "limit", reason: "absent" }] })
+  yield* host.replace(limit("limit"))
+  expect(yield* decided).toEqual(allowed)
+}))

@@ -353,7 +353,7 @@ it.effect("BEH-BR-236: a veto that a manifest declares counts until its plugin r
   yield* host.remove("limit")
   expect(yield* collected("beta")).toEqual({ failures: [], proposals: [] })
   yield* beta.install(rule("broken", "veto", Effect.fail("no disk")))
-  yield* host.wake({ _tag: "OnContribution", registry: "rules", id: "broken" }, { realm: "beta" })
+  yield* beta.wake({ _tag: "OnContribution", registry: "rules", id: "broken" })
   yield* host.awaitIdle()
   expect(yield* errorOf(collected("beta"))).toMatchObject({ failures: [{ id: "broken", reason: "absent" }] })
 }))

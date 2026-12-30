@@ -151,3 +151,15 @@ it.effect("BEH-BR-040, 157: what a list wants to run is in its report, whatever 
   expect(replaced).toMatchObject({ replaced: [id("a")], rejected: [id("b"), id("b")], expectedActive: [id("a"), id("b")] })
   expect(yield* Effect.flip(host.requireActive(replaced.expectedActive))).toMatchObject({ plugins: [{ ...id("a"), state: "failed" }, { ...id("b"), state: "uninstalled" }] })
 }))
+
+it.effect("BEH-BR-040, 157: `requireApplied` fails for a rejected entry, though its plugin runs as it was before", () => Effect.gen(function* () {
+  const { host } = yield* closable(), a = service("a", A, [])
+  yield* host.requireApplied(yield* host.reconcile([{ plugin: a }]))
+  const report = yield* host.reconcile([{ plugin: { ...a, requires: [A] } }, { plugin: broken("bad") }])
+  yield* host.requireActive(["a"])
+  const error = yield* errorOf(host.requireApplied(report))
+  expect(error).toMatchObject({ _tag: "EntriesRejected", rejected: [{ ...id("a"), reason: { _tag: "InvalidDefinition" } }] })
+  expect(String(error)).toMatch(/the list was not applied as a whole: .*test\/A is in both requires and provides/)
+  // Nothing is rejected here, so it is about what runs.
+  expect(yield* errorOf(host.requireApplied(yield* host.reconcile([{ plugin: broken("bad") }])))).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("bad"), state: "failed" }] })
+}))

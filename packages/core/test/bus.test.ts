@@ -532,19 +532,24 @@ it.effect("BEH-BR-142: a question stops at the first answer or failure; only wha
   }))
 }))
 
-it.effect("BEH-BR-142: a rule runs every listener up to the first that fails, whatever their effects return", () => Effect.gen(function* () {
+it.effect("BEH-BR-142: a rule runs every listener up to the first that fails", () => Effect.gen(function* () {
   const { events } = yield* bus(), seen: Array<number> = [], Rule = Event.check<number, string>("test/rule")
-  // It says `void` and returns the new length: `void` in TypeScript does not mean `undefined`.
-  const note = (n: number): Effect.Effect<void> => Effect.sync(() => seen.push(n))
-  const answers = (): Effect.Effect<void> => Effect.succeedSome("by accident")
+  const note = (n: number) => Effect.sync(() => { seen.push(n) })
   yield* Effect.scoped(Effect.gen(function* () {
     yield* events.on(Rule, note)
-    yield* events.on(Rule, answers)
     yield* events.on(Rule, (n) => n > 1 ? Effect.fail("too much") : Effect.void)
     yield* events.check(Rule, 1)
     expect(yield* Effect.flip(events.check(Rule, 2))).toBe("too much")
   }))
   expect(seen).toEqual([1, 2])
+}))
+
+it.effect("BEH-BR-142: a rule that returns a value is a defect, and lets nothing pass", () => Effect.gen(function* () {
+  // `false` where a refusal was meant. The type hides it, as code that is not typed would.
+  const no = (): Effect.Effect<void> => Effect.succeed(false), Rule = Event.check<number, string>("test/rule")
+  const { events } = yield* bus({}, [listening("limit", (events) => events.on(Rule, no))])
+  const exit = yield* Effect.exit(events.check(Rule, 1))
+  expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toBe("Error: event test/rule: the rule of limit returned a value: a rule refuses by failing, and returns nothing")
 }))
 
 it.effect("BEH-BR-142: a listener that has to go during a dispatch is missed, not skipped", () => Effect.gen(function* () {

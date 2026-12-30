@@ -518,3 +518,25 @@ it.effect("a plugin knows its own name, as the host shows it: also a child, a me
   // The same as anywhere else: it finds the plugin, and compares by value.
   for (const plugin of told) expect(yield* host.inspect(plugin)).toMatchObject({ ...plugin, state: "active" })
 }))
+
+it.effect("BEH-BR-090: work that a method starts goes on after the call, until the plugin stops", () => Effect.gen(function* () {
+  class Jobs extends Context.Service<Jobs, { readonly run: Effect.Effect<void> }>()("test/Jobs") {}
+  const seen: Array<string> = [], note = (text: string) => Effect.sync(() => { seen.push(text) })
+  const { host } = yield* installed([Plugin.define({ id: "a", provides: { jobs: Jobs } }, () => Effect.map(Plugin.Runtime, ({ start }) => ({
+    jobs: { run: start("job", Effect.andThen(Effect.addFinalizer(() => note("closed")), Effect.andThen(note("began"), Effect.never))) }
+  })))])
+  yield* host.use(Jobs, (jobs) => jobs.run)
+  yield* settle
+  expect(seen).toEqual(["began"])
+  expect((yield* host.inspect("a")).background).toEqual([{ name: "job", policy: "fail-plugin", restarts: 0, running: true }])
+  yield* host.disable("a")
+  expect(seen).toEqual(["began", "closed"])
+}))
+
+it.effect("BEH-BR-090: work whose scope ends before it begins is not shown as running", () => Effect.gen(function* () {
+  let runtime!: Plugin.RuntimeShape
+  const { host } = yield* installed([working((x) => Effect.sync(() => { runtime = x }))])
+  yield* Effect.scoped(runtime.background("job", Effect.never))
+  yield* settle
+  expect((yield* host.inspect("a")).background).toEqual([{ name: "job", policy: "fail-plugin", restarts: 0, running: false }])
+}))

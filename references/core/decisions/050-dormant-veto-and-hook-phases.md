@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-050                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-014, ADR-BR-029, ADR-BR-042 and ADR-BR-043; amended by ADR-BR-057 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-30): amended by ADR-BR-057 (CCR-BR-148)<br>0.3 (2026-12-27): Declarations are read from every registration that is not active, not only lazy ones (CCR-BR-043)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-014, ADR-BR-029, ADR-BR-042, ADR-BR-043 and ADR-BR-046), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-024)                 |
+> | Change History | 0.5 (2026-12-30): Declarations are read from every registration (CCR-BR-149)<br>0.4 (2026-12-30): amended by ADR-BR-057 (CCR-BR-148)<br>0.3 (2026-12-27): Declarations are read from every registration that is not active, not only lazy ones (CCR-BR-043)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-014, ADR-BR-029, ADR-BR-042, ADR-BR-043 and ADR-BR-046), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-024)                 |
 
 ---
 
@@ -33,6 +33,7 @@ The owner of the completion plan decided (D3): a dormant veto wakes the plugin b
 
 - **Declarations are readable.** The host reports, without loading anything, the contributions that registrations not yet loaded declare in their manifests (`Host.declaredContributions`), each with an optional hook `role` and `target` from the manifest entry. A hook point reaches the host through a `HostLink` carried in the dispatching fiber (BEH-BR-250); without one, a point with veto codes denies (`no-host-link`).
 - **Every inactive owner is read (amendment, CCR-BR-043).** Declarations come from every registration with a manifest that is not `active`, eager or lazy. A failed, operator-disabled or stopping owner is "inactive" and `onError` decides; to take a veto out of a decision an operator removes its owner. Leaving such a veto absent was rejected: a broken control would then mean "allowed".
+- **Every owner is read (amendment, CCR-BR-149).** An `active` plugin that has not added a veto that its manifest declares leaves the decision without it just as well, so its declarations are read too, and the view tells which are there.
 - **A wake step before the phases.** Each dispatch admits each declaration by the point's own rule (`who`, with `declared: true`), consults the point's policy, and then applies the point's `dormant` policy: "wake" (the default for veto) wakes the plugin from the dispatcher's fiber and waits until its contribution registers, at most until the deadline less one `timeout`; "deny" denies at once and still wakes. A failed or late wake of a veto is resolved by the point's `onError`. Enrich and advisory declarations are skipped by default (BEH-BR-309).
 - **Per-contribution `onError` and breaker scope.** A contribution may choose its `onError` within a set the point allows, and the admission rule sees the choice. A point may keep one breaker per plugin instead of per contribution (BEH-BR-310).
 - **Ordered phases.** A dispatch runs enrich, then veto, then advise. Veto and advisory hooks receive the enrichments beside the input, never merged into it, with the ids of enrichers that produced nothing (BEH-BR-311).

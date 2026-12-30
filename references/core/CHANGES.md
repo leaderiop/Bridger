@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.105 (2026-12-29): CCR-BR-117 registered (CCR-BR-117)
+- 0.104 (2026-12-29): CCR-BR-109 to 116 registered (CCR-BR-116)
 - 0.103 (2026-12-29): CCR-BR-108 registered (CCR-BR-108)
 - 0.102 (2026-12-29): CCR-BR-107 registered (CCR-BR-107)
 - 0.101 (2026-12-29): CCR-BR-106 registered (CCR-BR-106)
@@ -371,6 +373,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/gxp/03-risk-assessment.md`
 
+- 0.28 (2026-11-22): RSK-BR-028 control and residual: `bridger:via` names the provider on a mutation (BEH-BR-282) (improvement report 06, R6)
 - 0.27 (2026-11-22): RSK-BR-001 residual: stored references and the closed context (improvement report 06, R1)
 - 0.26 (2026-11-11): RSK-BR-017 controls: a catalog acceptance admits only while contributed by the catalog activation that recorded it, its end leaving it withdrawn (loader CCR-LD-012, SPEC-AUDIT-09 L1); RSK-BR-044 controls: the round-8 loader controls CCR-LD-011 named but did not write — a revocation removal is never caused by a loader's stop or a catalog withdrawal, and a held run is released only by the reviewed run id, now "<startId>-<n>" from `IdGenerator` (SPEC-AUDIT-09 PL8, L2) (loader CCR-LD-011, CCR-LD-012); scores unchanged; RSK-BR-009 controls, risks and verification: a child whose cleanup fails in a removal not under shutdown is unregistered at once with the leak logged as acknowledged, and families and ephemeral realms remove their own before retiring the realm; RSK-BR-011: a take-over never waits for a build; RSK-BR-011 risks introduced: a handed-off removal's revocation of a parent's `background` fiber lease fails the parent under "fail-plugin" (SPEC-AUDIT-09 CL4); RSK-BR-016: background fibers supervised from outside and re-forked after a revocation under "restart"; RSK-BR-023: a parent's cascade waits for a take-over begun by a sub-scope close or `unmount`; RSK-BR-034, 035: the failed-cleanup and take-over rules (SPEC-AUDIT-09 R1, C10, C11) (CCR-BR-041); scores unchanged; second pass (cleanest design): RSK-BR-009 and RSK-BR-034 controls name the one system acknowledgement of BEH-BR-047 with its `leak-acknowledged` record and the families' `pruneAcknowledgeLeaks` prune in place of the second prune, and RSK-BR-009's introduced risk the review of `leak-acknowledged` records in place of log monitoring (CCR-BR-041); scores unchanged
 - 0.25 (2026-11-11): RSK-BR-011 controls: `unmount` also refused when its caller carries a plugin of the child's removal set in `CurrentTransition` (CL5); RSK-BR-016 controls: a background fiber interrupted by a lease revocation is a failure under its policy (C4); scores unchanged (SPEC-AUDIT-08) (CCR-BR-040)
@@ -448,6 +451,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)
 - 0.10 (2026-11-22): `PluginDefinition.closeTimeout`, a per-plugin override of the close bound; it replaces the manifest override proposed in improvement report 03 (R1), since a manifest is data and the bound belongs to the code that owns the finalizers
 - 0.9 (2026-11-11): BEH-BR-005 note: a plugin is named by the record `{ id, realm }` in structured fields and by the canonical key only where one string is required (C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-001 names `manifest` and `handoff` among the optional fields (audit round 3, Low); the note on `meta.digest` points to the exceptions of BEH-BR-104 (C4) (CCR-BR-035)
@@ -797,6 +801,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.18 (2026-12-28): Source: BEH-BR-153 to 160 exist without what belongs to 26 to 28, 32 to 34 and `pruneAcknowledgeLeaks`; BEH-BR-154 what an operation in flight will still change counts; BEH-BR-156 validation covers every check of `install` and `replace`; BEH-BR-155 ownership is asked again at each action; BEH-BR-156 a call from a build or finalizer (CCR-BR-069)
 - 0.17 (2026-11-22): BEH-BR-160 defines the settled state as the function `quiescent` of the installed set (improvement report 07, R1)
 - 0.18 (2026-11-21): `ReconcileOptions.settle` (improvement report 01, R4)
 - 0.17 (2026-11-21): BEH-BR-160 failure exception bounded by an oracle for injected build failures (improvement report 01, R2)
@@ -981,6 +986,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)
 - 0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)
 - 0.11 (2026-11-10): BEH-BR-245 the `RefusalList` is consulted on every trigger that moves a `dormant` plugin, to `waiting` too (C14); BEH-BR-247 `reconfigure` without a value on a registration not yet loaded clears the override undecoded (C4); BEH-BR-250 `HostLink` fiber list made open and extended (`load`, `whenAvailable`, health checks, handoff steps, forks) (audit round 2, Low); BEH-BR-252 an idle return whose cleanup fails ends `failed(cleanup)` with a `system-stop` record and no `lazy-idle` (C15) (CCR-BR-034)
 - 0.10 (2026-11-09): BEH-BR-242 the registered manifest of an eager definition is the `manifest` it carries when it is installed or replaced; a definition stamped by the loader companion carries the signed package manifest, which core does not verify (M-02, core side); BEH-BR-246 a loaded definition that breaks a rule of BEH-BR-003, an invalid `handoff` among them, fails the load with `InvalidDefinition` (U-05) (CCR-BR-033)

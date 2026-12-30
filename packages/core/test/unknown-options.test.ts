@@ -27,6 +27,7 @@ describe("an option that does not exist", () => {
       restart: host.restart("a", misspelt), disable: host.disable("a", misspelt), enable: host.enable("a", misspelt), retry: host.retry("a", misspelt), retryCleanup: host.retryCleanup("a", misspelt), abort: host.abort("a", misspelt),
       use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile([], misspelt), awaitSettled: host.awaitSettled(["a"], misspelt), requireActive: host.requireActive(["a"], misspelt),
       defineRealm: host.defineRealm("acme", { isolate: [], ...misspelt }), retireRealm: host.retireRealm("acme", misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),
+      requireApplied: Effect.flatMap(host.reconcile([]), (report) => host.requireApplied(report, misspelt)),
       wake: Effect.flatMap(HostLink.reference, () => host.wake({ _tag: "OnService", serviceId: A.key }, misspelt)),
       "ContributionRegistry.make": ContributionRegistry.make(misspelt)
     }
@@ -57,5 +58,25 @@ describe("an option that does not exist", () => {
     })
     expect(yield* inBuild(({ install }) => install(service("kid", B, []), misspelt))).toContain("plugin parent installs kid: the option")
     expect(yield* inBuild(({ background }) => background("work", Effect.void, misspelt))).toContain("plugin parent, background work: the option")
+  }))
+})
+
+describe("a field of a definition that does not exist", () => {
+  const base = { id: "a", requires: [], provides: [] }, build = Layer.empty, manifest = { manifestVersion: 1, id: "a", version: "1.0.0", provides: [], requires: [] } as const
+  // Made elsewhere, so that the compiler does not look at them.
+  const define = { id: "a", require: { b: B } }, layer = { ...base, build, healthcheck: 1 }, meta = { ...base, build, meta: { version: "1.0.0", descripton: "x" } }
+  const lazy = { manifest, load: Effect.never, idel: "1 minute" }, group = { id: "a", member: 1 }
+  it.effect.each([
+    ["Plugin.define", Plugin.define(define, () => Effect.void), 'the field "require" is none of '], ["Plugin.fromLayer", Plugin.fromLayer(layer), 'the field "healthcheck" is none of '],
+    ["Plugin.lazy", Plugin.lazy(lazy), 'the field "idel" is none of '], ["Plugin.group", Plugin.group(group, []), 'the field "member" is none of '], ["meta", Plugin.fromLayer(meta), 'in its meta the field "descripton" is none of ']
+  ] as const)("%s: it is refused, and nothing is installed", ([, plugin, reason]) => Effect.gen(function* () {
+    const host = yield* Bridger.make()
+    expect(String(yield* Effect.flip(host.install(plugin)))).toContain(reason)
+    expect((yield* host.snapshot).plugins).toEqual([])
+  }))
+  it.effect("one that is merely absent is not misspelt", () => Effect.gen(function* () {
+    const host = yield* Bridger.make()
+    yield* host.install(Object.assign(service("a", A, []), { healthcheck: undefined }))
+    expect(states(yield* host.awaitIdle())).toEqual({ a: "active" })
   }))
 })
