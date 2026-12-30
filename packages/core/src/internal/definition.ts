@@ -35,7 +35,8 @@ export const keysProblem = (list: Position, keys: unknown): string | undefined =
   }
   return undefined
 }
-const isName = (id: unknown) => typeof id === "string" && id !== "" && id.trim() === id
+/** What is wrong with the id of a plugin or a realm, if anything. */
+export const idProblem = (id: unknown): string | undefined => typeof id === "string" && id !== "" && id.trim() === id ? undefined : "id is empty, not a string, or has surrounding whitespace"
 const listsProblem = (def: Plugin.Declared): string | undefined => {
   const lists = { requires: def.requires, provides: def.provides, optional: def.optional ?? [] }
   for (const list of Struct.keys(lists)) {
@@ -99,8 +100,7 @@ const lazyProblem = ({ holdTimeout, idle, manifest, meta }: Plugin.Lazy): string
   return isPositiveFinite(holdTimeout) ? undefined : "holdTimeout is not a positive finite duration"
 }
 const problem = (def: Plugin.Installable, parentId: string | undefined): string | undefined => {
-  if (!isName(def.id)) return "id is empty, not a string, or has surrounding whitespace"
-  const { manifest } = def, broken = manifest === undefined ? undefined : manifestProblem(manifest)
+  const { manifest } = def, broken = idProblem(def.id) ?? (manifest === undefined ? undefined : manifestProblem(manifest))
   if (broken !== undefined) return broken
   const wrong = fieldsProblem(def) ?? listsProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
   if (wrong !== undefined || !manifest) return wrong
@@ -117,7 +117,7 @@ export const checkDefinition = (def: Plugin.Installable, parentId?: string): Inv
 /** What is wrong with the code that a lazy definition has loaded, if it is a definition at all. */
 export const checkLoaded = (code: Plugin.Any, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
   if (Plugin.isLazy(code)) return { differsIn: "lazy" }
-  const breaks = isName(code.id) ? fieldsProblem(code) ?? listsProblem(code) ?? codeProblem(code) : "id is empty, not a string, or has surrounding whitespace"
+  const breaks = idProblem(code.id) ?? fieldsProblem(code) ?? listsProblem(code) ?? codeProblem(code)
   if (breaks !== undefined) return { breaks }
   const differsIn = disagreementOf(code, code.id, manifest, { is: meta.digest })
   return differsIn === undefined ? undefined : { differsIn }

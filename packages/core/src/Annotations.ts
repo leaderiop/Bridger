@@ -177,8 +177,8 @@ export const recorded = (bag: Annotations) => {
   return { ...(kept.length > 0 && { annotations: kept }), ...(left.length > 0 && { annotationsOmitted: left.sort() }) }
 }
 
-/** What is left of `timeout` before the deadline of `bag`, in milliseconds; "past" when that has gone by. */
+/** What is left of `timeout` before the deadline of `bag`, in milliseconds, where less than nothing is nothing; "past" when that has gone by. */
 export const withinDeadline = (bag: Annotations, timeout: Duration.Input | "forever"): Effect.Effect<number | "past"> => Effect.map(Clock.currentTimeMillis, (now) => {
-  const own = Duration.toMillis(limitOf(timeout)), left = Option.match(bag.get(Deadline), { onNone: () => Infinity, onSome: ({ at }) => at - now })
+  const own = Math.max(0, Duration.toMillis(limitOf(timeout))), left = Option.match(bag.get(Deadline), { onNone: () => Infinity, onSome: ({ at }) => at - now })
   return left <= 0 ? "past" : left < own ? left : own
 })

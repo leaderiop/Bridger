@@ -23,6 +23,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)
 - 0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)
 - 0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)
 - 0.12 (2026-11-11): Register row CCR-KT-010 (round 7 findings of the specification audit of 2026-11-11: CL3, kit side) (CCR-KT-010)
@@ -63,6 +64,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.40 (2026-12-29): `GateRefused`; the fields of `OperationRejected`, `ActivationFailed` and `ReplaceRolledBack` (CCR-KT-019)
 - 0.39 (2026-12-29): `unmount` belongs to the handle of a child (CCR-KT-017)
 - 0.38 (2026-12-29): `ConfigInvalid` and `ConfigFingerprintUnavailable` also from `replace` (CCR-KT-016)
 - 0.37 (2026-12-28): `DuplicateProvider.provider`; `ActivationFailed.code` (CCR-KT-014)

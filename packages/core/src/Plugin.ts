@@ -158,7 +158,8 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly closeTimeout?: Duration.Input | "forever"
   /**
    * Gets its services while it builds. A method of what it provides runs in the context of whoever calls it, where they are not:
-   * one that asks for a service itself fails there, whatever `requires` lists.
+   * one that asks for a service itself fails there, whatever `requires` lists, unless that caller happens to have it. With
+   * `Effect.serviceOption` it does not fail, but gets the answer that is right for the caller.
    */
   readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<Optionals>>
 }

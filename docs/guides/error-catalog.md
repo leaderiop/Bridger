@@ -137,7 +137,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 - **Cause.** The configuration did not decode, or the definition of `rollback` does not take the one that the plugin has; `message` names paths and expected forms.
 - **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `retries: expected number`.
-- **Fix.** Correct the paths named; values are never shown.
+- **Fix.** Correct the paths named; values are never shown. When no configuration was given at all, give one with `install` or `NextConfig.value`, or in the host's `config` source.
 
 ### CleanupError
 
@@ -247,9 +247,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `defineRealm`, and through it `Realm.ephemeral`; `Realm.ephemeral` itself
 
-- **Cause.** The realm's `isolate` lists a host-owned key, `Bridger.Host` or `Bridger.Events`. `reason` names the key. Nothing is registered. From `Realm.ephemeral` also, before any host call: the segment (given, or drawn from `IdGenerator`) is empty or contains "/", or the owner's actor is `Actor.system`, `Actor.unattributed` or has an id beginning with "bridger:", so `Actor.narrow` would refuse it (BEH-BR-336). `reason` names the rule broken; nothing is defined or recorded.
+- **Cause.** The id is empty or has whitespace around it, or the realm's `isolate` lists a host-owned key, `Bridger.Host` or `Bridger.Events`. `reason` says which. Nothing is registered. From `Realm.ephemeral` also, before any host call: the segment (given, or drawn from `IdGenerator`) is empty or contains "/", or the owner's actor is `Actor.system`, `Actor.unattributed` or has an id beginning with "bridger:", so `Actor.narrow` would refuse it (BEH-BR-336). `reason` names the rule broken; nothing is defined or recorded.
 - **Example.** `defineRealm("tenant-a", { isolate: [Bridger.Events] })`; `Realm.ephemeral(host, { segment: "a/b", ... })`.
-- **Fix.** Remove the host-owned key from `isolate`. Every realm resolves the one host and the one event bus. For an ephemeral realm, pass a segment without "/" (or provide an `IdGenerator` whose values contain none) and an attributed owner actor.
+- **Fix.** Give the realm a name, or remove the host-owned key from `isolate`. Every realm resolves the one host and the one event bus. For an ephemeral realm, pass a segment without "/" (or provide an `IdGenerator` whose values contain none) and an attributed owner actor.
 
 ### DuplicateContribution
 

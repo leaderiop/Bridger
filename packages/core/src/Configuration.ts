@@ -87,7 +87,7 @@ export const readConfig = ({ def, override, realm }: Pick<Registration, "realm">
   return Effect.flatten(detached(read)).pipe(
     Effect.catchCause((cause) => {
       const error = Cause.squash(cause)
-      if (error === NOT_GIVEN) return Effect.fail("no configuration was given")
+      if (error === NOT_GIVEN) return Effect.fail(`no configuration was given for plugin ${id}: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`)
       return Effect.fail(Schema.isSchemaError(error)
         ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
         : "the source failed")

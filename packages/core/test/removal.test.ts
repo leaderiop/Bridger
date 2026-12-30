@@ -356,6 +356,11 @@ it.effect("BEH-BR-083, 088: overlapping scoped leases of one fiber are carried u
   expect(yield* heldIds).toEqual([])
 }))
 
+it.effect("BEH-BR-087: a timeout below zero, as of a caller that is late, is none left", () => Effect.gen(function* () {
+  const { host } = yield* installed(chain())
+  expect(yield* Effect.flip(host.use(A, () => Effect.never, { timeout: -5 }))).toMatchObject({ _tag: "LeaseTimeout", timeout: 0 })
+}))
+
 it.effect.each(["use", "useAll", "lease"] as const)("BEH-BR-088: work that outlives the %s it was started in holds the plugin no longer, and may stop it", (how) => Effect.gen(function* () {
   const { host } = yield* installed(chain()), go = yield* Deferred.make<void>(), told: Array<unknown> = []
   const start = Effect.tap(Effect.forkDetach(Effect.gen(function* () {
