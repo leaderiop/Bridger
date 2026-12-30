@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -99,7 +99,7 @@ interface ReconcileReport {
     readonly id: string
     readonly realm: string
     readonly reason:
-      | InstallError | ConfigInvalid | ConfigFingerprintUnavailable | OperationRejected | PolicyMismatch
+      | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | OperationRejected | PolicyMismatch
       // Settled here (BEH-BR-157): an entry action that passes step 6 of
       // BEH-BR-188 and then fails operationally is reported, never dropped.
       | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock
@@ -220,10 +220,10 @@ without `config` therefore asks for *no* override, so that the source
 on the list (BEH-BR-159).
 
 `IncompatibleContract` and `IncompatibleEngine` reach `rejected` as members
-of `InstallError` ([26 — Versioned Contracts](./26-versioned-contracts.md),
+of `DefinitionError` ([26 — Versioned Contracts](./26-versioned-contracts.md),
 [27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md)). A
 report carries the error object, so the union is enough; a plan carries
-plain data and names each by its own `_tag`, never "InstallError"
+plain data and names each by its own `_tag`, never "DefinitionError"
 ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md), BEH-BR-318).
 With `expect`, a diff that differs from the plan fails the call with
 `PlanStale` ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md),
@@ -239,7 +239,7 @@ in `rejected`.
 rather than "last wins": a list that names one plugin twice is ambiguous, and
 choosing one silently would hide the authoring error. (2) A `ReplaceError`
 from an entry's `replace` is reported in `rejected` as its `cause` (an
-`InstallError`), keeping `reason` within the declared union. (3) SPEC.md
+`DefinitionError`), keeping `reason` within the declared union. (3) SPEC.md
 described `Desired.overlay` in prose only ("merges patches by `id` in order,
 later wins, `config` merged deeply"). It is specified above: patches are
 matched by id, as a list is that of one realm; a patch that addresses no entry
@@ -741,7 +741,7 @@ state
 exists to block. (3) An entry action that passes step 6 of BEH-BR-188 and then
 fails operationally (`Conflict`, `Superseded`, `UnknownPlugin`,
 `CleanupError`, `DrainTimeout`, `WouldDeadlock`) is reported in `rejected`
-with that error; the `InstallError | ConfigInvalid |
+with that error; the `DefinitionError | ConfigInvalid |
 ConfigFingerprintUnavailable | OperationRejected` union is extended by those
 tags, because dropping such an entry from the report would hide a change
 that was requested, recorded as `failed`, and not made. (4)
