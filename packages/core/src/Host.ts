@@ -80,7 +80,7 @@ type Replaced<Rollback extends Fallback, Raw = unknown, E = never> = Effect.Effe
 const isErrorWith = <Rollback extends Fallback>(rollback: Rollback | undefined, error: ErrorOf<"replace">): error is Effect.Error<Replaced<Rollback>> => error._tag !== "ReplaceRolledBack" || rollback !== undefined
 
 type Instead<Raw, Options> = [Raw] extends [never] ? [options?: Options] : [options: Options]
-export type Replace<E = never> = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, ...how: Instead<Raw, GivenConfig<Raw> & StopOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback, Raw, E>
+export type Replace<E = never> = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy<Raw>, ...how: Instead<Raw, GivenConfig<Raw> & StopOptions & { readonly rollback?: Rollback }>) => Replaced<Rollback, Raw, E>
 
 export interface ShutdownOptions extends OperationOptions {
   /** How long the whole close waits for leases before it takes them back. Default: the host's `shutdownTimeout`. */
@@ -96,7 +96,7 @@ export interface RealmOperations<E> {
    * Registers the plugin and returns; it does not wait for the build. Providers may be installed in any order: a plugin
    * starts by itself once all it requires is active. A plugin that cannot start is a state, not an error of this call.
    */
-  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle<Raw>, InstallError | E>
+  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy<Raw>, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle<Raw>, InstallError | E>
   /**
    * Stops the plugin, after every plugin that uses it, and forgets it. Those others stay installed and wait for another
    * provider. New calls are refused at once; running ones may finish. Interrupting the caller does not stop the removal.

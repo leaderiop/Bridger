@@ -1,5 +1,6 @@
 // What somebody gets in place of a service that they use (references/core behaviours 17 and 28).
 import { Brand, type Context } from "effect"
+import type { Runs } from "./internal/work.js"
 import type { PluginId, PrincipalRef } from "./Snapshot.js"
 
 interface Made extends Brand.Brand<"@bridger/core/Interception"> {}
@@ -18,8 +19,8 @@ export interface Wrapper<S, For> {
   wrap(service: S, consumer: For): S
 }
 /** What the compiler checks where one is made: that `wrap` takes and gives the service of `key`, which a list of several could not. */
-interface Fitting<S, For> { readonly id?: string; readonly key: Context.Key<unknown, S>; readonly wrap: (...args: Parameters<Wrapper<NoInfer<S>, For>["wrap"]>) => NoInfer<S> }
-const fitted = <S, For>(given: Fitting<S, For>): Wrapper<S, For> => ({ ...(given.id !== undefined && { id: given.id }), key: given.key, wrap: (service, consumer) => given.wrap(service, consumer) })
+interface Fitting<S, For, W extends S = S> { readonly id?: string; readonly key: Context.Key<unknown, S>; readonly wrap: (...args: Parameters<Wrapper<NoInfer<S>, For>["wrap"]>) => W & Runs<W, NoInfer<S>> }
+const fitted = <S, For>(given: Pick<Wrapper<S, For>, "id" | "key" | "wrap">): Wrapper<S, For> => ({ ...(given.id !== undefined && { id: given.id }), key: given.key, wrap: (service, consumer) => given.wrap(service, consumer) })
 
 /**
  * Gives one plugin its own view of a service, such as a logger that names it or a client that is slowed down. It adapts, and
@@ -46,14 +47,14 @@ export interface MandatoryInterception<S> extends Wrapper<S, Consumer>, Reach, I
 /** One that a list for `Host.reconcile` can name. */
 export interface NamedInterception<S> extends MandatoryInterception<S> { readonly id: string }
 
-function mandatory<S>(given: Fitting<S, Consumer> & Reach & { readonly id: string }): NamedInterception<S>
-function mandatory<S>(given: Fitting<S, Consumer> & Reach): MandatoryInterception<S>
-function mandatory<S>(given: Fitting<S, Consumer> & Reach): MandatoryInterception<S> {
+function mandatory<S, W extends NoInfer<S>>(given: Fitting<S, Consumer, W> & Reach & { readonly id: string }): NamedInterception<S>
+function mandatory<S, W extends NoInfer<S>>(given: Fitting<S, Consumer, W> & Reach): MandatoryInterception<S>
+function mandatory<S>(given: Wrapper<S, Consumer> & Reach): MandatoryInterception<S> {
   return { ...fitted(given), ...(given.appliesTo !== undefined && { appliesTo: given.appliesTo }), ...imposed }
 }
 /** The only ways to one. */
 export const Interception = {
-  make: <S>(given: Fitting<S, PluginId>): Interception<S> => ({ ...fitted(given), ...made }),
+  make: <S, W extends NoInfer<S>>(given: Fitting<S, PluginId, W>): Interception<S> => ({ ...fitted(given), ...made }),
   mandatory
 }
 export type Interceptions = ReadonlyArray<Interception<unknown>>

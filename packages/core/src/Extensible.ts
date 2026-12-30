@@ -9,6 +9,7 @@ import { contributorsUp } from "./internal/contributorsUp.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
 import { identified } from "./Telemetry.js"
+import type { Runs } from "./internal/work.js"
 
 type AnyStream = Stream.Stream<unknown, unknown, unknown>
 /** What stands in front of a member. `next` comes first, as a caller can leave optional arguments out. */
@@ -21,7 +22,10 @@ type Step<M> = M extends (...args: infer Args) => infer Made ? [Made] extends [W
  */
 export type Extension<S> = { readonly [K in keyof S as [Step<S[K]>] extends [never] ? never : K]?: Step<S[K]> }
 /** The extension point: what the owner provides beside the service, and a plugin requires to extend it. The lowest `priority` is the first to see a call. */
-export type Extensions<S> = ContributionRegistry.Registry<Extension<S>>
+export interface Extensions<S> extends Omit<ContributionRegistry.Registry<Extension<S>>, "add"> {
+  /** As `add` of any registry. */
+  readonly add: <X extends Extension<S>>(id: string, extension: X & Runs<X, Extension<S>>, options?: ContributionRegistry.AddOptions) => Effect.Effect<void, DuplicateContribution, Scope.Scope>
+}
 export interface ExtendOptions<S> extends ContributionRegistry.AddOptions {
   /** The contract of the service that the extension was written for: the extender's own copy. */
   readonly extends: ContractClaim<unknown, S>
@@ -32,7 +36,7 @@ export interface ContractExtensions<S> extends Omit<Extensions<S>, "add"> {
    * As `add` of any registry, but fails with `IncompatibleContract` unless each member that the extension changes has the same schemas in
    * `extends` as in the owner's contract; for a member without schemas, unless both are of the same minor version.
    */
-  readonly add: (id: string, extension: Extension<S>, options: ExtendOptions<S>) => Effect.Effect<void, DuplicateContribution | IncompatibleContract, Scope.Scope>
+  readonly add: <X extends Extension<S>>(id: string, extension: X & Runs<X, Extension<S>>, options: ExtendOptions<S>) => Effect.Effect<void, DuplicateContribution | IncompatibleContract, Scope.Scope>
 }
 export interface Extensible<S, Registry = Extensions<S>> {
   /** Extensions come and go without a restart of whoever uses the service. */
@@ -180,7 +184,7 @@ const pointOf = <I, S>(key: Context.Key<I, S>, options: ContributionRegistry.Reg
  */
 export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
 export function make<I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
-export function make<I, S>(key: Context.Key<I, S>, inner: S, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Extensible<S> | Extensible<S, ContractExtensions<S>>, never, Scope.Scope> {
+export function make<I, S>(key: Context.Key<I, S>, inner: S, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Extensible<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
   return Effect.map(pointOf(key, options), ({ extend, registry }) => ({ registry, service: extend(inner) }))
 }
 
@@ -197,6 +201,6 @@ export interface Opening<S, Registry = Extensions<S>> {
  */
 export function opening<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Opening<S, ContractExtensions<S>>, never, Scope.Scope>
 export function opening<I, S>(key: Context.Key<I, S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Opening<S>, never, Scope.Scope>
-export function opening<I, S>(key: Context.Key<I, S>, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Opening<S> | Opening<S, ContractExtensions<S>>, never, Scope.Scope> {
+export function opening<I, S>(key: Context.Key<I, S>, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Opening<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
   return Effect.map(pointOf(key, options), ({ extend, registry }) => ({ registry, interception: Interception.mandatory({ id: `extensible ${options.name ?? key.key}`, key, wrap: (service) => extend(service) }) }))
 }

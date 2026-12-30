@@ -1,6 +1,6 @@
 // Behaviours 03 to 05: installing plugins and activating them, seen only through the host's own members.
 import { expect } from "@effect/vitest"
-import { ConfigProvider, Context, Deferred, Effect, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
+import { ConfigProvider, Context, Data, Deferred, Effect, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, NextConfig, Plugin, PluginInspection } from "../src/index.js"
 import { A, B, C, closable, rising, settle, states, the, loaded, containing, matching, based } from "./support.js"
@@ -137,14 +137,19 @@ it.effect("BEH-BR-037: a failed build closes what it opened, publishes nothing, 
 
 it.effect("BEH-BR-037: failure messages come from the error, one line, or from its tag", () => Effect.gen(function* () {
   class Tagged extends Schema.TaggedError<Tagged>()("Tagged", {}) {}
+  class Silent extends Data.TaggedError("Silent")<{ readonly token: string; readonly why: string }> {}
   const host = yield* Bridger.make()
   const failing = (id: string, effect: Effect.Effect<never, unknown>) => host.install(Plugin.fromLayer({ id, requires: [], provides: [], build: Layer.effectDiscard(effect) }))
   yield* failing("error", Effect.fail(new Error("first\nsecond")))
   yield* failing("defect", Effect.die(new Error("bug")))
   yield* failing("tagged", Effect.fail(new Tagged()))
   yield* failing("nothing", Effect.fail(undefined))
+  // What the fields hold may be a secret.
+  yield* failing("silent", Effect.fail(new Silent({ token: "s3cret", why: "bad port" })))
+  yield* failing("plain", Effect.fail({ code: 7 }))
   const s = yield* host.awaitIdle()
-  expect(["error", "defect", "tagged", "nothing"].map((id) => failureOf(s, id)?.message)).toEqual(["first", "bug", "Tagged", "unknown error"])
+  expect(["error", "defect", "tagged", "nothing", "silent", "plain"].map((id) => failureOf(s, id)?.message)).toEqual(["first", "bug", "Tagged", "unknown error",
+    "Silent (fields: token, why; give the error a message to see more)", "an error (fields: code; give the error a message to see more)"])
 }))
 
 it.effect("BEH-BR-037: a build that omits a provided service, or whose cleanup also fails, says so", () => Effect.gen(function* () {

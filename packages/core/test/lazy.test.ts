@@ -187,6 +187,7 @@ describe("BEH-BR-246: the load", () => {
     ["dies", { load: () => Effect.die("secret") }, "load LoadFailed: the load died"],
     ["throws", { load: () => { throw new Error("secret") } }, "load LoadFailed: the load died"],
     ["is interrupted", { load: () => Effect.interrupt }, "load LoadFailed: the load was interrupted"],
+    ["gives nothing, as a module without such an export does", { load: () => Effect.promise(async () => untyped<{ readonly plugin: Plugin.Any }>({}).plugin) }, "load InvalidDefinition: load gave undefined, not a plugin: is the name of the export right?"],
     ["gives another plugin", { load: (code) => Effect.succeed({ ...code, id: "b" }) }, "load ManifestMismatch: the loaded definition is not what its manifest says: id"],
     ["gives another version", { load: (code) => Effect.succeed({ ...code, meta: { version: "2.0.0" } }) }, "load ManifestMismatch: the loaded definition is not what its manifest says: version"],
     ["gives another digest", { digest: "sha-1", load: (code) => Effect.succeed({ ...code, meta: { version: "1.0.0", digest: "sha-2" } }) }, "load ManifestMismatch: the loaded definition is not what its manifest says: digest"],

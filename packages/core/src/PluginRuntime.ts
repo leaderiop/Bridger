@@ -132,7 +132,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       running.healthCheck = { check: alone(check), every, failureThreshold, timeout }
     }),
     background: backgroundWith(false, (work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start: backgroundWith(true, besideUntilStop),
-    whenAvailable: (given, run, options = {}) => Effect.gen(function* () {
+    whenAvailable: (given, run, options: Plugin.WhenAvailableOptions = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options
       checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)
       const named = { ...given }, services = Object.values(named), keys = services.map(({ key }) => key)

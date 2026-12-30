@@ -200,8 +200,8 @@ export interface EventBus {
     event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Returned & Ruling<Mode, Returned> & Running<Result, Returned>, options?: OnOptions[Mode]
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Takes part in the outcome. `next`, after the payload, runs the rest of the chain, at most once; without it the listener answers in place of the rest. */
-  readonly around: <Args extends EventArgs, Result, E>(
-    event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, next: Effect.Effect<Result, E>]) => Effect.Effect<Result, E>>, options?: AwaitedOptions
+  readonly around: <Args extends EventArgs, Result, E, Returned extends Effect.Effect<NoInfer<Result>, NoInfer<E>>>(
+    event: EventKey<Args, Result, E, "waterfall">, listener: (...args: [...Args, next: Effect.Effect<NoInfer<Result>, NoInfer<E>>]) => Returned & Running<Result, Returned>, options?: AwaitedOptions
   ) => Effect.Effect<void, never, Scope.Scope>
   /**
    * Is told, after the payload, how each dispatch has ended for whoever asked, be it by an interruption. Nobody waits for it and nothing
@@ -219,7 +219,7 @@ export interface EventBus {
   /** One after the other, up to the first that answers with `Option.some`, or fails. `Option.none()` when nobody answers. */
   readonly ask: <Args extends EventArgs, Answer, E>(event: EventKey<Args, Option.Option<Answer>, E, "ask">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Answer>, E>
   /** `post.pipe(events.waterfall(Posting, { invoiceId }))` runs `post` inside the listeners, the first outermost. `events.waterfall(...)(post)` is the same, and infers literals in `post`. */
-  readonly waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.Effect<Result, E>
+  readonly waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => <Final extends Effect.Effect<Result, E>>(final: Final & Running<Result, Final>) => Effect.Effect<Result, E>
 }
 /** A base service of every host: list it in `requires`. */
 export class Events extends Context.Service<Events, EventBus>()("@bridger/core/Events") {}

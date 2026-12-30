@@ -159,7 +159,19 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a key that is not under a name": [
     `{ id: "mail", provides: Db }, () => Effect.succeed({ url: "" })`,
-    /^Type 'typeof Db' is not assignable to type 'Readonly<Record<string, Key<unknown, unknown>>>'/
+    /^Type 'typeof Db' is not assignable to type 'ServicesByName'/
+  ],
+  "a list of keys": [
+    `{ id: "mail", provides: [Db] }, () => Effect.succeed({ db: { url: "" } })`,
+    /^Type '\(typeof Db\)\[\]' is not assignable to type 'ServicesByName'/
+  ],
+  "a field of a service that is not there": [
+    `{ id: "mail", requires: [Db] }, Effect.fn(function* () { const db = yield* Db; yield* db.typo })`,
+    says(`"mail: make has a type that is not known: correct the other errors first"`), /^Property 'typo' does not exist/
+  ],
+  "declares without a version": [
+    `{ id: "mail", declares: {} }, () => Effect.void`,
+    /Property 'meta' is missing in type .* but required in type '\{ readonly declares: ManifestDetails; readonly meta: Meta & \{ readonly version: string; \}; \}'/
   ],
   "a misspelt volatile field": [
     `{ id: "mail", config: Settings, volatile: ["retrys"] }, () => Effect.void`,
@@ -167,7 +179,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a volatile field read from config": [
     `{ id: "mail", config: Settings, volatile: ["retries"] }, ({ config }) => Effect.log(config.retries)`,
-    /^Property 'retries' does not exist on type 'Omit<.*, "retries">'\.$/
+    /^Property 'retries' does not exist on type 'WithoutVolatile<.*, "retries">'\.$/
   ],
   "a Layer in place of the function": [
     `{ id: "mail", provides: { db: Db } }, Layer.succeed(Db, { url: "" })`,

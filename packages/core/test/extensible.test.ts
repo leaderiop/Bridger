@@ -101,8 +101,8 @@ it.effect("BEH-BR-168: a call keeps the plugin of an extension while that works,
 it.effect("BEH-BR-168: an extension of nothing, of a member that is not there or by no function is a defect that says so, as is a wrong answer", () => Effect.gen(function* () {
   const { registry, service } = yield* Extensible.make(Prices, inner(), { name: "prices" })
   for (const [extension, message] of [[{}, "x extends nothing"], [{ off: () => Effect.succeed(1) }, "x extends off, which is none of currency, list, of, total"], [{ of: 1 }, "x extends of"]] as const)
-    expect(failureOf(yield* Effect.exit(registry.add("x", untyped(extension))))).toMatchObject({ message: containing(`extensible prices: ${message}`) })
-  yield* registry.add("bad", untyped({ of: () => 1, list: () => 1 }))
+    expect(failureOf(yield* Effect.exit(registry.add("x", untyped<{}>(extension))))).toMatchObject({ message: containing(`extensible prices: ${message}`) })
+  yield* registry.add("bad", untyped<{}>({ of: () => 1, list: () => 1 }))
   expect(failureOf(yield* Effect.exit(service.of("x")))).toMatchObject({ message: containing("of of bad returned no Effect") })
   expect(failureOf(yield* Effect.exit(Stream.runDrain(service.list(1))))).toMatchObject({ message: containing("list of bad returned no Stream") })
   class Plain extends Context.Service<Plain, number>()("test/Plain") {}

@@ -23,9 +23,16 @@ import { identified, traced } from "./Telemetry.js"
 import type { Delivery } from "./Captures.js"
 import { offered } from "./Wrapping.js"
 
+const isText = (x: unknown): x is string => typeof x === "string" && x !== ""
+/** Names the fields of an error that says nothing itself, and not what they hold: that may be a secret. */
+const describe = (error: object): string => {
+  const { constructor: { name: kind = "" } = {} } = error, tag = "_tag" in error && isText(error._tag) ? error._tag : error instanceof Error ? kind : "an error"
+  const fields = Object.keys(error).filter((x) => !["_tag", "name", "message", "stack", "cause"].includes(x))
+  return fields.length === 0 ? tag : `${tag} (fields: ${fields.join(", ")}; give the error a message to see more)`
+}
 const messageOf = (thrown: unknown): string => {
-  const told = [Predicate.hasProperty(thrown, "message") && thrown.message, Predicate.hasProperty(thrown, "_tag") && thrown._tag, thrown]
-  const [line = ""] = (told.find((x): x is string => typeof x === "string" && x !== "") ?? "unknown error").split("\n")
+  const told = Predicate.hasProperty(thrown, "message") ? thrown.message : thrown
+  const [line = ""] = (isText(told) ? told : Predicate.isObject(thrown) ? describe(thrown) : "unknown error").split("\n")
   return line.slice(0, 200)
 }
 /** The message of each failure and defect, in the order they happened. */

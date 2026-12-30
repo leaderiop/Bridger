@@ -8,7 +8,7 @@ import { declaredIn } from "./internal/declared.js"
 import { OPTIONAL } from "./internal/optional.js"
 import type { Partly } from "./Contract.js"
 import { manifestOf, type ManifestDetails } from "./internal/manifestOf.js"
-import type { IsWork, Whole } from "./internal/work.js"
+import type { Gives, GivesWork, Returned, Unrun, Whole } from "./internal/work.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { FromJson, PluginManifest } from "./internal/manifest.js"
 
@@ -31,7 +31,7 @@ export type BackgroundOptions =
 export interface WhenAvailableOptions {
   /** What `inspect` calls it. Default: "whenAvailable#1", and so on. */
   readonly name?: string
-  /** As for `background`; "restart" keeps to the default schedule, and "ignore" waits until the services come back. */
+  /** What becomes of the plugin when `run` fails, as for `background`; "restart" keeps to the default schedule, and "ignore" waits until the services come back. */
   readonly onFailure?: "fail-plugin" | "restart" | "ignore"
 }
 export interface HealthOptions {
@@ -52,7 +52,7 @@ type Alone<R> = [Exclude<R, Scope.Scope>] extends [never] ? unknown : `it uses $
 /** For work of one call among many, when it can fail: nobody but the author knows whether that is the end of the whole plugin. */
 type Decided<E, O> = [E] extends [never] ? unknown : O extends { readonly onFailure: string } ? unknown : "it can fail: say in the options, with onFailure, what happens to the plugin then"
 type Start = <A, E, R, const O extends BackgroundOptions = {}>(name: string, effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [K in Exclude<keyof O, keyof BackgroundOptions>]: never }) => Effect.Effect<void>
-/** The host's services for one activation; the members of behaviour 28 arrive with it. */
+/** What the host gives one run of a plugin: its work, its health, its children, and who it is. */
 export interface RuntimeShape {
   /** The plugin itself, by the name that the host knows it by: for a child that is "<parent>/<child>", and the realm is the one it was installed into. */
   readonly plugin: PluginId
@@ -72,10 +72,11 @@ export interface RuntimeShape {
   /**
    * Runs `run` with `services`, each got from `Plugin.Optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
-   * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`. A service that is there under
+   * work; when they are back it runs again. The plugin itself stays as it is. A `run` that can fail needs an `onFailure`: with "fail-plugin" a service that
+   * the plugin can do without takes it down with it. A service that is there under
    * another key object of the same id (`KeyMismatch`) counts as a failure of `run`.
    */
-  readonly whenAvailable: <const K extends NamedOptionals, A, E, R>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, R> & Alone<R> & Whole<A>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
+  readonly whenAvailable: <const K extends NamedOptionals, A, E, R, const O extends WhenAvailableOptions = {}>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [N in Exclude<keyof O, keyof WhenAvailableOptions>]: never }) => Effect.Effect<void, never, Scope.Scope>
   /**
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
@@ -110,7 +111,9 @@ export type FieldOf<C> = Exclude<keyof { readonly [K in keyof C as IsIndex<K> ex
 /** Stands in `value` for a volatile field that is optional, and is never there. Without it `value` would pass for the whole configuration, with that field not set. */
 export interface ReadFromCurrent { readonly [ConfigTypeId]: "it may change without a restart: read it from `current`" }
 type OptionalAmong<C, Names extends string> = { readonly [K in keyof C & Names & FieldOf<C>]: Record<never, never> extends Pick<C, K> ? K : never }[keyof C & Names & FieldOf<C>]
-type Without<C, Names extends string> = [OptionalAmong<C, Names>] extends [never] ? Omit<C, Names> : Omit<C, Names> & { readonly [K in OptionalAmong<C, Names>]?: ReadFromCurrent }
+/** `Omit`, under a name that the compiler shows to whoever reads such a field. */
+type WithoutVolatile<C, Names extends string> = { [K in keyof C as K extends Names ? never : K]: C[K] }
+type Without<C, Names extends string> = [OptionalAmong<C, Names>] extends [never] ? WithoutVolatile<C, Names> : WithoutVolatile<C, Names> & { readonly [K in OptionalAmong<C, Names>]?: ReadFromCurrent }
 /** Distributive, so that each of several forms loses its own fields. */
 type Fixed<C, Volatile extends string> = [Volatile] extends [never] ? C : C extends unknown ? Without<C, Volatile> : never
 export interface ConfigShape<C, Volatile extends string = never> {
@@ -194,7 +197,7 @@ export interface Configured<Raw> extends Any { readonly config?: Schema.Codec<un
 
 // ---- a plugin whose services a function returns
 /** The services that a plugin provides, each under the name by which `make` returns it. */
-type Provided = Readonly<Record<string, Keys[number]>>
+interface ServicesByName { readonly [name: string]: Keys[number] }
 type Fields = Readonly<Record<string, unknown>>
 
 type ShapeOf<K> = K extends Context.Key<unknown, infer S> ? S : never
@@ -226,15 +229,10 @@ type Undeclared<I, Uses> = I extends Optional<infer J> ? `Plugin.Optional(${Name
   : [Extract<Uses, Partly<I, string>>] extends [never] ? [Optional<I>] extends [Uses] ? `${Named<I>}, which is optional: get it with Plugin.Optional` : `${Named<I>}, which requires does not list`
   : `${Named<I>}, of which members may be missing: get it with the key that range gives`
 type Text<N> = N extends string ? N : "a member"
-/** What a member gives: what it returns if it is a function, and else itself. */
-type Returned<M> = M extends (...args: never) => infer X ? X : M
 type ErrorsOf<X> = X extends Effect.Effect<unknown, infer E, unknown> ? E : X extends Stream.Stream<unknown, infer E, unknown> ? E : never
 type NeedsOf<X> = X extends Effect.Effect<unknown, unknown, infer R> ? R : X extends Stream.Stream<unknown, unknown, infer R> ? R : never
 type Needed<I> = I extends Optional<infer J> ? `Plugin.Optional(${Named<J>})` : I extends Config<infer _C, infer _V> ? "Plugin.Config" : I extends Scope.Scope ? "Scope.Scope" : Named<I>
 type Failure<E> = E extends { readonly _tag: infer T extends string } ? T : "an error without a _tag"
-type SuccessesOf<X> = X extends Effect.Effect<infer A, unknown, unknown> ? A : never
-/** Whether it gives an `Effect` where it should not: the types let that pass where nothing is expected. */
-type GivesWork<A, S> = IsWork<SuccessesOf<Returned<A>>> extends true ? IsWork<SuccessesOf<Returned<S>>> extends true ? false : true : false
 /** Why the member `A` is not an `S`, as far as that can be told: each reason, and none if there is no such difference. */
 type Reasons<A, S, Id extends string> =
   | (S extends (...args: infer P) => unknown ? A extends (...args: P) => unknown ? never : A extends (...args: never) => unknown ? "takes other parameters" : never : never)
@@ -252,20 +250,18 @@ type Reason<A, S, Id extends string> = Unclear<A> extends true ? "has a type tha
 type Faults<A, S, Id extends string> = S extends object
   ? { [N in keyof S]-?: N extends keyof A ? [A[N], GivesWork<A[N], S[N]>] extends [S[N], false] ? never : `${Text<N>} ${Reason<A[N], S[N], Id>}` : Record<never, never> extends Pick<S, N> ? never : `${Text<N>} is missing` }[keyof S]
   : "it has another type"
-/** The members that give work which nobody runs. */
-type Unrun<A, S> = { [N in keyof A & keyof S]: GivesWork<A[N], S[N]> extends true ? N : never }[keyof A & keyof S]
 /**
  * Which members of the services give work. A mapped type, so that it is the same for the same service, also while that is generic. With `-?`
  * the compiler looks at the flags: without it, it takes what holds between the services for what holds between these.
  */
-type WorkIn<A> = { [N in keyof A]-?: { [K in keyof A[N]]: IsWork<SuccessesOf<Returned<A[N][K]>>> } }
+type WorkIn<A> = { [N in keyof A]-?: { [K in keyof A[N]]: Gives<A[N][K]> } }
 type Mismatch<A, P> = [keyof P] extends [never] ? "make returns a value, but the definition has no provides"
   : { [N in keyof P & string]: N extends keyof A ? IsUnknown<A[N]> extends true ? `make returns ${N} with a type that is not known: say its type, or correct the other errors first`
     : [A[N], Unrun<A[N], ShapeOf<P[N]>>] extends [ShapeOf<P[N]>, never] ? never : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>, Named<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
 /** What `make` returns that `provides` does not name. Nothing when it always fails, as `keyof never` is every name. */
 type Unnamed<A, P> = [A] extends [never] ? never : [keyof P] extends [never] ? never : Exclude<keyof A, keyof P>
 type Problem<Id extends string, M, P, Uses> = M extends Effect.Effect<infer A, unknown, infer R>
-  ? `${Id}: ${[R] extends [Uses] ? [Unnamed<A, P>] extends [never] ? Mismatch<A, P> : `make returns ${Text<Unnamed<A, P>>}, which provides does not name` : `make uses ${Undeclared<Exclude<R, Uses>, Uses>}`}` : `${Id}: make is not a function that returns an Effect`
+  ? `${Id}: ${IsUnknown<R> extends true ? "make has a type that is not known: correct the other errors first" : [R] extends [Uses] ? [Unnamed<A, P>] extends [never] ? Mismatch<A, P> : `make returns ${Text<Unnamed<A, P>>}, which provides does not name` : `make uses ${Undeclared<Exclude<R, Uses>, Uses>}`}` : `${Id}: make is not a function that returns an Effect`
 
 /** What `make` returns, if it is a function. */
 type Made<M> = M extends (...args: never) => infer X ? X : "no function"
@@ -286,6 +282,8 @@ type Explained<Why, M, Fits> = [Why] extends [`${string} ${"returns another type
  */
 type Given<T> = [T][T extends unknown ? 0 : never]
 
+/** A manifest names a version. */
+type Versioned = { readonly declares?: never } | { readonly declares: ManifestDetails; readonly meta: Meta & { readonly version: string } }
 interface Declares {
   /**
    * What the plugin says of itself beyond this definition, for those who decide about it without its code, such as the contributions and events that it has. With it
@@ -293,7 +291,7 @@ interface Declares {
    */
   readonly declares?: ManifestDetails
 }
-export interface PluginSpec<Id extends string, Requires extends Keys, P extends Provided, C, Raw, Optionals extends Keys, V extends string>
+export interface PluginSpec<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string>
   extends Omit<PluginDefinition<Requires, ListOf<P>, unknown, C, Raw, Optionals>, "id" | "requires" | "provides" | "volatile" | "manifest" | "build">, Declares {
   readonly id: Id
   /** The plugin starts once all of these are there, and stops before one of them leaves. Default: none. */
@@ -311,18 +309,18 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
  * `make` stands beside the definition and not in it, as only then the compiler knows the types of the parameters of the methods that it returns.
  * Get services in `make`. A method that it returns runs in the context of whoever calls it, where they are not, whatever `requires` lists.
  */
-export function define<const Id extends string, E, M, const P extends Provided = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never>(
-  definition: PluginSpec<Id, Requires, P, C, Raw, Optionals, V>,
+export function define<const Id extends string, E, M, const P extends ServicesByName = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never>(
+  definition: PluginSpec<Id, Requires, P, C, Raw, Optionals, V> & Versioned,
   make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, NoInfer<C>, V>>
 ): Plugin<Given<Requires>, ListOf<P>, E, Given<C>, Raw, Given<Optionals>, Given<V>>
 // The types of the fields are lost from here on, which takes no assertion: this overload is not visible to callers.
-export function define({ provides = {}, requires = [], volatile, ...rest }: PluginSpec<string, Keys, Provided, Fields, unknown, Keys, string>, make: Make<unknown, unknown, unknown, Fields, never>): Any {
+export function define({ provides = {}, requires = [], volatile, ...rest }: PluginSpec<string, Keys, ServicesByName, Fields, unknown, Keys, string>, make: Make<unknown, unknown, unknown, Fields, never>): Any {
   const made = Effect.flatMap(Config<Fields>(), ({ value, current, changes }) => make({ config: value, current, changes }))
   // A service that is missing all the same is left out, and the host reports it.
   const build = Layer.effectContext(Effect.map(made, (services) => Context.makeUnsafe<unknown>(new Map(
     Object.entries(provides).flatMap(([name, { key }]) => Predicate.hasProperty(services, name) ? [[key, services[name]]] : [])
   ))))
-  const plugin = fromLayer({ ...rest, requires, provides: Object.values(provides), build })
+  const plugin = defineLayer({ ...rest, requires, provides: Object.values(provides), build })
   // `Fields` names no field, so the names can only be added to what is defined already.
   return volatile ? { ...plugin, volatile, ...(plugin.manifest?.config && { manifest: { ...plugin.manifest, config: { ...plugin.manifest.config, volatile } } }) } : plugin
 }
@@ -336,6 +334,7 @@ export interface LayerSpec<Id extends string, Requires extends Keys, Provides ex
   /** The keys of what `build` yields. Default: none. */
   readonly provides?: Provides
 }
+type Untyped = LayerSpec<string, Keys, Keys, Fields, unknown, Keys, never> & { readonly build: Layer.Layer<never, unknown, unknown> }
 /** Nothing, for a layer that fits. Else what is wrong, in place of the type that the layer should have. */
 type Fitting<Id extends string, A, R, Provides, Uses> = Provides extends Keys ? [R, IdentifiersOf<Provides>] extends [Uses, A] ? unknown
   : [R] extends [Uses] ? `${Id}: build does not yield ${Named<Exclude<IdentifiersOf<Provides>, A>>}, which provides lists` : `${Id}: build uses ${Undeclared<Exclude<R, Uses>, Uses>}`
@@ -346,30 +345,31 @@ type Fitting<Id extends string, A, R, Provides, Uses> = Provides extends Keys ? 
  * has its services by their keys, so a name for each would say nothing. `define` writes the layer for you.
  */
 export function fromLayer<const Id extends string, A, E, R, const Requires extends Keys = readonly [], const Provides extends Keys = readonly [], C = void, Raw = never, const Optionals extends Keys = readonly [], const Volatile extends string = never>(
-  definition: LayerSpec<Id, Requires, Provides, C, Raw, Optionals, Volatile> & { readonly build: Layer.Layer<A, E, R> & Fitting<Id, A, R, NoInfer<Provides>, IdentifiersOf<NoInfer<Requires>> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<NoInfer<Optionals>>> }
+  definition: LayerSpec<Id, Requires, Provides, C, Raw, Optionals, Volatile> & Versioned & { readonly build: Layer.Layer<A, E, R> & Fitting<Id, A, R, NoInfer<Provides>, IdentifiersOf<NoInfer<Requires>> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<NoInfer<Optionals>>> }
 ): Plugin<Given<Requires>, Given<Provides>, E, NoInfer<C>, Raw, Given<Optionals>, NoInfer<Volatile>>
-export function fromLayer({ declares, provides = [], requires = [], ...rest }: LayerSpec<string, Keys, Keys, Fields, unknown, Keys, never> & { readonly build: Layer.Layer<never, unknown, unknown> }): Any {
+export function fromLayer(definition: Untyped): Any { return defineLayer(definition) }
+function defineLayer({ declares, provides = [], requires = [], ...rest }: Untyped): Any {
   const plugin: Any = { ...rest, requires, provides, ...defined }
   return declares ? { ...plugin, manifest: manifestOf(plugin, declares) } : plugin
 }
 
 /** A plugin whose code is loaded when something needs it. The host knows it by its manifest, and by `meta` whether it is another one. */
-export interface Lazy extends Declared {
+export interface Lazy<Raw = unknown> extends Declared {
   readonly _tag: "LazyPlugin"
   readonly meta: Meta & { readonly version: string }
   readonly manifest: PluginManifest
-  readonly load: Effect.Effect<Any, unknown>
+  readonly load: Effect.Effect<Configured<Raw>, unknown>
   readonly idle?: Duration.Input
   readonly holdTimeout: Duration.Input
 }
-export interface LazyOptions {
+export interface LazyOptions<Raw = unknown> {
   /** One from a JSON file will do. It is checked when the plugin is installed. */
   readonly manifest: PluginManifest | FromJson<PluginManifest>
   /**
    * Gets the code, such as by an `import()`, and checks where it comes from: the host only checks that it is what the manifest
    * says. It runs before the build, under the same limit, each time the plugin starts without its code.
    */
-  readonly load: Effect.Effect<Any, unknown>
+  readonly load: Effect.Effect<Configured<Raw>, unknown>
   /** That of the code, for a manifest that is part of its package and so cannot have it. The loaded definition has it as `meta.digest`. */
   readonly digest?: string
   /** When nothing has used or required the plugin for so long, it stops and gives its code back, until something needs it again. Default: never. */
@@ -385,7 +385,7 @@ function asManifest(given: unknown) { return given }
  * requires one of them starts it, as do an event of the manifest's `activation` and `Host.wake`; a call that only looks for
  * one does not. Loaded code runs with all the rights of the process.
  */
-export const lazy = ({ digest, holdTimeout = "60 seconds", idle, load, manifest: given, ...unknown }: LazyOptions): Lazy => {
+export const lazy = <Raw>({ digest, holdTimeout = "60 seconds", idle, load, manifest: given, ...unknown }: LazyOptions<Raw>): Lazy<Raw> => {
   const manifest = asManifest(given), { description, id, version } = manifest, code = digest ?? manifest.digest
   // Not before somebody asks: the manifest is not checked yet.
   let declared: ReturnType<typeof declaredIn> | undefined
