@@ -341,12 +341,29 @@ it.effect("BEH-BR-098: a realm can have a source of its own, which counts in pla
   expect(seen.slice(4)).toEqual([9, 2].map((port) => [port, "s3cret", true, "Some"]))
 }))
 
+it.effect("BEH-BR-097: settings that may all be left out are complete without any, wherever they are looked for", () => Effect.gen(function* () {
+  const seen: Array<unknown> = [], Settings = Schema.Struct({ greeting: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("hello"))), port: Schema.optionalKey(Schema.Number) })
+  const greeter = Plugin.define({ id: "p", config: Settings }, ({ config }) => Effect.sync(() => { seen.push(config) }))
+  const sources = [ConfigProvider.fromUnknown({}), () => Effect.succeed(undefined), ConfigProvider.fromUnknown({ p: { greeting: "hi" } })]
+  for (const config of sources) {
+    const host = yield* Bridger.make({ config })
+    yield* host.install(greeter)
+    yield* host.requireActive(["p"])
+  }
+  expect(seen).toEqual([{ greeting: "hello" }, { greeting: "hello" }, { greeting: "hi" }])
+  // Nothing at all may itself be a value.
+  const host = yield* Bridger.make({ config: () => Effect.succeed(undefined) })
+  yield* host.install(Plugin.define({ id: "p", config: Schema.UndefinedOr(Settings) }, ({ config }) => Effect.sync(() => { seen.push(config) })))
+  yield* host.requireActive(["p"])
+  expect(seen[3]).toBeUndefined()
+}))
+
 it.effect("BEH-BR-097, 103: a source that fails or a value that does not decode fails the activation, by path and without the value", () => Effect.gen(function* () {
   const seen: Array<unknown> = []
   const host = yield* Bridger.make({ config: ({ id }) => id === "fails" ? Effect.fail("s3cret") : id === "hangs" ? Effect.never : id === "absent" ? Effect.succeed(undefined) : Effect.die("s3cret"), buildTimeout: "5 seconds" })
   for (const id of ["fails", "dies", "hangs", "absent"]) yield* host.install(configured(id, seen))
   // What the compiler refuses of a plugin that it knows, a loader may still bring.
-  const loader = (plugin: Plugin.Any, config: unknown) => host.install(plugin, { config })
+  const refused: Record<string, string> = {}, loader = (plugin: Plugin.Any, config: unknown) => Effect.map(Effect.flip(host.install(plugin, { config })), (error) => { refused[plugin.id] = `${error._tag} ${error.message}` })
   yield* loader(configured("bad", seen), { port: "s3cret" })
   const quoting = Schema.String.check(Schema.makeFilter((value) => `bad ${value}`))
   yield* loader({ ...configured("quotes", seen), config: Schema.Struct({ key: quoting }) }, { key: "s3cret" })
@@ -357,9 +374,10 @@ it.effect("BEH-BR-097, 103: a source that fails or a value that does not decode 
   yield* TestClock.adjust("5 seconds")
   const s = yield* host.awaitIdle(), other = yield* provided.awaitIdle()
   expect(Object.fromEntries(s.plugins.map(({ id }) => [id, failureOf(s, id)?.message]))).toEqual({
-    fails: "the source failed", dies: "the source failed", hangs: "the source did not answer in 5000 ms", absent: "no configuration was given",
-    bad: "port: Expected number; key: Missing key", quotes: "key: Expected <filter>", whole: "the value: Expected number"
+    fails: "the source failed", dies: "the source failed", hangs: "the source did not answer in 5000 ms", absent: "no configuration was given"
   })
+  // What a call brings has to fit before anything is installed.
+  expect(refused).toEqual({ bad: "ConfigInvalid port: Expected number; key: Missing key", quotes: "ConfigInvalid key: Expected <filter>", whole: "ConfigInvalid the value: Expected number" })
   expect(failureOf(other, "p")).toMatchObject({ phase: "activation", code: "ConfigInvalid", message: matching(/^p\.port: /) })
   const empty = yield* Bridger.make({ config: ConfigProvider.fromUnknown({}) })
   yield* empty.install(configured("p", seen))

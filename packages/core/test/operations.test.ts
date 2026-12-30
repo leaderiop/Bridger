@@ -687,8 +687,8 @@ it.effect("BEH-BR-097, 101: a plugin without a schema refuses a configuration in
   expect(yield* Effect.flip(host.reconfigure("a", NextConfig.value({ n: 1 })))).toMatchObject(refused)
   expect(yield* Effect.flip(host.replace(service("a", A, []), NextConfig.value({ n: 1 })))).toMatchObject(refused)
   expect(yield* host.snapshot).toEqual(before)
-  yield* host.install(service("b", B, []), { config: { n: 1 } })
-  expect(yield* host.awaitIdle()).toMatchObject({ plugins: [{ state: "active" }, { state: "failed", failure: { code: "ConfigInvalid", message: refused.message } }] })
+  expect(yield* Effect.flip(host.install(service("b", B, []), { config: { n: 1 } }))).toMatchObject({ ...refused, ...id("b") })
+  expect(yield* host.snapshot).toEqual(before)
 }))
 
 it.effect("BEH-BR-061, 099, 101: a plugin that waits or is disabled gets the value when it next starts; one that failed starts with it", () => Effect.gen(function* () {

@@ -226,7 +226,7 @@ it.effect("BEH-BR-197, 103: a record names fields, never values, and the applica
   yield* careless.host.install(digested("1", Effect.fail(secret)))
   expect(the((yield* next(careless.records)).at(-1)).error).toEqual({ _tag: "ActivationFailed", message: "withheld: auditMessage failed" })
   // What has no fields has none to name.
-  yield* careless.host.install(service("b", B, []), { config: [secret] })
+  yield* careless.host.install({ ...service("b", B, []), config: Schema.Array(Schema.String) }, { config: [secret] })
   expect(the((yield* next(careless.records))[0]).configChange).toEqual({ paths: [] })
 }))
 

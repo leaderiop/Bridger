@@ -89,8 +89,8 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(found.e).type.toBe<UnknownRealm>()
   expect(realm.remove).type.toBeCallableWith("a")
   expect(effectOf(realm.lease({ log: Log })).e).type.toBe<ServiceUnavailable | KeyMismatch | ResolutionRefused | UnknownRealm>()
-  expect(effectOf(realm.install(Plugin.group("suite", []))).e).type.toBe<InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>()
-  expect(effectOf(host.install(Plugin.group("suite", []))).e).type.toBe<Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | Refusal>()
+  expect(effectOf(realm.install(Plugin.group("suite", []))).e).type.toBe<InstallError | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed | Refusal>()
+  expect(effectOf(host.install(Plugin.group("suite", []))).e).type.toBe<Exclude<InstallError, UnknownRealm> | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed | Refusal>()
   // One way to name a realm: the thing that was given for it.
   expect(host.use).type.not.toBeCallableWith(Log, Effect.succeed, { realm: "tenant" })
   expect(host.lease).type.not.toBeCallableWith({ log: Log }, { realm: "tenant" })

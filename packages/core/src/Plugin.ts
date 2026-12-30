@@ -1,5 +1,5 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import type { ChildNotAllowed, Conflict, HostClosed, InstallError } from "./Errors.js"
+import type { ChildNotAllowed, ConfigInvalid, Conflict, HostClosed, InstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { PluginId } from "./Snapshot.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
@@ -60,7 +60,7 @@ export interface RuntimeShape {
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
+  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   /** That of this run of the plugin, as `CurrentPlugin` gives it. */
@@ -342,9 +342,9 @@ export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { read
  * The `config` of a member goes for every installation of the group. For one that differs from host to host or from realm to realm, leave
  * it out: the configuration source is then asked for the member by its own name, "<group>/<member>".
  */
-export const group = <const Raws extends ReadonlyArray<unknown>>(id: string, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> => {
+export const group = <const Raws extends ReadonlyArray<unknown>>(id: string, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> => {
   const listed: ReadonlyArray<Member> = members
-  const grouped: Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: true } = {
+  const grouped: Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: true } = {
     ...fromLayer({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
     group: true
   }

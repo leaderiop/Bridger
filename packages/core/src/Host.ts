@@ -83,7 +83,7 @@ export interface RealmOperations<E> {
    * Registers the plugin and returns; it does not wait for the build. Providers may be installed in any order: a plugin
    * starts by itself once all it requires is active. A plugin that cannot start is a state, not an error of this call.
    */
-  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigFingerprintUnavailable | HostClosed | Refusal>
+  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed | Refusal>
   /**
    * Stops the plugin, after every plugin that uses it, and forgets it. Those others stay installed and wait for another
    * provider. New calls are refused at once; running ones may finish. Interrupting the caller does not stop the removal.
@@ -387,11 +387,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** `scope` is that of the `reconcile` that installs it. */
   const installs = <E>(ask: Ask, into: Pick<Target<E>, "id" | "realm">, def: Plugin.Installable, given: Own, { disabled = false, interceptions = [], ...own }: Omit<InstallOptions, "config">, scope?: string) => {
     const list = [...interceptions], policy = policyWithin(UNBOUND, own), target: PluginId = { id: def.id, realm: into.id }
-    const check = Effect.flatMap(into.realm, (realm): Effect.Effect<Found, Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable> => {
+    const check = Effect.flatMap(into.realm, (realm): Effect.Effect<Found, Exclude<InstallError, UnknownRealm> | ConfigInvalid | ConfigFingerprintUnavailable> => {
       const error = checkInstall(registry, { realm }, def, disabled)
-      return error ? Effect.fail(error) : configurations.ofInstall(target, given)
+      return error ? Effect.fail(error) : configurations.ofInstall({ def, realm, link }, given)
     })
-    return ask("install", { target, installed: installedAs(() => find(registry, target)), def, policy, check, ...(!disabled && { starts: () => ({ def, realm: into.id }) }) }, (call) => Effect.map(revisions.commit((w): Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigFingerprintUnavailable | HostClosed> => {
+    // `check` is asked only of a call that somebody approves or records.
+    const fits = Effect.flatMap(into.realm, (realm) => checkInstall(registry, { realm }, def, disabled) ? Effect.void : configurations.fits({ def, realm, link }, given))
+    return ask("install", { target, installed: installedAs(() => find(registry, target)), def, policy, check, ...(!disabled && { starts: () => ({ def, realm: into.id }) }) }, (call) => Effect.map(Effect.andThen(fits, revisions.commit((w): Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       return Effect.flatMap(into.realm, (realm) => {
         const error = checkInstall(registry, { realm }, def, disabled), { override } = ownAsFound(given, call)
@@ -400,7 +402,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         transitions.register(w, r)
         return Effect.succeed(handleOf(r))
       })
-    }), done))
+    })), done))
   }
 
   /** A build that waits for an operation, or for a plugin, gives its place back meanwhile: another build may need it (BEH-BR-124). */
@@ -561,7 +563,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     runtimeOf: (owner, cause, watch) => makeRuntime(owner.registration, owner.running, watch, leasesIn(owner.registration.realm, deliveryTo(owner)), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })
   const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
-  const children: Children = makeChildren({ access: options.access, refusalList: options.refusalList, link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
+  const children: Children = makeChildren({ access: options.access, refusalList: options.refusalList, link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf, configurations })
   const operations: Operations = makeOperations({ registry, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
   const reconcile = makeReconcile({
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,

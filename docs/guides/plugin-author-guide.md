@@ -307,8 +307,9 @@ mail is off
 database closed
 ```
 
-`install` takes the configuration itself, and without one the plugin gets what
-the configuration source has. `replace` and `reconfigure` take a `NextConfig`,
+`install` takes the configuration itself, and refuses one that does not fit.
+Without one the plugin gets what the configuration source has, or its defaults
+if it can do without any setting. `replace` and `reconfigure` take a `NextConfig`,
 because there the plugin may already have a configuration of its own, and must
 not lose it unnoticed: `NextConfig.value({ … })` gives it a new one, and
 `NextConfig.source` goes back to the source.

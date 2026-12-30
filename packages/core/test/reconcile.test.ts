@@ -377,8 +377,9 @@ it.effect("BEH-BR-101, 154: a configuration that is undefined is one; the source
 it.effect("BEH-BR-157: a change that fails ends the changes to that plugin alone; a plugin that fails to start is no failed change", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = []
   yield* host.reconcile([listing(versioned("p", "1", log))])
-  const report = yield* host.reconcile([listing(versioned("p", "2", log), { config: { port: "no" } }), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } })])
-  expect(shown(report)).toEqual({ installed: ["q", "s"], rejected: ["p ConfigInvalid"] })
+  const report = yield* host.reconcile([listing(versioned("p", "2", log), { config: { port: "no" } }), listing(broken("q")), listing(versioned("s", "1"), { config: { port: 1 } }), listing(versioned("t", "1"), { config: { port: "no" } })])
+  // Also one that is not installed yet: in a list that is typed as any plugins, no compiler has seen that.
+  expect(shown(report)).toEqual({ installed: ["q", "s"], rejected: ["p ConfigInvalid", "t ConfigInvalid"] })
   // Nothing of it has changed: the configuration is checked before the plugin stops.
   expect(yield* entry(host, "p")).toMatchObject({ meta: { version: "1" } })
   expect(states(yield* host.awaitIdle())).toEqual({ p: "active", q: "failed", s: "active" })

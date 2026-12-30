@@ -11,7 +11,6 @@ import { only } from "./internal/only.js"
 import type { Asked } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
-import type { PluginId } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
 /** Where the next configuration of a plugin comes from: a value of its own, in the encoded form, or the source of its realm, by default the host's. */
@@ -78,9 +77,11 @@ export const readConfig = ({ def, override, realm }: Pick<Registration, "realm">
       Effect.mapError(Schema.decodeUnknownEffect(config, { errors: "all", onExcessProperty })(raw), (error) => raw === undefined ? NOT_GIVEN : error)
     // A call brings its value for this very definition, so a field that is not there is a misspelt one. A source may serve another version too.
     if (override) return decode("error")(override.raw)
-    if (typeof source === "function") return Effect.flatMap(source(nameOf({ def, realm })), decode("ignore"))
-    return Effect.catch(Config.schema(config, id).parse(source), ({ cause }) =>
-      Schema.isSchemaError(cause) ? Effect.flatMap(source.load([id]), (node) => Effect.fail(node === undefined ? NOT_GIVEN : cause)) : Effect.fail(cause))
+    // Settings that may all be left out are complete when all of them are.
+    const orDefaults = Effect.catch((error: unknown) => error === NOT_GIVEN ? Effect.mapError(decode("ignore")({}), () => NOT_GIVEN) : Effect.fail(error))
+    if (typeof source === "function") return orDefaults(Effect.flatMap(source(nameOf({ def, realm })), decode("ignore")))
+    return orDefaults(Effect.catch(Config.schema(config, id).parse(source), ({ cause }) =>
+      Schema.isSchemaError(cause) ? Effect.flatMap(source.load([id]), (node) => Effect.fail(node === undefined ? NOT_GIVEN : cause)) : Effect.fail(cause)))
   }
   // The limit bounds the wait, whatever the source does with an interruption.
   return Effect.flatten(detached(read)).pipe(
@@ -195,9 +196,13 @@ export type Settled =
   /** It fits, or there is none to check. What the operation does with the plugin gives it to it. */
   | { readonly kind: "goes with the operation" }
 
+/** A plugin that is not installed yet. */
+type Coming = Pick<Registration, "def" | "realm" | "link">
 export interface Configurations {
-  /** What an `install` brings, which nobody decodes before the build: so its fields are told as they were given. */
-  readonly ofInstall: (target: PluginId, own: Own) => Effect.Effect<Found, ConfigFingerprintUnavailable>
+  /** Whether what brings a plugin gives it a configuration that fits. Of code that is not loaded the build finds out. */
+  readonly fits: (coming: Coming, own: Own) => Effect.Effect<void, ConfigInvalid>
+  /** The same for an `install`, whose fields are told as they were given. */
+  readonly ofInstall: (coming: Coming, own: Own) => Effect.Effect<Found, ConfigInvalid | ConfigFingerprintUnavailable>
   /** Before the request is recorded: whether it fits, and what it changes. */
   readonly prepare: (r: Registration, request: Asked) => Effect.Effect<Found, ConfigInvalid | ConfigFingerprintUnavailable>
   /** When the operation is decided. `onlyStores`: it keeps the value for the next start, whatever that is. Changes nothing itself. */
@@ -210,14 +215,17 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
   readonly fingerprintTimeout: Duration.Duration
 }): Configurations => {
   /** The configuration that the next activation would get. */
-  const read = (r: Registration, def: Plugin.Any, override: Override | undefined): Effect.Effect<Read> =>
+  const read = (r: Coming, def: Plugin.Any, override: Override | undefined): Effect.Effect<Read> =>
     readConfig({ def, override, realm: r.realm }, source, buildTimeout).pipe(runAs({ kind: "config", of: r }), identified(nameOf(r)), Effect.exit, Effect.map((result) => ({ def, result })))
   /** The code whose schema the value has to fit. Nothing while that is not loaded: then the build finds out, as after an `install` (BEH-BR-247). */
   const schemaOf = (r: Registration, request: Bringing) => codeOf(request.operation === "replace" ? { def: request.def } : r)
-  const misfit = (r: Registration, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), message: Option.getOrThrow(Exit.findErrorOption(result)) })
+  const misfit = (r: Coming, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), message: Option.getOrThrow(Exit.findErrorOption(result)) })
+  const fits: Configurations["fits"] = (coming, { override }) => override === undefined || Plugin.isLazy(coming.def) ? Effect.void
+    : Effect.flatMap(read(coming, coming.def, override), ({ result }) => Exit.isFailure(result) ? Effect.fail(misfit(coming, result)) : Effect.void)
   return {
-    ofInstall: (target, { override }) => !override ? Effect.succeed({}) : Effect.map(describeChange(fingerprinter, fingerprintTimeout, { operation: "install", target, form: "raw" }, fieldsOf(override.raw)),
-      (configChange) => ({ configChange })),
+    fits,
+    ofInstall: (coming, own) => own.override === undefined ? Effect.succeed({}) : Effect.andThen(fits(coming, own),
+      Effect.map(describeChange(fingerprinter, fingerprintTimeout, { operation: "install", target: nameOf(coming), form: "raw" }, fieldsOf(own.override.raw)), (configChange) => ({ configChange }))),
     prepare: (r, request) => Effect.gen(function* () {
       if (!isBringing(request)) return {}
       const { config, operation } = request, { override } = config, def = schemaOf(r, request), against = configuredOf(r), configFrom = moveOf(r, config, operation === "replace" ? request.def : undefined), target = nameOf(r)

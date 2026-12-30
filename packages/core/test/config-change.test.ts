@@ -4,7 +4,7 @@ import { Duration, Effect, Exit, Option, Schema, SubscriptionRef } from "effect"
 import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, NextConfig, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
 import { become, define, type Registration, type Status } from "../src/Registration.js"
-import { A, id, stamp } from "./support.js"
+import { A, stamp } from "./support.js"
 import { drive, PUT, stop, unlocked, world } from "./world.js"
 
 it("BEH-BR-197: a change names the fields that differ, at any depth, and \"\" for a value without fields", () => {
@@ -104,6 +104,6 @@ it.effect("BEH-BR-050, 054: a replace has the source read only for a plugin with
 it.effect("an `undefined` that is given is a value of its own; one that is left out leaves the source", () => Effect.gen(function* () {
   const { a, of } = yield* running
   expect([ownOf(undefined), ownFrom(NextConfig.source), ownFrom(NextConfig.value(undefined))]).toEqual([{ override: undefined }, { override: undefined }, { override: { raw: undefined } }])
-  expect(yield* of.ofInstall(id("a"), ownOf(undefined))).toEqual({})
+  expect(yield* of.ofInstall(a, ownOf(undefined))).toEqual({})
   expect((yield* Effect.flip(of.prepare(a, { operation: "reconfigure", config: ownFrom(NextConfig.value(undefined)) })))._tag).toBe("ConfigInvalid")
 }))

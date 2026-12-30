@@ -12,7 +12,7 @@ export const TIMEOUT: Names<{ readonly timeout?: Duration.Input }> = { timeout: 
 
 /** `Raw` is the encoded form of the plugin's configuration. */
 export interface InstallOptions<Raw = unknown> extends OperationOptions, InstallPolicy {
-  /** Replaces the configuration source for this plugin. Decoded at each activation, not here. */
+  /** Replaces the configuration source for this plugin. One that does not fit is refused (`ConfigInvalid`); of lazy code only the first start can tell. Decoded again at each activation. */
   readonly config?: Raw
   /** Registers the plugin without starting it; it holds none of the services it provides. */
   readonly disabled?: boolean

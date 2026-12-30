@@ -22,6 +22,7 @@ const made = Effect.gen(function* () {
   const { mount } = makeChildren({
     access: undefined, refusalList: undefined,
     link: HostLink.none, registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
+    configurations: { fits: () => Effect.void },
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
     handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), awaitActive: () => Effect.void, remove: () => Effect.void, restart: () => Effect.void })

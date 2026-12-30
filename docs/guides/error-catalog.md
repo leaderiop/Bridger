@@ -125,7 +125,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### ConfigInvalid
 
-*error* · origin: core · raised by: `reconfigure`; `replace` with config; activation failure cause
+*error* · origin: core · raised by: `install` with config, also of a child; `reconfigure`; `replace` with config; activation failure cause
 
 - **Cause.** The configuration did not decode; `message` names paths and expected forms.
 - **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `retries: expected number`.
