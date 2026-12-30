@@ -4,13 +4,16 @@ import { compile } from "../../../scripts/compile.js"
 
 const PRELUDE = `
 import { Plugin } from "@bridger/core"
-import { Context, Effect, Schema } from "effect"
+import { Context, Effect, Schema, Stream } from "effect"
 class Db extends Context.Service<Db, { readonly url: string }>()("app/Db") {}
 class Cache extends Context.Service<Cache, { readonly get: (key: string) => Effect.Effect<string> }>()("app/Cache") {}
 class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<void>; readonly sent: Effect.Effect<number> }>()("app/Mailer") {}
+class Gone extends Schema.TaggedError<Gone>()("Gone", {}) {}
+class Reader extends Context.Service<Reader, { readonly read: (id: string) => Effect.Effect<string, Gone>; readonly all: Stream.Stream<string>; readonly hint?: string }>()("app/Reader") {}
+const read = (id: string) => Effect.succeed(id), all = Stream.empty
 const Settings = Schema.Struct({ host: Schema.String, retries: Schema.Number })
 const sent = Effect.succeed(1), send = (to: string) => Effect.log(to)
-export { Plugin, Db, Cache, Mailer, Settings, sent, send }
+export { Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all }
 `
 const says = (type: string) => new RegExp(`^Argument of type '[^\n]*' is not assignable to parameter of type '${type.replace(/[()|.]/g, "\\$&")}'\\.$`)
 
@@ -26,6 +29,10 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   "a service that optional does not list": [
     `{ id: "mail" }, () => Effect.asVoid(Plugin.Optional(Cache))`,
     says(`"mail: make uses Plugin.Optional(app/Cache), which optional does not list"`)
+  ],
+  "an optional service taken as a required one": [
+    `{ id: "mail", optional: [Cache] }, () => Effect.asVoid(Cache)`,
+    says(`"mail: make uses app/Cache, which is optional: get it with Plugin.Optional"`)
   ],
   "a configuration of another type": [
     `{ id: "mail", config: Settings }, () => Effect.asVoid(Plugin.Config<string>())`,
@@ -45,7 +52,48 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a member of another type": [
     `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to: number) => Effect.log(to), sent } })`,
-    says(`"mail: make does not return app/Mailer as mailer: send has another type"`)
+    says(`"mail: make does not return app/Mailer as mailer: send takes other parameters"`)
+  ],
+  "an Effect of something else": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send, sent: Effect.succeed("1") } })`,
+    says(`"mail: make does not return app/Mailer as mailer: sent succeeds with another type"`)
+  ],
+  "a method that returns something else": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: (id) => id, all } })`,
+    says(`"mail: make does not return app/Reader as reader: read returns another type"`)
+  ],
+  "a method that takes other parameters and needs a service": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: (id: number) => Effect.as(Db, String(id)), all } })`,
+    says(`"mail: make does not return app/Reader as reader: read takes other parameters" | "mail: make does not return app/Reader as reader: read uses app/Db, which a method does not have: get it in make"`)
+  ],
+  "an optional member that does not fit": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all, hint: 1 } })`,
+    says(`"mail: make does not return app/Reader as reader: hint has another type"`)
+  ],
+  "a method that gets a service itself, though requires lists it": [
+    `{ id: "mail", requires: [Db], provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: () => Effect.map(Db, ({ url }) => url), all } })`,
+    says(`"mail: make does not return app/Reader as reader: read uses app/Db, which a method does not have: get it in make"`)
+  ],
+  "a method that opens a scope for its caller": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: () => Effect.as(Effect.addFinalizer(() => Effect.void), ""), all } })`,
+    says(`"mail: make does not return app/Reader as reader: read uses Scope.Scope, which a method does not have: get it in make"`)
+  ],
+  "a stream that needs a service": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all: Stream.fromEffect(Effect.map(Db, ({ url }) => url)) } })`,
+    says(`"mail: make does not return app/Reader as reader: all uses app/Db, which a method does not have: get it in make"`)
+  ],
+  "a method with an error of its own": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: () => Effect.fail(new Gone()), sent } })`,
+    says(`"mail: make does not return app/Mailer as mailer: send can fail with Gone, which app/Mailer does not declare"`)
+  ],
+  "an error without a tag beside one that is declared": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: (id) => id ? Effect.fail(new Gone()) : Effect.fail("no"), all } })`,
+    says(`"mail: make does not return app/Reader as reader: read can fail with an error without a _tag, which app/Reader does not declare"`)
+  ],
+  "the errors of an optional service": [
+    `{ id: "mail", optional: [Db], provides: { mailer: Mailer } }, () => Effect.map(Plugin.Optional(Db), (db) => ({ mailer: { send: () => Effect.asVoid(db.use(({ url }) => Effect.log(url))), sent } }))`,
+    // The compiler cuts a long type, so the last of the three is not whole.
+    /^Argument of type '[^\n]*' is not assignable to parameter of type '"mail: make does not return app\/Mailer as mailer: send can fail with KeyMismatch, which app\/Mailer does not declare" \| [^\n]* send can fail with LeaseRevoked, which app\/Mailer does not declare" \| [^\n]*'\.$/
   ],
   "a missing service": [
     `{ id: "mail", provides: { mailer: Mailer, db: Db } }, () => Effect.succeed({ mailer: { send, sent } })`,
@@ -147,7 +195,7 @@ const ALL = [
 const found = compile({
   [`${DIR}/prelude.ts`]: PRELUDE,
   ...Object.fromEntries(ALL.map(({ code }, index) => [fileOf(index),
-    `import { Plugin, Db, Cache, Mailer, Settings, sent, send } from "./prelude.js"\nimport { Effect, Layer } from "effect"\nexport const all = { Plugin, Db, Cache, Mailer, Settings, sent, send, Effect, Layer }\n${code}\n`]))
+    `import { Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all } from "./prelude.js"\nimport { Effect, Layer, Stream } from "effect"\nexport const used = { Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all, Effect, Layer, Stream }\n${code}\n`]))
 })
 
 it("nothing else is wrong with the examples", () => {
