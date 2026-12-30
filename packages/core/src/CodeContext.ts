@@ -18,8 +18,8 @@ export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, heldBy)
 /** One kind of run of a plugin's code. */
 export type Run =
   | { readonly kind: "build"; readonly owner: Owner }
-  /** The read of a configuration for `reconfigure`. That for a build is part of the build. */
-  | { readonly kind: "config"; readonly of: Registration }
+  /** The read of a configuration that a call brings, also for a plugin that is not installed yet. That for a build is part of the build. */
+  | { readonly kind: "config"; readonly of: Pick<Registration, "def" | "realm" | "link"> }
   /** A finalizer made with Effect's `addFinalizer` sees of this only the correlation: it brings along the context that it was made in. */
   | { readonly kind: "finalizers"; readonly owner: Owner }
   /** `background` and `whenAvailable`. */

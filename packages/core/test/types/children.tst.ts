@@ -1,7 +1,7 @@
 import type { Effect, Scope } from "effect"
 import { Context, Layer, Schema } from "effect"
 import { describe, expect, it } from "tstyche"
-import type { ChildNotAllowed, ChildHandle, CleanupError, Conflict, Host, HostClosed, InstallError, UnknownPlugin, WouldDeadlock } from "../../src/index.js"
+import type { ChildNotAllowed, ChildHandle, CleanupError, ConfigInvalid, Conflict, Host, HostClosed, InstallError, UnknownPlugin, WouldDeadlock } from "../../src/index.js"
 import { Plugin } from "../../src/index.js"
 
 declare const runtime: Plugin.RuntimeShape
@@ -13,7 +13,7 @@ const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config
 
 describe("children", () => {
   it("are mounted in a scope, and refused like any plugin", () => {
-    expect(runtime.install(kid)).type.toBe<Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>>()
+    expect(runtime.install(kid)).type.toBe<Effect.Effect<ChildHandle, InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>>()
     expect(runtime.install).type.toBeCallableWith(tuned, { config: { port: "1" }, disabled: true })
     expect(runtime.install).type.not.toBeCallableWith(tuned, { config: { port: 1 } })
     expect(runtime.install).type.not.toBeCallableWith(kid, { config: { port: "1" } })
@@ -27,19 +27,19 @@ describe("children", () => {
 })
 describe("group", () => {
   it("is a plugin that provides nothing", () => {
-    expect(Plugin.group("suite", [{ plugin: kid }])).type.toBe<Plugin.Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void>>()
-    expect(host.install).type.toBeCallableWith(Plugin.group("suite", [{ plugin: kid }, { plugin: Plugin.group("inner", []) }]))
+    expect(Plugin.group({ id: "suite" }, [{ plugin: kid }])).type.toBe<Plugin.Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void>>()
+    expect(host.install).type.toBeCallableWith(Plugin.group({ id: "suite" }, [{ plugin: kid }, { plugin: Plugin.group({ id: "inner" }, []) }]))
   })
   it("takes only what went through define", () => {
-    expect(Plugin.group).type.not.toBeCallableWith("suite", [{ plugin: { id: "kid", requires: [], provides: [], build: Layer.empty } }])
+    expect(Plugin.group).type.not.toBeCallableWith({ id: "suite" }, [{ plugin: { id: "kid", requires: [], provides: [], build: Layer.empty } }])
   })
   it("takes for each member what a mount takes", () => {
-    expect(Plugin.group).type.toBeCallableWith("suite", [{ plugin: tuned, config: { port: "1" } }, { plugin: kid, disabled: true, realm: "tenant" }, { plugin: tuned }])
-    expect(Plugin.group).type.not.toBeCallableWith("suite", [{ plugin: kid }, { plugin: tuned, config: { port: 1 } }])
-    expect(Plugin.group).type.not.toBeCallableWith("suite", [{ plugin: kid, config: { port: "1" } }])
-    expect(Plugin.group).type.not.toBeCallableWith("suite", [{ plugin: tuned, cofnig: { port: "1" } }])
-    expect(Plugin.group).type.not.toBeCallableWith("suite", [kid])
+    expect(Plugin.group).type.toBeCallableWith({ id: "suite" }, [{ plugin: tuned, config: { port: "1" } }, { plugin: kid, disabled: true, realm: "tenant" }, { plugin: tuned }])
+    expect(Plugin.group).type.not.toBeCallableWith({ id: "suite" }, [{ plugin: kid }, { plugin: tuned, config: { port: 1 } }])
+    expect(Plugin.group).type.not.toBeCallableWith({ id: "suite" }, [{ plugin: kid, config: { port: "1" } }])
+    expect(Plugin.group).type.not.toBeCallableWith({ id: "suite" }, [{ plugin: tuned, cofnig: { port: "1" } }])
+    expect(Plugin.group).type.not.toBeCallableWith({ id: "suite" }, [kid])
     const members: ReadonlyArray<Plugin.Member> = [{ plugin: tuned, config: { port: "1" } }]
-    expect(Plugin.group).type.toBeCallableWith("suite", members)
+    expect(Plugin.group).type.toBeCallableWith({ id: "suite" }, members)
   })
 })

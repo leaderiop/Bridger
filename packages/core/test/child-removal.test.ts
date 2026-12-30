@@ -22,9 +22,10 @@ const made = Effect.gen(function* () {
   const { mount } = makeChildren({
     access: undefined, refusalList: undefined,
     link: HostLink.none, registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
+    configurations: { fits: () => Effect.void },
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
-    handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), awaitActive: () => Effect.void, remove: () => Effect.void, restart: () => Effect.void })
+    handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, restart: () => Effect.void })
   })
   const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
   /** Without the news of the mount in the log. */

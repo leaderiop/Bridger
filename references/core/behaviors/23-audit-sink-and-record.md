@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.46                                                        |
+> | Revision       | 0.47                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.46 (2026-12-29): `requires` can name `AuditSink` (CCR-BR-130)<br>0.45 (2026-12-29): BEH-BR-197: `configFrom` "unknown" for a lazy plugin (CCR-BR-114)<br>0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.47 (2026-12-30): `install` checks `config`, and is recorded by its raw keys still (CCR-BR-144)<br>0.46 (2026-12-29): `requires` can name `AuditSink` (CCR-BR-130)<br>0.45 (2026-12-29): BEH-BR-197: `configFrom` "unknown" for a lazy plugin (CCR-BR-114)<br>0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)<br>0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)<br>0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)<br>0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -552,8 +552,7 @@ REQUIREMENT: For `reconfigure` and `replace` with a value
 ```
 
 ```
-REQUIREMENT: For `install` with `config`, which is not decoded at the call
-             (03 — Installation, BEH-BR-022), `paths` MUST list the
+REQUIREMENT: For `install` with `config` `paths` MUST list the
              top-level keys of the raw override object, and nothing else:
              no nested path, no value and nothing core derives from a value
              (fingerprints, when wired, come from the port). An
@@ -614,11 +613,10 @@ taken for the override value a call supplies, never for a source value, so
 the source values that take effect after a clear are neither recorded nor
 fingerprinted.
 
-An `install` override is only stored at the call; it is decoded at
-activation, where a value that does not decode becomes an activation failure
-rather than an error of the call. Its top-level keys are the only paths
-available without decoding, and they still say which parts of the
-configuration the operator chose to override.
+An `install` override is checked at the call, but there is no earlier value to
+compare it with. Its top-level keys as they were given say which parts of the
+configuration the operator chose to override, and they are there also for a
+lazy definition, whose schema is not.
 
 A call that leaves the configuration to the source brings no new value: its
 records name the fields that go back to what the source has, and `configFrom`

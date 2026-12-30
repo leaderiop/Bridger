@@ -1,5 +1,5 @@
 // What a plugin is, before any host sees it (references/core behaviour 01).
-import type { ChildNotAllowed, Conflict, HostClosed, InstallError } from "./Errors.js"
+import type { ChildNotAllowed, ConfigInvalid, Conflict, HostClosed, InstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { PluginId } from "./Snapshot.js"
 import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
@@ -60,7 +60,7 @@ export interface RuntimeShape {
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
+  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   /** That of this run of the plugin, as `CurrentPlugin` gives it. */
@@ -179,8 +179,8 @@ export interface Any extends Defined, Declared {
   readonly volatile?: ReadonlyArray<string>
   readonly health?: HealthCheck<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
-  /** Made by `group`: it counts as active once its members are. */
-  readonly group?: true
+  /** Made by `group`, of these: it counts as active once they are. */
+  readonly group?: ReadonlyArray<Member>
   readonly build: Layer.Layer<never, unknown, unknown>
 }
 
@@ -338,15 +338,16 @@ export const isLazy = (plugin: Installable): plugin is Lazy => "_tag" in plugin 
 export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { readonly plugin: Configured<Raw> }
 /**
  * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
- * disable and enable them by. `awaitActive` of its handle waits for every member that is not turned off, and fails with the first that has failed.
+ * disable and enable them by. `requireActive` of its handle goes for every member that is not turned off, and names each that does not run.
+ * A list compares a group by its members, so one that is made anew of the same ones is no change; `meta` is for who has to see or to refuse a version.
  * The `config` of a member goes for every installation of the group. For one that differs from host to host or from realm to realm, leave
  * it out: the configuration source is then asked for the member by its own name, "<group>/<member>".
  */
-export const group = <const Raws extends ReadonlyArray<unknown>>(id: string, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> => {
-  const listed: ReadonlyArray<Member> = members
-  const grouped: Plugin<readonly [], readonly [], InstallError | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: true } = {
-    ...fromLayer({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
-    group: true
+export const group = <const Raws extends ReadonlyArray<unknown>>(definition: { readonly id: string; readonly meta?: Meta }, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> => {
+  const { id, meta } = definition, listed: ReadonlyArray<Member> = [...members]
+  const grouped: Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: ReadonlyArray<Member> } = {
+    ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
+    group: listed
   }
   return grouped
 }

@@ -69,7 +69,7 @@ it.effect("BEH-BR-146: a realm that isolates a service of the application does n
   for (const realm of ["default", "tenant", "open"]) yield* (yield* host.realm(realm)).install(reader("b", A))
   yield* host.awaitIdle()
   expect(where(yield* host.snapshot)).toEqual({ "b@default": "active", "b@tenant": "waiting", "b@open": "active" })
-  yield* (yield* inTenant.install(named("a", "own"))).awaitActive()
+  yield* (yield* inTenant.install(named("a", "own"))).requireActive()
   yield* host.awaitIdle()
   expect([yield* host.use(B, value), yield* inTenant.use(B, value)]).toEqual(["b on base", "b on own"])
   expect(failureOf(yield* Effect.exit(inOpen.install(named("a", "own"))))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
@@ -225,7 +225,7 @@ it.effect("BEH-BR-121, 147: a child goes into the realm of its parent, or into t
     // What the plugin asks for itself is looked up in its own realm too.
     const kid = yield* install(named("kid", "own"))
     seen.push(kid.plugin, (yield* install(named("kid", "shared"), { realm: "default" })).plugin)
-    yield* kid.awaitActive()
+    yield* kid.requireActive()
     seen.push(yield* a.isThere, yield* a.use(value))
     seen.push(failureOf(yield* Effect.exit(install(named("lost", ""), { realm: "nowhere" }))))
   })) }))

@@ -241,14 +241,6 @@ export class HostClosed extends Schema.TaggedError<HostClosed>()("HostClosed", {
 export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("ActivationFailed", { ...Plugin, failure: Failure }) {
   override get message() { return `${named(this)} failed: ${this.failure.message}` }
 }
-export class PluginRemoved extends Schema.TaggedError<PluginRemoved>()("PluginRemoved", Plugin) {
-  override get message() { return `${named(this)} was removed` }
-}
-const listed = (plugins: ReadonlyArray<InactivePlugin>) => plugins.map((x) => `${named(x)} ${whyInactive(x)}`).join("; ")
-/** `timeout` in milliseconds. `inactive`: the plugin itself, or the members of a group that were still not active. */
-export class WaitTimeout extends Schema.TaggedError<WaitTimeout>()("WaitTimeout", { ...Plugin, timeout: Schema.Finite, inactive: Schema.Array(InactivePlugin) }) {
-  override get message() { return `${named(this)} was not active after ${this.timeout} ms: ${listed(this.inactive)}` }
-}
 const Uninstalled = Schema.Struct({ ...Plugin, state: Schema.Literal("uninstalled") })
 const whyAbsent = (x: InactivePlugin | typeof Uninstalled.Type) => x.state === "uninstalled" ? "is not installed" : whyInactive(x)
 /** Not all of the named plugins are active. `plugins`: those that are not, and why; for a group its members. "uninstalled": there is none of that name. */

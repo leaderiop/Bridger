@@ -223,11 +223,11 @@ import { Reports } from "./services.js"
 it.effect("reports matches its manifest, and goes when it is idle", () => Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const state = Effect.map(host.inspect("example/reports"), ({ state }) => state)
-  const { awaitActive } = yield* host.install(lazyReports)
+  const { requireActive } = yield* host.install(lazyReports)
   expect(yield* state).toBe("dormant")
 
   yield* host.wake({ _tag: "OnService", serviceId: Reports.key })
-  yield* awaitActive() // fails when the code does not come, or is not what the manifest says
+  yield* requireActive() // fails when the code does not come, or is not what the manifest says
 
   yield* TestClock.adjust("15 minutes")
   yield* host.awaitIdle()

@@ -133,8 +133,8 @@ it.effect("greets with the configured greeting, and logs it", () => Effect.scope
   }, () => Effect.succeed({
     logger: { log: (message) => Effect.sync(() => { logged.push(message) }) }
   })))
-  const { awaitActive } = yield* host.install(greeter, { config: { greeting: "Good day" } })
-  yield* awaitActive()
+  const { requireActive } = yield* host.install(greeter, { config: { greeting: "Good day" } })
+  yield* requireActive()
 
   expect(yield* host.use(Greeter, ({ greet }) => greet("Ada"))).toBe("Good day, Ada!")
   expect(logged).toEqual(["greeting Ada"])

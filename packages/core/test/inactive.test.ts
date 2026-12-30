@@ -6,18 +6,15 @@ import { Bridger, Plugin } from "../src/index.js"
 import { A, B, broken, C, D, id, service, settle } from "./support.js"
 import { it } from "./watched.js"
 
-it.effect("BEH-BR-024: a wait that ran out of time says what the plugin waits for in the end, once for each service", () => Effect.gen(function* () {
+it.effect("BEH-BR-024: a wait that fails says what the plugin waits for in the end, once for each service", () => Effect.gen(function* () {
   const host = yield* Bridger.make(), late = (what: string) => Effect.gen(function* () {
-    const wait = yield* Effect.forkChild(Effect.flip(d.awaitActive({ timeout: "200 millis" })))
-    yield* settle
-    yield* TestClock.adjust("200 millis")
-    const error = yield* Fiber.join(wait)
-    expect(error.message).toBe(`plugin d was not active after 200 ms: plugin d ${what}`)
+    const error = yield* Effect.flip(d.requireActive())
+    expect(error.message).toBe(`plugin d ${what}`)
     return error
   })
   // d needs b and c, and both of them a.
   const d = yield* host.install(service("d", D, [B, C]))
-  expect(yield* late("waits for test/B, which nobody provides; and for test/C, which nobody provides")).toMatchObject({ _tag: "WaitTimeout", inactive: [{ ...id("d"), state: "waiting", waitsFor: [{ serviceId: "test/B" }, { serviceId: "test/C" }] }] })
+  expect(yield* late("waits for test/B, which nobody provides; and for test/C, which nobody provides")).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("d"), state: "waiting", waitsFor: [{ serviceId: "test/B" }, { serviceId: "test/C" }] }] })
   yield* host.install(service("b", B, [A]))
   yield* host.install(service("c", C, [A]))
   yield* late("waits for test/A, which nobody provides")
@@ -30,14 +27,11 @@ it.effect("BEH-BR-024: a wait that ran out of time says what the plugin waits fo
   yield* late("is disabled")
 }))
 
-it.effect("BEH-BR-024: a wait for a group that ran out of time names its members that are not active", () => Effect.gen(function* () {
+it.effect("BEH-BR-024: a wait for a group names its members that are not active", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const group = yield* host.install(Plugin.group("g", [{ plugin: service("a", A, []) }, { plugin: service("c", C, [B]) }, { plugin: service("d", D, [B]), disabled: true }]))
+  const group = yield* host.install(Plugin.group({ id: "g" }, [{ plugin: service("a", A, []) }, { plugin: service("c", C, [B]) }, { plugin: service("d", D, [B]), disabled: true }]))
   yield* host.awaitIdle()
-  const wait = yield* Effect.forkChild(Effect.flip(group.awaitActive({ timeout: "1 second" })))
-  yield* settle
-  yield* TestClock.adjust("1 second")
-  expect((yield* Fiber.join(wait)).message).toBe("plugin g was not active after 1000 ms: plugin g/c waits for test/B, which nobody provides")
+  expect((yield* Effect.flip(group.requireActive())).message).toBe("plugin g/c waits for test/B, which nobody provides")
 }))
 
 it.effect("BEH-BR-120: a plugin that waits too long is also in the log, with the reason", () => Effect.gen(function* () {
@@ -67,7 +61,7 @@ it.effect("BEH-BR-040: requireActive succeeds only when all of them run, and say
 
 it.effect("BEH-BR-040: it waits for what is on its way, for members too, and with a timeout says what was still missing", () => Effect.gen(function* () {
   const host = yield* Bridger.make(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("5 seconds")) })
-  yield* host.install(Plugin.group("g", [{ plugin: slow }, { plugin: broken("off"), disabled: true }]))
+  yield* host.install(Plugin.group({ id: "g" }, [{ plugin: slow }, { plugin: broken("off"), disabled: true }]))
   const limited = yield* Effect.forkChild(Effect.flip(host.requireActive(["g"], { timeout: "1 second" }))), open = yield* Effect.forkChild(host.requireActive(["g"]))
   yield* settle
   yield* TestClock.adjust("1 second")

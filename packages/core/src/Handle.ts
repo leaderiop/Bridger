@@ -1,7 +1,7 @@
 // What an installation gives back, and what can be asked of it (references/core behaviours 03 and 06).
 import type { Duration, Effect } from "effect"
 import type { OperationContext, OperationOptions } from "./Attribution.js"
-import type { ActivationFailed, CleanupError, HostClosed, PluginRemoved, RemoveError, StopError, UnknownPlugin, WaitTimeout, WouldDeadlock } from "./Errors.js"
+import type { CleanupError, HostClosed, NotActive, RemoveError, StopError, UnknownPlugin, WouldDeadlock } from "./Errors.js"
 import type { Interceptions } from "./Interception.js"
 import type { InstallPolicy } from "./Policy.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
@@ -12,7 +12,7 @@ export const TIMEOUT: Names<{ readonly timeout?: Duration.Input }> = { timeout: 
 
 /** `Raw` is the encoded form of the plugin's configuration. */
 export interface InstallOptions<Raw = unknown> extends OperationOptions, InstallPolicy {
-  /** Replaces the configuration source for this plugin. Decoded at each activation, not here. */
+  /** Replaces the configuration source for this plugin. One that does not fit is refused (`ConfigInvalid`); of lazy code only the first start can tell. Decoded again at each activation. */
   readonly config?: Raw
   /** Registers the plugin without starting it; it holds none of the services it provides. */
   readonly disabled?: boolean
@@ -48,8 +48,8 @@ export interface PluginHandle {
   /** The name, for the host's own operations: those act on whatever plugin has it by then. */
   readonly plugin: PluginId
   readonly state: Effect.Effect<PluginState | "uninstalled">
-  /** Fails at once when the plugin fails, or as soon as it can only come up after the caller is done. Without `timeout` it waits as long as the plugin waits for a provider, is disabled, or is `dormant`: this wakes none. */
-  readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout | WouldDeadlock>
+  /** `Host.requireActive` for this installation only: succeeds once the plugin runs, and fails as soon as it will not by itself. One that waits for a provider that nobody installs does not: install all first, then ask. */
+  readonly requireActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, NotActive | HostClosed | WouldDeadlock>
   /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
   readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */

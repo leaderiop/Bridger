@@ -89,12 +89,12 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(found.e).type.toBe<UnknownRealm>()
   expect(realm.remove).type.toBeCallableWith("a")
   expect(effectOf(realm.lease({ log: Log })).e).type.toBe<ServiceUnavailable | KeyMismatch | ResolutionRefused | UnknownRealm>()
-  expect(effectOf(realm.install(Plugin.group("suite", []))).e).type.toBe<InstallError | ConfigFingerprintUnavailable | HostClosed | Refusal>()
-  expect(effectOf(host.install(Plugin.group("suite", []))).e).type.toBe<Exclude<InstallError, UnknownRealm> | ConfigFingerprintUnavailable | HostClosed | Refusal>()
+  expect(effectOf(realm.install(Plugin.group({ id: "suite" }, []))).e).type.toBe<InstallError | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed | Refusal>()
+  expect(effectOf(host.install(Plugin.group({ id: "suite" }, []))).e).type.toBe<Exclude<InstallError, UnknownRealm> | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed | Refusal>()
   // One way to name a realm: the thing that was given for it.
   expect(host.use).type.not.toBeCallableWith(Log, Effect.succeed, { realm: "tenant" })
   expect(host.lease).type.not.toBeCallableWith({ log: Log }, { realm: "tenant" })
-  expect(host.install).type.not.toBeCallableWith(Plugin.group("suite", []), { realm: "tenant" })
+  expect(host.install).type.not.toBeCallableWith(Plugin.group({ id: "suite" }, []), { realm: "tenant" })
   expect(host.reconcile).type.not.toBeCallableWith([placed])
   expect(effectOf(host.awaitSettled(["a", { id: "b", realm: "tenant" }])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed>()
   expect(effectOf(realm.awaitSettled(["a"])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
@@ -108,7 +108,7 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.reconcile).type.not.toBeCallableWith([], { prune: { drain: "1 second" } })
   expect(Desired.overlay).type.not.toBeCallableWith([], [placed])
   expect(effectOf(realm.reconcile([{ plugin: row.plugin }])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | UnknownRealm>()
-  expect(host.replace).type.not.toBeCallableWith(Plugin.group("suite", []), NextConfig.source, { realm: "tenant" })
+  expect(host.replace).type.not.toBeCallableWith(Plugin.group({ id: "suite" }, []), NextConfig.source, { realm: "tenant" })
 })
 
 test("an operation fails only with what its row of the legality tables allows", () => {
@@ -156,7 +156,7 @@ test("an interception is made for its key: it takes and gives that service, and 
   expect(Interception.make({ key: Db, wrap: (db) => ({ query: () => db.query() + 1 }) })).type.toBe<Interception<{ readonly query: () => number }>>()
   expect(Interception.make).type.not.toBeCallableWith({ key: Db, wrap: () => "no database" })
   expect(Interception.make).type.not.toBeCallableWith({ key: Db, wrap: (n: number) => n * 2 })
-  const suite = Plugin.group("suite", [])
+  const suite = Plugin.group({ id: "suite" }, [])
   expect(host.install).type.toBeCallableWith(suite, { interceptions: [Interception.make({ key: Log, wrap: (log) => log }), Interception.make({ id: "slow", key: Db, wrap: (db) => db })] })
   expect(host.install).type.not.toBeCallableWith(suite, { interceptions: [{ key: Db, wrap: (n: number) => n * 2 }] })
   expect(host.defineRealm).type.not.toBeCallableWith("tenant", { isolate: [], interceptions: [{ key: Db, wrap: (n: number) => n * 2 }] })
@@ -166,7 +166,7 @@ test("an interception is made for its key: it takes and gives that service, and 
 
 test("a configuration has the encoded form of the plugin's own schema; where only `Any` is known, it can be anything", () => {
   const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.NumberFromString, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
-  const plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
+  const plain = Plugin.group({ id: "suite" }, []), loaded: Plugin.Any = tuned
   expect(host.install).type.toBeCallableWith(tuned, { config: { port: "1" } })
   expect(host.install).type.toBeCallableWith(tuned)
   expect(host.install).type.not.toBeCallableWith(tuned, { config: { port: 1 } })
@@ -181,7 +181,7 @@ test("a configuration has the encoded form of the plugin's own schema; where onl
 
 test("each entry of a list has the configuration of its own plugin; one that is held apart from it can have any", () => {
   const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number, host: Schema.optionalKey(Schema.String) }), build: Layer.empty })
-  const text = Plugin.fromLayer({ id: "text", requires: [], provides: [], config: Schema.String, build: Layer.empty }), plain = Plugin.group("suite", []), loaded: Plugin.Any = tuned
+  const text = Plugin.fromLayer({ id: "text", requires: [], provides: [], config: Schema.String, build: Layer.empty }), plain = Plugin.group({ id: "suite" }, []), loaded: Plugin.Any = tuned
   expect(host.reconcile).type.toBeCallableWith([{ plugin: tuned, config: { port: 1 } }, { plugin: text, config: "x" }, { plugin: plain, disabled: true }, { plugin: tuned }, { plugin: loaded, config: 1 }])
   // The entry before it does not make up for it.
   expect(host.reconcile).type.not.toBeCallableWith([{ plugin: text, config: "x" }, { plugin: tuned, config: { port: "1" } }])
@@ -196,7 +196,7 @@ test("each entry of a list has the configuration of its own plugin; one that is 
 
 test("a replace says what the new version gets, as the old one's own configuration goes with it; one without a schema gets none", () => {
   const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.optionalKey(Schema.Number) }), build: Layer.empty })
-  const plain = Plugin.group("suite", []), loaded: Plugin.Any = plain
+  const plain = Plugin.group({ id: "suite" }, []), loaded: Plugin.Any = plain
   for (const { replace } of [host, realm]) {
     expect(replace).type.not.toBeCallableWith(tuned)
     expect(replace).type.not.toBeCallableWith(tuned, { drain: "forever" })
@@ -210,7 +210,7 @@ test("a replace says what the new version gets, as the old one's own configurati
 })
 
 test("every call that can stop a plugin says what its limit means, in one word; the error says what that came to", () => {
-  const limits = { drain: "1 second", onDrainTimeout: "abort" } as const, suite = Plugin.group("suite", [])
+  const limits = { drain: "1 second", onDrainTimeout: "abort" } as const, suite = Plugin.group({ id: "suite" }, [])
   for (const call of [host.restart, host.remove, host.disable, realm.restart]) {
     expect(call).type.toBeCallableWith("a", limits)
     expect(call).type.not.toBeCallableWith("a", { force: true })

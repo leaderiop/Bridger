@@ -1,5 +1,5 @@
 // `@bridger/core/testing`: the host of production, whose steps go on when a test says so, with faults to inject and stand-ins for the ports (references/core behaviour 21). For tests only.
-import { Cause, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Scope } from "effect"
+import { Cause, Clock, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Scope } from "effect"
 import { AccessPolicy, type AccessDecision, type AccessRequest } from "../AccessPolicy.js"
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
@@ -63,7 +63,7 @@ const injected = (kind: Fault["kind"]) => new Error(`injected fault: ${kind}`)
  * turns of the fiber scheduler. Work that needs real time, or that waits for the `TestClock`, is not seen until that has passed.
  *
  * All time is that of the `Clock`, so run it under `TestClock`. `awaitIdle` waits for steps like any call: in the test's own
- * fiber it never ends, where `runUntilIdle` does. Once the scope closes all goes on without steps; but its limits are still those of
+ * fiber it never ends, where `runUntilIdle` does, and after two seconds of real time a warning names what is held. Once the scope closes all goes on without steps; but its limits are still those of
  * the clock, so a lease that is held then holds up the end of the test.
  */
 export interface TestHost extends Host {
@@ -87,12 +87,17 @@ export interface TestHost extends Host {
 /** `canGoOn`: whether what it waits for has come, if it is a wait. */
 interface Held { readonly step: PendingStep; readonly canGoOn: () => boolean; readonly goOn: Deferred.Deferred<void> }
 
+const shown = ({ step: { kind, plugin } }: Held) => `${kind}:${plugin.id}`
+const HINT_AFTER = 2000
+/** That of the machine: the one of a test stands still. */
+const sleepReally = (ms: number) => Effect.provideService(Effect.sleep(ms), Clock.Clock, Clock.Clock.defaultValue())
+
 /** Holds what a host hands it. */
 const makeSteps = () => {
   const held: Array<Held> = []
-  let isHolding = true
+  let isHolding = true, stepped = 0
   const drop = (item: Held) => { const at = held.indexOf(item); if (at >= 0) held.splice(at, 1) }
-  const letGo = (item: Held) => Effect.suspend(() => { drop(item); return Deferred.succeed(item.goOn, undefined) })
+  const letGo = (item: Held) => Effect.suspend(() => { stepped++; drop(item); return Deferred.succeed(item.goOn, undefined) })
   /** Listed for as long as `run` takes. */
   const listed = <A>(kind: PendingStep["kind"], plugin: PluginId, waiter: PluginId | undefined, owner: StepOwner, canGoOn: () => boolean, run: (goesOn: Effect.Effect<void>) => Effect.Effect<A>) => Effect.flatMap(callFor(waiter ?? plugin), (call) => {
     const step: PendingStep = { kind, plugin, ...(waiter && { waiter }), owner: call?.operation ?? owner, ...(call && { correlationId: call.correlationId }), parked: false }
@@ -108,8 +113,17 @@ const makeSteps = () => {
       return listed("wait", on, waiter, owner, () => hasCome, (goesOn) => Effect.tap(wait, () => { hasCome = true; return goesOn }))
     })
   }
+  /** A test that waits for what it has to step itself hangs, and its time limit does not say why. Ends when it has said so once. */
+  const hint = Effect.gen(function* () {
+    for (let last: { readonly first: Held | undefined; readonly stepped: number } | undefined; ;) {
+      yield* sleepReally(HINT_AFTER)
+      const [first] = held
+      if (first && last?.first === first && last.stepped === stepped) return yield* Effect.logWarning(`TestHost: the test has stepped nothing for ${HINT_AFTER} ms, and this is held until it does: ${held.map(shown).join(", ")}. Call runUntilIdle or step; what waits for the host has to be forked before that`)
+      last = { first, stepped }
+    }
+  })
   return {
-    scheduler, held, letGo,
+    scheduler, held, letGo, hint,
     endHolding: Effect.suspend(() => { isHolding = false; return Effect.forEach([...held], letGo, { discard: true }) })
   }
 }
@@ -172,11 +186,12 @@ const makeFaults = () => {
 }
 
 const make = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>): Effect.Effect<TestHost, EBase, Scope.Scope | Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator>> => Effect.gen(function* () {
-  const { endHolding, held, letGo, scheduler } = makeSteps(), { injection, within } = makeFaults()
+  const { endHolding, held, hint, letGo, scheduler } = makeSteps(), { injection, within } = makeFaults()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
   const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentScheduler, scheduler), Effect.provideService(CurrentInjection, injection), Effect.provideService(IdGenerator, ids))
   // Added after those of the host, so it runs before them: nobody can step the end of a scope.
   yield* Effect.addFinalizer(() => endHolding)
+  yield* Effect.forkScoped(hint)
 
   const sight = Effect.map(host.snapshot, ({ revision }) => ({ revision, held: held.map((item) => ({ item, canGoOn: item.canGoOn() })) }))
   const settled = Effect.gen(function* () {
@@ -202,7 +217,7 @@ const make = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> 
     for (let steps = 0; ; steps++) {
       const item = yield* next()
       if (!item) return yield* host.snapshot
-      if (steps >= maxSteps) return yield* Effect.die(new Error(`runUntilIdle: not idle after ${maxSteps} steps; pending: ${held.map(({ step: { kind, plugin } }) => `${kind}:${plugin.id}`).join(", ")}`))
+      if (steps >= maxSteps) return yield* Effect.die(new Error(`runUntilIdle: not idle after ${maxSteps} steps; pending: ${held.map(shown).join(", ")}`))
       yield* letGo(item)
     }
   })

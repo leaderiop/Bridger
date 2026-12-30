@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.101 (2026-12-29): CCR-BR-106 registered (CCR-BR-106)
+- 0.100 (2026-12-29): CCR-BR-105 registered (CCR-BR-105)
 - 0.99 (2026-12-29): CCR-BR-104 registered (CCR-BR-104)
 - 0.98 (2026-12-29): CCR-BR-103 registered (CCR-BR-103)
 - 0.97 (2026-12-29): CCR-BR-102 registered (CCR-BR-102)
@@ -205,6 +207,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.17 (2026-11-11): `PackageSelf` and `packageSelf` in the contracts and manifests table, the self-description every `@bridger/*` package exports (SPEC-AUDIT-09 G1 coupling, second pass) (CCR-BR-041)
+- 0.16 (2026-11-11): `HostControlsData` in the types row (G1) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.15 (2026-11-11): `DrainTimeout` carries `realm` and `target` as `{ id, realm }` (C2) (SPEC-AUDIT-05); Handoff row names `ReplaceOptions.cold` and `ReconcileOptions.cold` (H9); `CloseTail` and `HostControls.closed`, and the `AuditSink` row's losses after the close report (C6, C5) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.14 (2026-11-10): `HeldPlugins` and `CurrentTransition` export rows: plugins named by the canonical key `JSON.stringify([realm, id])` (C1) (CCR-BR-036)
 - 0.13 (2026-11-10): Generation export row names `Generation.revocations` and `GenerationRevoked` (audit round 3, Low); `CurrentTransition` export row (H1) (CCR-BR-035)
@@ -225,6 +229,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.93 (2026-12-29): CCR-BR-102 row (CCR-BR-102)
+- 0.92 (2026-12-29): CCR-BR-101 row (CCR-BR-101)
+- 0.91 (2026-12-29): CCR-BR-100 row (CCR-BR-100)
+- 0.90 (2026-12-29): CCR-BR-099 row (CCR-BR-099)
 - 0.89 (2026-12-29): CCR-BR-098 row (CCR-BR-098)
 - 0.88 (2026-12-29): CCR-BR-097 row (CCR-BR-097)
 - 0.87 (2026-12-29): CCR-BR-096 row (CCR-BR-096)
@@ -634,6 +642,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)
 - 0.9 (2026-11-10): BEH-BR-104 lists every place `meta` is not opaque: reconcile, plan and `expect`, the manifest and lazy-load checks, the `RefusalList` subject (C4) (CCR-BR-035)
 - 0.8 (2026-11-10): BEH-BR-101 `reconfigure` without a value on a registration not yet loaded clears the override without decoding the source (C4); BEH-BR-102 `config-updated { plugin, paths }` (audit round 2, Low) (CCR-BR-034)
@@ -1056,6 +1065,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.52 (2026-12-28): `Interception.ts` exists (CCR-BR-068)
+- 0.51 (2026-12-28): `Realm.ts` exists (CCR-BR-067)
 - 0.50 (2026-12-28): Children and groups exist (CCR-BR-063)
 - 0.49 (2026-12-28): Optional and reactive use exist (CCR-BR-062)
 - 0.48 (2026-12-28): `EventBus.ts` exists (CCR-BR-061)
@@ -1131,6 +1142,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)
 - 0.5 (2026-11-09): BEH-BR-017 `install` unions add `ConfigFingerprintUnavailable` and BEH-BR-024 `PluginHandle.restart` takes `HandoffCallOptions`, as BEH-BR-013 (C-01); BEH-BR-018 precedence names steps 4a and 4b; BEH-BR-023 a disabled installation also runs `IncompatibleEngine` and defers `IncompatibleContract`, and a `replace` that leaves the plugin disabled runs the same checks and reserves nothing (U-07, U-08) (CCR-BR-032)
 - 0.4 (2026-11-08): generic `install` overload takes the branded `Plugin`; `UnknownRealm` at the linearization point after a retirement (CCR-BR-022)
 - 0.3 (2026-11-08): BEH-BR-017 non-generic `Plugin.Any` overload (CCR-BR-020); BEH-BR-018 `IncompatibleContract`, `IncompatibleEngine` and precedence, BEH-BR-019/020 lazy definitions read from the manifest (CCR-BR-017); BEH-BR-022 `mandatory`, `allowChildren` (CCR-BR-018)

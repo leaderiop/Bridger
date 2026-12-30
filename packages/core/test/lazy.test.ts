@@ -95,7 +95,7 @@ describe("BEH-BR-245: what wakes one", () => {
     yield* host.install(service("off", B, [A]), { disabled: true })
     const calls: ReadonlyArray<Effect.Effect<unknown, unknown>> = [host.use(A, Effect.succeed), Effect.scoped(host.lease({ a: A })), host.restart("a"), host.retry("a"), host.enable("a")]
     for (const call of calls) yield* Effect.exit(call)
-    const waiting = yield* fork(handle.awaitActive({ timeout: "1 second" }))
+    const waiting = yield* fork(handle.requireActive({ timeout: "1 second" }))
     yield* pass("1 second")
     expect(yield* Fiber.join(waiting)).toMatchObject({ _tag: "Failure" })
     expect([states(yield* host.snapshot), a.loads]).toEqual([{ a: "dormant", o: "active", off: "disabled" }, 0])

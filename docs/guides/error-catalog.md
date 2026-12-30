@@ -77,7 +77,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### NotActive
 
-*error* · origin: core · raised by: `requireActive` (BEH-BR-040); in `failed` of `ApplyRolledBack` and `PartialApply`
+*error* · origin: core · raised by: `requireActive` of the host (BEH-BR-040) and of a handle; in `failed` of `ApplyRolledBack` and `PartialApply`
 
 - **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
@@ -125,7 +125,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### ConfigInvalid
 
-*error* · origin: core · raised by: `reconfigure`; `replace` with config; activation failure cause
+*error* · origin: core · raised by: `install` with config, also of a child; `reconfigure`; `replace` with config; activation failure cause
 
 - **Cause.** The configuration did not decode; `message` names paths and expected forms.
 - **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `retries: expected number`.
@@ -157,7 +157,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### WouldDeadlock
 
-*error* · origin: core · raised by: stopping operations, `retry`, `enable`, `awaitIdle`, `PluginHandle.awaitActive`; `shutdown` from a build, `load` or finalizer fiber (BEH-BR-105); `ChildHandle.unmount` (BEH-BR-126)
+*error* · origin: core · raised by: stopping operations, `retry`, `enable`, `awaitIdle`, `requireActive`; `shutdown` from a build, `load` or finalizer fiber (BEH-BR-105); `ChildHandle.unmount` (BEH-BR-126)
 
 - **Cause.** The call would wait for something its own lease or transition blocks (ADR-BR-016); the error names the plugin by `id` and `realm`. A `shutdown` called from a fiber running a plugin's `build` or `load`, or a finalizer of its activation scope (or a fiber such a fiber awaits), fails at once naming that plugin, begins nothing and writes no record (BEH-BR-105). `ChildHandle.unmount` fails at the call, before any wait and writing no record, whenever the calling fiber holds a lease — its own or inherited from the fiber that forked it — on the child or on a plugin the child's removal stops first (its dependents, transitively), or runs a build, `load` or finalizer step of such a plugin (`CurrentTransition`), whatever removal is under way; the child's removal is left to whatever began it (BEH-BR-126). A sub-scope finalizer never raises it: with such a lease it does not wait and logs a warning (BEH-BR-121).
 - **Example.** Inside `host.use(Logger, …)`, the callback calls `host.remove("example/logger")`.
@@ -213,27 +213,19 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 ### ActivationFailed
 
-*error* · origin: core · raised by: `PluginHandle.awaitActive`
+*error* · origin: core · raised by: in `failed` of `ApplyRolledBack` and `PartialApply`; the record of a start that failed
 
 - **Cause.** The plugin ended `failed` (`failure`: `phase`, `code`, `message`).
-- **Example.** `(yield* host.install(p)).awaitActive` for a plugin whose build fails.
+- **Example.** An atomic `reconcile` with a plugin whose build fails.
 - **Fix.** Read `message`; fix and `retry`.
 
 ### PluginRemoved
 
-*error* · origin: core · raised by: `PluginHandle.awaitActive`
+*error* · origin: core · raised by: the prototype only; `@bridger/core` says `NotActive`
 
 - **Cause.** The plugin was removed while awaited.
 - **Example.** Awaiting activation of a plugin that another caller removed.
 - **Fix.** Expected if another caller removed it.
-
-### WaitTimeout
-
-*error* · origin: core · raised by: `PluginHandle.awaitActive`
-
-- **Cause.** The plugin did not become active in time. `inactive` says why: the plugin itself, or the members of a group that are not active.
-- **Example.** `awaitActive({ timeout: "5 seconds" })`: "plugin tasks was not active after 5000 ms: plugin tasks waits for app/Store, whose provider plugin store failed: no disk".
-- **Fix.** Repair what the message names last; raise the timeout only when it says `is starting`.
 
 ### DuplicateRealm
 

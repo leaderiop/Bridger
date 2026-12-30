@@ -62,6 +62,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.37 (2026-12-28): `DuplicateProvider.provider`; `ActivationFailed.code` (CCR-KT-014)
+- 0.36 (2026-12-27): `UpdateRefused` and `StartRefused` rows (CCR-LD-013)
+- 0.35 (2026-12-27): `OutboundRefused` and `OutboundUnknown` rows (CCR-RM-013)
 - 0.34 (2026-12-27): `ProposalsFailed` row; `AccessDenied` also raised by a registry with a proposal contract (CCR-BR-042)
 - 0.33 (2026-12-01): `InvalidContribution` row: package `@bridger/effect-ui`, also raised by `Ui.slot` (ADR-KT-006, CCR-KT-013)
 - 0.32 (2026-11-22): `AppendRefused` and `VersionConflict` rows (improvement report 06, S38-S41)

@@ -41,9 +41,9 @@ it.effect("BEH-BR-188, 197: an install shows the fields as they were given; with
   const { asked, host, records, selected } = yield* stampedHost()
   yield* host.remove("a")
   yield* next(records)
-  yield* host.install(tunable(), { config: { n: "seven", db: { host: "x", pool: 1 }, secret: "hunter2" } })
-  expect(asked).toEqual([{ operation: "install", target: id("a"), form: "raw", entries: [{ path: "n", value: "seven" }, { path: "db", value: { host: "x", pool: 1 } }] }])
-  const change = { paths: ["n", "db", "secret"], fingerprints: [f("n", "seven"), f("db", { host: "x", pool: 1 })] }
+  yield* host.install(tunable(), { config: { n: 7, db: { host: "x", pool: 1 }, secret: "hunter2" } })
+  expect(asked).toEqual([{ operation: "install", target: id("a"), form: "raw", entries: [{ path: "n", value: 7 }, { path: "db", value: { host: "x", pool: 1 } }] }])
+  const change = { paths: ["n", "db", "secret"], fingerprints: [f("n", 7), f("db", { host: "x", pool: 1 })] }
   expect((yield* next(records)).filter((r) => r.phase !== "system").map((r) => r.configChange)).toEqual([change, change])
   selected.length = 0
   yield* host.reconfigure("a", NextConfig.value({ n: 1 }))
@@ -57,9 +57,9 @@ it.effect("BEH-BR-188, 197: an install shows the fields as they were given; with
   yield* host.remove("a")
   yield* host.install(tunable())
   yield* host.remove("a")
-  yield* host.install(tunable(), { config: {} })
+  yield* host.install({ ...tunable(), config: Schema.Struct({}) }, { config: {} })
   yield* host.remove("a")
-  yield* host.install(tunable(), { config: "text" })
+  yield* host.install({ ...tunable(), config: Schema.String }, { config: "text" })
   expect(selected).toHaveLength(1)
   const changes = (yield* next(records)).filter((r) => r.phase === "completed").map((r) => r.configChange)
   expect(changes).toEqual([{ paths: [] }, undefined, { paths: ["n", "db", "secret"] }, undefined, undefined, undefined, { paths: [] }, undefined, { paths: [] }])

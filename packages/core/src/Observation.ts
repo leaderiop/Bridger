@@ -1,12 +1,11 @@
 // What snapshots, `inspect` and handles tell of the plugins (references/core behaviours 04, 13 and 14). Reads the registry; changes nothing.
 import { HashSet } from "effect"
 import { providedBy, requiredBy } from "./Contract.js"
-import { ActivationFailed, PluginRemoved } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, incoming, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
-import { childrenOf, fateOf, holderOf, inactiveOf, isInstalled, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
@@ -91,15 +90,7 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
 }
 /** The members of a group that have to be active for it to be up: all but those that somebody turned off. */
 const neededMembers = (registry: Registry, r: Registration) => codeOf(r)?.group ? childrenOf(registry, r).filter(({ status }) => turnedOffBy(status) !== "operator") : []
-/** What there is to tell whoever waits for it. A group is up when all its members are but those that somebody turned off, and fails with the first that does. */
-export const outcomeOf = (registry: Registry, r: Registration): "pending" | "up" | ActivationFailed | PluginRemoved => {
-  if (!isInstalled(registry, r)) return new PluginRemoved(nameOf(r))
-  if (r.status.state === "failed") return new ActivationFailed({ ...nameOf(r), failure: r.status.failure })
-  if (r.status.state !== "active") return "pending"
-  const members = neededMembers(registry, r).map((member) => outcomeOf(registry, member))
-  return members.find((x) => typeof x !== "string") ?? (members.includes("pending") ? "pending" : "up")
-}
-/** What `outcomeOf` waits for while it is pending: the plugin itself, or the members of a group. */
+/** Why it is not up: the plugin itself, or the members of a group that are not. Nothing when it is. */
 export const inactiveIn = (registry: Registry, r: Registration): ReadonlyArray<InactivePlugin> => {
   const own = inactiveOf(registry, r)
   return own ? [own] : neededMembers(registry, r).flatMap((member) => inactiveIn(registry, member))
@@ -156,7 +147,7 @@ export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (
       case "starting": return HashSet.has(held, nameOf(x))
       case "stopping": return isStopHeld(x)
       // Only a group waits for more once it is active.
-      case "active": return codeOf(x)?.group === true && childrenOf(registry, x).some(isUpHeld)
+      case "active": return codeOf(x)?.group !== undefined && childrenOf(registry, x).some(isUpHeld)
       // None comes up by itself, whoever is done.
       case "dormant": case "failed": case "disabled": return false
     }
