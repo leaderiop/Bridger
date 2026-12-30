@@ -1,9 +1,36 @@
 // What a plugin says of itself as data, for whoever decides about it before any code of it runs (references/core behaviour 27; ADR-BR-041). Pure: it asks no host.
-import { Equal } from "effect"
+import { type Context, Equal } from "effect"
+import { providedBy, requiredBy } from "./Contract.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
-import type { PluginManifest } from "./internal/manifest.js"
+import { manifestProblem, type PluginManifest, type Ref } from "./internal/manifest.js"
+import { only } from "./internal/only.js"
+import type { Declared } from "./Plugin.js"
 
 export { LazyTrigger, PluginManifest, type ManifestData } from "./internal/manifest.js"
+
+/** What only its author knows of a plugin. The rest is in the definition. */
+export type ManifestDetails = Omit<PluginManifest, "manifestVersion" | "id" | "version" | "description" | "provides" | "requires" | "optional">
+const referenceOf = ({ key: serviceId }: Context.Key<unknown, unknown>, contract: ReturnType<typeof providedBy>): Ref => contract ? { serviceId, version: contract.version, methods: contract.methods } : { serviceId }
+const neededBy = (key: Context.Key<unknown, unknown>): Ref => {
+  const needed = requiredBy(key)
+  return { ...referenceOf(key, needed?.contract), ...only("range", needed?.range) }
+}
+/**
+ * The manifest of a plugin, from its definition: plain JSON, to write to a file when the package is built, or to compare with that file in a
+ * test. The definition needs a `meta.version`. For the plugin installed by `Plugin.lazy` this has to run where the code is, not in the application.
+ */
+export const of = ({ id, meta, optional = [], provides, requires }: Declared, details: ManifestDetails = {}): PluginManifest => {
+  if (meta?.version === undefined) throw new Error(`Manifest.of: plugin ${id} has no meta.version`)
+  const digest = details.digest ?? meta.digest
+  const manifest: PluginManifest = {
+    manifestVersion: 1, id, version: meta.version, ...only("description", meta.description),
+    provides: provides.map((key) => referenceOf(key, providedBy(key))), requires: requires.map(neededBy),
+    ...(optional.length > 0 && { optional: optional.map(neededBy) }), ...details, ...only("digest", digest)
+  }
+  const problem = manifestProblem(manifest)
+  if (problem !== undefined) throw new Error(`Manifest.of: plugin ${id}: ${problem}`)
+  return manifest
+}
 
 /** Something in a manifest, by its path, such as "requested.egress", that is not as it was. */
 export interface ConsentChange {

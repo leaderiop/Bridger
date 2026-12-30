@@ -122,3 +122,25 @@ describe("BEH-BR-243: what a new version asks for", () => {
     })
   })
 })
+
+describe("BEH-BR-239: the manifest of a definition", () => {
+  it("says what the host compares, and what the author adds", () => {
+    const made = Manifest.of(code, { activation: [{ _tag: "OnEvent", eventId: "acme/ordered" }] })
+    expect(made).toEqual({
+      manifestVersion: 1, id: "shop", version: "1.2.3", digest: "sha-1", provides: [{ serviceId: "acme/Plain" }, { serviceId: "acme/Second" }],
+      requires: [{ serviceId: "acme/Store@2", version: "2.1.0", range: "^2.0", methods: StoreAt.descriptor.methods }], optional: [{ serviceId: "acme/Other" }], activation: [{ _tag: "OnEvent", eventId: "acme/ordered" }]
+    })
+    expect(JSON.parse(JSON.stringify(made))).toEqual(made)
+    expect(problemOf(Object.assign({}, code, { manifest: made }))).toBeUndefined()
+  })
+  it("names a contract that is provided, and one that is required without a range", () => {
+    const { provides } = Manifest.of({ ...code, requires: [], provides: [StoreAt] }), { requires } = Manifest.of({ ...code, requires: [StoreAt] })
+    expect([provides, requires]).toEqual([
+      [{ serviceId: "acme/Store@2", version: "2.1.0", methods: StoreAt.descriptor.methods }], [{ serviceId: "acme/Store@2", version: "2.1.0", methods: StoreAt.descriptor.methods, range: "^2.1.0" }]
+    ])
+  })
+  it("is refused without a version, and with a detail that no manifest may have", () => {
+    expect(() => Manifest.of({ ...code, meta: {} })).toThrow("Manifest.of: plugin shop has no meta.version")
+    expect(() => Manifest.of(code, untyped<Manifest.ManifestDetails>({ activation: "always" }))).toThrow("Manifest.of: plugin shop: manifest: activation is missing, or not what it should be")
+  })
+})
