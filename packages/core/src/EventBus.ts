@@ -74,7 +74,9 @@ export interface DescribedOptions<Payload extends AnySchema> extends EventOption
 }
 /** What a listener may fail with. Default: nothing. */
 export interface DescribedError<Failure extends AnySchema> { readonly error?: Failure }
-/** What a listener gives: its result, or for `ask` its answer. */
+/** What a listener gives. Default: nothing. */
+export interface DescribedResult<Success extends AnySchema, Failure extends AnySchema> extends DescribedError<Failure> { readonly success?: Success }
+/** What a listener of `ask` answers. */
 export interface DescribedAnswer<Success extends AnySchema, Failure extends AnySchema> extends DescribedError<Failure> { readonly success: Success }
 type AnySchema = Schema.Codec<unknown, unknown>
 type Described = Partial<Omit<DescribedOptions<AnySchema>, "realm"> & DescribedAnswer<AnySchema, AnySchema>>
@@ -116,7 +118,7 @@ function emit<_Payload extends void = void>(id: string): EventKey<[], unknown, u
 function emit<Payload>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], unknown, unknown, "emit">
 function emit<Args extends EventArgs>(id: string, options?: OfRealm<Args> & Described): EventKey<Args, unknown, unknown, "emit"> { return declare(id, "emit", options) }
 
-function parallel<Payload extends AnySchema, Success extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: ParallelOptions & DescribedOptions<Payload> & DescribedAnswer<Success, Failure>): EventKey<[payload: Payload["Type"]], Success["Type"], Failure["Type"], "parallel">
+function parallel<Payload extends AnySchema, Success extends AnySchema = typeof Schema.Void, Failure extends AnySchema = typeof Schema.Never>(id: string, options: ParallelOptions & DescribedOptions<Payload> & DescribedResult<Success, Failure>): EventKey<[payload: Payload["Type"]], Success["Type"], Failure["Type"], "parallel">
 function parallel<_Payload extends void = void, Result = void, E = never>(id: string, options?: ParallelOptions): EventKey<[], Result, E, "parallel">
 function parallel<Payload, Result = void, E = never>(id: string, options?: ParallelOptions & EventOptions<Payload>): EventKey<[payload: Payload], Result, E, "parallel">
 function parallel<Args extends EventArgs, Result, E>(id: string, options?: ParallelOptions & OfRealm<Args> & Described): EventKey<Args, Result, E, "parallel"> {
@@ -143,7 +145,7 @@ function ask<_Payload extends void, Answer, E = never>(id: string): EventKey<[],
 function ask<Payload, Answer, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Option.Option<Answer>, E, "ask">
 function ask<Args extends EventArgs, Answer, E>(id: string, options?: OfRealm<Args> & Described): EventKey<Args, Option.Option<Answer>, E, "ask"> { return declare(id, "ask", options) }
 
-function waterfall<Payload extends AnySchema, Success extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedAnswer<Success, Failure>): EventKey<[payload: Payload["Type"]], Success["Type"], Failure["Type"], "waterfall">
+function waterfall<Payload extends AnySchema, Success extends AnySchema = typeof Schema.Void, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedResult<Success, Failure>): EventKey<[payload: Payload["Type"]], Success["Type"], Failure["Type"], "waterfall">
 function waterfall<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "waterfall">
 function waterfall<Payload, Result = void, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Result, E, "waterfall">
 function waterfall<Args extends EventArgs, Result, E>(id: string, options?: OfRealm<Args> & Described): EventKey<Args, Result, E, "waterfall"> { return declare(id, "waterfall", options) }

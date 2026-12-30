@@ -123,6 +123,8 @@ test("an event that says its version has the types of its schemas", () => {
   const rate = Event.parallel("a/rate", { version: "1.0.0", payload: Schema.String, success: Schema.Number, error: Schema.Literal("no") })
   expect(events.parallel(rate, "x")).type.toBe<Effect.Effect<ReadonlyArray<number>, "no">>()
   expect(events.parallel).type.not.toBeCallableWith(rate, 1)
+  expect(Event.parallel("a/done", { version: "1.0.0", payload: Schema.String })).type.toBe<EventKey<[payload: string], void, never, "parallel">>()
+  expect(Event.ask).type.not.toBeCallableWith("a/rate", { version: "1.0.0", payload: Schema.String })
   // A listener that gives another answer than the schema says.
   expect(events.on).type.not.toBeCallableWith(rate, () => Effect.succeed("x"))
 })

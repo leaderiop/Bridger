@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -112,7 +112,7 @@ interface Contract<Self, Shape, M extends Record<string, MethodSpec> | Record<st
   readonly local: boolean                              // true exactly for Contract.local
   readonly descriptor: ContractDescriptor
   readonly invalid?: string                            // the rule it breaks
-  range(range: string): ContractRequirement<Self, Shape>        // BEH-BR-227
+  range(range: string, options?: { readonly sometimes: readonly (keyof Shape)[] }): ContractRequirement<Self, Shape>   // BEH-BR-227; those members are optional in its Shape
 }
 
 interface ContractDescriptor {                         // plain data; JSON-serialisable
@@ -443,6 +443,15 @@ of the contract it was compiled against: a proxy whose remote side speaks 2.1
 ([`references/remote/`](../../remote/README.md)), or an adapter. It may claim less, never more.
 A contribution to a registry says what it implements in the same way
 (BEH-BR-233).
+
+```
+REQUIREMENT: `range(r, { sometimes })` MUST give a requirement in whose type the
+             members named are optional. It MUST change nothing else: what the host
+             compares is the same (CCR-BR-156).
+```
+
+A consumer built with 2.1 that takes `^2.0` may meet a provider without the methods of 2.1.
+The type said that they are there; now the consumer can say that it knows.
 
 ## BEH-BR-228: Compatibility is checked when a pair is registered
 
@@ -1183,8 +1192,10 @@ REQUIREMENT: `collect` MUST read the `HostLink` of its fiber (27 — Manifest
              owner is of the realm of the collection or of the default
              realm, whatever its status, "active" included (CCR-BR-149), and that is not in the view MUST be
              the failure "absent", as one in `required`; the declarations
-             MUST be read before the view. `collect` MUST apply
-             `OnContribution` for it when its owner is not active, and MUST NOT wait for the plugin.
+             MUST be read before the view. Before it reads the view, `collect` MUST start each
+             plugin that sleeps and declares a contribution to the registry,
+             whatever its role, and wait for it, at most `timeout` and never past the
+             deadline (19, BEH-BR-168; CCR-BR-156).
              Without a link it knows of none (CCR-BR-142).
 ```
 
@@ -1278,9 +1289,9 @@ must not block is asked with `collect` and `onFailure: "report"`. (2) Who may ad
 a rule is for the `AccessPolicy` to say (28 — Plugin Principal and Mandatory
 Policy, BEH-BR-264). (3) A rule for some operations answers `Allow` for the
 others; its outage refuses those too. (4) No breaker: a rule that hangs costs
-its `timeout` on each decision. (5) `decide` wakes the plugin of a declared
-veto and does not wait for it, so the first decision is refused with
-"absent".
+its `timeout` on each decision. (5) `decide` starts
+the plugins that sleep and waits for them, so the first decision is as good as the next. Until
+CCR-BR-156 it did not wait, and refused the first with "absent"; and one that was no veto was not asked, without a word.
 
 ---
 

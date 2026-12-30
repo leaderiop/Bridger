@@ -19,6 +19,11 @@ Which call do you need?
 | give each customer plugins of their own | [`defineRealm`](#tenants) |
 | see what is there, and why | [`snapshot`, `inspect`](#inspecting-a-host) |
 
+**`install` does not wait for the plugin to start.** It fails when the plugin cannot be
+installed, as when its id is taken. Whether it starts is told by `requireActive`, of
+the host or of the handle that `install` gives. The handle also has `reconfigure`,
+whose configuration is checked by the compiler, as the host knows only the id.
+
 ## The plugins of the example
 
 ```ts product
@@ -411,7 +416,8 @@ the others, also when the service is an instance of a class. A getter is read on
 for such a copy: write one of your own if its value changes.
 
 `defineRealm` takes `interceptions` too, for the plugins of one tenant, and
-`install` for one plugin. The host's are closest to the service, then
+`install` for one plugin. One given to `install` that turns out to wrap nothing is
+named in the log. The host's are closest to the service, then
 those of the realm, then those of the installation. The application's own
 `host.use` gets the service without them. For a rule that nobody may go around,
 use `Interception.mandatory` in `mandatoryInterceptions`: it is outside all of these and

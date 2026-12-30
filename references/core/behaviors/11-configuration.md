@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-11                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-30): BEH-BR-097: what a missing configuration is told with (CCR-BR-153)<br>0.27 (2026-12-30): BEH-BR-099: any rollback brings the override back (CCR-BR-150)<br>0.26 (2026-12-30): BEH-BR-097: settings that may all be left out (CCR-BR-144)<br>0.25 (2026-12-29): BEH-BR-102: the rule holds for both functions that make a definition (CCR-BR-124)<br>0.24 (2026-12-29): BEH-BR-098: a function is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.29 (2026-12-30): BEH-BR-103: `ConfigInvalid` has a `reason`; BEH-BR-097: the message names the plugin once (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-097: what a missing configuration is told with (CCR-BR-153)<br>0.27 (2026-12-30): BEH-BR-099: any rollback brings the override back (CCR-BR-150)<br>0.26 (2026-12-30): BEH-BR-097: settings that may all be left out (CCR-BR-144)<br>0.25 (2026-12-29): BEH-BR-102: the rule holds for both functions that make a definition (CCR-BR-124)<br>0.24 (2026-12-29): BEH-BR-098: a function is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)<br>0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -77,8 +77,8 @@ REQUIREMENT: A decode failure MUST fail the activation with phase
 REQUIREMENT: When the source has nothing at all for a plugin, the host MUST
              decode `undefined` and, when that does not fit, `{}`. Only when
              neither does MUST the activation fail with a message that says
-             that no configuration was given, for which plugin, and where one
-             can be given (CCR-BR-153). This MUST NOT apply to a value that a
+             that no configuration was given and where one can be given, after
+             the name of the plugin that every `ConfigInvalid` begins with (CCR-BR-153, CCR-BR-156). This MUST NOT apply to a value that a
              call brings (CCR-BR-144).
 ```
 
@@ -497,7 +497,8 @@ REQUIREMENT: Configuration values — raw, decoded, override or source, secret
 ```
 
 ```
-REQUIREMENT: The message of a `ConfigInvalid`, the error of `reconfigure` or
+REQUIREMENT: A `ConfigInvalid` MUST say in its message whose configuration is
+             refused, and why in its field `reason` (CCR-BR-156). Both, whether it is the error of `reconfigure` or
              the failure code of an activation, MUST describe decode issues by path and
              expectation only and MUST NOT quote the offending value. It
              MUST NOT repeat the error of a failing source, nor a message

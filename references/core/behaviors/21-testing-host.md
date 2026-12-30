@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.52                                                         |
+> | Revision       | 0.53                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -62,7 +62,7 @@ interface PendingStep {
   readonly parked: boolean                   // a parked stop: not advanced by `step` (BEH-BR-178)
 }
 
-TestHost.make<EBase, const Requires extends readonly Port[] = readonly []>(options?: BridgerOptions<EBase, Requires>):
+TestHost.make<EBase, const Requires extends readonly Port[] = readonly []>(options?: BridgerOptions<EBase, Requires> & { readonly steps?: "manual" | "automatic" }):
   Effect.Effect<TestHost, EBase, Scope.Scope | Exclude<IdentifiersOf<Requires>, IdGenerator>>   // it has an IdGenerator
 TestHost.layer<EBase>(options?: BridgerOptions<EBase>): Layer.Layer<Bridger.Host | TestHost, EBase>   // one host under both keys: `yield* TestHost` steps it
 ```
@@ -142,8 +142,8 @@ REQUIREMENT: A cleanup that runs again (`retryCleanup`) MUST be held as an
 ```
 
 ```
-REQUIREMENT: When something is held and the test has stepped nothing for two
-             seconds of real time, the `TestHost` MUST log one warning that
+REQUIREMENT: When something is held and the test has stepped nothing for one
+             second of real time, the `TestHost` MUST log one warning that
              names what is held and says how to go on (CCR-BR-146). It MUST
              NOT step anything itself, and what it does MUST NOT depend on
              whether the warning was given. A test that waits in its own
@@ -263,6 +263,15 @@ can be pending at once; the arrival order, which one script always repeats, make
 `step` pick among them the same way on every run, and `pending` and
 `stepPlugin` let a test that needs a particular interleaving — a cascade that
 meets a dependent's build, say — choose it explicitly (CCR-BR-008).
+
+```
+REQUIREMENT: With `steps: "automatic"`, a `TestHost` MUST hold nothing and go on as
+             the production host does, and MUST still inject faults and provide its
+             fixtures. The default is "manual" (CCR-BR-156).
+```
+
+Most tests of a plugin need a fault or a fixture and no say in the order. For them
+stepping was a thing to forget.
 
 ## BEH-BR-179: Time comes from TestClock and identifiers from a counter
 
@@ -974,7 +983,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `restart`, `retry` and optional keys wake nothing
                  (BEH-BR-245).
              65. Loading: `load` runs in the build slot under
-                 `buildTimeout`, with `loading` true; a failing, dying or
+                 `buildTimeout`, with `phase` "loading"; a failing, dying or
                  timed-out `load`, and a loaded definition differing from
                  its manifest in any compared field or whose `meta.digest`
                  differs from the digest supplied to `Plugin.lazy`, or a

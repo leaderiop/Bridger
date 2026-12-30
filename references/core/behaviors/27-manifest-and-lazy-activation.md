@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.29                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.29 (2026-12-30): BEH-BR-241: `Manifest.of` has the configuration; BEH-BR-244: a lazy plugin that nothing can start; BEH-BR-250: `awaitContributors` and `contributions-missing` (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -227,8 +227,10 @@ REQUIREMENT: The manifest MUST be declared once, as a schema, and the
 REQUIREMENT: `Manifest.of(definition, details)` MUST give the manifest whose
              `id`, `version`, `digest`, `description`, `provides`, `requires`
              and `optional` are those of the definition, with the version,
-             methods and range of each contract, and whose other fields are
-             `details`. It MUST be a defect without a `meta.version`, and when
+             methods and range of each contract, whose `config` has the JSON
+             Schema of its configuration and its volatile fields
+             (CCR-BR-156), and whose other fields are
+             `details`, which come first. It MUST be a defect without a `meta.version`, and when
              the result is no sound manifest (CCR-BR-155).
 ```
 
@@ -449,7 +451,7 @@ type PluginState = "dormant" | "waiting" | "starting" | "active" | "stopping" | 
 
 type PluginSnapshot = PluginCommon & (
   | { readonly state: "dormant"; readonly triggers: readonly LazyTrigger[] }
-  | { readonly state: "starting"; readonly providerIds: readonly ({ readonly id: string; readonly realm: string } | "base")[]; readonly loading: boolean }
+  | { readonly state: "starting"; readonly providerIds: readonly ({ readonly id: string; readonly realm: string } | "base")[]; readonly phase: "queued" | "loading" | "building" | "clearing" }
   // waiting, active, stopping (next gains "dormant"), disabled: unchanged (04, BEH-BR-027)
   | { readonly state: "failed"; readonly failure: { readonly phase: "load" | "build" | "activation" | "runtime" | "cleanup"; readonly message: string }; readonly missingServiceIds: readonly ServiceId[] }
 )
@@ -537,6 +539,12 @@ build failure, `reconfigure`, `disable` and `enable` — and dropped only by
 plugin to `dormant` when idle was **Open** until revision 0.3 (URS gap G37);
 it is specified by BEH-BR-252, which deactivates behaviour and releases the
 loaded definition but cannot reclaim imported code (BEH-BR-008).
+
+```
+REQUIREMENT: `Plugin.lazy` MUST refuse a manifest from which no trigger follows, as
+             one without `provides`, `contributions` and `activation`: nothing could
+             ever start the plugin (CCR-BR-156).
+```
 
 ## BEH-BR-245: Triggers wake a dormant plugin
 
@@ -657,7 +665,7 @@ class ManifestMismatch extends Schema.TaggedError<ManifestMismatch>()("ManifestM
 REQUIREMENT: For a registration not yet loaded, the build step of an
              activation (05 — Activation, BEH-BR-034) MUST run `load` first,
              in the same build slot and under the same `buildTimeout`, with
-             `loading` true on the `starting` snapshot until it settles.
+             `phase` "loading" on the `starting` snapshot until it settles.
              `load` MUST be run at most once per activation attempt.
 ```
 
@@ -955,6 +963,8 @@ interface HostLink {
   readonly declaredContributions: (registry: string) => Effect.Effect<readonly DeclaredContribution[], HostClosed>
   // The same now, and again after each change of the host, until that closes
   readonly declaredChanges: (registry: string) => Stream.Stream<readonly DeclaredContribution[]>
+  // Starts those that sleep and declare something for the registry, and waits until none of them changes any more (19, BEH-BR-168)
+  readonly awaitContributors: (registry: string, options?: { readonly realm?: string }) => Effect.Effect<void, HostClosed>
   // Default realm: that of the plugin the fiber runs for, and "default" for the application.
   readonly wake: (trigger: LazyTrigger, options?: { readonly realm?: string; readonly correlationId?: string }) =>
     Effect.Effect<WakeReport, UnknownRealm | HostClosed>
@@ -1075,6 +1085,16 @@ It is not harmless either: whoever provides the link chooses what the
 dispatch sees. Core records the link's `hostId` and refuses `HostLink.none`
 on veto points; a forged link remains possible for in-process code and is a
 residual of RSK-BR-057 (R1-06).
+
+```
+REQUIREMENT: A plugin that has been `active` for `stallWarning` (13, BEH-BR-120) and
+             has not added a contribution that its manifest declares MUST produce one
+             `contributions-missing` event for that activation that lists them, and one warning in
+             the log (CCR-BR-156).
+```
+
+A registry name or an id that is spelt in two ways, in the manifest and in the code,
+was visible only by what did not appear on a screen.
 
 ## BEH-BR-251: An OnEvent wake holds its triggering event for the plugin it woke
 
