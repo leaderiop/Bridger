@@ -2,7 +2,7 @@
 import { Cause, type Context, Effect, Exit, Option, type Scope, Stream } from "effect"
 import { extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
-import { ContributionUnavailable, IncompatibleContract, type DuplicateContribution } from "./Errors.js"
+import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
@@ -37,8 +37,8 @@ export interface Extensible<S, Registry = Extensions<S>> {
   readonly registry: Registry
   /**
    * The service to provide. Each call goes through the extensions that there are for its realm when it begins, and keeps the plugin of
-   * each while that one works. One that is gone by then is passed over. Beside what the service declares, a call can fail with
-   * `LeaseRevoked`, when an extension had to go. The owner's own methods call each other without extensions.
+   * each while that one works. One that is gone by then is passed over. A call fails with what the service declares and nothing else: when an
+   * extension had to go in the middle of it, `LeaseRevoked` is a defect. The owner's own methods call each other without extensions.
    */
   readonly service: S
 }
@@ -88,15 +88,17 @@ const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionReg
     if (first === undefined) return last
     const { id } = first, inside = effects(member, rest, last, shown)
     return (...args) => Effect.suspend(() => {
-      // The extension may itself fail with `ContributionUnavailable`: that is its answer, and no sign that it is gone.
-      let isThere = false
-      return Effect.catchIf(registry.use(id, (extension) => {
-        isThere = true
+      // What the extension answers comes as a value, a failure too: any error beside that is one of the registry.
+      const answered = registry.use(id, (extension) => {
         const step = stepOf(extension, member), { ofNext, ofStep } = watched(first, member)
-        if (!step) return inside(...args)
+        if (!step) return Effect.result(inside(...args))
         const next = shown((...given) => Effect.tapCause(inside(...given), ofNext))
-        return Effect.tapCause(Effect.suspend(() => effect(step(next, ...args), `${member} of ${id}`)), ofStep)
-      }), (error) => !isThere && error instanceof ContributionUnavailable, () => inside(...args))
+        return Effect.result(Effect.tapCause(Effect.suspend(() => effect(step(next, ...args), `${member} of ${id}`)), ofStep))
+      })
+      return Effect.matchEffect(answered, {
+        onFailure: (error) => error._tag === "ContributionUnavailable" ? inside(...args) : Effect.die(error),
+        onSuccess: Effect.fromResult
+      })
     })
   }
   const streams = (member: string, [first, ...rest]: ReadonlyArray<Extending>, last: Run<AnyStream>): Run<AnyStream> => {

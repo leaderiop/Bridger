@@ -109,8 +109,8 @@ it.effect("BEH-BR-233, 235: what makes no sense is a defect that names the regis
 
 // ---- one service over many
 it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one restarts nobody", () => Effect.gen(function* () {
-  const { registry, service } = yield* Broker.make(ordering), { host } = yield* closable({ base: Bridger.base({ provides: [ordering], build: Layer.succeed(ordering, service) }) })
-  const none = yield* errorOf(service.status("1"))
+  const { registry, service } = yield* Broker.make(ordering, { unavailable: Effect.die }), { host } = yield* closable({ base: Bridger.base({ provides: [ordering], build: Layer.succeed(ordering, service) }) })
+  const none = yield* Effect.exit(service.status("1")).pipe(Effect.map(failureOf))
   expect(none).toMatchObject({ _tag: "ContributionUnavailable", id: "test/Order@2" })
   let starts = 0
   yield* host.install(Plugin.fromLayer({ id: "till", requires: [ordering], provides: [], build: Layer.effectDiscard(Effect.sync(() => { starts++ })) }))
@@ -124,16 +124,16 @@ it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one 
 }))
 
 it.effect("BEH-BR-168: a selector sees the view and the call; an id that is not there is none", () => Effect.gen(function* () {
-  const byArgument = yield* Broker.make(ordering, { name: "byArgument", range: "^2.1", select: Broker.byKey(({ args: [order], method }) => method === "status" && typeof order === "string" ? order : undefined) })
+  const byArgument = yield* Broker.make(ordering, { unavailable: Effect.die, name: "byArgument", range: "^2.1", select: Broker.byKey(({ args: [order], method }) => method === "status" && typeof order === "string" ? order : undefined) })
   for (const name of ["a", "b"]) yield* added(byArgument.registry, name, shop(name), has("2.2.0"))
   expect([yield* byArgument.service.status("a"), yield* byArgument.service.status("b")]).toEqual(["a has a", "b has b"])
-  expect(yield* errorOf(byArgument.service.status("c"))).toMatchObject({ _tag: "ContributionUnavailable", id: "c" })
-  expect(yield* errorOf(byArgument.service.place({ n: 1 }))).toMatchObject({ _tag: "ContributionUnavailable", id: "byArgument" })
+  expect(failureOf(yield* Effect.exit(byArgument.service.status("c")))).toMatchObject({ _tag: "ContributionUnavailable", id: "c" })
+  expect(failureOf(yield* Effect.exit(byArgument.service.place({ n: 1 })))).toMatchObject({ _tag: "ContributionUnavailable", id: "byArgument" })
 }))
 
 it.effect("BEH-BR-168: one that leaves between the choice and the call is replaced once; one that fails is not", () => Effect.gen(function* () {
   let leave: Effect.Effect<void> = Effect.void, choices = 0
-  const { registry, service } = yield* Broker.make(ordering, { select: ({ entries }) => { choices++; Effect.runFork(leave); return entries[0]?.id } })
+  const { registry, service } = yield* Broker.make(ordering, { unavailable: Effect.die, select: ({ entries }) => { choices++; Effect.runFork(leave); return entries[0]?.id } })
   const close = yield* added(registry, "a", shop("a"), has("2.3.0"))
   const closeB = yield* added(registry, "b", { ...shop("b"), status: () => untyped(Effect.fail(new ContributionUnavailable({ id: "its own" }))) }, has("2.3.0"))
   leave = close
@@ -152,7 +152,7 @@ it.effect("BEH-BR-168: a call keeps its implementation until it is done, and a s
   interface TailShape { readonly tail: (from: number) => Stream.Stream<number>; readonly wait: (x: void) => Effect.Effect<string> }
   const Tail = Context.Service<TailShape, TailShape>("test/Tail@1"), open = yield* Deferred.make<void>(), seen: Array<number> = []
   const contract = Contract.make(Tail, { version: "1.0.0", methods: { tail: Contract.method({ payload: Schema.Number, success: Schema.Number, stream: true }), wait: Contract.method({ payload: Schema.Void, success: Schema.String }) } })
-  const { registry, service } = yield* Broker.make(contract, { drainTimeout: "5 seconds" })
+  const { registry, service } = yield* Broker.make(contract, { unavailable: Effect.die, drainTimeout: "5 seconds" })
   const impl: TailShape = { tail: (from) => Stream.concat(Stream.make(from, from + 1), Stream.fromEffect(Effect.as(Deferred.await(open), 9))), wait: () => Effect.as(Deferred.await(open), "done") }
   const close = yield* added(registry, "a", impl, { implements: contract })
   const reading = yield* fork(Stream.runForEach(service.tail(1), (n) => Effect.sync(() => { seen.push(n) }))), waiting = yield* fork(service.wait())
@@ -160,16 +160,33 @@ it.effect("BEH-BR-168: a call keeps its implementation until it is done, and a s
   yield* Fiber.interrupt(waiting)
   yield* settle
   expect([seen, closing.pollUnsafe()]).toEqual([[1, 2], undefined])
-  expect(yield* errorOf(Stream.runDrain(service.tail(1)))).toMatchObject({ _tag: "ContributionUnavailable" })
+  expect(failureOf(yield* Effect.exit(Stream.runDrain(service.tail(1))))).toMatchObject({ _tag: "ContributionUnavailable" })
   yield* Deferred.succeed(open, undefined)
   yield* Fiber.join(reading)
   yield* Fiber.join(closing)
   expect(seen).toEqual([1, 2, 9])
   const odd = Contract.makeUnchecked(Context.Service<object, object>("test/Odd@1"), { version: "1.0.0", methods: { a: status, b: status, c: { ...status, stream: true } } })
-  const broken = yield* Broker.make(odd, { name: "odd" }), of = (name: string): unknown => untyped<() => unknown>(Reflect.get(broken.service, name))()
+  const broken = yield* Broker.make(odd, { unavailable: Effect.die, name: "odd" }), of = (name: string): unknown => untyped<() => unknown>(Reflect.get(broken.service, name))()
   yield* added(broken.registry, "x", { a: 1, b: () => 1, c: () => 1 }, { implements: odd })
   for (const [name, message] of [["a", "broker odd: a of the implementation is no function"], ["b", "returned no Effect"]] as const) expect(failureOf(yield* Effect.exit(untyped<Effect.Effect<unknown>>(of(name))))).toMatchObject({ message: containing(message) })
   expect(failureOf(yield* Effect.exit(Stream.runDrain(untyped<Stream.Stream<unknown>>(of("c")))))).toMatchObject({ message: containing("returned no Stream") })
+}))
+
+it.effect("BEH-BR-168: when nobody answers, a call fails as its owner says, and what an implementation answers stays its own", () => Effect.gen(function* () {
+  class Down extends Schema.TaggedError<Down>()("Down", { why: Schema.String, method: Schema.String }) {}
+  interface PayShape { readonly pay: (n: number) => Effect.Effect<string, Down>; readonly fees: (n: number) => Stream.Stream<number, Down> }
+  const paying = Contract.make(Context.Service<PayShape>("test/Pay@1"), { version: "1.0.0", methods: { pay: Contract.method({ payload: Schema.Number, success: Schema.String, error: Down }), fees: Contract.method({ payload: Schema.Number, success: Schema.Number, error: Down, stream: true }) } })
+  const { registry, service } = yield* Broker.make(paying, { drainTimeout: 1, unavailable: ({ _tag }, { method }) => Effect.fail(new Down({ why: _tag, method })) })
+  expect(yield* errorOf(service.pay(1))).toEqual(new Down({ why: "ContributionUnavailable", method: "pay" }))
+  expect(yield* errorOf(Stream.runDrain(service.fees(1)))).toEqual(new Down({ why: "ContributionUnavailable", method: "fees" }))
+  const close = yield* added(registry, "a", { pay: (n) => n > 5 ? Effect.fail(new Down({ why: "its own", method: "pay" })) : Effect.never, fees: () => Stream.empty }, { implements: paying })
+  expect(yield* errorOf(service.pay(9))).toEqual(new Down({ why: "its own", method: "pay" }))
+  const paid = yield* fork(service.pay(1))
+  yield* settle
+  const closing = yield* fork(close)
+  yield* pass("1 millis")
+  expect(failureOf(yield* Fiber.join(paid))).toEqual(new Down({ why: "LeaseRevoked", method: "pay" }))
+  yield* Fiber.join(closing)
 }))
 
 // ---- proposals

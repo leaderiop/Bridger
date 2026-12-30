@@ -268,7 +268,7 @@ it.effect("BEH-BR-168, 276: an entry names the implementation that a broker has 
   interface Shape { readonly pay: (sum: number) => Effect.Effect<string> }
   class Pay extends Context.Service<Pay, Shape>()("test/Pay@1") {}
   const contract = Contract.make(Pay, { version: "1.0.0", methods: { pay: { payload: Schema.Finite, success: Schema.String } } })
-  const broker = yield* Broker.make(contract)
+  const broker = yield* Broker.make(contract, { unavailable: Effect.die })
   yield* broker.registry.add("card", { pay: () => Effect.succeed("card") }, { implements: contract })
   const { entries, host } = yield* recording({}, { base: Bridger.base({ provides: [Pay], build: Layer.succeed(Pay, broker.service) }) })
   expect(yield* host.use(Pay, (pay) => pay.pay(1))).toBe("card")
