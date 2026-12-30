@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.22                                                         |
+> | Revision       | 0.23                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>0.10 (2026-11-22): `define` is implemented generic in `C`: `volatile` is typed `readonly (keyof NoInfer<C> & string)[]`, so a name the config schema lacks, and `volatile` without `config`, are compile errors (improvement report 05 R7, DX-04)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -362,18 +362,29 @@ REQUIREMENT: When `make` does not fit the definition, the compiler MUST
              '<message>'", where the message is a string literal type that
              begins with the literal plugin id and says what is wrong:
              - "<id>: make uses <service id>, which requires does not list";
+             - "<id>: make uses <service id>, which is optional: get it with
+               Plugin.Optional", when `optional` lists it;
              - "<id>: make uses Plugin.Optional(<service id>), which optional
                does not list";
              - "<id>: make uses a Plugin.Config of another type than config
                decodes to, or with other fields than volatile lists";
              - "<id>: make does not return <service id> as <name>", followed
-               by ": <member> is missing" or ": <member> has another type"
-               when the service is there but does not fit;
+               by ": <member> " and what is wrong when the service is there
+               but does not fit (CCR-BR-147):
+               "is missing", only for a member that is not optional;
+               "takes other parameters";
+               "uses <service id>, which a method does not have: get it in
+               make";
+               "can fail with <error tag>, which <service id> does not
+               declare";
+               and when none of these applies "returns another type",
+               "succeeds with another type" or "has another type";
              - "<id>: make returns <name>, which provides does not name";
              - "<id>: make returns a value, but the definition has no
                provides";
              - "<id>: make is not a function that returns an Effect".
-             Two undeclared services give the union of the two messages.
+             Two mistakes of one kind, and two reasons for one member, give
+             the union of the messages.
 ```
 
 ```

@@ -222,17 +222,36 @@ type Allowed<R extends Keys, O extends Keys, C, V extends string> = IdentifiersO
 
 // The messages below replace the type of `make` when it does not fit, so that the compiler's one line says what is wrong.
 type Named<I> = I extends { readonly key: infer K extends string } ? K : "a service without a literal key"
-type Undeclared<I> = I extends Optional<infer J> ? `Plugin.Optional(${Named<J>}), which optional does not list`
-  : I extends Config<infer _C, infer _V> ? "a Plugin.Config of another type than config decodes to, or with other fields than volatile lists" : `${Named<I>}, which requires does not list`
+/** Of a service that `optional` lists, `Uses` has the way to it. */
+type Undeclared<I, Uses> = I extends Optional<infer J> ? `Plugin.Optional(${Named<J>}), which optional does not list`
+  : I extends Config<infer _C, infer _V> ? "a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"
+  : [Optional<I>] extends [Uses] ? `${Named<I>}, which is optional: get it with Plugin.Optional` : `${Named<I>}, which requires does not list`
 type Text<N> = N extends string ? N : "a member"
-/** The members of `S` that `A` lacks or has with another type. */
-type Faults<A, S> = S extends object ? { [N in keyof S]-?: N extends keyof A ? A[N] extends S[N] ? never : `${Text<N>} has another type` : `${Text<N>} is missing` }[keyof S] : "it has another type"
+/** What a member gives: what it returns if it is a function, and else itself. */
+type Returned<M> = M extends (...args: never) => infer X ? X : M
+type ErrorsOf<X> = X extends Effect.Effect<unknown, infer E, unknown> ? E : X extends Stream.Stream<unknown, infer E, unknown> ? E : never
+type NeedsOf<X> = X extends Effect.Effect<unknown, unknown, infer R> ? R : X extends Stream.Stream<unknown, unknown, infer R> ? R : never
+type Needed<I> = I extends Optional<infer J> ? `Plugin.Optional(${Named<J>})` : I extends Config<infer _C, infer _V> ? "Plugin.Config" : I extends Scope.Scope ? "Scope.Scope" : Named<I>
+type Failure<E> = E extends { readonly _tag: infer T extends string } ? T : "an error without a _tag"
+/** Why the member `A` is not an `S`, as far as that can be told: each reason, and none if there is no such difference. */
+type Reasons<A, S, Id extends string> =
+  | (S extends (...args: infer P) => unknown ? A extends (...args: P) => unknown ? never : A extends (...args: never) => unknown ? "takes other parameters" : never : never)
+  | (Exclude<NeedsOf<Returned<A>>, NeedsOf<Returned<S>>> extends infer I ? I extends unknown ? `uses ${Needed<I>}, which a method does not have: get it in make` : never : never)
+  | (Exclude<ErrorsOf<Returned<A>>, ErrorsOf<Returned<S>>> extends infer E ? E extends unknown ? `can fail with ${Failure<E>}, which ${Id} does not declare` : never : never)
+/** What is left when no reason applies. */
+type Otherwise<A, S> = [A, S] extends [(...args: never) => unknown, (...args: never) => unknown] ? "returns another type"
+  : [A, S] extends [Effect.Effect<unknown, unknown, unknown>, Effect.Effect<unknown, unknown, unknown>] ? "succeeds with another type" : "has another type"
+type Reason<A, S, Id extends string> = [Reasons<A, S, Id>] extends [never] ? Otherwise<A, S> : Reasons<A, S, Id>
+/** The members of `S` that `A` lacks, or has and why they do not fit. */
+type Faults<A, S, Id extends string> = S extends object
+  ? { [N in keyof S]-?: N extends keyof A ? A[N] extends S[N] ? never : `${Text<N>} ${Reason<A[N], S[N], Id>}` : Record<never, never> extends Pick<S, N> ? never : `${Text<N>} is missing` }[keyof S]
+  : "it has another type"
 type Mismatch<A, P> = [keyof P] extends [never] ? "make returns a value, but the definition has no provides"
-  : { [N in keyof P & string]: N extends keyof A ? A[N] extends ShapeOf<P[N]> ? never : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
+  : { [N in keyof P & string]: N extends keyof A ? A[N] extends ShapeOf<P[N]> ? never : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>, Named<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
 /** What `make` returns that `provides` does not name. Nothing when it always fails, as `keyof never` is every name. */
 type Unnamed<A, P> = [A] extends [never] ? never : [keyof P] extends [never] ? never : Exclude<keyof A, keyof P>
 type Problem<Id extends string, M, P, Uses> = M extends Effect.Effect<infer A, unknown, infer R>
-  ? `${Id}: ${[R] extends [Uses] ? [Unnamed<A, P>] extends [never] ? Mismatch<A, P> : `make returns ${Text<Unnamed<A, P>>}, which provides does not name` : `make uses ${Undeclared<Exclude<R, Uses>>}`}` : `${Id}: make is not a function that returns an Effect`
+  ? `${Id}: ${[R] extends [Uses] ? [Unnamed<A, P>] extends [never] ? Mismatch<A, P> : `make returns ${Text<Unnamed<A, P>>}, which provides does not name` : `make uses ${Undeclared<Exclude<R, Uses>, Uses>}`}` : `${Id}: make is not a function that returns an Effect`
 
 /** What `make` returns, if it is a function. */
 type Made<M> = M extends (...args: never) => infer X ? X : "no function"

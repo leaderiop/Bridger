@@ -102,8 +102,11 @@ keys. A host cannot tell the two apart. Rules worth remembering:
 | Mistake | The error on `make` ends with |
 | ------- | ----------------------------- |
 | a service that `requires` does not list | `"example/store: make uses example/Database, which requires does not list"` |
-| a member is missing or has another type | `"example/mailer: make does not return example/Mailer as mailer: send is missing"` |
-| a method gets a service by itself | `"example/store: make does not return example/Reader as reader: read has another type"` |
+| `yield* Mailer` for a service that `optional` lists | `"example/audit: make uses example/Mailer, which is optional: get it with Plugin.Optional"` |
+| a member is missing | `"example/mailer: make does not return example/Mailer as mailer: send is missing"` |
+| a method gets a service by itself | `"example/store: make does not return example/Reader as reader: read uses example/Database, which a method does not have: get it in make"` |
+| a method has an error that the service does not declare | `"example/store: make does not return example/Reader as reader: read can fail with NotFound, which example/Reader does not declare"` |
+| a method takes or returns something else | the same, with `read takes other parameters` or `read returns another type` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
 ## Configuration
@@ -159,7 +162,11 @@ export const notifier = Plugin.define({
 
 `whenAvailable` runs its function each time the service comes, and releases
 what it acquired when the service begins to leave. For a single call,
-`mailer.use(...)` gives `Option.none()` when the service is not there. Do not use
+`mailer.use(...)` gives `Option.none()` when the service is not there. It can
+still fail with `LeaseRevoked` or `LeaseTimeout`, when the service leaves or takes
+too long during the call, and with `KeyMismatch`, when two packages have a key of
+their own for it. A method that calls it declares those errors or handles them.
+Do not use
 `Effect.serviceOption(Mailer)`: the service comes and goes, so it is never in the
 context of a plugin, and the build fails. For work
 beside the plugin, such as a loop, use `background` of `Plugin.Runtime`: it
