@@ -61,7 +61,7 @@ for (const row of ["unknown", "waiting", "starting", "active", "failed", "failed
       expect(failureOf(exit)).toMatchObject({ _tag: "Conflict", ...id("a"), pending: expected.slice("conflict:".length) })
       if (row !== "starting") expect(yield* host.snapshot).toEqual(before)
     } else {
-      expect(exit).toEqual(Exit.void)
+      expect(Exit.asVoid(exit)).toEqual(Exit.void)
       if (expected === "noop") { if (row !== "starting") expect(yield* host.snapshot).toEqual(before) }
       else if (operation === "remove") expect(after).toBeUndefined()
       else if (operation === "disable" || operation === "retryCleanup") expect(after?.state).toBe("disabled")
@@ -102,7 +102,7 @@ for (const first of ["remove", "replace", "restart", "reconfigure", "disable"] a
     if (parked) expect(outcome).toMatchObject({ _tag: "DrainTimeout", leases: 1 })
     else if (expected === "supersede") expect(outcome).toMatchObject({ _tag: "Superseded", ...id("a") })
     else expect(outcome).toBeUndefined()
-    if (!expected.startsWith("conflict:")) expect(yield* Fiber.join(later)).toEqual(Exit.void)
+    if (!expected.startsWith("conflict:")) expect(Exit.asVoid(yield* Fiber.join(later))).toEqual(Exit.void)
     else if (parked) return
     yield* host.awaitIdle()
     if (expected === "abort") return expect(yield* entry(host, "a")).toMatchObject({ state: "active", activation: 1, meta: { version: "1" } })
@@ -160,6 +160,17 @@ it.effect("BEH-BR-050, 080: while a replace is in flight or parked nobody can ta
   yield* Fiber.join(removing)
   yield* host.install(service("x", B, []))
   expect(yield* host.awaitIdle()).toMatchObject({ plugins: [{ id: "a", state: "waiting", provides: ["test/A"] }, { id: "x", state: "active" }] })
+}))
+
+it.effect("BEH-BR-049: replace gives the handle of the installation, which stays the same", () => Effect.gen(function* () {
+  const { host } = yield* installed([]), first = yield* host.install(service("a", A, []))
+  const second = yield* host.replace(service("a", A, []), NextConfig.source, { rollback: service("a", A, []) })
+  yield* second.requireActive()
+  yield* first.remove()
+  expect(second.plugin).toEqual(id("a"))
+  expect(yield* second.state).toBe("uninstalled")
+  yield* host.install(service("a", A, []))
+  expect(yield* Effect.flip(second.remove())).toMatchObject({ _tag: "UnknownPlugin" })
 }))
 
 it.effect("BEH-BR-054, 058, 060: restart and disable keep the plugin's own config, replace drops it", () => Effect.gen(function* () {
@@ -1096,7 +1107,7 @@ it.effect("BEH-BR-050: what a rollback would need is held exactly as long as its
     yield* Effect.forkChild(host.replace(Plugin.fromLayer({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.never) }), NextConfig.source, own ? back(C) : {}))
     yield* settle
     // The build of another call is not the first one's to wait for.
-    expect(first.pollUnsafe()).toEqual(Exit.void)
+    expect(first.pollUnsafe()).toMatchObject({ _tag: "Success" })
     expect([own, yield* taken(host, A), yield* taken(host, C)]).toEqual([own, false, own])
   }
 }))

@@ -25,6 +25,7 @@ import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
 import { idProblem } from "./internal/definition.js"
+import type { ErrorOf } from "./internal/operationErrors.js"
 import { checkNames, withNames } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
@@ -65,12 +66,17 @@ export interface ReplaceOptions extends StopOptions {
   readonly rollback?: Plugin.Installable
 }
 
-type Replaced = Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>
+type Fallback = Plugin.Installable | undefined
+/** `ReplaceRolledBack` only of a call that names a `rollback`. */
+type Replaced<Rollback extends Fallback> = Effect.Effect<PluginHandle, StopError | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ([Rollback] extends [undefined] ? never : ReplaceRolledBack)>
+
+/** Whether the call can fail with this, as `Replaced` says of it. */
+const isErrorWith = <Rollback extends Fallback>(rollback: Rollback | undefined, error: ErrorOf<"replace">): error is Effect.Error<Replaced<Rollback>> => error._tag !== "ReplaceRolledBack" || rollback !== undefined
 
 /** A plugin that is known to have no schema needs no second argument. */
 export interface Replace {
-  (plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions): Replaced
-  <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions): Replaced
+  <Rollback extends Fallback = undefined>(plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions & { readonly rollback?: Rollback }): Replaced<Rollback>
+  <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions & { readonly rollback?: Rollback }): Replaced<Rollback>
 }
 
 export interface ShutdownOptions extends OperationOptions {
@@ -102,7 +108,7 @@ export interface RealmOperations<E> {
    * old one does not come back by itself, unless `rollback` names it: then the call waits for the build, and fails with
    * `ReplaceRolledBack` after a failed one. The plugin's own configuration goes with the old definition, so the call says what the
    * new one gets, as `reconfigure` does, unless it has no schema; a rollback brings back what the plugin was
-   * configured with. A disabled plugin stays disabled.
+   * configured with. A disabled plugin stays disabled. The handle is that of the installation, which stays the same.
    */
   readonly replace: Replace
   /**
@@ -415,8 +421,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
   }))
-  const on = <R extends Asked>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) =>
+  /** Gives the installation that it was done to. */
+  const doneTo = <R extends Asked>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) =>
     withNames(request.operation, isStop(request) ? STOP : OPERATION, options)(operations.operate(oversight.byCaller(options), request, find, target, options))
+  const on = <R extends Asked>(...call: Parameters<typeof doneTo<R>>) => Effect.asVoid(doneTo(...call))
   const onNamed = <R extends Asked>(request: R, target: PluginId, options?: StopOptions) => on(request, () => find(registry, target), target, options)
 
   /** A plugin given by its id alone is one of this realm. */
@@ -433,8 +441,12 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
       install: (def, { config, ...options } = {}) => withNames("install", INSTALL, options)(installs(oversight.byCaller(options), into, def, ownOf(config), options)),
       remove: (ref, options) => onRef({ operation: "remove" }, ref, options),
-      replace: (def: Plugin.Installable, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions = {}) =>
-        onNamed({ operation: "replace", def, config: ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, idOf(def.id), options),
+      replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions & { readonly rollback?: Rollback } = {}) => {
+        const target = idOf(def.id)
+        return doneTo({ operation: "replace", def, config: ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, () => find(registry, target), target, options).pipe(
+          Effect.catch((error): Effect.Effect<never, Effect.Error<Replaced<Rollback>>> => isErrorWith(rollback, error) ? Effect.fail(error) : Effect.die(error)),
+          Effect.map(handleOf))
+      },
       reconfigure: (ref, next, options) => onRef({ operation: "reconfigure", config: ownFrom(next) }, ref, options),
       restart: (ref, options) => onRef({ operation: "restart" }, ref, options),
       disable: (ref, options) => onRef({ operation: "disable" }, ref, options),

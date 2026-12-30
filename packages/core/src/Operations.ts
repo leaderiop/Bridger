@@ -13,6 +13,7 @@ import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from 
 import type * as Plugin from "./Plugin.js"
 import { awaitBuild, become, canReturn, configOf, conflict, define, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
 import type { Startable } from "./RefusalList.js"
+import { present } from "./internal/present.js"
 import { checkAgain, find, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -22,7 +23,7 @@ import { about, type Transitions } from "./Transitions.js"
 
 export interface Operations {
   /** Has an operation approved, recorded and carried out, whatever has to stop or be waited for first. `find` is asked again after every wait: by then the plugin may be gone, or be another installation. */
-  readonly operate: <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<void, ErrorOf<R["operation"]>>
+  readonly operate: <R extends Asked>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<Registration, ErrorOf<R["operation"]>>
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   readonly abort: (ask: Ask, target: PluginId) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
@@ -100,6 +101,8 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     readonly outcome: Flight["outcome"]
     /** Whose stop, begun by the host, or whose cleanup it has waited for. */
     awaited: Registration | undefined
+    /** The plugin as it was found last. Whatever succeeds has found one. */
+    found: Registration | undefined
     /** The configurations as they were read last. */
     reads: Reads
     /** Held while it reads that: later calls on the plugin wait for it. */
@@ -198,13 +201,14 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     const request = by === "system" ? given : asFound(given, call), { operation } = request
     const asking: Asking = {
       call, request, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: stopEndsAfter(registry, yield* heldHere),
-      outcome: Deferred.makeUnsafe(), awaited: undefined, reads: call, turn: undefined
+      outcome: Deferred.makeUnsafe(), awaited: undefined, found: undefined, reads: call, turn: undefined
     }
     const attempt: Attempt = Effect.flatten(revisions.locked((under): Decided => {
       endTurn(asking)
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       const r = find()
       if (r === undefined) return notThere(asking, asked)
+      asking.found = r
       /** For what an earlier call does with the plugin, or a stop or a cleanup that has to end first. */
       const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), operation, wait))
       const reason = outdated(call, r)
@@ -224,7 +228,8 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       const { status } = verdict, over = status.state === "stopping" ? stepOf(r, status.running) : Deferred.await(status.over)
       return Effect.succeed(Effect.andThen(waits(over), attempt))
     }))
-    return yield* Effect.ensuring(attempt, Effect.sync(() => endTurn(asking)))
+    const end = yield* Effect.ensuring(attempt, Effect.sync(() => endTurn(asking)))
+    return { ...end, exit: Exit.map(end.exit, () => present(asking.found, `the plugin of ${operation}`)) }
   })
   /** What a call can be refused for before its request is recorded (BEH-BR-188, step 4). All of it is asked again when the call is decided. */
   const checked = (find: () => Registration | undefined, asked: PluginId, request: Asked): Effect.Effect<Found, OperationError> => Effect.gen(function* () {
