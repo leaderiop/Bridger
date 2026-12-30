@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, NextConfig, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, C, closable, settle, states, the, loaded, containing, matching, based } from "./support.js"
+import { A, B, C, closable, rising, settle, states, the, loaded, containing, matching, based } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const noop = Layer.effectDiscard(Effect.void)
@@ -129,7 +129,7 @@ it.effect("BEH-BR-037: a failed build closes what it opened, publishes nothing, 
   expect(s.plugins).toMatchObject([{ state: "failed", failure: { phase: "build", message: "no connection" }, missingServiceIds: [] }, { state: "waiting", missingServiceIds: ["test/A"] }])
   expect(s.availableServiceIds).toEqual(["@bridger/core/Events", "@bridger/core/Host"])
   expect(log).toEqual(["p began", "p closed"])
-  expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", id: "p", realm: "default", failure: { phase: "build", code: "BuildFailed", message: "no connection" }, message: "plugin p failed: no connection" })
+  expect(yield* Effect.flip(handle.requireActive())).toMatchObject({ _tag: "NotActive", plugins: [{ id: "p", realm: "default", state: "failed" }], message: "plugin p failed: no connection" })
 }))
 
 it.effect("BEH-BR-037: failure messages come from the error, one line, or from its tag", () => Effect.gen(function* () {
@@ -206,17 +206,37 @@ it.effect("BEH-BR-040: awaitIdle times out with the latest snapshot, and refuses
   yield* TestClock.adjust("60 seconds")
 }))
 
-it.effect("BEH-BR-024: awaitActive waits for a provider, or for its own limit", () => Effect.gen(function* () {
-  const host = yield* Bridger.make()
+it.effect("BEH-BR-024: the handle's requireActive waits for a provider that is on its way, for its own limit, and never for one that nobody installed", () => Effect.gen(function* () {
+  const host = yield* Bridger.make(), gate = yield* Deferred.make<void>()
   const handle = yield* host.install(b)
-  const limited = yield* Effect.forkChild(Effect.flip(handle.awaitActive({ timeout: "1 second" })))
-  const patient = yield* Effect.forkChild(handle.awaitActive())
+  expect((yield* Effect.flip(handle.requireActive())).message).toBe("plugin b waits for test/A, which nobody provides")
+  yield* host.install({ ...a, build: Layer.effect(A, Effect.as(Deferred.await(gate), "a")) })
+  const limited = yield* Effect.forkChild(Effect.flip(handle.requireActive({ timeout: "1 second" })))
+  const patient = yield* Effect.forkChild(handle.requireActive())
   yield* settle
   yield* TestClock.adjust("1 second")
-  expect(yield* Fiber.join(limited)).toMatchObject({ _tag: "WaitTimeout", id: "b", timeout: 1000 })
-  yield* host.install(a)
+  expect(yield* Fiber.join(limited)).toMatchObject({ _tag: "NotActive", message: "plugin b waits for test/A, whose provider plugin a is starting" })
+  yield* Deferred.succeed(gate, undefined)
   yield* Fiber.join(patient)
-  yield* handle.awaitActive({ timeout: "1 second" })
+  yield* handle.requireActive({ timeout: "1 second" })
+}))
+
+it.effect("BEH-BR-024: the handle's requireActive is about its own installation, and ends with the host", () => Effect.gen(function* () {
+  const { close, host } = yield* closable(), gate = yield* Deferred.make<void>(), first = yield* host.install(a)
+  yield* first.requireActive()
+  yield* host.remove("a")
+  const second = yield* host.install(a)
+  yield* second.requireActive()
+  expect(yield* Effect.flip(first.requireActive())).toMatchObject({ _tag: "NotActive", plugins: [{ id: "a", state: "uninstalled" }] })
+  const slow = yield* host.install(rising("slow", B, Deferred.await(gate)))
+  const waiting = yield* Effect.forkChild(Effect.flip(slow.requireActive()))
+  yield* settle
+  expect(waiting.pollUnsafe()).toBeUndefined()
+  const closing = yield* Effect.forkChild(close)
+  yield* settle
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(closing)
+  expect(yield* Fiber.join(waiting)).toMatchObject({ _tag: "HostClosed" })
 }))
 
 it.effect("BEH-BR-029, 030: changes begins with the current snapshot and its revisions only rise", () => Effect.gen(function* () {
@@ -412,12 +432,12 @@ it.effect("BEH-BR-105: plugins close before their providers and the base, and ma
   yield* host.install(Plugin.fromLayer({ id: "waits", requires: [Context.Service<"none", string>("none")], provides: [], build: noop }))
   yield* host.install({ ...a, id: "off" }, { disabled: true })
   expect((yield* host.awaitIdle()).plugins[0]).toMatchObject({ id: "a", providerIds: ["base"] })
-  const waiting = yield* Effect.forkChild(Effect.flip((yield* host.install(Plugin.fromLayer({ id: "waits2", requires: [Context.Service<"none", string>("none")], provides: [], build: noop }))).awaitActive()))
+  const waiting = yield* Effect.forkChild(Effect.flip((yield* host.install(Plugin.fromLayer({ id: "waits2", requires: [Context.Service<"none", string>("none")], provides: [], build: noop }))).requireActive()))
   yield* settle
   yield* close
   expect(log).toEqual(["b closed, had a", "a closed, had base", "base closed"])
   expect((yield* host.snapshot).plugins).toEqual([])
-  expect(yield* Fiber.join(waiting)).toMatchObject({ _tag: "PluginRemoved", id: "waits2" })
+  expect(yield* Fiber.join(waiting)).toMatchObject({ _tag: "NotActive", plugins: [{ id: "waits2", state: "waiting" }] })
   expect(yield* Effect.flip(host.install(a))).toMatchObject({ _tag: "HostClosed" })
   expect(yield* Effect.flip(host.awaitIdle())).toMatchObject({ _tag: "HostClosed" })
 }))

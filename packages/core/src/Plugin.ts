@@ -338,7 +338,7 @@ export const isLazy = (plugin: Installable): plugin is Lazy => "_tag" in plugin 
 export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { readonly plugin: Configured<Raw> }
 /**
  * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
- * disable and enable them by. `awaitActive` of its handle waits for every member that is not turned off, and fails with the first that has failed.
+ * disable and enable them by. `requireActive` of its handle goes for every member that is not turned off, and names each that does not run.
  * A list compares a group by its members, so one that is made anew of the same ones is no change; `meta` is for who has to see or to refuse a version.
  * The `config` of a member goes for every installation of the group. For one that differs from host to host or from realm to realm, leave
  * it out: the configuration source is then asked for the member by its own name, "<group>/<member>".

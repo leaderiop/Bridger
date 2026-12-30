@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.49                                                         |
+> | Revision       | 0.50                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)<br>0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -139,6 +139,15 @@ REQUIREMENT: A cleanup that runs again (`retryCleanup`) MUST be held as an
              one: no step could advance it. A stop that has begun and waits
              for its own leases, and a shutdown that waits for all plugins,
              are no items (CCR-BR-102).
+```
+
+```
+REQUIREMENT: When something is held and the test has stepped nothing for two
+             seconds of real time, the `TestHost` MUST log one warning that
+             names what is held and says how to go on (CCR-BR-146). It MUST
+             NOT step anything itself, and what it does MUST NOT depend on
+             whether the warning was given. A test that waits in its own
+             fiber for a step hangs, and its time limit does not say why.
 ```
 
 ```
@@ -605,9 +614,9 @@ REQUIREMENT: The core test suite MUST contain at least one test, run against
                  plugin; a base build failure fails `Bridger.layer`.
              18. `use` and `useAll` go through the same admission, drain and
                  revocation path as `lease`.
-             19. `install` returns a handle: `awaitActive` resolves on
-                 activation, fails fast on `failed`, and fails with
-                 `PluginRemoved` on removal.
+             19. `install` returns a handle: `requireActive` succeeds on
+                 activation, and fails with `NotActive` for a plugin that
+                 has failed, waits for what nobody provides, or is removed.
              20. Hosting through `ManagedRuntime`: the build is forced
                  before the client is ready, and dispose runs `shutdown()`
                  first so the `CloseReport` is not lost.
@@ -961,7 +970,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  only once woken; `wake` with `OnService`, `OnContribution`
                  and `OnEvent` reports the plugins it woke; an event
                  dispatch wakes plugins declaring it, and is delivered to
-                 each only as the held event of check 96; `use`, `lease`, `OptionalService.use`, `awaitActive`,
+                 each only as the held event of check 96; `use`, `lease`, `OptionalService.use`, `requireActive`,
                  `restart`, `retry` and optional keys wake nothing
                  (BEH-BR-245).
              65. Loading: `load` runs in the build slot under

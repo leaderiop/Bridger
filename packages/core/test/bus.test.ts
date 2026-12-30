@@ -303,7 +303,7 @@ it.effect("BEH-BR-140, 123: a listener is not called any more once its build has
   // It promises A and builds nothing: that fails after the build itself, whose scope is still open while the child closes.
   yield* host.install(loaded({ id: "app", requires: [Bridger.Events], provides: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* (yield* Bridger.Events).on(Told, (n) => Effect.sync(() => { heard.push(n) }))
-    yield* (yield* (yield* Plugin.Runtime).install(service("kid", B, [], [], Deferred.await(until)))).awaitActive()
+    yield* (yield* (yield* Plugin.Runtime).install(service("kid", B, [], [], Deferred.await(until)))).requireActive()
   })) }))
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ app: "starting", "app/kid": "stopping" })

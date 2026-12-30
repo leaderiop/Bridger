@@ -65,10 +65,10 @@ it.effect("BEH-BR-074: nothing closes before all of it has drained, so all of it
 
 it.effect("BEH-BR-074, 125: a plugin with children is undone like any other: they are as they were, whatever they did", () => Effect.gen(function* () {
   const { host, runtime } = yield* parent, log: Array<string> = []
-  yield* (yield* runtime.install(service("kid", A, [], log))).awaitActive()
+  yield* (yield* runtime.install(service("kid", A, [], log))).requireActive()
   yield* runtime.install(service("off", B, [], log), { disabled: true })
   yield* runtime.install(service("waits", C, [Missing], log))
-  yield* Effect.exit((yield* runtime.install(broken("bad"))).awaitActive())
+  yield* Effect.exit((yield* runtime.install(broken("bad"))).requireActive())
   const before = (yield* host.snapshot).plugins, seen = yield* recorder(host)
   expect(before).toHaveLength(5)
   // Only the parent is held.
@@ -247,7 +247,7 @@ it.effect("BEH-BR-088: whoever holds a plugin that drains is not left waiting fo
 
 it.effect("BEH-BR-074, 125: a child whose parent goes is not undone: it goes with it", () => Effect.gen(function* () {
   const { host, runtime } = yield* parent, gate = yield* Deferred.make<void>()
-  yield* (yield* runtime.install(service("kid", A, []))).awaitActive()
+  yield* (yield* runtime.install(service("kid", A, []))).requireActive()
   yield* holding(host, A, gate)
   yield* settle
   const restarting = yield* fork(host.restart("app/kid", abort)), removing = yield* fork(host.remove("app"))

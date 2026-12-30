@@ -1,8 +1,8 @@
 // What counts against a caller that waits, where the waits differ: its leases, the plugin whose code it runs, or both (BEH-BR-088).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Result, Schema, type Scope } from "effect"
-import { NextConfig, Bridger, Plugin, WaitTimeout, type PluginHandle } from "../src/index.js"
-import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, service, settle, states } from "./support.js"
+import { NextConfig, NotActive, Bridger, Plugin, type PluginHandle } from "../src/index.js"
+import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, service, rising, settle, states } from "./support.js"
 import { it } from "./watched.js"
 
 /** Runs `call` in the build of plugin p. */
@@ -64,10 +64,10 @@ it.effect("BEH-BR-088: a lease holder does not wait for a plugin whose stop wait
   yield* host.awaitIdle()
   yield* fork(host.use(A, () => Effect.gen(function* () {
     // Both are up, which is no wait.
-    yield* a.awaitActive()
-    yield* user.awaitActive()
+    yield* a.requireActive()
+    yield* user.requireActive()
     yield* Effect.sleep("1 second")
-    seen.push(yield* errorOf(a.awaitActive()), yield* errorOf(user.awaitActive()))
+    seen.push(yield* errorOf(a.requireActive()), yield* errorOf(user.requireActive()))
   })))
   yield* fork(host.restart("a", { drain: "30 seconds" }))
   yield* pass("1 second")
@@ -78,9 +78,11 @@ it.effect("BEH-BR-088: a lease holder does not wait for a plugin whose stop wait
 
 it.effect("BEH-BR-088: a wait that has begun is refused once it can no longer end", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])]), user = yield* host.install(service("user", B, [A, C]))
-  const waiting = yield* fork(host.use(A, () => user.awaitActive()))
+  yield* host.install(rising("c", C, Effect.never))
   yield* settle
-  // For a service that nobody provides yet, which the lease does not hold up.
+  const waiting = yield* fork(host.use(A, () => user.requireActive()))
+  yield* settle
+  // For a service that is still on its way, which the lease does not hold up.
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* fork(host.restart("a", { drain: "30 seconds" }))
   yield* settle
@@ -93,30 +95,30 @@ it.effect("BEH-BR-088, 124: a build does not wait for itself, nor for what needs
   yield* host.install(service("near", A, [D]))
   yield* Deferred.succeed(own, yield* host.install(providing((runtime) => Effect.gen(function* () {
     const kid = yield* runtime.install(Plugin.fromLayer({ id: "kid", requires: [D], provides: [], build: Layer.empty }))
-    for (const handle of [yield* Deferred.await(own), kid, far, group]) seen.push(yield* errorOf(handle.awaitActive({ timeout: "1 second" })))
+    for (const handle of [yield* Deferred.await(own), kid, far, group]) seen.push(yield* errorOf(handle.requireActive({ timeout: "1 second" })))
   }))))
   yield* settle
-  expect(seen).toMatchObject([deadlock("app"), deadlock("app/kid"), deadlock("far"), deadlock("suite")])
+  expect(seen).toMatchObject([deadlock("app"), deadlock("app/kid"), deadlock("far"), deadlock("suite/one")])
   expect(states(yield* host.awaitIdle())).toMatchObject({ app: "active", far: "active", near: "active", "suite/one": "active" })
 }))
 
 it.effect("BEH-BR-024: code that is done before what it waits for still waits: beside the plugin, and for what the caller does not hold up", () => Effect.gen(function* () {
   const { host } = yield* installed([]), log: Array<unknown> = []
-  const needs = yield* host.install(service("needs", A, [D])), off = yield* host.install(service("off", B, [D]), { disabled: true })
+  const needs = yield* host.install(service("needs", A, [D])), other = yield* host.install(rising("other", B, Effect.never))
   yield* host.install(providing((runtime) => Effect.gen(function* () {
-    yield* runtime.background("waits", Effect.andThen(needs.awaitActive(), Effect.sync(() => { log.push("needs is up") })))
-    // Somebody has to enable it, which has nothing to do with this build.
-    log.push(yield* errorOf(off.awaitActive({ timeout: "1 second" })))
+    yield* runtime.background("waits", Effect.andThen(needs.requireActive(), Effect.sync(() => { log.push("needs is up") })))
+    // It takes long, which has nothing to do with this build.
+    log.push(yield* errorOf(other.requireActive({ timeout: "1 second" })))
   })))
   yield* settle
   expect(log).toEqual([])
   yield* pass("1 second")
-  expect(log).toEqual([new WaitTimeout({ ...id("off"), timeout: 1000, inactive: [{ ...id("off"), state: "disabled" }] }), "needs is up"])
+  expect(log).toEqual([new NotActive({ plugins: [{ ...id("other"), state: "starting" }] }), "needs is up"])
 }))
 
 it.effect("BEH-BR-088: a finalizer does not wait for a plugin that goes and comes back with its own", () => Effect.gen(function* () {
   const { host } = yield* installed([]), handles: Array<PluginHandle> = [], seen: Array<unknown> = []
-  const ending = Plugin.fromLayer({ id: "app", requires: [], provides: [D], build: Layer.effect(D, Effect.as(Effect.addFinalizer(() => Effect.forEach(handles.splice(0), (handle) => Effect.map(Effect.orDie(errorOf(handle.awaitActive({ timeout: "1 second" }))), (error) => { seen.push(error) }))), "app")) })
+  const ending = Plugin.fromLayer({ id: "app", requires: [], provides: [D], build: Layer.effect(D, Effect.as(Effect.addFinalizer(() => Effect.forEach(handles.splice(0), (handle) => Effect.map(Effect.orDie(errorOf(handle.requireActive({ timeout: "1 second" }))), (error) => { seen.push(error) }))), "app")) })
   handles.push(yield* host.install(ending), yield* host.install(service("user", A, [D])))
   yield* host.awaitIdle()
   yield* fork(host.restart("app"))
@@ -127,7 +129,7 @@ it.effect("BEH-BR-088: a finalizer does not wait for a plugin that goes and come
 
 it.effect("BEH-BR-124: a build that waits for another plugin gives its place back", () => Effect.gen(function* () {
   const { host } = yield* closable({ concurrency: 1 })
-  yield* host.install(providing(() => Effect.flatMap(host.install(service("a", A, [])), (a) => a.awaitActive())))
+  yield* host.install(providing(() => Effect.flatMap(host.install(service("a", A, [])), (a) => a.requireActive())))
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ app: "active", a: "active" })
 }))

@@ -5,21 +5,21 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): BEH-BR-017 `install` registers a lazy definition `dormant`, and a start refused after step 4b `disabled` with reason "refused-digest" (C3) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
+> | Change History | 0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
 
 ---
 
 This file specifies `install`: what it registers, when it completes, the
 definition errors that make it register nothing, why activation outcomes are
 state rather than errors, `InstallOptions` (including installing a plugin
-`disabled`), and the `PluginHandle` it returns, with `awaitActive`. It
+`disabled`), and the `PluginHandle` it returns, with `requireActive`. It
 converts the `install` paragraphs of the SPEC.md section "Host interface",
 the `InstallError` part of "Errors", the install row of "Operation semantics
 and races", and the handle paragraph of "Plugin handles, children and
@@ -30,7 +30,7 @@ BEH-BR-017–024 and uses all eight.
 Source: `packages/core/src/Host.ts`, `packages/core/src/Resolver.ts`,
 `packages/core/src/Transitions.ts` and `packages/core/src/Handle.ts`,
 with the options `config` and `disabled` and the
-handle members `plugin`, `state`, `awaitActive`, `remove` and `restart`.
+handle members `plugin`, `state`, `requireActive`, `remove` and `restart`.
 
 `install` is a mutating operation. Like every such operation it is attributed,
 gated and audited as specified in
@@ -305,7 +305,7 @@ with their entries once none of them changes by itself any more, and a plugin
 that has failed is an answer and not an error of the call. One that cannot go
 on without them asks `requireActive`, which fails. The UI adapter
 (`docs/EFFECT-UI-API.md`) fails startup after cleanup when an initial
-plugin fails; that policy is theirs, built on `changes` and `awaitActive`.
+plugin fails; that policy is theirs, built on `changes` and `requireActive`.
 
 ## BEH-BR-022: InstallOptions
 
@@ -409,7 +409,7 @@ and applies them to a `replace` of a disabled plugin, which had been told to
 run every `install` check and reserve both definitions' slots although a
 disabled plugin holds none.
 
-## BEH-BR-024: PluginHandle and awaitActive
+## BEH-BR-024: PluginHandle and requireActive
 
 > **Invariant:** [INV-BR-007](../invariants.md#inv-br-007-failure-is-sticky)
 > **Satisfies:** [URS-BR-004](../urs.md#urs-br-004-know-why-a-plugin-is-not-running), [URS-BR-010](../urs.md#urs-br-010-detect-a-plugin-that-waits-forever)
@@ -420,8 +420,8 @@ interface PluginHandle {
   readonly plugin: PluginId                                      // the name, for the host's own operations
   readonly state: Effect.Effect<PluginState | "uninstalled">     // "uninstalled" once this installation ends
   readonly changes: Stream.Stream<PluginSnapshot>                // this plugin's entries from Host.changes
-  readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) =>
-    Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout | WouldDeadlock>
+  readonly requireActive: (options?: { readonly timeout?: Duration.Input }) =>
+    Effect.Effect<void, NotActive | WouldDeadlock | HostClosed>
   readonly remove: (options?: StopOptions) => Effect.Effect<void,
     | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
@@ -453,31 +453,33 @@ REQUIREMENT: `changes` MUST emit the installation's current entry first and
 ```
 
 ```
-REQUIREMENT: `awaitActive` MUST:
-             - succeed when the plugin is or becomes `active`;
-             - fail fast with `ActivationFailed { id, realm, failure }`, the plugin's
-               `failure` (04, BEH-BR-027; CCR-BR-081), when
-               the plugin is or becomes `failed`;
-             - fail with `PluginRemoved { id, realm }` when the installation ends,
-               or its definition is replaced, before it becomes `active`;
-             - fail with `WaitTimeout { id, realm, timeout, inactive }` when `timeout`
-               passes: `inactive` holds the plugin, or the members of a group
-               that are not active, each with why (09, BEH-BR-081; CCR-BR-127);
-             - fail with `WouldDeadlock { id, realm }`, naming the plugin it
-               waits for, as soon as that plugin cannot become `active`
-               before the caller is done (09, BEH-BR-088; CCR-BR-101).
-             Without `timeout` it MUST NOT time out while the plugin is
-             `waiting` or `disabled`.
+REQUIREMENT: `handle.requireActive(o)` MUST be `host.requireActive([ref], o)`
+             (05 — Activation, BEH-BR-040) for the handle's installation:
+             - it succeeds when the plugin is or becomes `active`, and with
+               it each member of a group that no caller has disabled;
+             - it fails with `NotActive` once none of them changes by itself
+               any more and one is not active, also when that is because
+               nobody provides what it requires, or it is `disabled` or
+               `dormant`; and with the state at that moment when `timeout`
+               passes before;
+             - `NotActive` has state "uninstalled" when the installation has
+               ended, whatever has its name by then;
+             - it fails with `WouldDeadlock { id, realm }`, naming the plugin
+               that cannot settle, as soon as that is so because of the
+               caller (09, BEH-BR-088; CCR-BR-101), and with `HostClosed`
+               once the host closes (CCR-BR-146).
 ```
 
 The handle is the per-plugin view an application keeps after installing: the
-Bridger counterpart of Cordis's fiber handle. `awaitActive` fails fast with the
-failure's phase and message rather than waiting for a timeout, because a
-`failed` plugin will not become active until someone acts
-([INV-BR-007](../invariants.md#inv-br-007-failure-is-sticky)). It does not time
-out on `waiting` by default, because waiting for a provider that has not yet
-been installed is a normal condition, not an error; a caller who needs a
-bound passes one.
+Bridger counterpart of Cordis's fiber handle. `requireActive` fails with the
+reason rather than waiting for a timeout, because a `failed` plugin will not
+become active until someone acts
+([INV-BR-007](../invariants.md#inv-br-007-failure-is-sticky)). Neither will one
+whose provider nobody has installed. Until CCR-BR-146 the handle had
+`awaitActive`, which took that for a normal condition and went on, without an
+end if nobody passed a `timeout`; the message that says what is missing came
+only with one. An application that installs several plugins installs them all
+and then asks, in whatever order they need each other.
 
 **Settled here.**
 (1) SPEC.md typed `PluginHandle.restart` as a bare `Effect` whose error union
@@ -487,13 +489,9 @@ and an `OperationContext`; BEH-BR-013) with exactly `Host.restart`'s union.
 (2) SPEC.md did not say what a handle refers to after its plugin is removed
 and the same ID installed again. A handle is bound to its own installation: a
 stale handle must never remove or restart somebody else's plugin.
-(3) "Superseded first" in SPEC.md is read as "its definition replaced before
-activation": the caller awaited the activation of the definition it
-installed, and resolving on a different definition's activation would tell it
-something untrue.
-(4) A `disabled` plugin is treated like a `waiting` one: `awaitActive` keeps
-waiting (bounded only by `timeout`), since `enable` may follow.
-(5) A handle carries its plugin's name as `plugin` and not as fields of its
+(3) A `disabled` plugin is not waited for: `enable` may follow, but not by
+itself.
+(4) A handle carries its plugin's name as `plugin` and not as fields of its
 own (CCR-BR-047). With `id` and `realm` on it, a handle was accepted wherever
 a `PluginRef` is: `host.remove(handle)` compiled, and would have acted on a
 later plugin of the same ID, which `handle.remove()` never does.

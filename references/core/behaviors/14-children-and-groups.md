@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.34 (2026-12-30): BEH-BR-127: a wait for a group names every member that does not run (CCR-BR-146)<br>0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -22,7 +22,7 @@ converts the children and groups parts of SPEC.md "Plugin handles, children
 and groups": mounting a child for the lifetime of a parent's activation, the
 child's identity and realm, failure isolation, parent-provided services,
 removal with the parent, and `Plugin.group`. `PluginHandle` and
-`awaitActive` themselves are specified in
+`requireActive` themselves are specified in
 [03 — Installation](./03-installation.md). This file owns BEH-BR-121–128 and
 uses all eight.
 
@@ -241,7 +241,7 @@ REQUIREMENT: A removal that a sub-scope close or `unmount` begins itself on
              abandoned, taken out of the queue and never begun, and the
              child removed at once (`reason` "remove", `next` "gone"); a
              build already begun (it holds a slot, except while it awaits a
-             child's `awaitActive`, BEH-BR-124) is waited for, and the
+             child's `requireActive`, BEH-BR-124) is waited for, and the
              removal waits for it to settle under `buildTimeout`, its result discarded, as
              the `starting` × `remove` cell of 08 — Operation Legality,
              BEH-BR-071, gives.
@@ -576,14 +576,14 @@ REQUIREMENT: A child that becomes `failed` MUST NOT change its parent's
 
 ```
 REQUIREMENT: A parent that must not run without a child MUST await the
-             child's `handle.awaitActive` and report the failure itself
+             child's `handle.requireActive` and report the failure itself
              (`Plugin.Runtime.reportFailure` or a failing build); the host
              MUST NOT do it implicitly.
 ```
 
 Failure propagation upward would turn every optional sub-feature into a
 single point of failure for its parent. Making the parent opt in, through
-`awaitActive`, keeps the dependency explicit in the parent's code.
+`requireActive`, keeps the dependency explicit in the parent's code.
 
 ## BEH-BR-124: A child may require what its parent provides
 
@@ -604,7 +604,7 @@ REQUIREMENT: When the parent stops, a child that depends on the parent's
 ```
 
 ```
-REQUIREMENT: A build that awaits a child's `awaitActive` MUST give its build
+REQUIREMENT: A build that awaits a child's `requireActive` MUST give its build
              slot back for the duration of the wait and MUST take a slot
              again, in FIFO order, before it continues (05 — Activation,
              BEH-BR-034), so that parents waiting on children cannot
@@ -619,7 +619,7 @@ REQUIREMENT: A build that waits for several children at once MUST take a slot
              awaited may need it. A build MUST never hold more than one
              slot. A build that waits for the removal of a child — by the
              close of a sub-scope or `unmount` — or for any operation of
-             the host or of a `PluginHandle` (CCR-BR-064), `awaitActive` of a
+             the host or of a `PluginHandle` (CCR-BR-064), `requireActive` of a
              plugin that is not its child included (CCR-BR-101), MUST give its slot
              back too, and MUST NOT wait for a slot afterwards: it counts again
              as soon as one is free (CCR-BR-063).
@@ -630,7 +630,7 @@ REQUIREMENT: A build that comes back MUST get a slot before any build that
              has not begun: it holds resources already (CCR-BR-063).
 ```
 
-A parent that awaits `awaitActive` *inside its own build* on a child that
+A parent that awaits `requireActive` *inside its own build* on a child that
 requires the parent's services would wait for itself: the child cannot start
 until the parent publishes, and the parent does not publish until its build
 returns. The call fails at once with `WouldDeadlock` (09, BEH-BR-088;
@@ -941,9 +941,11 @@ REQUIREMENT: A group MUST be sugar over children, not a second mechanism:
 ```
 
 ```
-REQUIREMENT: The group's handle `awaitActive` MUST resolve only when every
-             member that no caller has disabled is `active`, and MUST fail fast with `ActivationFailed`
-             naming the first member that becomes `failed`.
+REQUIREMENT: `requireActive` of the group's handle MUST succeed only when
+             every member that no caller has disabled is `active`, and MUST
+             fail with `NotActive`, naming each of them that is not, once
+             none of them changes by itself any more (03, BEH-BR-024;
+             CCR-BR-146).
 ```
 
 `reconcile` tells whether a group has changed by its `meta` and its members
@@ -955,8 +957,8 @@ that had its own lifecycle would need its own answers to every question this
 file already answers for children. For the same reason an entry of a group
 is what `Plugin.Runtime.install` takes, in the form of an entry of
 `reconcile` (18, BEH-BR-153), and a group has no configuration of its own to
-hand on (CCR-BR-123). A member that is `disabled` would otherwise leave
-`awaitActive` waiting without end.
+hand on (CCR-BR-123). A member that is `disabled` was meant to be off,
+and is no reason for `requireActive` to fail.
 
 ## BEH-BR-128: Group operations act on the group as one unit
 
@@ -983,7 +985,7 @@ REQUIREMENT: If any member fails its install checks, or its entry has a
 The SPEC's acceptance list asks that "group operations are atomic". Here
 that means: one transition on one plugin, with all members mounted or none.
 It does not mean that every member becomes `active` together — a member may
-still be `waiting` or `failed` as a child may, and `awaitActive` is how a
+still be `waiting` or `failed` as a child may, and `requireActive` is how a
 caller waits for all of them.
 
 **Settled here.** The all-or-none mount on a member's `InstallError`

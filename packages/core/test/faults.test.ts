@@ -43,7 +43,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
   // The removal takes the parked stop up a step after it has begun: one of these falls in between.
   for (const steps of [0, 1, 2, 3]) {
     const { host, runtime } = yield* running({ drainTimeout: "5 seconds" }), scope = yield* Scope.make(), log: Array<string> = []
-    yield* (yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)).awaitActive()
+    yield* (yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)).requireActive()
     yield* holding(host, A, yield* Deferred.make<void>(), log)
     yield* settle
     const restarting = yield* fork(host.restart("app/kid", { drain: "1 second", onDrainTimeout: "park" }))
@@ -73,10 +73,10 @@ const ENDS: ReadonlyArray<readonly [string, (host: Bridger.Host, kid: PluginHand
 for (const [name, end] of ENDS)
   it.effect(`BEH-BR-124: a build that waits for ${name} of a child gives its place back, as a build below it may need it`, () => Effect.gen(function* () {
     const { host } = yield* closable({ concurrency: 1, buildTimeout: "60 seconds" }), goOn = yield* Deferred.make<void>()
-    const kid = plugin("kid", (x) => Effect.flatMap(Effect.andThen(Deferred.await(goOn), x.install(service("grand", B, []))), (grand) => grand.awaitActive()))
+    const kid = plugin("kid", (x) => Effect.flatMap(Effect.andThen(Deferred.await(goOn), x.install(service("grand", B, []))), (grand) => grand.requireActive()))
     yield* host.install(plugin("app", (x) => Effect.gen(function* () {
       const child = yield* x.install(kid)
-      yield* Effect.exit(child.awaitActive({ timeout: "1 second" }))
+      yield* Effect.exit(child.requireActive({ timeout: "1 second" }))
       yield* end(host, child)
     })))
     yield* settle
@@ -328,7 +328,7 @@ it.effect("BEH-BR-074: a provider that is taken back brings along a dependent wh
 it.effect("BEH-BR-073: a removal that waited for a cleanup finds the child gone with its parent, which is what it wanted", () => Effect.gen(function* () {
   let tries = 0
   const { host, runtime } = yield* running(), until = yield* Deferred.make<void>()
-  yield* (yield* runtime.install(service("kid", A, [], [], Effect.suspend(() => ++tries === 1 ? Effect.die("busy") : Deferred.await(until))))).awaitActive()
+  yield* (yield* runtime.install(service("kid", A, [], [], Effect.suspend(() => ++tries === 1 ? Effect.die("busy") : Deferred.await(until))))).requireActive()
   yield* Effect.exit(host.disable("app/kid"))
   const again = yield* fork(host.retryCleanup("app/kid")), removing = yield* fork(host.remove("app/kid")), parent = yield* fork(host.remove("app"))
   yield* Deferred.succeed(until, undefined)
@@ -359,7 +359,7 @@ it.effect("BEH-BR-140: a plugin whose build has failed hears nothing while its c
   yield* host.install(Plugin.fromLayer({ id: "app", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const runtime = yield* Plugin.Runtime
     yield* (yield* Bridger.Events).on(Outer, () => Effect.sync(() => { heard++ }))
-    yield* (yield* runtime.install(service("kid", A, [], [], Deferred.await(until)))).awaitActive()
+    yield* (yield* runtime.install(service("kid", A, [], [], Deferred.await(until)))).requireActive()
     yield* Deferred.await(broken)
     yield* runtime.reportFailure(Cause.fail("broken"))
   })) }))

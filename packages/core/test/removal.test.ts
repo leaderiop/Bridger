@@ -51,7 +51,7 @@ it.effect("BEH-BR-041, 071: a plugin that holds nothing goes at once; an unknown
 it.effect("BEH-BR-024: a handle removes its own installation, never a later one of the same id", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
   const first = yield* host.install(service("a", A, []))
-  yield* first.awaitActive()
+  yield* first.requireActive()
   yield* first.remove()
   expect(yield* first.state).toBe("uninstalled")
   yield* host.install(service("a", A, []))
@@ -800,7 +800,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
         yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(way.use(() => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
         const kid = yield* Effect.exit(runtime.install(child(n, 4 + n), { disabled: pick(8) === 0 }))
         if (Exit.isSuccess(kid)) kids.set(`p${n}/k`, kid.value)
-        if (Exit.isSuccess(kid) && pick(3) === 0) yield* Effect.exit(kid.value.awaitActive({ timeout: pick(200) }))
+        if (Exit.isSuccess(kid) && pick(3) === 0) yield* Effect.exit(kid.value.requireActive({ timeout: pick(200) }))
         yield* runtime.background("comes and goes", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(pick(600))), Effect.exit(Effect.scoped(Effect.andThen(Effect.map(runtime.install(child(n, 8 + n)), (kid) => { kids.set(`p${n}/s`, kid) }), Effect.suspend(() => pick(4) === 0 ? host.use(the(keys[8 + n]), () => pause) : Effect.sleep(pick(400)))))))))
         if (pick(20) === 0) yield* runtime.reportFailure(Cause.fail("stillborn"))
         yield* pause

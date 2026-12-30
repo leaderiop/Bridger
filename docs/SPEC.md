@@ -230,8 +230,8 @@ interface PluginHandle {
   readonly state: Effect.Effect<PluginState | "uninstalled">      // "uninstalled" once removed
   readonly changes: Stream.Stream<PluginSnapshot>                 // this plugin's entries from Host.changes
   // type PluginSnapshot = HostSnapshot["plugins"][number]
-  readonly awaitActive: (options?: { readonly timeout?: Duration.Input }) =>
-    Effect.Effect<void, ActivationFailed | PluginRemoved | WaitTimeout>
+  readonly requireActive: (options?: { readonly timeout?: Duration.Input }) =>
+    Effect.Effect<void, NotActive | WouldDeadlock | HostClosed>
   readonly remove: (options?: RemoveOptions) => Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>
   readonly restart: Effect.Effect<void, UnknownPlugin | Conflict | HostClosed>
 }
@@ -338,8 +338,7 @@ type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | Inva
 | `KeyMismatch` | `serviceId` |
 | `AdmissionClosed` | `name` (generation) |
 | `ActivationFailed` | `id`, `phase`, `message` |
-| `PluginRemoved` | `id` |
-| `WaitTimeout` | `id`, `timeout` |
+| `NotActive` | `plugins` |
 | `DuplicateRealm`, `UnknownRealm` | `id` |
 | `DuplicateContribution`, `ContributionUnavailable` | `id` |
 
@@ -598,7 +597,7 @@ Closing the host's `Scope` performs the same shutdown, because a scope finalizer
 - Restarting a plugin runs its layer build again (a fresh memo map per activation); two layers inside one activation that share a sub-layer build it once.
 - A `Layer` base is built before and released after every plugin; a base build failure fails `Bridger.layer`.
 - `use` and `useAll` go through the same admission, drain and revocation path as `lease`.
-- `install` returns a handle: `awaitActive` resolves on activation, fails fast on `failed`, and fails with `PluginRemoved` on removal.
+- `install` returns a handle: `requireActive` succeeds on activation, and fails with `NotActive` once the plugin will not run by itself.
 - Child plugins are removed with their parent in LIFO order; a failing child leaves the parent running; group operations are atomic.
 - `optional` services never gate activation or appear in `missingServiceIds`; `useOptional` returns `None` when unavailable; `whenAvailable` runs, is interrupted and re-runs as providers leave and return without changing plugin state, and closes its scope before the provider.
 - Events: each dispatch mode's semantics, priority and `prepend` order, listener removal with its plugin, `emit` isolating listener failures, `parallel` failing on the first typed failure, and a typed listener mismatch failing to compile.
@@ -733,16 +732,16 @@ The core library does not fetch, verify, version, or sandbox plugin packages, no
 
 ## Plugin handles, children and groups
 
-`install` returns a **`PluginHandle`**, the Bridger counterpart of Cordis's fiber handle. It identifies one installed plugin and offers `state`, `changes`, `awaitActive`, `remove` and `restart`. `awaitActive` resolves when the plugin is `active`, fails fast with `ActivationFailed { id, phase, message }` if it becomes `failed`, fails with `PluginRemoved` if it is removed or superseded first, and with `WaitTimeout` when `timeout` passes. By default it does not time out while the plugin is `waiting`, because waiting is not an error; callers who want a bound pass `timeout`.
+`install` returns a **`PluginHandle`**, the Bridger counterpart of Cordis's fiber handle. It identifies one installed plugin and offers `state`, `changes`, `requireActive`, `remove` and `restart`. `requireActive` resolves when the plugin is `active`, fails fast with `ActivationFailed { id, phase, message }` if it becomes `failed`, fails with `PluginRemoved` if it is removed or superseded first, and with `WaitTimeout` when `timeout` passes. By default it does not time out while the plugin is `waiting`, because waiting is not an error; callers who want a bound pass `timeout`.
 
 **Children.** A plugin can mount other plugins for the lifetime of its own activation with `Plugin.Runtime.install(child, options)`. The call needs the activation `Scope`; when that scope closes the child is removed (its dependents first), in last-in-first-out order with the plugin's other finalizers. Rules:
 
 - The child's ID is prefixed with the parent's ID (`parent/child`) and the snapshot records `parentId`. The child installs into the parent's realm and inherits its interceptions unless `options` say otherwise. It is an ordinary plugin otherwise: its own state, requirements, leases and failure.
-- A failing child does not fail its parent; it is visible in the snapshot. A parent that must not run without a child awaits `handle.awaitActive` and reports the failure itself.
+- A failing child does not fail its parent; it is visible in the snapshot. A parent that must not run without a child awaits `handle.requireActive` and reports the failure itself.
 - A child may require services the parent provides. Because the parent publishes only after its `build` succeeds, such a child waits until then, and the removal order (dependents first) keeps the parent's services alive for the child's teardown.
 - Removing, replacing, disabling or restarting the parent removes its children; the new activation mounts them again.
 
-**Groups.** `Plugin.group({ id, meta? }, members)` is a plugin that mounts `members` as children and provides nothing. It is removed, disabled, enabled and restarted as one unit, and its handle's `awaitActive` waits for every member. A group is sugar over children, not a second mechanism.
+**Groups.** `Plugin.group({ id, meta? }, members)` is a plugin that mounts `members` as children and provides nothing. It is removed, disabled, enabled and restarted as one unit, and `requireActive` of its handle goes for every member. A group is sugar over children, not a second mechanism.
 
 ## Optional and reactive dependencies
 
@@ -905,7 +904,7 @@ Bridger's core is built on the same paradigm as Cordis (revertible effects for t
 | --- | --- | --- |
 | Plugin as function, object or `Service` class | `PluginDefinition` with a `Layer` `build`; service classes are `Context.Service` | One form with static types |
 | Fiber states `PENDING → LOADING → ACTIVE → UNLOADING → DISPOSED`, `FAILED` | `waiting → starting → active → stopping`, `failed`, plus `disabled` | Same machine; removal ends in no state |
-| `fiber.dispose / restart / update / await` | `PluginHandle.remove / restart`, `reconfigure`, `awaitActive` | `awaitActive` fails fast with the cause |
+| `fiber.dispose / restart / update / await` | `PluginHandle.remove / restart`, `reconfigure`, `requireActive` | `requireActive` fails with the cause once the plugin will not run by itself |
 | `ctx.effect(disposer)` | `Scope`, `Effect.acquireRelease`, `Layer` finalizers | LIFO, sequential, interruptible; async disposers do not race |
 | Child plugins dispose with the parent | `Plugin.Runtime.install`, `Plugin.group` | Prefixed IDs, scope-owned |
 | `inject: [...]` and `ctx.inject(deps, cb)` | `requires`, `whenAvailable` | `requires` is typed through the Layer's `RIn` |

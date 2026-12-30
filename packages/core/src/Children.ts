@@ -106,7 +106,7 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
         }))
       })
     }))
-    return { ...handle, awaitActive: (options) => builds.leave(owner)(handle.awaitActive(options)), unmount: unmount(r) }
+    return { ...handle, requireActive: (options) => builds.leave(owner)(handle.requireActive(options)), unmount: unmount(r) }
   }))
   /** The scope that a child was mounted in has closed. */
   const unmounted = (r: Registration) => Effect.gen(function* () {

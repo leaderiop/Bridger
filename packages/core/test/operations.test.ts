@@ -1283,12 +1283,12 @@ it.effect("BEH-BR-075: a closing host ends an operation in flight, starts nothin
 
 it.effect("BEH-BR-024, 059: a handle restarts its own installation, also after a replace, never a later one of the same id", () => Effect.gen(function* () {
   const { host } = yield* installed([], { config }), handle = yield* host.install(service("a", A, []))
-  yield* handle.awaitActive()
+  yield* handle.requireActive()
   yield* host.replace(versioned("2", "a", A, []), NextConfig.source)
-  yield* handle.awaitActive()
+  yield* handle.requireActive()
   yield* handle.restart()
   expect(yield* handle.state).toBe("starting")
-  yield* handle.awaitActive()
+  yield* handle.requireActive()
   yield* host.remove("a")
   yield* host.install(service("a", A, []))
   expect(yield* Effect.flip(handle.restart())).toMatchObject({ _tag: "UnknownPlugin", ...id("a") })

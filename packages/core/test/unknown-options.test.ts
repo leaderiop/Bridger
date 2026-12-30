@@ -26,11 +26,11 @@ describe("an option that does not exist", () => {
       install: host.install(service("b", B, []), misspelt), remove: host.remove("a", misspelt), replace: host.replace(a, NextConfig.source, misspelt), reconfigure: host.reconfigure("a", NextConfig.source, misspelt),
       restart: host.restart("a", misspelt), disable: host.disable("a", misspelt), enable: host.enable("a", misspelt), retry: host.retry("a", misspelt), retryCleanup: host.retryCleanup("a", misspelt), abort: host.abort("a", misspelt),
       use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile([], misspelt), awaitSettled: host.awaitSettled(["a"], misspelt), requireActive: host.requireActive(["a"], misspelt),
-      defineRealm: host.defineRealm("acme", { isolate: [], ...misspelt }), retireRealm: host.retireRealm("acme", misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), awaitActive: handle.awaitActive(misspelt),
+      defineRealm: host.defineRealm("acme", { isolate: [], ...misspelt }), retireRealm: host.retireRealm("acme", misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),
       wake: Effect.flatMap(HostLink.reference, () => host.wake({ _tag: "OnService", serviceId: A.key }, misspelt)),
       "ContributionRegistry.make": ContributionRegistry.make(misspelt)
     }
-    for (const [name, call] of Object.entries(calls)) expect(yield* said(call), name).toMatch(new RegExp(`^Error: ${name}: the option "tiemout" is none of `))
+    for (const [name, call] of Object.entries(calls)) expect(yield* said(call), name).toMatch(new RegExp(`^Error: ${name.replace(" of a handle", "")}: the option "tiemout" is none of `))
     // Those of a stop mean nothing to a call that stops nothing.
     const drain: object = { drain: 1 }
     expect(yield* said(host.enable("a", drain))).toContain('the option "drain" is none of context')

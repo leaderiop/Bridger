@@ -57,6 +57,8 @@ export const untyped = <X>(x: unknown): X => {
 }
 /** Its build fails. */
 export const broken = (name: string, message = "broken"): Plugin.Any => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(message)) })
+/** Provides `key` once `until` is over. */
+export const rising = <I>(name: string, key: Context.Key<I, string>, until: Effect.Effect<void>): Plugin.Any => Plugin.fromLayer({ id: name, requires: [], provides: [key] as const, build: Layer.effect(key, Effect.as(until, name)) })
 /** Provides `A`, told apart by its version and digest. */
 export const digested = (version: string, build: Effect.Effect<string, string> = Effect.succeed(version)): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version, digest: `sha-${version}` }, build: Layer.effect(A, build) })
 /** b and c use a; d uses both. */

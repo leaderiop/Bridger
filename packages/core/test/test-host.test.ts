@@ -1,6 +1,7 @@
 // The host for tests: what is held, how it is stepped, the faults and the fixtures (references/core behaviour 21).
 import { expect } from "@effect/vitest"
-import { Arbitrary, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
+import { Arbitrary, Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope } from "effect"
+import { TestClock } from "effect/testing"
 import * as core from "../src/index.js"
 import { NextConfig, AuditSink, Bridger, Plugin, type AuditRecord, type BridgerOptions } from "../src/index.js"
 import { Fault, TestHost, type PendingStep } from "../src/testing/TestHost.js"
@@ -32,6 +33,25 @@ const all = (host: TestHost) => Effect.gen(function* () {
   }
 })
 const message = (host: TestHost, name: string) => Effect.map(entry(host, name), (x) => x?.state === "failed" ? `${x.failure.phase}: ${x.failure.message}` : x?.state)
+
+it.effect("BEH-BR-178: a test that waits for what it has to step itself is told so, once, and one that steps is not", () => Effect.gen(function* () {
+  const lines: Array<string> = [], logger = Logger.make(({ logLevel, message }) => { if (logLevel === "Warn") lines.push(String(message)) })
+  yield* Effect.gen(function* () {
+    const host = yield* stepped(), handle = yield* host.install(service("a", A, []))
+    const waiting = yield* fork(handle.requireActive())
+    yield* TestClock.withLive(Effect.sleep("4.5 seconds"))
+    expect(waiting.pollUnsafe()).toBeUndefined()
+    expect(lines).toEqual([containing("the test has stepped nothing for 2000 ms, and this is held until it does: build:a. Call runUntilIdle or step")])
+    yield* host.runUntilIdle
+    expect(Exit.isSuccess(yield* Fiber.join(waiting))).toBe(true)
+    // Nothing is held any more, so there is nothing to say.
+    const other = yield* stepped()
+    yield* other.install(service("a", A, []))
+    yield* other.runUntilIdle
+    yield* TestClock.withLive(Effect.sleep("4.5 seconds"))
+    expect(lines).toHaveLength(1)
+  }).pipe(Effect.provide(Logger.layer([logger])))
+}), 15_000)
 
 // ---- the entry point
 it("BEH-BR-177: the package proper has nothing of it", () => {
