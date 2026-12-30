@@ -1,7 +1,7 @@
 // What an installation gives back, and what can be asked of it (references/core behaviours 03 and 06).
 import type { Duration, Effect } from "effect"
 import type { OperationContext, OperationOptions } from "./Attribution.js"
-import type { NextConfig } from "./Configuration.js"
+import type { NextConfig } from "./NextConfig.js"
 import type { CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, NotActive, RemoveError, StopError, UnknownPlugin, WouldDeadlock } from "./Errors.js"
 import type { Interceptions } from "./Interception.js"
 import type { InstallPolicy } from "./Policy.js"

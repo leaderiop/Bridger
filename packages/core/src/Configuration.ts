@@ -10,15 +10,10 @@ import { detached } from "./internal/detached.js"
 import { only } from "./internal/only.js"
 import type { Asked } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
+import type { NextConfig } from "./NextConfig.js"
 import { codeOf, isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
 import { identified } from "./Telemetry.js"
 
-/** Where the next configuration of a plugin comes from: a value of its own, in the encoded form, or the source of its realm, by default the host's. */
-export type NextConfig<Raw = unknown> = { readonly from: "value"; readonly value: Raw } | { readonly from: "source" }
-export const NextConfig: { readonly value: <Raw>(value: Raw) => NextConfig<Raw>; readonly source: NextConfig<never> } = {
-  value: (value) => ({ from: "value", value }),
-  source: { from: "source" }
-}
 /** What a call brings that may leave the value out: then the source counts. A copy, so that it stays what is checked, approved and recorded. */
 export const ownOf = (config: unknown): Own => ({ override: config === undefined ? undefined : { raw: copied(config) } })
 /** What `replace` and `reconfigure` are given: here an `undefined` is a value like any other. */
