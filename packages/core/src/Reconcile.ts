@@ -1,5 +1,5 @@
 // Making the plugins of a realm match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
-import { Cause, Effect, Exit, Option, Semaphore } from "effect"
+import { Cause, Effect, Equal, Exit, Option, Semaphore } from "effect"
 import type { Origin } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
@@ -85,8 +85,19 @@ interface Diff {
 }
 
 /** Without a digest, equal versions prove nothing: that may be another build of it. */
-const isSame = (a: Plugin.Installable, b: Plugin.Installable) => a === b
-  || (a.meta?.version !== undefined && a.meta.digest !== undefined && a.meta.version === b.meta?.version && a.meta.digest === b.meta.digest)
+const isSame = (a: Plugin.Installable, b: Plugin.Installable): boolean => {
+  if (a === b) return true
+  const hasSameMeta = a.meta?.version === b.meta?.version && a.meta?.digest === b.meta?.digest
+  if (membersOf(a) || membersOf(b)) return hasSameMeta && isSameGroup(membersOf(a), membersOf(b))
+  return hasSameMeta && a.meta?.version !== undefined && a.meta.digest !== undefined
+}
+const membersOf = (def: Plugin.Installable) => Plugin.isLazy(def) ? undefined : def.group
+/** A group has no code of its own, but settings for its members, which no version of it would tell of. */
+const isSameGroup = (a: ReadonlyArray<Plugin.Member> | undefined, b: ReadonlyArray<Plugin.Member> | undefined): boolean =>
+  a !== undefined && a.length === b?.length && a.every(({ plugin, ...options }, i) => {
+    const { plugin: other, ...others } = present(b[i], "a member of a group")
+    return isSame(plugin, other) && Equal.equals(options, others)
+  })
 
 /** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
 const changeFor = (r: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {

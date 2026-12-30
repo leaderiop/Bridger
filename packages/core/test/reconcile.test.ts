@@ -214,12 +214,34 @@ it.effect("BEH-BR-156: an entry that would close a cycle, or provide what anothe
 
 it.effect("BEH-BR-156: children go with their parent, and are nobody's to list", () => Effect.gen(function* () {
   const { host } = yield* closable()
-  const app = Plugin.group("app", [{ plugin: a }])
+  const app = Plugin.group({ id: "app" }, [{ plugin: a }])
   yield* host.reconcile([listing(app)])
   yield* host.awaitIdle()
   expect(shown(yield* host.reconcile([listing(app), listing({ ...a, id: "app/a" })]))).toEqual({ unchanged: ["app"], rejected: ["app/a DuplicatePlugin"] })
   // What the child provides is free once its parent is turned off.
   expect(shown(yield* host.reconcile([listing(app, { disabled: true }), listing(a)]))).toEqual({ disabled: ["app"], installed: ["a"] })
+}))
+
+it.effect("BEH-BR-155: a group that is made anew is the same one while its own version, its members and what each is given are", () => Effect.gen(function* () {
+  const { host } = yield* closable(), log: Array<string> = []
+  const suite = ({ port = 1, version = "1", meta = { version: "1" }, more = [] }: { readonly port?: number; readonly version?: string; readonly meta?: Plugin.Meta; readonly more?: ReadonlyArray<Plugin.Member> } = {}) =>
+    listing(Plugin.group({ id: "suite", meta }, [{ plugin: Plugin.group({ id: "inner" }, [{ plugin: versioned("p", version, log), config: { port } }]) }, ...more]))
+  yield* host.reconcile([suite()])
+  yield* host.awaitIdle()
+  expect(yield* entry(host, "suite")).toMatchObject({ state: "active", meta: { version: "1" } })
+  expect(shown(yield* host.reconcile([suite()]))).toEqual({ unchanged: ["suite"] })
+  expect(log).toEqual(["p 1 1"])
+  // Its version alone would not tell of any of the others.
+  for (const other of [{ port: 2 }, { version: "2" }, { meta: { version: "2" } }, { more: [{ plugin: a }] }, { more: [{ plugin: a, disabled: true }] }]) {
+    expect(shown(yield* host.reconcile([suite(other)]))).toEqual({ replaced: ["suite"] })
+    expect(shown(yield* host.reconcile([suite(other)]))).toEqual({ unchanged: ["suite"] })
+  }
+  // A member that is made anew and says no version and digest may be another one, as it may be on its own.
+  const plain = () => listing(Plugin.group({ id: "suite" }, [{ plugin: service("a", A, []) }]))
+  yield* host.reconcile([plain()])
+  expect(shown(yield* host.reconcile([plain()]))).toEqual({ replaced: ["suite"] })
+  // Nor is a plugin the group that it has the name and version of.
+  expect(shown(yield* host.reconcile([listing(service("suite", A, []))]))).toEqual({ replaced: ["suite"] })
 }))
 
 it.effect("BEH-BR-156: lists are carried out one after another, and an interrupted caller only stops waiting", () => Effect.gen(function* () {

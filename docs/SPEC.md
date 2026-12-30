@@ -742,7 +742,7 @@ The core library does not fetch, verify, version, or sandbox plugin packages, no
 - A child may require services the parent provides. Because the parent publishes only after its `build` succeeds, such a child waits until then, and the removal order (dependents first) keeps the parent's services alive for the child's teardown.
 - Removing, replacing, disabling or restarting the parent removes its children; the new activation mounts them again.
 
-**Groups.** `Plugin.group(id, members)` is a plugin that mounts `members` as children and provides nothing. It is removed, disabled, enabled and restarted as one unit, and its handle's `awaitActive` waits for every member. A group is sugar over children, not a second mechanism.
+**Groups.** `Plugin.group({ id, meta? }, members)` is a plugin that mounts `members` as children and provides nothing. It is removed, disabled, enabled and restarted as one unit, and its handle's `awaitActive` waits for every member. A group is sugar over children, not a second mechanism.
 
 ## Optional and reactive dependencies
 

@@ -346,11 +346,15 @@ import { Plugin } from "@bridger/core"
 import { mailer } from "./mailer.js"
 import { logger } from "./shapes.js"
 
-export const messaging = Plugin.group("messaging", [
+export const messaging = Plugin.group({ id: "messaging" }, [
   { plugin: mailer, config: { host: "smtp.example", retries: 2 } },
   { plugin: logger, disabled: true }
 ])
 ```
+
+A function may build the group anew for every `reconcile`: it is unchanged as
+long as its `meta`, its members and their options are. For that each member
+needs a `version` and a `digest`, or has to be the same object.
 
 That `config` holds wherever the group is installed. For settings that differ
 from host to host or between tenants, leave it out: the member then asks the

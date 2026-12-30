@@ -179,8 +179,8 @@ export interface Any extends Defined, Declared {
   readonly volatile?: ReadonlyArray<string>
   readonly health?: HealthCheck<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
-  /** Made by `group`: it counts as active once its members are. */
-  readonly group?: true
+  /** Made by `group`, of these: it counts as active once they are. */
+  readonly group?: ReadonlyArray<Member>
   readonly build: Layer.Layer<never, unknown, unknown>
 }
 
@@ -339,14 +339,15 @@ export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { read
 /**
  * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
  * disable and enable them by. `awaitActive` of its handle waits for every member that is not turned off, and fails with the first that has failed.
+ * A list compares a group by its members, so one that is made anew of the same ones is no change; `meta` is for who has to see or to refuse a version.
  * The `config` of a member goes for every installation of the group. For one that differs from host to host or from realm to realm, leave
  * it out: the configuration source is then asked for the member by its own name, "<group>/<member>".
  */
-export const group = <const Raws extends ReadonlyArray<unknown>>(id: string, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> => {
-  const listed: ReadonlyArray<Member> = members
-  const grouped: Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: true } = {
-    ...fromLayer({ id, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
-    group: true
+export const group = <const Raws extends ReadonlyArray<unknown>>(definition: { readonly id: string; readonly meta?: Meta }, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> => {
+  const { id, meta } = definition, listed: ReadonlyArray<Member> = [...members]
+  const grouped: Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void> & { readonly group: ReadonlyArray<Member> } = {
+    ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
+    group: listed
   }
   return grouped
 }

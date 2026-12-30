@@ -32,7 +32,7 @@ it.effect("BEH-BR-024: a wait that ran out of time says what the plugin waits fo
 
 it.effect("BEH-BR-024: a wait for a group that ran out of time names its members that are not active", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const group = yield* host.install(Plugin.group("g", [{ plugin: service("a", A, []) }, { plugin: service("c", C, [B]) }, { plugin: service("d", D, [B]), disabled: true }]))
+  const group = yield* host.install(Plugin.group({ id: "g" }, [{ plugin: service("a", A, []) }, { plugin: service("c", C, [B]) }, { plugin: service("d", D, [B]), disabled: true }]))
   yield* host.awaitIdle()
   const wait = yield* Effect.forkChild(Effect.flip(group.awaitActive({ timeout: "1 second" })))
   yield* settle
@@ -67,7 +67,7 @@ it.effect("BEH-BR-040: requireActive succeeds only when all of them run, and say
 
 it.effect("BEH-BR-040: it waits for what is on its way, for members too, and with a timeout says what was still missing", () => Effect.gen(function* () {
   const host = yield* Bridger.make(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("5 seconds")) })
-  yield* host.install(Plugin.group("g", [{ plugin: slow }, { plugin: broken("off"), disabled: true }]))
+  yield* host.install(Plugin.group({ id: "g" }, [{ plugin: slow }, { plugin: broken("off"), disabled: true }]))
   const limited = yield* Effect.forkChild(Effect.flip(host.requireActive(["g"], { timeout: "1 second" }))), open = yield* Effect.forkChild(host.requireActive(["g"]))
   yield* settle
   yield* TestClock.adjust("1 second")

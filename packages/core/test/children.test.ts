@@ -1021,7 +1021,7 @@ it.effect("BEH-BR-126, 190: a mount is not asked about, and each record names wh
 it.effect("BEH-BR-127, 128: a group is one name for its members, and is up when they all are", () => Effect.gen(function* () {
   const until = yield* Deferred.make<void>()
   const { host } = yield* closable()
-  const handle: PluginHandle = yield* host.install(Plugin.group("suite", [{ plugin: service("one", A, []) }, { plugin: Plugin.group("inner", [{ plugin: slow("two", until) }]) }]))
+  const handle: PluginHandle = yield* host.install(Plugin.group({ id: "suite" }, [{ plugin: service("one", A, []) }, { plugin: Plugin.group({ id: "inner" }, [{ plugin: slow("two", until) }]) }]))
   const up = yield* fork(handle.awaitActive())
   expect(states(yield* host.snapshot)).toEqual({ suite: "active", "suite/one": "active", "suite/inner": "active", "suite/inner/two": "starting" })
   expect(up.pollUnsafe()).toBeUndefined()
@@ -1043,7 +1043,7 @@ it.effect("BEH-BR-127: each member is mounted with what the group says of it, an
     build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port: number }>(), ({ value }) => { log.push(`${name} ${value.port}`) }))
   })
   const { host } = yield* closable({ config: ({ id }) => Effect.succeed(id === "suite/inner/two" ? { port: 2 } : { port: 0 }) })
-  const suite = Plugin.group("suite", [{ plugin: tuned("one"), config: { port: 1 } }, { plugin: Plugin.group("inner", [{ plugin: tuned("two") }]), allowChildren: true }, { plugin: tuned("off"), disabled: true }])
+  const suite = Plugin.group({ id: "suite" }, [{ plugin: tuned("one"), config: { port: 1 } }, { plugin: Plugin.group({ id: "inner" }, [{ plugin: tuned("two") }]), allowChildren: true }, { plugin: tuned("off"), disabled: true }])
   const handle = yield* host.install(suite)
   // Who has been turned off is not waited for.
   yield* handle.awaitActive()
@@ -1056,20 +1056,20 @@ it.effect("BEH-BR-127: each member is mounted with what the group says of it, an
 
 it.effect("BEH-BR-127: a member whose configuration does not fit is not mounted, so the group fails and names it", () => Effect.gen(function* () {
   const tuned: Plugin.Any = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number }), build: Layer.empty }), { host } = yield* closable()
-  const handle = yield* host.install(Plugin.group("suite", [{ plugin: tuned, config: { port: "x" } }]))
+  const handle = yield* host.install(Plugin.group({ id: "suite" }, [{ plugin: tuned, config: { port: "x" } }]))
   expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite"), failure: { phase: "build", message: "child suite/tuned: port: Expected number" } })
   expect((yield* host.snapshot).plugins).toHaveLength(1)
 }))
 
 it.effect("BEH-BR-127: the first member that fails is named", () => Effect.gen(function* () {
   const { host } = yield* closable()
-  const handle = yield* host.install(Plugin.group("suite", [{ plugin: slow("never", yield* Deferred.make<void>()) }, { plugin: Plugin.group("inner", [{ plugin: broken("bad", "no disk") }]) }]))
+  const handle = yield* host.install(Plugin.group({ id: "suite" }, [{ plugin: slow("never", yield* Deferred.make<void>()) }, { plugin: Plugin.group({ id: "inner" }, [{ plugin: broken("bad", "no disk") }]) }]))
   expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite/inner/bad"), failure: { phase: "build", message: "no disk" } })
 }))
 
 it.effect("BEH-BR-128: a member that is refused fails the group, and leaves no other behind", () => Effect.gen(function* () {
   const { host } = yield* closable()
-  const handle = yield* host.install(Plugin.group("suite", [{ plugin: service("one", A, []) }, { plugin: service("one", B, []) }]))
+  const handle = yield* host.install(Plugin.group({ id: "suite" }, [{ plugin: service("one", A, []) }, { plugin: service("one", B, []) }]))
   expect(yield* Effect.flip(handle.awaitActive())).toMatchObject({ _tag: "ActivationFailed", ...id("suite"), failure: { phase: "build" } })
   expect(states(yield* host.awaitIdle())).toEqual({ suite: "failed" })
 }))

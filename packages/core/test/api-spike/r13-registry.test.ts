@@ -185,7 +185,7 @@ it.effect("a plugin that comes at run time brings its extension point with it, a
   const host = yield* Bridger.make()
   yield* installed(host, [contributor("orders")])
   expect(yield* states(host)).toEqual({ orders: "waiting" })
-  yield* installed(host, [Plugin.group("shell-app", [{ plugin: menu() }, { plugin: shell([]) }])])
+  yield* installed(host, [Plugin.group({ id: "shell-app" }, [{ plugin: menu() }, { plugin: shell([]) }])])
   expect(yield* states(host)).toMatchObject({ orders: "active" })
   expect(yield* click(host, "orders/open")).toBe("orders saved")
 }))

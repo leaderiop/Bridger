@@ -76,8 +76,8 @@ test("a plugin goes wherever plugins go, with a configuration of its own type, w
     expect(host.replace).type.not.toBeCallableWith(plugin, NextConfig.value(wrong))
     expect(host.reconcile).type.toBeCallableWith([{ plugin, config: given }, { plugin: bare }])
     expect(host.reconcile).type.not.toBeCallableWith([{ plugin, config: wrong }])
-    expect(Plugin.group).type.toBeCallableWith("suite", [{ plugin, config: given }, { plugin: bare }])
-    expect(Plugin.group).type.not.toBeCallableWith("suite", [{ plugin, config: wrong }])
+    expect(Plugin.group).type.toBeCallableWith({ id: "suite" }, [{ plugin, config: given }, { plugin: bare }])
+    expect(Plugin.group).type.not.toBeCallableWith({ id: "suite" }, [{ plugin, config: wrong }])
     expect(Plugin.lazy).type.toBeCallableWith({ manifest: { manifestVersion: 1, id: "p", version: "1", provides: [], requires: [] }, load: Effect.succeed(plugin) })
   }
   expect(host.install).type.not.toBeCallableWith(bare, { config: given })
@@ -92,7 +92,7 @@ test("one that is defined inside a call or a list is inferred as if it stood alo
     expect(config).type.not.toHaveProperty("retries")
     return Effect.flatMap(current, ({ retries }) => Effect.log(config.host, retries.toFixed()))
   }), config }])
-  void Plugin.group("suite", [{ plugin: Plugin.define({ id: "p", config: Settings }, ({ config }) => Effect.log(config.retries.toFixed())), config }])
+  void Plugin.group({ id: "suite" }, [{ plugin: Plugin.define({ id: "p", config: Settings }, ({ config }) => Effect.log(config.retries.toFixed())), config }])
 })
 
 test("the id may be any string, and the schema generic", () => {

@@ -156,7 +156,7 @@ export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (
       case "starting": return HashSet.has(held, nameOf(x))
       case "stopping": return isStopHeld(x)
       // Only a group waits for more once it is active.
-      case "active": return codeOf(x)?.group === true && childrenOf(registry, x).some(isUpHeld)
+      case "active": return codeOf(x)?.group !== undefined && childrenOf(registry, x).some(isUpHeld)
       // None comes up by itself, whoever is done.
       case "dormant": case "failed": case "disabled": return false
     }
