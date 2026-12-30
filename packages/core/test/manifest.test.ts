@@ -123,7 +123,7 @@ describe("BEH-BR-243: what a new version asks for", () => {
   })
 })
 
-describe("BEH-BR-239: the manifest of a definition", () => {
+describe("BEH-BR-241: the manifest of a definition", () => {
   it("says what the host compares, and what the author adds", () => {
     const made = Manifest.of(code, { activation: [{ _tag: "OnEvent", eventId: "acme/ordered" }] })
     expect(made).toEqual({

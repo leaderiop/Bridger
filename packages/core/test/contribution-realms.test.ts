@@ -112,7 +112,7 @@ it.effect("BEH-BR-163: `arrange` renames, moves and hides entries, wherever they
   expect(failureOf(yield* Effect.exit(odd.add("x", "x")))).toMatchObject({ message: "registry odd: arrange gives x a priority that is no finite number" })
 }))
 
-it.effect("BEH-BR-238: a list shows what sleeping plugins declare in the place that it will have, for the realm that asks", () => {
+it.effect("BEH-BR-250: a list shows what sleeping plugins declare in the place that it will have, for the realm that asks", () => {
   const { layer, lines } = logged()
   return Effect.gen(function* () {
     const menu = yield* ContributionRegistry.make<string>({ name: "menu" }), host = yield* Bridger.make({ base: based(Menu, menu) }), Title = Schema.Struct({ title: Schema.String })

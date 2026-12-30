@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -1220,22 +1220,25 @@ what.
 
 ```ts
 // illustrative — not type-checked
-type Answer<Code extends string> = { readonly _tag: "Allow" } | { readonly _tag: "Refuse"; readonly code: Code }
-declare const Answer: <const Code extends string>(codes: readonly [Code, ...Code[]]) => Schema.Codec<Answer<Code>>
+type Codes = Readonly<Record<string, object>>       // by code, its details
+type Answer<C extends Codes> = { readonly _tag: "Allow" }
+  | { [K in keyof C]: { readonly _tag: "Refuse"; readonly code: K; readonly details: C[K] } }[keyof C]
+// Answer({ closed: {}, "over-limit": { limit: Schema.Number } })
+declare const Answer: <const F extends Record<string, Record<string, Schema.Codec<unknown, unknown>>>>(codes: F) => Schema.Codec<Answer<DetailsOf<F>>, unknown>
 declare const allow: Answer<never>
-declare const refuse: <const Code extends string>(code: Code) => Answer<Code>
+declare const refuse: (code: string, details?: object) => Answer<Codes>   // typed by its arguments
 
-type Verdict<Code extends string> =
+type Verdict<C extends Codes> =
   | { readonly _tag: "Allowed" }
-  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<Code>, ...Refusal<Code>[]] }
-type Refusal<Code extends string> =
-  | { readonly _tag: "Refused"; readonly by: string; readonly code: Code }
+  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<C>, ...Refusal<C>[]] }
+type Refusal<C extends Codes> =
+  | { [K in keyof C]: { readonly _tag: "Refused"; readonly by: string; readonly code: K; readonly details: C[K] } }[keyof C]
   | { readonly _tag: "NoAnswer"; readonly by: string; readonly reason: ProposalFailure["reason"]; readonly tag?: string }
 
 // `method` is one whose answer is an `Answer`; the options are those of `collect` without `onFailure`
 declare const decide: <A, K extends Judging<A>>(
   registry: ContributionRegistry.Registry<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions
-) => Effect.Effect<Verdict<CodeOf<A[K]>>>
+) => Effect.Effect<Verdict<CodesOf<A[K]>>>
 ```
 
 ```
@@ -1249,14 +1252,14 @@ REQUIREMENT: `Proposals.decide` MUST ask every contribution of the registry
 REQUIREMENT: The verdict MUST be `Allowed` when every rule answers `Allow`
              and nobody fails to answer, and `Refused` otherwise. `refusals`
              MUST hold first each rule that refuses, in the order of the
-             registry's view, with its code; then as "NoAnswer" each failure
+             registry's view, with its code and details; then as "NoAnswer" each failure
              that `collect` would report, with its reason. `decide` MUST NOT
              fail: a rule that is absent, fails or is late is against it.
 ```
 
 ```
-REQUIREMENT: A code that `Proposals.Answer` was not given MUST be the failure
-             "invalid". A method that does not give an `Answer` MUST NOT
+REQUIREMENT: A code that `Proposals.Answer` was not given, and details that do
+             not fit those of the code, MUST be the failure "invalid". A method that does not give an `Answer` MUST NOT
              compile, and MUST be a defect at run time.
 ```
 

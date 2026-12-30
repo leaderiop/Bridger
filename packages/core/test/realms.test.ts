@@ -298,7 +298,7 @@ it.effect("BEH-BR-335, INV-BR-044: a realm is retired once no plugin is installe
   expect(yield* refused(host.retireRealm("tenant"))).toEqual(new HostClosed())
 }))
 
-it.effect("BEH-BR-238: a tenant leaves with one call for its plugins, whoever installed them, and one for its realm", () => Effect.gen(function* () {
+it.effect("BEH-BR-335: a tenant leaves with one call for its plugins, whoever installed them, and one for its realm", () => Effect.gen(function* () {
   const { host } = yield* closable(), tenant = yield* host.defineRealm("tenant", { isolate: [A, B] }), log: Array<string> = []
   yield* host.install(named("db", "all"))
   yield* tenant.install(service("db", A, [], log))
@@ -318,7 +318,7 @@ it.effect("BEH-BR-238: a tenant leaves with one call for its plugins, whoever in
   expect(failureOf(yield* Effect.exit(tenant.removeAll()))).toEqual(new UnknownRealm({ id: "tenant" }))
 }))
 
-it.effect("BEH-BR-238: one that cannot be removed ends the call, what went before stays removed, and another call goes on", () => Effect.gen(function* () {
+it.effect("BEH-BR-335: one that cannot be removed ends the call, what went before stays removed, and another call goes on", () => Effect.gen(function* () {
   const { host } = yield* closable(), tenant = yield* host.defineRealm("tenant", { isolate: [A, B] }), used = yield* Deferred.make<void>()
   yield* tenant.install(named("db", "x"))
   yield* tenant.install(reader("later", A))

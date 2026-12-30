@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.26                                                        |
+> | Revision       | 0.27                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -254,6 +254,21 @@ exists to remove.
 **Settled here.** SPEC.md does not say what a `NaN` or infinite priority does.
 Either would make the ordering of BEH-BR-165 undefined (every comparison with
 `NaN` is false), so it is refused at the boundary.
+
+```
+REQUIREMENT: `ContributionRegistry.make` MUST accept `arrange`, a function of an
+             entry that gives the value and priority with which the registry
+             shows it, or `Option.none()`. It MUST be called once for each
+             entry, when that is added. An entry for which it gives none MUST
+             be in no view, and MUST NOT be found by `get`, `use` or
+             `acquire`; its id MUST stay taken until its scope closes. A
+             priority that is not finite MUST be a defect of `add`
+             (CCR-BR-155).
+```
+
+An application so renames, moves or hides what a plugin adds, without a change of
+that plugin. Only whoever makes the registry can: a plugin that could change the
+entries of another would make the list depend on who came first.
 
 ## BEH-BR-164: Removal on scope close is last-in-first-out and leaves others intact
 
@@ -559,8 +574,10 @@ interface Broker<Shape> {
   readonly service: Shape                          // the stable facade, provided as one base service
 }
 declare const Broker: {
-  make<Self, Shape>(contract: Contract<Self, Shape>, options?: {
+  make<Self, Shape>(contract: Contract<Self, Shape>, options: {
     name?: string; range?: ContractRange; select?: Select<Shape>; drainTimeout?: Duration.Input | "forever"
+    // what a call does that nobody answers: an error that every method declares, or a defect
+    unavailable: (why: ContributionUnavailable | LeaseRevoked, call: { method: string; args: readonly unknown[] }) => Effect.Effect<never, ErrorOfAll<Shape>>
   }): Effect.Effect<Broker<Shape>, never, Scope.Scope>
   readonly first: Select<unknown>                  // the default
   byKey<A>(keyOf: (call: { method: string; args: readonly unknown[] }) => string | undefined): Select<A>
@@ -587,8 +604,11 @@ REQUIREMENT: Each call to a facade member MUST choose one contribution when
              the id it returns for the view and the call (`Broker.byKey`
              builds one from the call's arguments); `undefined` or an id
              not in the view: none — then run the member of that
-             contribution under a lease (BEH-BR-166). The call MUST fail
-             with `ContributionUnavailable` when no contribution is chosen.
+             contribution under a lease (BEH-BR-166). The call MUST end
+             as `unavailable` says, given `ContributionUnavailable`, when no
+             contribution is chosen, and given `LeaseRevoked`, when the
+             contribution had to go. It MUST NOT fail with either error of
+             its own accord (CCR-BR-155).
              When the chosen contribution is withdrawn between the choice
              and the lease, the call MUST choose again once. A call on a
              withdrawing contribution completes on it (BEH-BR-167); a later
@@ -614,9 +634,12 @@ REQUIREMENT: A member of a contribution that is not a function MUST be a
 
 **Settled here (CCR-BR-105).** (1) A stream is held until it has ended, with
 `acquire`: without that, the implementation could close under a stream that is
-still read. When it has to go, the fiber that reads is interrupted. (2) What a
-call can fail with because of the broker, `ContributionUnavailable` and
-`LeaseRevoked`, is not in the type of `service`, which is that of the contract.
+still read. When it has to go, the fiber that reads is interrupted. (2) A
+call fails only with what the contract declares. The errors of the broker once
+came through although no type said so, and nobody could handle them. The owner now
+turns them into an error of the contract, or into a defect (CCR-BR-155). An
+extended service has no such option: that an extension goes in the middle of a call is
+rare, and is a defect.
 (3) An implementation that itself fails with `ContributionUnavailable` has
 answered, and no other is asked.
 
