@@ -4,12 +4,13 @@ import { Deferred, Effect, Exit, Scope } from "effect"
 import type { AuditRecord } from "../src/index.js"
 import { makeAuditWriter, type RecordDraft } from "../src/AuditWriter.js"
 import { ann, id, logged, pass, settle, the } from "./support.js"
+import { alone } from "./world.js"
 
 /** A sink that takes nothing until `open`, and a writer that lives until `end`. */
 const make = Effect.gen(function* () {
   const records: Array<AuditRecord> = [], gate = yield* Deferred.make<void>(), scope = yield* Scope.make()
   let ids = 0, losses = 0
-  const writer = yield* Scope.provide(makeAuditWriter({ hostId: "h", nextId: Effect.sync(() => `id-${++ids}`), timeout: 1000, sink: { record: (r) => Effect.andThen(Deferred.await(gate), Effect.sync(() => { records.push(r) })) } }), scope)
+  const writer = yield* Scope.provide(makeAuditWriter({ hostId: "h", nextId: Effect.sync(() => `id-${++ids}`), timeout: 1000, sink: alone({ record: (r: AuditRecord) => Effect.andThen(Deferred.await(gate), Effect.sync(() => { records.push(r) })) }) }), scope)
   writer.onLoss(Effect.sync(() => { losses++ }))
   const add = (operation: RecordDraft["operation"], phase: RecordDraft["phase"]) => writer.add(() => ({ actor: ann, correlationId: "c", operation, phase, target: id("a") }))
   /** Until the sink, which is tried again after a while, has taken all that waits. */

@@ -5,7 +5,7 @@ import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, 
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
 import { become, define, type Registration, type Status } from "../src/Registration.js"
 import { A, stamp } from "./support.js"
-import { elsewhere, PUT, stop, unlocked, world } from "./world.js"
+import { alone, elsewhere, PUT, stop, unlocked, world } from "./world.js"
 
 it("BEH-BR-197: a change names the fields that differ, at any depth, and \"\" for a value without fields", () => {
   const before = { port: 1, db: { host: "x", pool: 1 }, hosts: ["a", "b"] }
@@ -33,7 +33,7 @@ const running = Effect.gen(function* () {
   const a = world().add("a", A), field = Schema.optionalKey(Schema.Number)
   define(unlocked, a, { ...a.def, config: Schema.Struct({ n: Schema.Number, m: field }), volatile: ["n"] })
   if (a.status.state === "active") yield* SubscriptionRef.set(a.status.built.config, { n: 1 })
-  const of = makeConfigurations({ source: () => Effect.succeed({ n: 1 }), buildTimeout: Duration.seconds(1), fingerprintTimeout: Duration.seconds(1), fingerprinter: { forChange: () => Effect.succeed(() => (value) => Effect.succeed(stamp(value))) } })
+  const of = makeConfigurations({ source: () => Effect.succeed({ n: 1 }), buildTimeout: Duration.seconds(1), fingerprintTimeout: Duration.seconds(1), fingerprinter: alone({ forChange: () => Effect.succeed(() => (value: unknown) => Effect.succeed(stamp(value))) }) })
   return { a, of }
 })
 const valueOf = ({ status }: Registration) => status.state === "active" ? SubscriptionRef.getUnsafe(status.built.config) : undefined

@@ -12,7 +12,7 @@ import { makeStops } from "../src/Stops.js"
 import { makeTransitions } from "../src/Transitions.js"
 import { A, B, C, brief, fork, id, pass, settle, the } from "./support.js"
 import { it, plants } from "./watched.js"
-import { origin, PUT, unlocked, world } from "./world.js"
+import { alone, origin, PUT, unlocked, world } from "./world.js"
 
 const made = ({ endLists = () => Effect.void, onClose = () => Effect.void }: { readonly endLists?: (limit: Duration.Duration) => Effect.Effect<void>; readonly onClose?: (report: CloseReport) => Effect.Effect<void> } = {}) => Effect.gen(function* () {
   const { add, plugins, registry } = world(), log: Array<string> = [], limits = { cleanup: { each: Duration.seconds(30), share: Effect.never }, drainTimeout: Duration.seconds(5) }
@@ -23,7 +23,7 @@ const made = ({ endLists = () => Effect.void, onClose = () => Effect.void }: { r
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
   const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: () => Exit.void })
-  const close: Close = makeClose({ registry, revisions, stops, audit: undefined, endLists, onClose })
+  const close: Close = makeClose({ registry, revisions, stops, audit: undefined, endLists, onClose: alone(onClose) })
   return { add, close, log, plugins, registry }
 })
 /** Holds a lease on the run of `r` until `gate` opens. */

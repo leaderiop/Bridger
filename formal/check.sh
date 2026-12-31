@@ -79,6 +79,16 @@ if has smaller; then
     for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent late-begin late-end; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
     mutant no-limit retire-closing.cfg; tlc no-limit "$out/no-limit.cfg" 1
   ) &
+  (
+    module=PortCall; tlc port-call port-call.cfg 1 -coverage 1
+    for m in late-counts defect-passes hasty stale-yes; do mutant "$m" port-call.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    # Each asked alone, as TLC does not name the one that fails.
+    while read -r m property; do
+      mutant "$m" port-call.cfg
+      sed -i.bak "s/^PROPERTIES.*/PROPERTIES $property/" "$out/$m.cfg"
+      tlc "$m" "$out/$m.cfg" 1
+    done <<< $'no-port-limit EndsInTime\nawaits-port EndsInTime\ndeaf LeavingEnds\nclose-unseen CloseEnds\nleaves-port PortsStop'
+  ) &
 fi
 wait
 
@@ -105,10 +115,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   breaks blind-queue "Temporal properties were violated"
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -128,6 +138,11 @@ if has smaller; then
   breaks late-begin "Action property ClosedStays is violated"
   breaks late-end "Action property ClosedStays is violated"
   breaks no-limit "Temporal properties were violated"
+  breaks late-counts "Action property Once is violated"
+  breaks defect-passes "Invariant OnlyYes is violated"
+  breaks hasty "Invariant OnlyApproved is violated"
+  breaks stale-yes "Action property NoneOnceClosing is violated"
+  for m in no-port-limit awaits-port deaf close-unseen leaves-port; do breaks "$m" "Temporal properties were violated"; done
 fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

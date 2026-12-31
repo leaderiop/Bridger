@@ -10,6 +10,7 @@ import { makeAuditWriter, showing, type AuditWriter } from "./AuditWriter.js"
 import { CallLog } from "./CallLog.js"
 import { makeCallLogWriter, QUEUE, type CallLogWriter } from "./CallLogWriter.js"
 import { CapabilityPolicy } from "./Capability.js"
+import { wiredIn } from "./CodeContext.js"
 import type { CloseTail } from "./Controls.js"
 import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
@@ -61,7 +62,9 @@ type Pairs<K extends Keys> = { readonly [I in keyof K]: readonly [key: K[I], ser
 export const baseOf = <const K extends Keys>(...services: Pairs<K>): Base =>
   ({ provides: services.map(([key]) => key), build: Layer.succeedContext(Context.makeUnsafe<unknown>(new Map(services.map(([{ key }, service]) => [key, service])))), ...made })
 
-const PORTS = [AccessPolicy, AuditSink, CallLog, CapabilityPolicy, ConfigFingerprinter, IdGenerator, OperationGate, RefusalList] as const
+/** Those that only `make` reads. */
+const OF_ONE_HOST = [AuditSink, CallLog, CapabilityPolicy, ConfigFingerprinter, IdGenerator, OperationGate, RefusalList] as const
+const PORTS = [AccessPolicy, ...OF_ONE_HOST] as const
 /** What a host uses when it is there, and runs without when it is not. */
 export type Port = (typeof PORTS)[number]
 
@@ -218,6 +221,8 @@ const shownLimit = (limit: Duration.Duration): Duration.Duration | "forever" => 
 export const make = <EBase = never, const Requires extends ReadonlyArray<Port> = readonly []>(options: BridgerOptions<EBase, Requires> = {}): Effect.Effect<Host, EBase, Scope.Scope | IdentifiersOf<Requires>> => Effect.gen(function* () {
   yield* checkOptions(options)
   yield* checkPorts(options.requires ?? [])
+  // Without the ports: they are for this host, and the code of one may well call another, which would take them for its own that it was not given.
+  const ambient = yield* Effect.context<never>(), wired = wiredIn(Context.omit(...OF_ONE_HOST)(ambient))
   const generator = yield* Effect.serviceOption(IdGenerator), sink = yield* Effect.serviceOption(AuditSink), gate = yield* Effect.serviceOption(OperationGate), access = yield* Effect.serviceOption(AccessPolicy), refusalList = yield* Effect.serviceOption(RefusalList), fingerprinter = yield* Effect.serviceOption(ConfigFingerprinter), capabilities = yield* Effect.serviceOption(CapabilityPolicy), callLog = yield* Effect.serviceOption(CallLog)
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
@@ -229,13 +234,13 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
   const closed = yield* Deferred.make<CloseTail>()
   let audit: AuditWriter | undefined
   yield* Effect.addFinalizer(() => Deferred.succeed(closed, showing(audit, "lastNumbered", "lastWritten")))
-  if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: sink.value, hostId, nextId, timeout: Duration.toMillis(auditTimeout) })
+  if (Option.isSome(sink)) audit = yield* makeAuditWriter({ sink: wired(sink.value), hostId, nextId, timeout: Duration.toMillis(auditTimeout) })
   let calls: CallLogWriter | undefined
   if (Option.isSome(callLog)) {
     const { onFailure = "drop", queue = QUEUE } = callLog.value
     if (onFailure !== "drop" && onFailure !== "refuse") return yield* Effect.die(new Error(`CallLog.onFailure must be "drop" or "refuse"`))
     if (!isCount(queue)) return yield* Effect.die(new Error("CallLog.queue must be a positive integer"))
-    calls = yield* makeCallLogWriter({ log: callLog.value, nextId, timeout: callLogTimeout })
+    calls = yield* makeCallLogWriter({ log: wired(callLog.value), nextId, timeout: callLogTimeout })
   }
   const lacks = [...(Option.isSome(gate) ? [] : ["OperationGate, so nobody approves a change"]), ...(Option.isSome(sink) ? [] : ["AuditSink, so none is recorded"])]
   if (lacks.length > 0) yield* Effect.logInfo(`Bridger: this host has no ${lacks.join(", and no ")}. One that you have provided does not reach it: name it in \`requires\`, and the compiler sees that`)
@@ -244,10 +249,9 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     concurrency: concurrency === "unbounded" ? Infinity : concurrency, buildTimeout: Duration.fromInputUnsafe(timeouts.build ?? "60 seconds"),
     closeTimeout: limitOf(timeouts.close ?? "30 seconds"), drainTimeout: limitOf(timeouts.drain ?? "30 seconds"), shutdownTimeout: Duration.fromInputUnsafe(timeouts.shutdown ?? "60 seconds")
   }
-  const given = yield* Effect.context<never>()
   return yield* makeHost({
     hostId,
-    withoutPorts: PORTS.map(({ key }) => key).filter((id) => !given.mapUnsafe.has(id)),
+    withoutPorts: PORTS.map(({ key }) => key).filter((id) => !ambient.mapUnsafe.has(id)),
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, 
       timeouts: { build: limits.buildTimeout, close: shownLimit(limits.closeTimeout), drain: shownLimit(limits.drainTimeout), shutdown: limits.shutdownTimeout, gate: gateTimeout, audit: auditTimeout, fingerprint: fingerprintTimeout, capability: resolutionTimeout, callLog: callLogTimeout },
       limits: { concurrency, listenerConcurrency, emitDepthCap, eventBuffer, staleFailureLimit, stallWarning: stallWarning === "never" ? stallWarning : Duration.fromInputUnsafe(stallWarning) }, requireDigest: options.requireDigest ?? false, shared: options.shared ? options.shared.map(({ key }) => key).sort() : "anything", idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
@@ -261,16 +265,16 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     nextId,
     attribution: options.attribution ?? {},
     audit,
-    gate: Option.getOrUndefined(gate),
+    gate: Option.getOrUndefined(Option.map(gate, wired)),
     access: Option.getOrUndefined(access),
     refusalList: Option.getOrUndefined(refusalList),
-    capabilities: Option.getOrUndefined(capabilities),
+    capabilities: Option.getOrUndefined(Option.map(capabilities, wired)),
     callLog: calls,
     resolutionTimeout,
     requireDigest: options.requireDigest ?? false,
-    fingerprinter: Option.getOrUndefined(fingerprinter),
+    fingerprinter: Option.getOrUndefined(Option.map(fingerprinter, wired)),
     auditMessage: options.auditMessage ?? ((message) => message),
-    onClose: options.onClose ?? (() => Effect.void),
+    onClose: wired(options.onClose ?? (() => Effect.void)),
     staleFailureLimit,
     eventBuffer,
     listenerConcurrency,

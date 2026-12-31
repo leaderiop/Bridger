@@ -1,12 +1,11 @@
 // The port that may refuse a change before it happens (references/core behaviour 25).
-import { Context, Effect, Exit, Option, Schema, type Duration } from "effect"
-import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.js"
+import { Context, Effect, Exit, Schema, type Duration } from "effect"
+import { Annotations } from "./Annotations.js"
 import type { Actor } from "./Attribution.js"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import type { Refused } from "./Errors.js"
 import type { PluginManifest } from "./internal/manifest.js"
-import { detached } from "./internal/detached.js"
-import { asApplication } from "./internal/principal.js"
+import { askPort, type Wired } from "./Port.js"
 import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** What a gate is asked about, in the words of the audit record that follows. It holds no configuration value. */
@@ -61,21 +60,26 @@ const host = (reason: Extract<Refused, { readonly by: "host" }>["reason"]): Refu
  * Asks once; yields who refused, "host-closed" when the host closes first, or nothing for an approval. `waits` surrounds the wait, in which the caller can be interrupted;
  * `closing` ends it.
  */
-export const ask = (gate: OperationGate["Service"], request: OperationRequest, { closing, timeout, waits }: {
+export const ask = (gate: Wired<OperationGate["Service"]>, request: OperationRequest, { closing, timeout, waits }: {
   readonly closing: Effect.Effect<void>
   readonly timeout: Duration.Duration | "forever"
   readonly waits: <A>(wait: Effect.Effect<A>) => Effect.Effect<A>
 }): Effect.Effect<Refused | "host-closed" | undefined> => Effect.gen(function* () {
-  // Nobody's deadline keeps the host from taking back what it began.
-  const limit = yield* withinDeadline(request.undo ? Annotations.empty : request.annotations, timeout)
-  if (limit === "past") return host("gate-timeout")
-  const decided = Effect.raceFirst(asApplication(Effect.provideService(detached(() => gate.authorize(request)), CurrentAnnotations, request.annotations)), Effect.as(closing, "host-closed" as const))
-  const answer = yield* Effect.exit(waits(Effect.timeoutOrElse(decided, { duration: limit, orElse: () => Effect.succeed(host("gate-timeout")) })))
-  if (Exit.isFailure(answer)) return host("caller-interrupted")
-  if (!Exit.isExit(answer.value)) return answer.value
-  if (Exit.isSuccess(answer.value)) return undefined
-  const refusal = Option.getOrUndefined(Exit.findErrorOption(answer.value))
-  if (refusal instanceof GateRefused) return { by: "gate", reason: refusal.reason }
-  yield* Effect.logError(`Bridger: the operation gate failed, so ${request.operation}${request.target ? ` ${request.target.id}` : ""} is refused`, answer.value.cause)
-  return host("gate-defect")
+  const decided = askPort(gate, {
+    as: { kind: "gate", annotations: request.annotations }, question: () => gate.port.authorize(request), isRefusal: (error) => error instanceof GateRefused, timeout,
+    // Nobody's deadline keeps the host from taking back what it began.
+    deadlineOf: request.undo ? Annotations.empty : request.annotations
+  })
+  const ended = yield* Effect.exit(waits(Effect.raceFirst(decided, Effect.as(closing, { outcome: "host-closed" } as const))))
+  if (Exit.isFailure(ended)) return host("caller-interrupted")
+  const answer = ended.value
+  switch (answer.outcome) {
+    case "answered": return undefined
+    case "host-closed": return "host-closed"
+    case "refused": return { by: "gate", reason: answer.refusal.reason }
+    case "timed out": return host("gate-timeout")
+    case "defect":
+      yield* Effect.logError(`Bridger: the operation gate failed, so ${request.operation}${request.target ? ` ${request.target.id}` : ""} is refused`, answer.cause)
+      return host("gate-defect")
+  }
 })

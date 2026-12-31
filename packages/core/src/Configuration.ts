@@ -10,6 +10,7 @@ import { detached } from "./internal/detached.js"
 import { only } from "./internal/only.js"
 import type { Asked, Given } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
+import type { Wired } from "./Port.js"
 import { codeOf, isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
 import type { ConfigOrigin } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -239,7 +240,7 @@ export interface Configurations {
 export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTimeout, source }: {
   readonly source: ConfigSource
   readonly buildTimeout: Duration.Duration
-  readonly fingerprinter: ConfigFingerprinter["Service"] | undefined
+  readonly fingerprinter: Wired<ConfigFingerprinter["Service"]> | undefined
   readonly fingerprintTimeout: Duration.Duration
 }): Configurations => {
   /** The configuration that the next activation would get. */

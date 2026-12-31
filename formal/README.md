@@ -71,13 +71,14 @@ audit and gates, and realms. Of the steps that die: that of a call before it has
 gives up on a cleanup that takes too long: here it ends. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
-## Three smaller models
+## Four smaller models
 
 | Model | What it is about | Properties |
 | --- | --- | --- |
 | `ListTurns.tla` | Lists of one realm take turns while their callers hold plugins, and wait for what they have changed to come to rest (`inTurn`, `awaiting`, `heldAgainst`, `applyWhole` in `Reconcile.ts`; `rest` and `stuckOn` in `Settling.ts`). Other callers restart a plugin, and so does somebody who holds none. `turns.cfg` has three callers and one plugin, `turns-two.cfg` two of each, both with drains that have no limit; `turns-limited.cfg` is the second with a limit. What a caller holds, what its list stops and waits for, and whether it is applied as a whole is any | `CallsEnd`: with a limit every call ends (BEH-BR-156). `CallsEndUnlessCrossed`: without one, all but those of callers that wait for each other. `ToldAtRest`: a list tells only once no other than those that wait for its caller still moves (BEH-BR-068, 157, 322). `OneAtATime`. `WholeSeesItself`: a list that is applied as a whole does not find out halfway that its caller is in its way (BEH-BR-326). `RefusedChangesNothing`, `NoCloseUnderLease` |
 | `BuildWork.tla` | The jobs that a build begins with `Plugin.Runtime.start`, against what it acquires (`internal/layerWork.ts`); `build-work.cfg` has three jobs and two resources | `JobsHaveWhatTheyUse`: no job runs on once anything is released (BEH-BR-090). `FailedBuildCloses` |
 | `RealmRetire.tla` | Calls that retire a realm (`retire` in `Realms.ts`) while others install into it, mount children there, use it, remove from it and open its name again (`installs` in `Host.ts`, `Children.ts`, `open` in `Realms.ts`), and while the host closes. `retire.cfg` has two such calls and two installs, two plugins with a child of one, a child of a plugin elsewhere, and a name that is used twice; `retire-closing.cfg` has one install, and nobody has to let a plugin go | `NothingNew`: once `retire` has begun nothing comes in but children of the realm's own plugins. `NeverOpensAgain`. `NothingMissed`: a call that could remove all that it found fails only for a child of a plugin elsewhere. `CallerSeenFirst`: a caller in its own way hears of it before anything has begun. `OwnRealmOnly`: an install meant for a realm that is gone does not reach the next one of that name. `RetiresEnd` (all BEH-BR-335). `GoneIsEmpty` (INV-BR-044). `ClosedStays`: no realm changes any more once the host has closed (BEH-BR-107). `ClosingEnds`: a host that closes ends each call, also with a holder that never ends (BEH-BR-107, 335) |
+| `PortCall.tla` | The host asks ports of the application that have to answer (`askPort` in `Port.ts`, `internal/detached.ts`, `ask` in `OperationGate.ts`), while callers leave and the host closes. A port may answer, die or never answer, and may not let itself be interrupted. `port-call.cfg` has one ask of the gate, with or without a limit, and one of another port | `Once`: an ask has one outcome, and a late answer is no other (BEH-BR-221, 274). `OnlyYes`: whatever is no yes refuses. `OnlyApproved`, `NoneOnceClosing`: nothing is changed without a yes, or once the host closes (BEH-BR-108, 218). `EndsInTime`, `LeavingEnds`: the limit and the caller each end the wait, whatever the port does (BEH-BR-188). `CloseEnds`: no gate keeps a host open. `PortsStop`: a port that nobody waits for is stopped, if it lets itself be |
 
 `ListTurns` takes for granted that a caller lets go once its call has ended. It leaves out what a list installs, builds that call `reconcile`, and a
 call that is interrupted: `packages/core/test/in-force.test.ts` has these. What needs a plugin that starts again is no plugin of its own there: a
@@ -91,6 +92,10 @@ this stays true or is changed here. With a limit the restart gives up, and both 
 `RealmRetire` takes for granted that whoever uses a plugin lets it go at some time, though no limit has to pass; in `retire-closing.cfg` only that the close of the host takes a plugin from who still uses it. The removal of a plugin with its
 children is one step in it, as `StopProtocol` has what happens within. It leaves out the order in which the plugins go, "park", approvals that are
 refused, and cleanups that fail. A list is no more in it than the installs that it makes, also those that take it back.
+
+`PortCall` takes for granted that every limit passes at some time, and that nobody has to answer, to leave or to close. It leaves out what the
+code of a port sees (`packages/core/test/code-context.test.ts` has that), the record of an ask, a policy that changes its mind, the sinks, which are told and not asked, and
+the close of a plugin whose caller waits for a policy.
 
 ## What a pass means
 

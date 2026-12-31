@@ -10,5 +10,13 @@ import { Context } from "effect"
  */
 const KEPT = /^effect\/(Clock|ConfigProvider|Console|ErrorReporter\/.*|Logger\/.*|Metric\/.*|Random|References\/.*|Scheduler(\/.*)?|Supervisor|Tracer|Tracer\/(ParentSpan|CurrentTraceLevel|DisablePropagation|MinimumTraceLevel))$/
 
-export const closedContext = (caller: Context.Context<never>): Context.Context<never> =>
-  Context.makeUnsafe(new Map([...caller.mapUnsafe].filter(([id]) => KEPT.test(id))))
+/** How deep the fiber is in calls, dispatches and rounds of proposals. A port that calls back into one of them would else go round without an end. */
+const DEPTHS = /^@bridger\/core\/(Inside|CurrentDispatchChain|Collecting)$/
+
+const only = (context: Context.Context<never>, isKept: (id: string) => boolean): Context.Context<never> => Context.makeUnsafe(new Map([...context.mapUnsafe].filter(([id]) => isKept(id))))
+export const closedContext = (caller: Context.Context<never>): Context.Context<never> => only(caller, (id) => KEPT.test(id))
+/** The same for code of the application's own, which has its services from where that `given` it to the host, and not from whoever caused it to run. */
+export const applicationContext = (caller: Context.Context<never>, given: Context.Context<never>): Context.Context<never> => {
+  const isCallers = (id: string) => KEPT.test(id) || DEPTHS.test(id)
+  return Context.merge(only(given, (id) => !isCallers(id)), only(caller, isCallers))
+}
