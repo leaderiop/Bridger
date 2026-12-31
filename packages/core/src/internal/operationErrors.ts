@@ -7,11 +7,12 @@ const REFUSED = ["Unattributed", "ReasonRequired", "AuditUnavailable", "Operatio
 const STARTS = [...REFUSED, "Conflict"] as const
 const REMOVES = [...REFUSED, "CleanupError", "DrainTimeout"] as const
 const STOPS = [...REMOVES, "Conflict", "Superseded"] as const
+const DEFINITION = ["InvalidDefinition", "IncompatibleEngine", "DuplicatePlugin", "DuplicateProvider", "DependencyCycle", "IncompatibleContract"] as const
 const ERRORS = {
   remove: REMOVES, restart: STOPS, disable: STOPS,
-  replace: [...STOPS, "ReplaceError", "ReplaceRolledBack", "ConfigInvalid", "ConfigFingerprintUnavailable"],
+  replace: [...STOPS, ...DEFINITION, "ReplaceRolledBack", "ConfigInvalid", "ConfigFingerprintUnavailable"],
   reconfigure: [...STOPS, "ConfigInvalid", "ConfigFingerprintUnavailable"],
-  enable: [...STARTS, "InvalidDefinition", "IncompatibleEngine", "DuplicatePlugin", "DuplicateProvider", "DependencyCycle", "IncompatibleContract"],
+  enable: [...STARTS, ...DEFINITION],
   retry: STARTS, retryCleanup: [...STARTS, "CleanupError"]
 } as const satisfies Record<Asked["operation"], ReadonlyArray<OperationError["_tag"]>>
 

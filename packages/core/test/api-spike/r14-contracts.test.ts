@@ -73,7 +73,7 @@ it.effect("5. `replace` with an older provider is refused before anything stops:
   yield* host.install(checkout())
   yield* host.awaitIdle()
   const { revision } = yield* host.snapshot
-  expect(yield* Effect.flip(host.replace(oldProvider()))).toMatchObject({ _tag: "ReplaceError", id: "pay", cause: incompatible })
+  expect(yield* Effect.flip(host.replace(oldProvider()))).toMatchObject(incompatible)
   expect((yield* host.snapshot).revision).toBe(revision)
   expect(yield* host.use(pay21(), (x) => x.refund(5))).toBe("refunded")
 }))
@@ -89,8 +89,8 @@ it.effect("7. optional: an older provider counts as absent, and fails no call; a
   yield* host.install(Plugin.fromLayer({
     id: "checkout", requires: [], provides: [], optional: [contract],
     build: Layer.effectDiscard(Effect.gen(function* () {
-      const pay = yield* Plugin.Optional(contract), { whenAvailable } = yield* Plugin.Runtime
-      yield* whenAvailable({ pay }, ({ pay }) => Effect.map(pay.refund(1), (x) => { log.push(x) }))
+      const { whenAvailable } = yield* Plugin.Runtime
+      yield* whenAvailable({ pay: contract }, ({ pay }) => Effect.map(pay.refund(1), (x) => { log.push(x) }))
     }))
   }))
   yield* host.awaitIdle()
@@ -141,5 +141,5 @@ it.effect("13. a provider that says it is new enough, but does not list a member
   yield* host.install(Plugin.fromLayer({ id: "pay", requires: [], provides: [liar], build: Layer.succeed(PayOld, { charge }) }))
   const error = yield* Effect.flip(host.install(checkout()))
   expect(error).toMatchObject({ ...incompatible, provided: "2.1.0", missingMethods: ["refund"] })
-  expect(error.message).toBe("plugin checkout requires shop/Pay@2 ^2.1, but plugin pay provides 2.1.0, without refund")
+  expect(error.message).toBe("plugin checkout requires shop/Pay@2 ^2.1, but plugin pay provides 2.1.0, without refund: list in `sometimes` of its range what it can do without")
 }))

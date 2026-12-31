@@ -131,7 +131,7 @@ type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void>
   readonly config?: Schema.Codec<C, unknown>           // decoded before build (see Configuration)
   readonly volatile?: readonly (keyof C & string)[]    // config fields that can change without a restart (see Volatile configuration)
   readonly optional?: Keys                             // services used if present; never gate activation (see Optional and reactive dependencies)
-  readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string; readonly tags?: readonly string[] }
+  readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string }
   readonly health?: {                                  // optional liveness probe (see Runtime failure and health)
     readonly check: Effect.Effect<void, unknown, IdentifiersOf<Requires>>
     readonly every: Duration.Input
@@ -181,7 +181,7 @@ interface Host {
   remove(ref: PluginRef, options?: RemoveOptions):
     Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>
   replace<R extends Keys, P extends Keys, E, C>(plugin: PluginDefinition<R, P, E, C>, options?: ReplaceOptions):
-    Effect.Effect<void, ReplaceError | Conflict | Superseded | DrainTimeout | WouldDeadlock | HostClosed>
+    Effect.Effect<void, InstallError | Conflict | Superseded | DrainTimeout | WouldDeadlock | HostClosed>
   retry(ref: PluginRef): Effect.Effect<void, UnknownPlugin | Conflict | HostClosed>
   reconfigure(ref: PluginRef, config?: unknown): Effect.Effect<void, UnknownPlugin | ConfigInvalid | Conflict | HostClosed>
   restart(ref: PluginRef, options?: RemoveOptions): Effect.Effect<void, UnknownPlugin | Conflict | DrainTimeout | WouldDeadlock | HostClosed>
@@ -191,7 +191,7 @@ interface Host {
     Effect.Effect<ReconcileReport, HostClosed>                       // see Desired-state reconciliation
   inspect(ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin>   // see Inspection and diagnostics
   defineRealm(id: string, options: RealmOptions): Effect.Effect<void, DuplicateRealm | HostClosed>   // see Realms
-  awaitIdle(options?: { readonly timeout?: Duration.Input }): Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock>
+  awaitIdle(options?: { readonly timeout?: Duration.Input }): Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock>
   snapshot(): Effect.Effect<HostSnapshot>
   readonly changes: Stream.Stream<HostSnapshot>           // state feed
   readonly events: Stream.Stream<HostEvent>               // transition log (not coalesced; bounded, loss shows as a gap in `seq`)
@@ -291,9 +291,9 @@ Bridger.make(options?: BridgerOptions): Effect.Effect<Host, never, Scope.Scope> 
 - **Definition errors fail the call and register nothing.** `InstallError` is `DuplicatePlugin` (ID already known), `DuplicateProvider` (a provided key is already provided by an installed plugin or the base Context), `DependencyCycle` (the new plugin closes a cycle in the requires/provides graph), `UnknownRealm` (the named realm was never defined) or `InvalidDefinition` (malformed `id`, `requires` or `provides`, a plugin that requires a key it also provides, or a key listed in both `requires` and `optional`). `HostClosed` also fails the call. Duplicate, provider and cycle checks apply within the plugin's resolution scope (its realm). These checks run against the definitions currently installed, so their result can depend on install order.
 - **Activation outcomes are state, never errors of `install`.** Missing requirements leave the plugin `waiting`; a build failure is recorded as `failed` (phase `build` or `activation`). Adapters may choose a stricter policy for the *initial* plugin set (the Effect UI adapter fails startup after cleanup when an initial plugin fails to activate); that policy belongs to the adapter, and later failures stay visible in snapshots.
 
-`awaitIdle` (host-wide) and `awaitSettled` (scoped to named plugins or a reconcile scope, core BEH-BR-040) wait for currently runnable transitions and returns a snapshot; it does not wait indefinitely for missing providers. `remove` unregisters the definition after cleanup; dependents remain installed but wait for their requirements. `replace` removes the old activation (dependents first), changes the definition under the same ID, and starts a new one when requirements are met. If the new build fails the plugin is `failed` with the new definition and the old one is not restored. It is not a transaction over external effects.
+`awaitIdle` (of one realm, of all with `everyRealm`, or of named `plugins`; core BEH-BR-040) waits for currently runnable transitions and returns a snapshot; it does not wait indefinitely for missing providers. `remove` unregisters the definition after cleanup; dependents remain installed but wait for their requirements. `replace` removes the old activation (dependents first), changes the definition under the same ID, and starts a new one when requirements are met. If the new build fails the plugin is `failed` with the new definition and the old one is not restored. It is not a transaction over external effects.
 
-**`replace` may change `requires` and `provides`.** The new definition is validated with the `install` checks against the installed set *excluding the old definition of that ID*, and this validation runs **before** anything is stopped. A rejected definition fails with `ReplaceError` (carrying the `InstallError` cause) and leaves the running plugin untouched. After a valid replace:
+**`replace` may change `requires` and `provides`.** The new definition is validated with the `install` checks against the installed set *excluding the old definition of that ID*, and this validation runs **before** anything is stopped. A rejected definition fails with the `InstallError` and leaves the running plugin untouched. After a valid replace:
 
 - A key the old definition provided and the new one does not becomes unavailable: its dependents go `waiting` with that key in `missingServiceIds`.
 - A key the new definition adds is subject to `DuplicateProvider` as in `install`.
@@ -322,7 +322,6 @@ type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | Inva
 | `DuplicateProvider` | `serviceId`, `providerId` (plugin ID or `"base"`) |
 | `DependencyCycle` | `path` (plugin IDs) |
 | `InvalidDefinition` | `id`, `reason` |
-| `ReplaceError` | `id`, `cause: InstallError` |
 | `UnknownPlugin` | `id` |
 | `Conflict` | `id`, `pending` (the operation in progress) |
 | `Superseded` | `id` |
@@ -331,7 +330,7 @@ type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | Inva
 | `CleanupError` | `id`, `message` |
 | `DrainTimeout` | `id` (plugin or generation name), `leases` |
 | `WouldDeadlock` | `id` |
-| `IdleTimeout` | `snapshot` |
+| `SettleTimeout` | `ids` |
 | `ServiceUnavailable` | `serviceId` |
 | `LeaseRevoked` | `serviceId` or `id` |
 | `LeaseTimeout` | `serviceId`, `timeout` |
@@ -541,7 +540,7 @@ interface PluginRuntime {
 - **Ready set.** A plugin is ready to build when its requirements have active providers and no operation is pending on it. Ready plugins are built in FIFO order of becoming ready, with at most `concurrency` builds at once (default 4). A plugin never builds before the providers it requires are `active`.
 - **Stops.** Stops always honor reverse dependency order; independent subtrees may stop concurrently up to `concurrency`.
 - **Build timeout.** A build longer than `buildTimeout` is interrupted and the plugin is `failed` with phase `build` and a timeout cause.
-- **Idle.** The host is idle when no transition is running and no plugin is ready to start. Plugins waiting for missing providers do not count. `awaitIdle({ timeout })` fails with `IdleTimeout { snapshot }` if the host does not become idle in time. Because idle depends on builds and drains finishing, both are bounded by their own timeouts.
+- **Idle.** The host is idle when no transition is running and no plugin is ready to start. Plugins waiting for missing providers do not count. `awaitIdle({ timeout })` fails with `SettleTimeout { ids }` if the host does not become idle in time. Because idle depends on builds and drains finishing, both are bounded by their own timeouts.
 - **Fairness.** FIFO ordering and finite per-step timeouts mean no operation starves another indefinitely; a plugin whose requirement never appears stays `waiting` without consuming a build slot.
 
 ## Configuration and metadata
@@ -550,11 +549,11 @@ interface PluginRuntime {
 - Configuration values are never placed in snapshots, events or logs.
 - **Where the raw value comes from.** `BridgerOptions.config` is read at **every activation** of the plugin (first start, automatic restart after a dependency returns, `retry`, `replace`, `reconfigure`), so the source is the single default.
 - `reconfigure(id, raw?)` restarts the plugin and its dependents through the same stop/start path as `replace`; it is a restart, not live mutation, **unless the change is confined to `volatile` fields** (see Volatile configuration). With `raw`, the value is validated first (`ConfigInvalid` leaves the running plugin untouched) and becomes an **override** held by the host for that ID, taking precedence over the source on later activations. Without `raw`, it clears any override and re-reads the source. An override is dropped by `remove` and `replace` (the new definition may have a different schema). Plugins that want live-changing values declare `volatile` fields or read them from a service they require.
-- `meta` (version, digest, description, tags) is opaque to the core except that `reconcile` compares `version` and `digest`; `version` and `description` appear in snapshots so adapters and admin screens can display them.
+- `meta` (version, digest, description) is opaque to the core except that `reconcile` compares `version` and `digest`; `version` and `description` appear in snapshots so adapters and admin screens can display them.
 
 ## Shutdown
 
-`shutdown(options?)` stops every plugin in reverse dependency order, bounded by `shutdownTimeout` (default 60 s; per-plugin drain follows `drainTimeout` and `force` is applied after the overall limit), and returns a **`CloseReport`**:
+`shutdown(options?)` stops every plugin in reverse dependency order, bounded by `shutdownTimeout` (default 60 s; per-plugin drain follows `drainTimeout` `force` is applied after half of the overall limit, and each cleanup then has half of what is left), and returns a **`CloseReport`**:
 
 ```ts
 interface CloseReport {
@@ -569,7 +568,7 @@ Closing the host's `Scope` performs the same shutdown, because a scope finalizer
 
 ## Observability
 
-- **Events** (`Host.events`, not coalesced): `plugin-installed`, `plugin-removed`, `build-started` / `build-finished` (with duration, outcome, and `stale` / `discardedFailures` for a discarded build), `build-flapping`, `stop-parked` / `stop-resumed` / `stop-aborted`, `state-changed` (from, to, reason, trigger, revision, causeSeq), `runtime-failure`, `lease-timeout`, `lease-revoked`, `drain-timeout`, `config-rejected`, `config-updated`, `plugin-stalled`, `listener-failed`, `closed`. Each carries the host ID, plugin ID (where one applies), a timestamp and a monotonic `seq`. `events` is not coalesced but it is bounded: it is backed by `PubSub.sliding(eventBuffer)` (default 1024), so a subscriber that falls behind loses the oldest events and sees the loss as a gap in `seq`. Events are a diagnostic feed; consumers needing durable history persist them themselves. (The per-subscriber lag behaviour of a sliding PubSub needs confirming at prototype time; if it is shared, the `seq` rule still holds.)
+- **Events** (`Host.events`, not coalesced): `plugin-installed`, `plugin-removed`, `build-started` / `build-finished` (with duration, outcome, and `stale` / `discardedFailures` for a discarded build), `build-flapping`, `stop-parked` / `stop-resumed` / `stop-aborted`, `state-changed` (from, to, reason, trigger, revision, causeSeq), `runtime-failure`, `lease-timeout`, `lease-revoked`, `drain-timeout`, `config-rejected`, `config-updated`, `plugin-stalled`, `contributions-missing`, `listener-failed`, `closed`. Each carries the host ID, plugin ID (where one applies), a timestamp and a monotonic `seq`. `events` is not coalesced but it is bounded: it is backed by `PubSub.sliding(eventBuffer)` (default 1024), so a subscriber that falls behind loses the oldest events and sees the loss as a gap in `seq`. Events are a diagnostic feed; consumers needing durable history persist them themselves. (The per-subscriber lag behaviour of a sliding PubSub needs confirming at prototype time; if it is shared, the `seq` rule still holds.)
 - **Spans:** `bridger.plugin.build`, `bridger.plugin.stop`, `bridger.lease`. **Logs** at each state change.
 - **Metrics:** plugin count by state, build duration, transition counts by kind, lease wait and hold duration, drain timeouts. Metric labels are bounded (state, outcome); plugin IDs appear in spans, events and logs, not as metric labels.
 
@@ -585,7 +584,7 @@ Closing the host's `Scope` performs the same shutdown, because a scope finalizer
 - Builds respect `concurrency`, dependency order and `buildTimeout`; `awaitIdle` times out when it must.
 - Configuration decode failure fails activation without publishing; `reconfigure` restarts dependents.
 - Shutdown reports cleanup failures and forced plugins; closing the scope runs the same path.
-- `install` rejects duplicate IDs, duplicate providers and cycles without registering anything; `replace` validates before stopping and leaves the running plugin untouched on `ReplaceError`; a replace that drops a provided key sends dependents to `waiting`.
+- `install` rejects duplicate IDs, duplicate providers and cycles without registering anything; `replace` validates before stopping and leaves the running plugin untouched on an `InstallError`; a replace that drops a provided key sends dependents to `waiting`.
 - A `failed` plugin stays `failed` through dependency loss and return; `retry` lands in `starting` or `waiting` according to requirements.
 - `KeyMismatch` fails activation when two key objects share a `ServiceId`.
 - Interrupting a caller inside `use` interrupts the child, awaits its finalizers, then releases the lease; the child inherits the caller's fiber references.
@@ -836,7 +835,7 @@ When the host captures a provider's service for a consumer plugin in scope of an
 
 ## Volatile configuration
 
-`volatile` lists configuration fields that can change **without restarting** the plugin. `Plugin.Config<C>` is `{ value: C; current: Effect<C>; changes: Stream<C> }`: `value` is the decoded configuration at activation, `current` reads the latest, and `changes` is a `SubscriptionRef.changes` feed. Non-volatile fields in `current` never differ from `value`.
+`volatile` lists configuration fields that can change **without restarting** the plugin. `Plugin.Config<C>` is `{ config: C; current: Effect<C>; changes: Stream<C> }`: `config` is the decoded configuration at activation, `current` reads the latest, and `changes` is a `SubscriptionRef.changes` feed. Non-volatile fields in `current` never differ from `config`.
 
 `reconfigure` compares the decoded old and new values. If the difference is confined to volatile fields it updates the stored value, publishes to `changes`, emits `config-updated { id, paths }` and changes no state. Any other difference restarts the plugin and its dependents as described under Configuration. Validation failure (`ConfigInvalid`) rejects the change in both cases and leaves the plugin untouched.
 

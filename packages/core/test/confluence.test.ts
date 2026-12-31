@@ -32,7 +32,7 @@ const rests = (idle: Effect.Effect<void, unknown>) => Effect.gen(function* () {
 const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly realm: string; readonly state: string }>) => Object.fromEntries(plugins.map(({ id, realm, state }) => [`${id}@${realm}`, state]))
 
 it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives, but that a lazy plugin which nothing needs may still be dormant", [Start, Lazies, History], ([start, lazies, steps]) => Effect.gen(function* () {
-  const { close, host } = yield* closable({ concurrency: 1 }), enabled = new Map<string, { readonly at: keyof typeof defs; readonly realm: string; readonly on: boolean }>()
+  const { close, host } = yield* closable({ limits: { concurrency: 1 } }), enabled = new Map<string, { readonly at: keyof typeof defs; readonly realm: string; readonly on: boolean }>()
   yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
@@ -44,9 +44,9 @@ it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states 
       case "remove": enabled.delete(name); break
       case "restart": case "wake": break
     }
-    if (wait) yield* rests(host.awaitIdle())
+    if (wait) yield* rests(host.awaitIdle({ everyRealm: true }))
   }
-  yield* rests(host.awaitIdle())
+  yield* rests(host.awaitIdle({ everyRealm: true }))
   const desired: Desired = Array.from(enabled.values(), ({ at: id, on, realm }) => ({ enabled: on, reg: { id, realm, requires: defs[id].requires.map(({ key }) => key), provides: defs[id].provides.map(({ key }) => key) } }))
   const expected = shown(quiescent(desired, { tenant: new Set(isolate.map(({ key }) => key)) })), { plugins } = yield* host.snapshot
   // Whether it was woken is history. It would wait or run, and nobody who requires it can tell: that would have woken it.
@@ -59,7 +59,7 @@ const Wanted = Schema.Struct({ at: Schema.Literals(["a", "b", "c", "d"]), realm:
 const Lists = Arbitrary.array(Arbitrary.array(Arbitrary.schema(Wanted), { maxLength: 4 }), { maxLength: 6 })
 
 it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last one says, and that one again changes nothing", [Lists, Arbitrary.schema(Schema.Boolean)], ([lists, wait]) => Effect.gen(function* () {
-  const { close, host } = yield* closable({ concurrency: 1 })
+  const { close, host } = yield* closable({ limits: { concurrency: 1 } })
   yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
   // One entry for each plugin: which of two providers of one service would win depends on who came first.
   const entries = lists.map((list) => [...new Map(list.map((x) => [x.at, x])).values()].map(({ at, disabled, realm, version }) => ({ id: at, realm, disabled, version })))
@@ -70,9 +70,9 @@ it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last 
     // A provider for both realms can move to the one whose list comes first: there is room for it only once the other has let it go.
     yield* listed(list)
     expect((yield* listed(list)).flatMap(({ rejected }) => rejected)).toEqual([])
-    if (wait) yield* rests(host.awaitIdle())
+    if (wait) yield* rests(host.awaitIdle({ everyRealm: true }))
   }
-  yield* rests(host.awaitIdle())
+  yield* rests(host.awaitIdle({ everyRealm: true }))
   const last = entries.at(-1) ?? [], before = yield* host.snapshot
   expect((yield* listed(last)).flatMap(({ unchanged }) => unchanged)).toEqual(["default", "tenant"].flatMap((realm) => last.flatMap((x) => x.realm === realm ? [{ id: x.id, realm }] : [])))
   expect((yield* host.snapshot).revision).toBe(before.revision)

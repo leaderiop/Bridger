@@ -7,7 +7,7 @@ import { leakedWith, remainsOf } from "../src/Lifecycle.js"
 import { become, define, driveOf, isAtRest, runOf, stopOf, verdictOnClose, verdictOnRemoval, type AtClose, type AtRemoval, type Flight, type Request } from "../src/Registration.js"
 import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
-import { ask, drive, origin, PUT, stop, unlocked, world, type Standing } from "./world.js"
+import { ask, drive, origin, PUT, stop, unlimited, unlocked, world, type Standing } from "./world.js"
 
 const FATES = ["stays", "host-closes", "removed", "parent-stops", "parent-ends"] as const satisfies ReadonlyArray<Fate["kind"]>
 /** The child `kid`, in a state and with a fate; `going` is what it goes under, should it have to. */
@@ -16,7 +16,7 @@ const given = (standing: Standing, fate: Fate["kind"]) => {
   become(unlocked, kid, PUT[standing](kid))
   switch (fate) {
     case "stays": break
-    case "host-closes": registry.life = { state: "closing", origin }; break
+    case "host-closes": registry.life = { state: "closing", origin, limits: unlimited }; break
     case "removed": the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }; break
     case "parent-stops": stop(app, going); break
     case "parent-ends": stop(app, going, { phase: "ending" }); break
@@ -32,7 +32,7 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
   const building = (fate: Fate["kind"]) => {
     const { add, registry } = world(), app = add("app", A), a = add("a", C), kid = add("kid", B, [C], { parent: app }), running = the(runOf(kid)), going = { ...drive(), origin: theirs }
     become(unlocked, kid, PUT.building(kid))
-    if (fate === "host-closes") registry.life = { state: "closing", origin: theirs }
+    if (fate === "host-closes") registry.life = { state: "closing", origin: theirs, limits: unlimited }
     if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }
     if (fate === "parent-stops") stop(app, going, { seq: 7 })
     if (fate === "parent-ends") stop(app, going, { seq: 7, phase: "ending" })
@@ -187,7 +187,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       const { kid, registry } = given("closing", "stays"), own = { correlationId: "own", recordId: undefined }, closing = { correlationId: "close", recordId: undefined }
       stop(kid, { ...drive(), origin: own }, { phase: "closing" })
       if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: drive() }
-      if (fate === "host-closes") registry.life = { state: "closing", origin: closing }
+      if (fate === "host-closes") registry.life = { state: "closing", origin: closing, limits: unlimited }
       expect(verdictOnEnd(registry, kid, clean).origin).toBe(fate === "host-closes" ? closing : own)
     }
   })

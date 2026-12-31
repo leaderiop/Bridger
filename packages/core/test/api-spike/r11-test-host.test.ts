@@ -1,7 +1,7 @@
 // R11 (#90): a module author tests an ordinary plugin with what the package exports, and nothing else.
 import { expect, it } from "@effect/vitest"
 import { Bridger, Plugin } from "@bridger/core"
-import { Fault, TestHost } from "@bridger/core/testing"
+import { Fault, SteppedHost, TestHost } from "@bridger/core/testing"
 import { Cause, Effect, Exit, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { Db, Invoices, invoices } from "./invoices.js"
@@ -12,14 +12,14 @@ const base = Bridger.base({ provides: [Db], build: Layer.succeed(Db, inserting) 
 const context = { actor: { id: "ada", kind: "user" as const }, correlationId: "c" }
 
 it.effect("a fake dependency", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ base })
+  const host = yield* SteppedHost.make({ base })
   yield* host.install(invoices)
   yield* host.runUntilIdle
   expect(yield* host.use(Invoices, (x) => x.post("ada"))).toBe("INV-3")
 }))
 
 it.effect("a fake dependency that is itself a plugin, which leaves and comes back", () => Effect.gen(function* () {
-  const host = yield* TestHost.make()
+  const host = yield* SteppedHost.make()
   const db = Plugin.fromLayer({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, inserting) })
   yield* host.install(invoices)
   yield* host.install(db)
@@ -31,7 +31,7 @@ it.effect("a fake dependency that is itself a plugin, which leaves and comes bac
 it.effect("a gate that wants a reason, and the trail of both answers", () => Effect.gen(function* () {
   const gate = yield* TestHost.scriptedGate(({ operation, reason }) => operation !== "remove" || reason ? "allow" : { refuse: "say why" })
   const sink = yield* TestHost.memoryAuditSink()
-  const host = yield* TestHost.make({ base }).pipe(Effect.provide(Layer.merge(gate.layer, sink.layer)))
+  const host = yield* SteppedHost.make({ base }).pipe(Effect.provide(Layer.merge(gate.layer, sink.layer)))
   yield* host.install(invoices, { context })
   yield* host.runUntilIdle
   const refused = yield* Effect.flip(host.remove("invoices", { context }))
@@ -43,7 +43,7 @@ it.effect("a gate that wants a reason, and the trail of both answers", () => Eff
 }))
 
 it.effect("a build that fails once", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ base })
+  const host = yield* SteppedHost.make({ base })
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.buildFails("invoices"))
     yield* host.install(invoices)
@@ -56,7 +56,7 @@ it.effect("a build that fails once", () => Effect.gen(function* () {
 }))
 
 it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ base, drainTimeout: "5 seconds" })
+  const host = yield* SteppedHost.make({ base, timeouts: { drain: "5 seconds" } })
   yield* host.install(invoices)
   yield* host.runUntilIdle
   const caller = yield* Effect.forkScoped(host.use(Invoices, () => Effect.sleep("1 minute")))
@@ -72,7 +72,7 @@ it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen
 }))
 
 it.effect("the same through the fault, which needs no caller", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ base, drainTimeout: "5 seconds" })
+  const host = yield* SteppedHost.make({ base, timeouts: { drain: "5 seconds" } })
   yield* host.install(invoices)
   yield* host.runUntilIdle
   yield* Effect.scoped(Effect.gen(function* () {
@@ -91,7 +91,7 @@ it.effect("the same through the fault, which needs no caller", () => Effect.gen(
 // Callers are forked with `forkScoped`, so that they end before the host closes: with `forkChild`, an assertion that fails while
 // one sleeps on the TestClock is lost, and vitest reports two timeouts after 15 seconds instead.
 it.effect("`run` says what holds a call up, where a bare call would only time out", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ base })
+  const host = yield* SteppedHost.make({ base })
   yield* host.install(invoices)
   yield* host.runUntilIdle
   const caller = yield* Effect.forkScoped(host.use(Invoices, () => Effect.sleep("1 minute")))
@@ -101,7 +101,7 @@ it.effect("`run` says what holds a call up, where a bare call would only time ou
   yield* Fiber.join(caller)
 }))
 it.effect("a fault for a plugin that nobody installs is reported", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ base }), exit = yield* Effect.exit(Effect.scoped(Effect.gen(function* () {
+  const host = yield* SteppedHost.make({ base }), exit = yield* Effect.exit(Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.buildFails("invoice"))
     yield* host.install(invoices)
     yield* host.runUntilIdle
@@ -109,7 +109,7 @@ it.effect("a fault for a plugin that nobody installs is reported", () => Effect.
   expect(Exit.isFailure(exit)).toBe(true)
 }))
 it.effect("a fault reaches a plugin that another one mounts", () => Effect.gen(function* () {
-  const host = yield* TestHost.make({ base })
+  const host = yield* SteppedHost.make({ base })
   yield* host.inject(Fault.buildFails("app/invoices"))
   yield* host.install(Plugin.group({ id: "app" }, [{ plugin: invoices }]))
   yield* host.runUntilIdle

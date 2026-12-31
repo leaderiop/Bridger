@@ -25,6 +25,12 @@ export class Writer extends Context.Service<Writer, { readonly write: (id: strin
 export class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<string> }>()("example/Mailer") {}
 ```
 
+Write each key as a class. Two keys made as constants with the same type of service are one to the
+compiler, which then cannot say which of them `requires` lacks.
+
+A key may do in one `yield*` what the guide does in two steps: `const { log } =
+yield* Logger` gets the service and takes `log` out of it.
+
 ## The shapes of a plugin
 
 ```ts product
@@ -68,7 +74,6 @@ export const audit = Plugin.define({
 // 4. You already have a Layer
 export const database = Plugin.fromLayer({
   id: "example/database",
-  requires: [],
   provides: [Database],
   build: Layer.effect(Database, Effect.acquireRelease(
     Effect.sync(() => ({ rows: new Map<string, string>() })),
@@ -78,7 +83,8 @@ export const database = Plugin.fromLayer({
 ```
 
 The first three are how a plugin is written. `Plugin.fromLayer` is for a layer
-that exists already, from a library or composed of others. It takes a list of
+that exists already, from a library or composed of others. Leave out `requires`
+or `provides` when it is empty. It takes a list of
 keys where `define` takes names, because a layer has its services by their
 keys. A host cannot tell the two apart. Rules worth remembering:
 
@@ -89,6 +95,8 @@ keys. A host cannot tell the two apart. Rules worth remembering:
   with a `yield* Key` of its own does not compile, and `requires` does not help.
   Where the type of the service admits such a need, it compiles, and the call
   fails with `Service not found`.
+- **Do not change a service that you use.** It is the same object for everybody, so
+  assigning to a member of it throws. Make a copy: `{ ...service, send: … }`.
 - **One shape per definition.** If `provides` would depend on a run-time flag,
   write two definitions and install the one you need.
 - **What `make` acquires is released when the plugin stops**, after all that
@@ -96,6 +104,33 @@ keys. A host cannot tell the two apart. Rules worth remembering:
 - **Give a listener a `priority` when its place matters.** The lower runs first.
   Of equal priority, those of the application run first, then those of plugins
   by plugin id, whenever each plugin started.
+
+### What `make` can use
+
+| In `make` | You get | It has to be in |
+| --------- | ------- | --------------- |
+| `({ config, current, changes }) =>` | the configuration: at the start, now, and each change | `config` |
+| `yield* Logger` | a service that is there as long as the plugin runs | `requires` |
+| `yield* Plugin.Optional(Mailer)` | [a way to a service that comes and goes](#a-service-that-may-be-missing) | `optional` |
+| `yield* Bridger.Events` | [the events](#events) of the host | `requires` |
+| `yield* Bridger.Host` | the host itself, to install and inspect other plugins | `requires` |
+| `yield* Plugin.Runtime` | [work of its own, health, children](#work-that-goes-on-beside-the-calls) | nothing |
+
+`Plugin.Runtime` is about this plugin alone, so every plugin has it. The events
+and the host reach others, so a definition says that it uses them.
+
+These parts of a definition are optional too:
+
+| Field | For |
+| ----- | --- |
+| `meta: { version, digest, description }` | telling two builds of one plugin apart, in a list and in a log |
+| `declares: { contributions, … }` | what the plugin says of itself in its manifest: for [lazy plugins](./lazy-plugins.md), and lists of what a plugin adds. It needs a `meta.version` |
+| `closeTimeout` | how long the plugin may take to clean up, if that is not the 30 seconds of the host |
+| `volatile` | [settings that change without a restart](#configuration) |
+
+A plugin that acts on the host does so on behalf of whoever called it. For work
+that is its own, such as a nightly clean-up, wrap that in `asSelf` of
+`Plugin.Runtime`: the audit trail then names the plugin.
 
 ### What the compiler says
 
@@ -105,10 +140,28 @@ keys. A host cannot tell the two apart. Rules worth remembering:
 | `yield* Mailer` for a service that `optional` lists | `"example/audit: make uses example/Mailer, which is optional: get it with Plugin.Optional"` |
 | a member is missing | `"example/mailer: make does not return example/Mailer as mailer: send is missing"` |
 | a method gets a service by itself | `"example/store: make does not return example/Reader as reader: read uses example/Database, which a method does not have: get it in make"` |
-| a method starts work that goes on after it returns | `"example/mailer: make does not return example/Mailer as mailer: send uses Scope.Scope, which a method does not have: work that outlives the call is for Plugin.Runtime.start"` |
+| a method starts work that goes on after it returns | `"example/mailer: make does not return example/Mailer as mailer: send uses Scope.Scope, which a method does not have: acquire it in make, or for this call alone with Effect.scoped; work that goes on after the call is for Plugin.Runtime.start"` |
 | a method has an error that the service does not declare | `"example/store: make does not return example/Reader as reader: read can fail with NotFound, which example/Reader does not declare"` |
-| a method takes or returns something else | the same, with `read takes other parameters` or `read returns another type` |
+| a method takes something else | the same, with `read takes other parameters` |
+| a method returns something else, or a member has another type | the comparison of the compiler itself, which ends at the field that differs |
+| `yield* Pay` where `sometimes` says that members may be missing | `"example/shop: make uses example/Pay@2, of which members may be missing: get it with the key that range gives"` |
+| `background` or `whenAvailable` with work that can fail, and no `onFailure`; `start` without one says the same | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
+| a member of the type `any` | `"example/store: make returns reader with a type that is not known: say its type, or correct the other errors first"` |
+| something in `make` has a type that is wrong or unknown | `"example/store: make has a type that is not known: correct the other errors first"` |
+| two of `requires`, `optional` and `provides` name one service | no message: `install` refuses it, with `InvalidDefinition` |
+| `provides: Mailer` or `provides: [Mailer]`, without a name for the service | `is not assignable to type 'ServicesByName'`: write `provides: { mailer: Mailer }` |
+| `declares` without a version | `Property 'meta' is missing`: a manifest needs `meta: { version: "1.0.0" }` |
+| the name of an optional member is misspelt | `"example/store: make returns reader with hnit, which example/Reader does not have, and without hint: correct the name, or give the value the type of the service"` |
+| `requires: Mailer`, without brackets | `is missing the following properties from type 'readonly Key<unknown, unknown>[]'`: write `requires: [Mailer]` |
+| a definition in a variable, with `volatile` | `Type 'string' is not assignable to type`, and the name of a field: write `volatile: ["retries"] as const`, or make the definition in a function |
+| `host.replace(mailer)` for a plugin with a `config` | `Expected 2 arguments, but got 1`: say where the configuration comes from, `{ config: NextConfig.current }` or another |
+| `reconfigure({ host: "a" })` | `'host' does not exist in type 'NextConfig'`: write `NextConfig.value({ host: "a", retries: 1 })` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
+
+**An effect that nobody runs does nothing,** and the compiler sees only some of them: a statement
+`mailer.send("ada")` without `yield*` is lost without a word. The
+[Effect language service](https://github.com/Effect-TS/language-service) reports these as you type; add
+`{ "name": "@effect/language-service" }` to `plugins` in your `tsconfig.json`.
 
 ## Configuration
 
@@ -152,9 +205,8 @@ export const notifier = Plugin.define({
   id: "example/notifier",
   optional: [Mailer]
 }, () => Effect.gen(function* () {
-  const mailer = yield* Plugin.Optional(Mailer)
   const { whenAvailable } = yield* Plugin.Runtime
-  yield* whenAvailable({ mailer }, ({ mailer }) => Effect.andThen(
+  yield* whenAvailable({ mailer: Mailer }, ({ mailer }) => Effect.andThen(
     Effect.addFinalizer(() => Console.log("mail is off")),
     Effect.flatMap(mailer.send("ada"), (text) => Console.log(`mail is on: ${text}`))
   ))
@@ -162,15 +214,43 @@ export const notifier = Plugin.define({
 ```
 
 `whenAvailable` runs its function each time the service comes, and releases
-what it acquired when the service begins to leave. For a single call,
-`mailer.use(...)` gives `Option.none()` when the service is not there. It can
-still fail with `LeaseRevoked` or `LeaseTimeout`, when the service leaves or takes
-too long during the call, and with `KeyMismatch`, when two packages have a key of
-their own for it. A method that calls it declares those errors or handles them.
+what it acquired when the service begins to leave.
+
+For a single call, `yield* Plugin.Optional(Mailer)` gives the way to it, here `mailer`, and `mailer.attempt(...)` makes the call. It gives `Option.none()` when the
+service is not there, still starts, leaves during the call, or takes longer than the `timeout`
+that you give. It fails only as the call itself does. `mailer.use(...)` is the same
+with those cases kept apart, as the errors `LeaseRevoked` and `LeaseTimeout`.
+
 Do not use
 `Effect.serviceOption(Mailer)`: the service comes and goes, so it is never in the
 context of a plugin, and the build fails. In a method it does not fail: it tells whether whoever *calls* has
 the service, which is another question.
+
+This method uses the mailer if there is one:
+
+```ts product
+// inviter.ts
+import { Plugin } from "@bridger/core"
+import { Context, Effect, Option } from "effect"
+import { Mailer } from "./services.js"
+
+export class Inviter extends Context.Service<Inviter, { readonly invite: (to: string) => Effect.Effect<string> }>()("example/Inviter") {}
+
+export const inviter = Plugin.define({
+  id: "example/inviter",
+  provides: { inviter: Inviter },
+  optional: [Mailer]
+}, () => Effect.gen(function* () {
+  const mailer = yield* Plugin.Optional(Mailer)
+  return {
+    inviter: {
+      invite: (to) => mailer.attempt(({ send }) => send(to), { timeout: "5 seconds" }).pipe(
+        Effect.map(Option.getOrElse(() => `no mail to ${to}`))
+      )
+    }
+  }
+}))
+```
 
 ## Work that goes on beside the calls
 
@@ -196,21 +276,23 @@ export const digest = Plugin.define({
   yield* background("clean up", Effect.forever(Effect.andThen(Effect.sleep("1 hour"), Console.log("old digests are gone"))))
   return {
     digest: {
-      prepare: (name) => start(`digest for ${name}`, Effect.andThen(Effect.sleep("1 minute"), Console.log(`the digest of ${name} is ready`)))
+      prepare: (name) => start(`digest for ${name}`, Effect.andThen(Effect.sleep("1 minute"), Console.log(`the digest of ${name} is ready`)), { onFailure: "ignore" })
     }
   }
 }))
 ```
 
-When the work fails, the plugin fails. With `onFailure: "restart"` it begins
-again, and with `"ignore"` the failure is only logged. `host.inspect` lists all
+When the work can fail, `onFailure` says what happens to the plugin, and the compiler asks for it: with `"fail-plugin"` it
+fails too, and with `"ignore"` the failure is only logged. With `"restart"` the work begins again after 1, 2, 4, 8 and 16 seconds, and the
+next failure is the plugin's; a run that has lasted a minute begins the count anew. `schedule` and `resetAfter` say otherwise.
+`whenAvailable` asks for the same, and `start` always, as any work can crash. One failed job among many is seldom the end of the plugin. `host.inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
-with it.
+with it. The log then says that it was cut short.
 
 ### Telling whether the plugin is well
 
-A plugin that can lose its connection says how to check it, in `health`:
+A plugin that can lose its connection says how to check it, with `checkHealth`:
 
 ```ts product
 // link.ts
@@ -224,19 +306,15 @@ class Link extends Context.Service<Link, {
 
 const link = Plugin.define({
   id: "example/link",
-  provides: { link: Link },
-  health: {
-    check: Effect.flatMap(Link, ({ ping }) => ping),
-    every: "20 millis",
-    timeout: "1 second",
-    failureThreshold: 3
-  }
+  provides: { link: Link }
 }, () => Effect.gen(function* () {
-  const { reportFailure } = yield* Plugin.Runtime
+  const { checkHealth, reportFailure } = yield* Plugin.Runtime
   let pings = 0
+  const ping = Effect.suspend(() => ++pings < 3 ? Effect.void : Effect.fail("no answer"))
+  yield* checkHealth(ping, { every: "20 millis" })
   return {
     link: {
-      ping: Effect.suspend(() => ++pings < 3 ? Effect.void : Effect.fail("no answer")),
+      ping,
       corrupted: reportFailure(Cause.fail("the data is corrupted"))
     }
   }
@@ -260,9 +338,9 @@ await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLog
 health check failed (3 in a row): no answer
 ```
 
-The check may use what the plugin requires and what it provides, and nothing
-else that `make` holds. After the first failure the plugin is `degraded` in the
-snapshot and goes on; after `failureThreshold` in a row it stops, with all that
+The check can use whatever `make` holds. Without options it runs every 30
+seconds and has 5 seconds to answer. After the first failure the plugin is `degraded` in the
+snapshot and goes on; after three in a row (`failureThreshold`) it stops, with all that
 depend on it, and is `failed` until somebody calls `retry`. A plugin that finds
 out by itself that it can't go on calls `reportFailure`, which does the same at
 once.
@@ -301,7 +379,8 @@ lamp is off
 
 The host knows the child as `devices/lamp`. If it fails, only the child is
 `failed`. It may require what its parent provides, and then starts once the parent
-is active, so `make` must not wait for it.
+is active, so `make` must not wait for it. A parent whose [manifest](./lazy-plugins.md) lists children in `mounts` may mount
+those and no others; without the list it may mount any.
 
 ## Versions of a service
 
@@ -361,7 +440,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 
 ```text output of versions.ts
 500 cents, no note
-plugin example/pay is not replaced: plugin example/shop requires example/Pay@2 ^2.0, but plugin example/pay provides 2.2.0, with another charge
+plugin example/shop requires example/Pay@2 ^2.0, but plugin example/pay provides 2.2.0, with another charge
 ```
 
 The host compares the two contracts at `install` and `replace`, before anything
@@ -376,208 +455,63 @@ starts or stops. What a minor version may change:
 | add a required field to what a method takes; remove a field, change its type or make it required | no |
 | add a value to a fixed list, or change what a method fails with | no |
 
+When you use a method that came with 2.1, but can do without it, ask for the wider
+range and name the method: `PayContract.range("^2.0", { sometimes: ["refund"] })`. Without `sometimes`, a provider
+of 2.0 is refused at `install`.
+The type then says that `refund` may be missing. Get the service with what
+`range` gives, in place of `yield* Pay`.
+
 Everything else needs a new major version. That is a new service: its id ends
 with `@3`, and one plugin may provide both. The host sees names and types, not meanings: euros in place of
 cents are a break that it cannot find. The full rules are in
 [core 26](../../references/core/behaviors/26-versioned-contracts.md).
 
-## Hosting plugins in an application
+## Events
+
+### Declaring an event
+
+The plugin that dispatches an event exports its key, and those that listen import it.
+When both are in one repository, the type of the payload is enough:
+`Event.emit<Invoice>("billing/invoice-posted")`.
+
+When they are packages that are released on their own, each may bring another copy
+of the key. Give the event a version and schemas, as you give a service a
+[contract](#versions-of-a-service):
 
 ```ts product
-// main.ts
-import { Bridger, CurrentCorrelation, NextConfig, type Actor } from "@bridger/core"
-import { Console, Effect, References } from "effect"
-import { mailer } from "./mailer.js"
-import { notifier } from "./notifier.js"
-import { Mailer, Reader, Writer } from "./services.js"
-import { audit, database, logger, OrderPlaced, store } from "./shapes.js"
+// paid.ts
+import { Bridger, Event, Plugin } from "@bridger/core"
+import { Console, Effect, References, Schema } from "effect"
 
-const deployBot: Actor = { id: "deploy-bot", kind: "service" }
-
-const program = Effect.scoped(Effect.gen(function* () {
-  const host = yield* Bridger.make({ attribution: { require: true } })
-  const context = { actor: deployBot, reason: "release 1.4" }
-
-  // Every record of the run carries this correlation id
-  const report = yield* host.reconcile([
-    { plugin: store },
-    { plugin: database },
-    { plugin: audit },
-    { plugin: logger },
-    { plugin: notifier },
-    { plugin: mailer, config: { host: "smtp.example", retries: 2 } }
-  ], { scope: "app", context }).pipe(CurrentCorrelation.with("release-1.4"))
-  yield* host.requireApplied(report)
-  yield* Console.log(`${report.installed.length} installed, ${report.rejected.length} rejected`)
-
-  yield* host.use(Writer, ({ write }) => write("a-1", "two chairs"))
-  yield* Console.log(yield* host.use(Reader, ({ read }) => read("a-1")))
-  yield* host.use(Bridger.Events, (events) => events.parallel(OrderPlaced, { id: "a-1" }))
-
-  yield* host.reconfigure("example/mailer", NextConfig.value({ host: "smtp.example", retries: 5 }), { context })
-  yield* Console.log(yield* host.use(Mailer, ({ send }) => send("bob")))
-
-  yield* host.remove("example/logger", { context })
-  const { state, missingServiceIds } = yield* waiting(host)
-  yield* Console.log(`order-audit is ${state} for ${missingServiceIds.join()}`)
+// As the package that listens has it
+const Paid = Event.parallel("example/paid", { version: "1.0.0", payload: Schema.Struct({ id: Schema.String }) })
+const ledger = Plugin.define({ id: "example/ledger", requires: [Bridger.Events] }, () => Effect.gen(function* () {
+  const events = yield* Bridger.Events
+  yield* events.on(Paid, ({ id }) => Console.log(`${id} is paid`))
 }))
 
-/** Why a plugin waits is in the snapshot. */
-const waiting = (host: Bridger.Host) => Effect.flatMap(host.snapshot, ({ plugins }) => {
-  const audit = plugins.find(({ id }) => id === "example/order-audit")
-  return audit?.state === "waiting" ? Effect.succeed(audit) : Effect.die(new Error("it does not wait"))
+// As the package that dispatches has it: a later version, with a field that may be missing
+const NewPaid = Event.parallel("example/paid", {
+  version: "1.1.0",
+  payload: Schema.Struct({ id: Schema.String, note: Schema.optionalKey(Schema.String) })
 })
-
-// A host logs each step at the level "Info"
-await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
-```
-
-It prints:
-
-```text output of main.ts
-6 installed, 0 rejected
-mail is on: to ada by smtp.example, 2 tries
-two chairs
-log: order a-1
-to bob by smtp.example, 5 tries
-order-audit is waiting for example/Logger
-mail is off
-database closed
-```
-
-`install` takes the configuration itself, and refuses one that does not fit.
-Without one the plugin gets what the configuration source has, or its defaults
-if it can do without any setting. `replace` and `reconfigure` take a `NextConfig`,
-because there the plugin may already have a configuration of its own, and must
-not lose it unnoticed: `NextConfig.value({ … })` gives it a new one, and
-`NextConfig.source` goes back to the source.
-
-`reconcile` brings the host to a list: it installs what is missing, replaces
-what changed, and removes only what this `scope` installed earlier. The order
-of the list does not matter for what starts when. It reports a rejected entry
-in `rejected` and goes on with the others.
-
-A plugin whose build fails is installed all the same, so it is in `installed`.
-`awaitIdle` does not tell you either: it succeeds with failed plugins. That is
-what `requireApplied(report)` above is for: it succeeds when every entry was
-taken and all that the list wants to run does run. That includes a plugin that
-was replaced or left as it was; only disabled and lazy ones do not count.
-It fails with `NotActive` when a plugin does not run, and the message says why,
-as in "plugin example/mailer failed: no route to host". It fails with
-`EntriesRejected` when an entry was refused. Do not ask `requireActive` instead:
-**after a refused upgrade the old version still runs**, so that succeeds.
-
-With `atomic: true` the list is applied as a whole or not at all. Use it when
-one plugin takes over from another, as when `sqlite-db` leaves the list and
-`pg-db` comes. The call waits until the listed plugins have started. If one
-fails, had failed already, or needs a service that nobody provides, it takes every change back, so the old provider and what needs it run
-again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
-be taken back. Plugins that had stopped start afresh, and what one has done
-outside the program, such as a migration, stays done.
-
-### Replacing a plugin, with a way back
-
-`replace` stops the old version before it starts the new one, and does not wait
-for the new one. Should that fail, the plugin is `failed` and the old version
-stays gone. Name what to go back to in `rollback`:
-
-```ts product
-// replacing.ts
-import { Bridger, NextConfig, Plugin } from "@bridger/core"
-import { Console, Effect, References } from "effect"
-import { Database, Mailer } from "./services.js"
-
-const mailer = (version: string, connect: Effect.Effect<void, Error>) => Plugin.define({
-  id: "example/mailer",
-  provides: { mailer: Mailer },
-  meta: { version }
-}, () => Effect.as(connect, { mailer: { send: (to) => Effect.succeed(`${version} writes to ${to}`) } }))
-
-const old = mailer("1.0.0", Effect.void)
-const broken = mailer("2.0.0", Effect.fail(new Error("no route to host")))
-const unmet = Plugin.define({
-  id: "example/mailer",
-  requires: [Database],
-  provides: { mailer: Mailer },
-  meta: { version: "3.0.0" }
-}, () => Effect.succeed({ mailer: { send: (to) => Effect.succeed(`3.0.0 writes to ${to}`) } }))
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const state = Effect.map(host.inspect("example/mailer"), (mailer) => `the mailer is ${mailer.state}`)
-  yield* host.install(old)
-  yield* host.requireActive(["example/mailer"])
-
-  // Waits for the new version, and puts the old one back when that fails
-  yield* host.replace(broken, NextConfig.source, { rollback: old }).pipe(
-    Effect.catchTag("ReplaceRolledBack", ({ message, rollback }) => Console.log(`${rollback.state}: ${message}`)))
-  yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
-
-  // Without rollback the call succeeds, and the plugin fails afterwards
-  yield* host.replace(broken)
-  yield* host.awaitIdle()
-  yield* Console.log(yield* state)
-
-  // A version that waits has not failed, so nothing is rolled back
-  yield* host.replace(old)
-  yield* host.requireActive(["example/mailer"])
-  yield* host.replace(unmet, NextConfig.source, { rollback: old })
-  yield* Console.log(yield* state)
-})).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
+  yield* host.install(ledger)
+  yield* host.requireActive(["example/ledger"])
+  yield* host.use(Bridger.Events, (events) => events.parallel(NewPaid, { id: "a-1", note: "thank you" }))
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
-```text output of replacing.ts
-restored: plugin example/mailer failed and was rolled back: no route to host
-1.0.0 writes to ada
-the mailer is failed
-the mailer is waiting
+```text output of paid.ts
+a-1 is paid
 ```
 
-- **The call fails even when the way back worked.** `ReplaceRolledBack` says why
-  the new version failed. Its `rollback.state` is `restored` when the old one
-  runs again, or `failed`, with a `message`, when that could not be done.
-- **It covers a version that fails to start, not one that waits.** If the new
-  version requires a service that nobody provides, the call succeeds and the
-  plugin is `waiting`. Follow it with `requireActive` to find out.
-- **The old version starts afresh.** What it held in memory is gone ([keep it in
-  a plugin of its own](./cookbook/06-keep-state.md)), and what the new one did
-  outside the program, such as a migration, stays done.
-- **The plugin's configuration comes back.** The old version gets what the
-  plugin was configured with before the call, also when you build that version
-  again. If its schema refuses that configuration, the call fails with
-  `ConfigInvalid` and nothing stops.
-- **Plugins that need this one are back too.** The call waits until each of them
-  runs again, has failed, or waits for something else, so you can use them right
-  after it.
-
-For several plugins that have to change together, use `reconcile` with
-`atomic: true`, as above. That also takes back a version that waits.
-
-### Several plugins under one name
-
-`Plugin.group` makes one plugin of several, to install, disable, restart and
-remove together. Each member is an entry like those of a list, and may have
-its `config`:
-
-```ts product
-// messaging.ts
-import { Plugin } from "@bridger/core"
-import { mailer } from "./mailer.js"
-import { logger } from "./shapes.js"
-
-export const messaging = Plugin.group({ id: "messaging" }, [
-  { plugin: mailer, config: { host: "smtp.example", retries: 2 } },
-  { plugin: logger, disabled: true }
-])
-```
-
-A function may build the group anew for every `reconcile`: it is unchanged as
-long as its `meta`, its members and their options are. For that each member
-needs a `version` and a `digest`, or has to be the same object.
-
-That `config` holds wherever the group is installed. For settings that differ
-from host to host or between tenants, leave it out: the member then asks the
-configuration source under its own id, here `messaging/example/mailer`.
+Two keys of one id hear each other when their schemas fit; the rules are those of the
+table [above](#versions-of-a-service), but what a listener answers must be the same on both
+sides. Without a version, or when the schemas do not fit, two keys of one id are a
+mistake that the host reports.
 
 ### Which kind of event
 
@@ -590,7 +524,7 @@ the caller needs back:
 | know whether anyone objects | `Event.check` | one after the other, up to the first that fails | the caller gets that failure |
 | have the first answer | `Event.ask` | one after the other, up to the first answer | the caller gets that failure |
 | have every answer, or wait until all are done | `Event.parallel` | at the same time | the caller gets the first failure, once all have ended |
-| let others change an operation or its result | `Event.waterfall` | around the operation, each inside the one before | the operation fails |
+| let others do something around an operation, stop it, or change its result; what was dispatched stays as it is | `Event.waterfall` | around the operation, each inside the one before | the operation fails |
 
 This posts an invoice with one of each:
 
@@ -665,18 +599,16 @@ fails, and then it does not happen:
 
 ```ts product
 // posting.ts
-import { Effect, Layer, References } from "effect"
+import { Effect, References } from "effect"
 import { Bridger, Event, Plugin } from "@bridger/core"
 
 export const Posting = Event.check<{ readonly total: number }, string>("example/posting", { requiredFrom: ["example/limits"] })
 
-export const limits = Plugin.fromLayer({
+export const limits = Plugin.define({
   id: "example/limits",
-  requires: [Bridger.Events],
-  provides: [],
-  build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) =>
-    events.on(Posting, ({ total }) => total > 250 ? Effect.fail("over the limit of 250") : Effect.void)))
-})
+  requires: [Bridger.Events]
+}, () => Effect.flatMap(Bridger.Events, (events) =>
+  events.on(Posting, ({ total }) => total > 250 ? Effect.fail("over the limit of 250") : Effect.void)))
 
 const post = (host: Bridger.Host, total: number) => host.use(Bridger.Events, (events) => events.check(Posting, { total })).pipe(
   Effect.match({ onSuccess: () => `${total} is posted`, onFailure: (why) => typeof why === "string" ? why : why.message }))
@@ -703,13 +635,28 @@ ends the `check` with a defect, so nothing passes by mistake.
 
 `requiredFrom` names the plugins that the event cannot do without. **Leave it
 out and a rule that is not running lets everything pass:** `check` succeeds
-when nobody objects. For rules that may or may not be installed that is right.
+when nobody objects. A [lazy](./lazy-plugins.md) plugin that names the event in `activation` is started and asked first. For rules that may or may not be installed that is right.
 
 When you need every objection at once, a time limit, or rules with a version of
 their own, ask them with `Proposals.decide`: [Take one decision with several
 plugins](./cookbook/02-decision.md).
 
-### Letting other plugins extend a service
+## How one plugin works with another
+
+| You want | Use |
+| -------- | --- |
+| to call what another plugin does | its service: `requires`, or `optional` when you can do without |
+| to tell others that something has happened | an event with [`emit`](#which-kind-of-event) |
+| to let others refuse an action | a `check` event; [`Proposals.decide`](./cookbook/02-decision.md) for packages of others, all reasons at once and a time limit |
+| to let others add to a list, such as a menu | a [registry](./cookbook/04-registry-page.md) |
+| to let others change what your service does | [`Extensible`](#letting-other-plugins-extend-a-service) |
+| one of several implementations for each call | [`Broker`](./cookbook/03-contract-adapter.md) |
+| to change a service for the plugins of your application, whatever its owner wants | an [interception](./hosting-guide.md#wrapping-a-service-for-every-plugin), which only the application gives |
+| to let others wrap one step of your own, and get its result | a `waterfall` event |
+
+Begin with the first that fits. The later ones do more, and ask more of whoever uses them.
+
+## Letting other plugins extend a service
 
 A plugin can let others change what its service does. It wraps the service with
 `Extensible.make`, and provides the extension point beside it:
@@ -723,11 +670,12 @@ interface PricesShape {
   readonly priceOf: (item: string) => Effect.Effect<number>
 }
 class Prices extends Context.Service<Prices, PricesShape>()("example/Prices") {}
-class PricesExtensions extends Context.Service<PricesExtensions, Extensible.Extensions<PricesShape>>()("example/PricesExtensions") {}
+// The key of the extension point follows from that of the service
+const PricesExtensions = Extensible.pointOf(Prices)
 
 const prices = Plugin.define({ id: "example/prices", provides: { prices: Prices, extensions: PricesExtensions } }, () =>
   Effect.gen(function* () {
-    const { registry, service } = yield* Extensible.make(Prices, { priceOf: () => Effect.succeed(100) })
+    const { registry, service } = yield* Extensible.make(Prices, () => ({ priceOf: () => Effect.succeed(100) }))
     return { prices: service, extensions: registry }
   }))
 
@@ -756,165 +704,64 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 `next` is the method as it was: call it with the same arguments or others, or not
 at all. The lowest `priority` sees a call first. Extensions come and go without a
 restart of the plugins that use the service, and one in a tenant changes only that
-tenant's calls. A plugin cannot extend a service whose owner does not offer this:
-there, the application decides, with `interceptions`.
+tenant's calls.
+
+**A method that calls another of its own service** gets that as it was, without the extensions. To get it as it is extended, call it on
+what `Extensible.make` hands you: `Extensible.make(Prices, (prices) => ({ priceOf, totalOf: (items) => sumOf(items, prices().priceOf) }))`. Else a discount shows in
+the price and not in the total.
+
+When the owner of the service does not offer this, the application can. `Extensible.opening(Prices)`
+gives an `interception` for `mandatoryInterceptions` of the host, and the `registry`, which
+the application provides in its `base` under `Extensible.pointOf(Prices)`. For the plugins that extend, it is all the same, but that the
+owner's own calls between its methods stay without them. A
+plugin alone cannot open the service of another.
+
+When an extension has a bug, the caller gets that error as if it were the service's.
+The log says whose it is: `extension discount of example/Prices, from plugin
+example/discount, failed in priceOf`. One that hangs holds up its callers. Give
+`Extensible.make` a `stepTimeout` to limit what each may take for itself; the time
+inside `next` does not count.
 
 If the plugins come from packages of their own, give `Extensible.make` the
-[contract](#versions-of-a-service) in place of the key, and provide the extension
-point as `Extensible.ContractExtensions`. An extension then says what it was
+[contract](#versions-of-a-service) in place of the key, and `Extensible.pointOf` too: the
+extension point then has the version of the contract. An extension then says what it was
 written for, with `add(id, extension, { extends: PricesContract })`, and is
 refused with `IncompatibleContract` if a method that it changes has other
-schemas now.
+schemas now. Name these methods in the key too, `Extensible.pointOf(PricesContract, { members: ["priceOf"] })`: the host then
+compares them before anything stops, when the owner is replaced by a newer version.
 
-### One list for several tenants
+An extension that must not be missing, such as a tax, is named by the owner: `Extensible.make(Prices, own, { required: ["tax"] })`.
+While it is not there, every call is a defect that says so.
 
-A `ContributionRegistry` is a list that plugins add to, such as a menu. The
-application makes one, and each tenant sees its own entries with the shared ones:
+## For which tenant
 
-```ts product
-// menu.ts
-import { Bridger, ContributionRegistry, Plugin } from "@bridger/core"
-import { Context, Effect, Layer, References } from "effect"
+A service that serves several [tenants](./hosting-guide.md#tenants) asks for whom it is called: `yield* CurrentRealm.get`
+inside the method. That is the realm of the plugin that calls, or the one that the application has called on: "acme" for
+`acme.use(Orders, …)`. Without tenants it is "default". `CurrentPlugin.get` says which plugin calls, and nothing for the application.
 
-class Menu extends Context.Service<Menu, ContributionRegistry.Registry<string>>()("example/Menu") {}
+## Adding to a list
 
-const page = (id: string, title: string) => Plugin.define({ id, requires: [Menu] }, () =>
-  Effect.flatMap(Menu, (menu) => menu.add("settings", title)))
-const titles = (menu: ContributionRegistry.RegistryReader<string>) =>
-  Effect.map(menu.view, ({ entries }) => entries.map(({ value }) => value))
+A menu, a set of routes or a list of settings pages is a `ContributionRegistry`:
+[Contribute a page to a registry](./cookbook/04-registry-page.md).
 
-const program = Effect.scoped(Effect.gen(function* () {
-  const menu = yield* ContributionRegistry.make<string>({ name: "menu" })
-  const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.succeed(Menu, menu) }) })
-  const acme = yield* host.defineRealm("acme", { isolate: [] })
-  const globex = yield* host.defineRealm("globex", { isolate: [] })
-  yield* menu.add("home", "Home")
-  yield* acme.requireApplied(yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }]))
-  yield* globex.install(page("example/page", "Settings of Globex"))
-  yield* host.awaitIdle()
+## Installing it
 
-  console.log(String(yield* acme.use(Menu, titles)))
-  console.log(String(yield* titles(menu.forRealm("globex"))))
-  console.log(String(yield* titles(menu)))
-}))
-await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
-```
-
-```text output of menu.ts
-Home,Settings of Acme
-Home,Settings of Globex
-Home
-```
-
-A plugin sees what is there for its own realm, and code in `realm.use` what is
-there for that realm. Everywhere else, such as in a web server that serves all
-tenants, say it with `forRealm`. An id that the application or a plugin of the
-default realm has is taken in every tenant. This keeps lists apart; it does not
-protect one tenant from the code of another.
-
-The same goes for a plugin that requires `Bridger.Host`: `host.use(Db)` or
-`host.remove("db")` in a plugin of `acme` is about `acme`, so one definition
-works in an application with tenants and in one without. To act elsewhere, say
-where: `{ id: "db", realm: "default" }`, or the handle that `host.realm("default")` gives.
-
-### Wrapping a service for every plugin
-
-An interception gives each plugin its own view of a service. Give it to the
-host once, and it reaches every plugin that uses the service:
-
-```ts product
-// labels.ts
-import { Bridger, Interception, Plugin } from "@bridger/core"
-import { Effect, References } from "effect"
-import { Logger } from "./services.js"
-import { logger } from "./shapes.js"
-
-const labelled = Interception.make({
-  key: Logger,
-  wrap: ({ log }, plugin) => ({ log: (message) => log(`[${plugin.id}] ${message}`) })
-})
-
-const hello = Plugin.define({ id: "example/hello", requires: [Logger] }, () =>
-  Effect.flatMap(Logger, ({ log }) => log("hello")))
-
-const program = Effect.scoped(Effect.gen(function* () {
-  const host = yield* Bridger.make({ interceptions: [labelled] })
-  yield* host.install(logger)
-  yield* host.install(hello)
-  yield* host.awaitIdle()
-}))
-await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
-```
-
-```text output of labels.ts
-log: [example/hello] hello
-```
-
-For a service with more members, `{ ...service, log: … }` changes one and keeps
-the others, also when the service is an instance of a class. A getter is read once
-for such a copy: write one of your own if its value changes.
-
-`defineRealm` takes `interceptions` too, for the plugins of one tenant, and
-`install` for one plugin. The host's are closest to the service, then
-those of the realm, then those of the installation. The application's own
-`host.use` gets the service without them. For a rule that nobody may go around,
-use `Interception.mandatory` in `mandatoryInterceptions`: it is outside all of these and
-reaches `host.use` too.
-
-## Inspecting a host
-
-- `host.snapshot` has every plugin with its state. A `waiting` one has
-  `missingServiceIds`, and a `failed` one has `failure`.
-- `host.inspect(id)` has the details of one plugin: its leases, background
-  work, children and listeners.
-- `host.changes` streams snapshots, and `host.events` what happens. The events
-  are a diagnostic feed, not an audit trail.
-
-## Attribution and audit
-
-Every change to a host can carry an `OperationContext`: an actor, and
-optionally a reason and a correlation id. With `attribution: { require: true }`
-a change without an actor fails with `Unattributed`. `CurrentActor` and
-`CurrentCorrelation` give both to a whole request at once.
-
-With an `AuditSink`, the changes yield records in a sequence, so that gaps can
-be detected. With an `OperationGate`, the gate can refuse a change before it
-happens. Both are services that the program provides to `Bridger.make`.
-
-**Name the ones that you rely on in `requires`.** The host runs without them,
-so a gate that is wired beside the host instead of into it refuses nothing, and
-nobody notices. With `requires` that program does not compile:
-
-```ts product
-// guarded.ts
-import { Effect, Layer } from "effect"
-import { Bridger, OperationGate } from "@bridger/core"
-
-const gate = Layer.succeed(OperationGate, { authorize: () => Effect.void })
-
-export const app: Layer.Layer<Bridger.Host> = Bridger.layer({ requires: [OperationGate] }).pipe(Layer.provide(gate))
-```
-
-`Layer.mergeAll(Bridger.layer({ requires: [OperationGate] }), gate)` still needs
-an `OperationGate`, and the compiler says so.
-
-What Bridger does **not** do: store records, establish who an actor is, sign
-anything, or make a system compliant. Those obligations stay with a companion
-and with you; the [compliance matrix](../../references/core/gxp/02-compliance-matrix.md)
-lists them clause by clause.
+How an application installs, configures, replaces and watches plugins is in
+[Hosting plugins](./hosting-guide.md).
 
 ## Testing
 
-Test a plugin in a host of its own, beside small plugins that provide what it
-requires. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
-has an example that runs.
+Test a plugin in a host of its own, with a `base` that provides what it
+requires; write a small plugin for that only when it has to come and go in the test. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
+has an example that runs. Under `it.effect` time stands still: move it with
+`TestClock.adjust` when the plugin sleeps, retries or has a timeout.
 
 A listener of an `emit` event runs beside whoever emits, and neither `emit` nor
 `awaitIdle` waits for it. Let the test wait for what the listener does:
 
 ```ts product
 // listener.test.ts
-import { Bridger, Event, Plugin } from "@bridger/core"
+import { Bridger, Event } from "@bridger/core"
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect } from "effect"
 
@@ -923,9 +770,8 @@ const Added = Event.emit<{ readonly title: string }>("example/task-added")
 it.effect("hears of a new task", () => Effect.scoped(Effect.gen(function* () {
   const heard = yield* Deferred.make<string>()
   const host = yield* Bridger.make()
-  yield* host.install(Plugin.define({ id: "test/log", requires: [Bridger.Events] }, () =>
-    Effect.flatMap(Bridger.Events, (events) => events.on(Added, ({ title }) => Deferred.succeed(heard, title)))))
-  yield* host.requireActive(["test/log"])
+  // It listens until the scope of the test ends
+  yield* host.use(Bridger.Events, (events) => events.on(Added, ({ title }) => Deferred.succeed(heard, title)))
   yield* host.use(Bridger.Events, (events) => events.emit(Added, { title: "a" }))
   expect(yield* Deferred.await(heard)).toBe("a")
 })))
@@ -936,4 +782,4 @@ it.effect("hears of a new task", () => Effect.scoped(Effect.gen(function* () {
 A host can install a plugin without its code and load it when something needs
 it: [lazy plugins](./lazy-plugins.md).
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event).
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event). 2026-12-30 — what an application does moved to [Hosting plugins](./hosting-guide.md); `checkHealth` in place of `health`.

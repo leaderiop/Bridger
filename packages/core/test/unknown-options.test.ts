@@ -23,28 +23,28 @@ describe("an option that does not exist", () => {
   it.effect("fails every call that takes options, and nothing has happened", () => Effect.gen(function* () {
     const host = yield* Bridger.make(), a = service("a", A, []), handle = yield* host.install(a)
     const calls: Record<string, Effect.Effect<unknown, unknown, Scope.Scope>> = {
-      install: host.install(service("b", B, []), misspelt), remove: host.remove("a", misspelt), replace: host.replace(a, NextConfig.source, misspelt), reconfigure: host.reconfigure("a", NextConfig.source, misspelt),
+      install: host.install(service("b", B, []), misspelt), remove: host.remove("a", misspelt), replace: host.replace(a, { config: NextConfig.source, ...misspelt }), reconfigure: host.reconfigure("a", NextConfig.source, misspelt),
       restart: host.restart("a", misspelt), disable: host.disable("a", misspelt), enable: host.enable("a", misspelt), retry: host.retry("a", misspelt), retryCleanup: host.retryCleanup("a", misspelt), abort: host.abort("a", misspelt),
-      use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile([], misspelt), awaitSettled: host.awaitSettled(["a"], misspelt), requireActive: host.requireActive(["a"], misspelt),
+      use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile([], misspelt), requireActive: host.requireActive(["a"], misspelt),
       defineRealm: host.defineRealm("acme", { isolate: [], ...misspelt }), retireRealm: host.retireRealm("acme", misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),
       requireApplied: Effect.flatMap(host.reconcile([]), (report) => host.requireApplied(report, misspelt)),
       wake: Effect.flatMap(HostLink.reference, () => host.wake({ _tag: "OnService", serviceId: A.key }, misspelt)),
-      "ContributionRegistry.make": ContributionRegistry.make(misspelt)
+      "ContributionRegistry.make": ContributionRegistry.make({ name: "registry", ...misspelt })
     }
     for (const [name, call] of Object.entries(calls)) expect(yield* said(call), name).toMatch(new RegExp(`^Error: ${name.replace(" of a handle", "")}: the option "tiemout" is none of `))
     // Those of a stop mean nothing to a call that stops nothing.
     const drain: object = { drain: 1 }
     expect(yield* said(host.enable("a", drain))).toContain('the option "drain" is none of context')
-    expect(states(yield* host.awaitIdle())).toEqual({ a: "active" })
+    expect(states(yield* host.awaitIdle({ everyRealm: true }))).toEqual({ a: "active" })
   }))
   it.effect("fails the making of a host, also where it would switch attribution off", () => Effect.gen(function* () {
-    expect(yield* said(Bridger.make({ ...misspelt }))).toMatch(/^Error: BridgerOptions: the option "tiemout" is none of attribution, /)
+    expect(yield* said(Bridger.make({ ...misspelt }))).toMatch(/^Error: BridgerOptions: the option "tiemout" is none of arrange, attribution, /)
     const attribution: object = { requre: true }
     expect(yield* said(Bridger.make({ attribution }))).toBe('Error: BridgerOptions.attribution: the option "requre" is none of require, requireReason')
   }))
   it.effect("is refused in an event, a listener, a contribution and what a plugin starts", () => Effect.gen(function* () {
     const guard: object = { requireFrom: ["limits"] }, Told = Event.emit<number>("test/told")
-    expect(() => Event.check<number>("test/rule", guard)).toThrow('event test/rule: the option "requireFrom" is none of realm, requiredFrom')
+    expect(() => Event.check<number>("test/rule", guard)).toThrow('event test/rule: the option "requireFrom" is none of digest, error, payload, realm, requiredFrom, success, version')
     const host = yield* Bridger.make(), menu = yield* ContributionRegistry.make<string>({ name: "menu" })
     expect(yield* said(host.use(Bridger.Events, (events) => Effect.scoped(events.on(Told, () => Effect.void, misspelt))))).toContain("a listener of test/told: the option")
     expect(yield* said(Effect.scoped(menu.add("x", "X", misspelt)))).toContain("registry menu, x: the option")

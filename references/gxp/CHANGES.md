@@ -23,6 +23,16 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/README.md`
 
+- 0.109 (2026-12-30): CCR-GX-116 registered (coupling answer to core CCR-BR-145) (CCR-GX-116)
+- 0.108 (2026-12-30): CCR-GX-115 registered (coupling answer to core CCR-BR-144) (CCR-GX-115)
+- 0.107 (2026-12-30): CCR-GX-114 registered (coupling answer to core CCR-BR-143) (CCR-GX-114)
+- 0.106 (2026-12-30): CCR-GX-113 registered (coupling answer to core CCR-BR-142) (CCR-GX-113)
+- 0.105 (2026-12-30): CCR-GX-112 registered (coupling answer to core CCR-BR-141) (CCR-GX-112)
+- 0.104 (2026-12-30): CCR-GX-111 registered (coupling answer to core CCR-BR-140) (CCR-GX-111)
+- 0.103 (2026-12-30): CCR-GX-110 registered (coupling answer to core CCR-BR-139) (CCR-GX-110)
+- 0.102 (2026-12-30): CCR-GX-109 registered (coupling answer to core CCR-BR-138) (CCR-GX-109)
+- 0.101 (2026-12-29): CCR-GX-108 registered (coupling answer to core CCR-BR-137) (CCR-GX-108)
+- 0.100 (2026-12-29): CCR-GX-107 registered (coupling answer to core CCR-BR-136) (CCR-GX-107)
 - 0.99 (2026-12-29): CCR-GX-106 registered (coupling answer to core CCR-BR-135) (CCR-GX-106)
 - 0.98 (2026-12-29): CCR-GX-105 registered (coupling answer to core CCR-BR-134) (CCR-GX-105)
 - 0.97 (2026-12-29): CCR-GX-104 registered (coupling answer to core CCR-BR-133) (CCR-GX-104)
@@ -127,6 +137,16 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `gxp/appendices/core-interface-map.md`
 
+- 0.113 (2026-12-30): §6 re-pinned and §8 assesses CCR-BR-140 (CCR-GX-111)
+- 0.112 (2026-12-30): §6 re-pinned and §8 assesses CCR-BR-139 (CCR-GX-110)
+- 0.111 (2026-12-30): §6 re-pinned and §8 assesses CCR-BR-138 (CCR-GX-109)
+- 0.110 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-137 (CCR-GX-108)
+- 0.109 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-136 (CCR-GX-107)
+- 0.108 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-135 (CCR-GX-106)
+- 0.107 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-134 (CCR-GX-105)
+- 0.106 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-133 (CCR-GX-104)
+- 0.105 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-132 (CCR-GX-103)
+- 0.104 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-131 (CCR-GX-102)
 - 0.103 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-130 (CCR-GX-101)
 - 0.102 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-129 (CCR-GX-100)
 - 0.101 (2026-12-29): §6 re-pinned and §8 assesses CCR-BR-128 (CCR-GX-099)

@@ -25,10 +25,10 @@ const parent = Effect.gen(function* () {
 })
 
 it.effect("BEH-BR-074: a call that runs out of time leaves the plugin at work, whoever asked and however slow its callers are", () => Effect.gen(function* () {
-  const brings = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Number, build: Layer.effect(A, Effect.map(Plugin.Config<number>(), ({ value }) => `a${value}`)) })
+  const brings = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Number, build: Layer.effect(A, Effect.map(Plugin.Config<number>(), ({ config: value }) => `a${value}`)) })
   for (const call of [
     (host: Bridger.Host) => host.restart("a", abort), (host: Bridger.Host) => host.remove("a", abort), (host: Bridger.Host) => host.disable("a", abort),
-    (host: Bridger.Host) => host.replace(service("a", B, []), NextConfig.source, abort), (host: Bridger.Host) => host.reconfigure("a", NextConfig.value(2), abort)
+    (host: Bridger.Host) => host.replace(service("a", B, []), { config: NextConfig.source, ...abort }), (host: Bridger.Host) => host.reconfigure("a", NextConfig.value(2), abort)
   ]) {
     const { host } = yield* installed([brings], { config: () => Effect.succeed(1) }), gate = yield* Deferred.make<void>()
     const using = yield* holding(host, A, gate), before = yield* entry(host, "a")
@@ -109,13 +109,13 @@ it.effect("BEH-BR-039, 074: a build that ends while what it needs, or its parent
 it.effect("BEH-BR-049: a replace that names a fallback is told that the new definition came up, also when that comes up into a parked stop", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("b", B, [A])]), built = yield* Deferred.make<void>()
   const next: Plugin.Any = Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.as(Deferred.await(built), "next")) })
-  const replacing = yield* fork(host.replace(next, NextConfig.source, { rollback: service("b", B, [A]) }))
+  const replacing = yield* fork(host.replace(next, { config: NextConfig.source, rollback: service("b", B, [A]) }))
   yield* settle
   expect(yield* timedOut(host.restart("a", { ...abort, onDrainTimeout: "park" }))).toMatchObject({ ...id("b"), leases: 0, stop: { state: "parked" } })
   yield* Deferred.succeed(built, undefined)
   yield* settle
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "a", parked: true }, { id: "b", parked: true }])
-  expect(replacing.pollUnsafe()).toEqual(Exit.succeed(Exit.void))
+  expect(replacing.pollUnsafe()).toMatchObject({ _tag: "Success", value: { _tag: "Success" } })
 }))
 
 it.effect("BEH-BR-079: the limit of a call counts once, for all that has to stop for it", () => Effect.gen(function* () {
@@ -143,7 +143,7 @@ it.effect("BEH-BR-074, 081: what a dependent holds for as long as it runs ends w
   const log: Array<string> = [], user: Plugin.Any = Plugin.fromLayer({ id: "user", requires: [A], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("user closed") }))
     yield* host.lease({ A })
-    yield* (yield* Plugin.Runtime).background("uses", Effect.andThen(host.use(A, () => Effect.never), Effect.void))
+    yield* (yield* Plugin.Runtime).background("uses", Effect.andThen(host.use(A, () => Effect.never), Effect.void), { onFailure: "fail-plugin" })
   })) })
   host = (yield* installed([service("a", A, [], log)])).host
   yield* host.install(user)
@@ -164,7 +164,7 @@ it.effect("BEH-BR-074, 081: what a dependent holds for as long as it runs ends w
 it.effect("BEH-BR-074: a lease of a plugin's own code that outlives its run is taken back, as nothing can be undone by then", () => Effect.gen(function* () {
   let host!: Bridger.Host
   const log: Array<string> = [], user: Plugin.Any = Plugin.fromLayer({ id: "user", requires: [A], provides: [], build: Layer.effectDiscard(Effect.suspend(() => Effect.forkDetach(host.use(A, () => Effect.never)))) })
-  host = (yield* installed([service("a", A, [], log)], { drainTimeout: "5 seconds" })).host
+  host = (yield* installed([service("a", A, [], log)], { timeouts: { drain: "5 seconds" } })).host
   yield* host.install(user)
   yield* host.awaitIdle()
   yield* settle
@@ -374,7 +374,7 @@ it.effect("BEH-BR-074: the last lease that ends as the limit passes: the call ha
 
 it.effect("BEH-BR-091: a plugin that broke while it was stopped breaks down once that is undone", () => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.map(Plugin.Runtime, (given) => { runtime = given; return "a" })) })], { drainTimeout: "1 second" })
+  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.map(Plugin.Runtime, (given) => { runtime = given; return "a" })) })], { timeouts: { drain: "1 second" } })
   const using = yield* holding(host, A, yield* Deferred.make<void>())
   const calling = yield* fork(host.restart("a", abort))
   yield* runtime.reportFailure(Cause.fail("broken"))
@@ -387,7 +387,7 @@ it.effect("BEH-BR-091: a plugin that broke while it was stopped breaks down once
 }))
 
 it.effect("BEH-BR-075, 107: a closing host undoes nothing: the call ends with it", () => Effect.gen(function* () {
-  const { host } = yield* installed(chain(), { shutdownTimeout: "3 seconds" })
+  const { host } = yield* installed(chain(), { timeouts: { shutdown: "3 seconds" } })
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
   const calling = yield* fork(host.restart("a", abort)), seen = yield* recorder(host), closing = yield* fork(host.shutdown())

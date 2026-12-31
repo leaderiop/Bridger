@@ -49,7 +49,7 @@ export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused"
  * Optional, and there is no default. What the host does as a consequence is not asked about.
  *
  * To refuse, fail with `GateRefused`; the caller gets it as `OperationRejected`, which names the operation. A gate that dies, or needs longer than
- * `gateTimeout`, or than the caller's `Annotation.Deadline` leaves, refuses. It must not call operations of the host that change something: they would be asked about in turn.
+ * `timeouts.gate`, or than the caller's `Annotation.Deadline` leaves, refuses. It must not call operations of the host that change something: they would be asked about in turn.
  *
  * It guards one host. Another host, code that acts without the host and what a plugin's own code does are out of its reach.
  * Approvals and electronic signatures connect here: storing them, and proving who gave them, is the application's part.

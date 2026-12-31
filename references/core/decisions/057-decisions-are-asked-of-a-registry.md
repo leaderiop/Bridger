@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-057                                              |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — withdraws ADR-BR-046; amends ADR-BR-050           |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-12-30): Initial draft (CCR-BR-148) |
+> | Change History | 0.2 (2026-12-30): a code has details (CCR-BR-155)<br>0.1 (2026-12-30): Initial draft (CCR-BR-148) |
 
 ---
 
@@ -27,7 +27,7 @@ That is most of what a decision needs. Reviewers of the package who had to take 
 - **`Proposals.decide`** asks every rule of a contract registry and gives `Allowed` or `Refused` with everybody who is against it ([26 — Versioned contracts](../behaviors/26-versioned-contracts.md), BEH-BR-237). It never fails.
 - **A rule that does not answer is against it.** There is no option to let one fail open. What must not block is asked with `collect` and `onFailure: "report"`.
 - **All rules are asked, at once.** The verdict names each refusal, so whoever shows it can say everything that is wrong.
-- **A closed set of codes.** `Proposals.Answer(codes)` is the schema of an answer, never free text, as hook points had it.
+- **A closed set of codes.** `Proposals.Answer(codes)` is the schema of an answer, never free text, as hook points had it. Each code has a schema for its details, such as the limit that was passed: whoever shows it still has the words, and now the numbers too (CCR-BR-155).
 - **`deadline`** limits a whole collection or decision (BEH-BR-236).
 - **Additions come first.** What plugins add is collected before and goes into the payload that the rules judge. This is the order that ADR-BR-050 gave to phases, written as two calls.
 - **Who may add a rule** is for the `AccessPolicy` (BEH-BR-264), not for a rule of admission of its own.

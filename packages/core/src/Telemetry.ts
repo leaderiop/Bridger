@@ -28,8 +28,10 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
   return {
     // By difference, as several hosts may share the gauge.
     show: (states) => {
-      for (const state of new Set([...shown.keys(), ...states])) {
-        const count = states.filter((x) => x === state).length, change = count - (shown.get(state) ?? 0)
+      const counts = new Map(Array.from(shown.keys(), (state) => [state, 0]))
+      for (const state of states) counts.set(state, (counts.get(state) ?? 0) + 1)
+      for (const [state, count] of counts) {
+        const change = count - (shown.get(state) ?? 0)
         if (change !== 0) Metric.withAttributes(plugins, { state }).modifyUnsafe(change, context)
         shown.set(state, count)
       }
@@ -45,6 +47,7 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
           return say(`went from ${from} to ${to} (${trigger})`)
         }
         case "plugin-stalled": return identified(event.plugin)(Effect.logWarning(`Bridger: plugin ${event.plugin.id} still ${whyInactive({ ...event.plugin, state: "waiting", waitsFor: event.waitsFor })}`))
+        case "contributions-missing": return identified(event.plugin)(Effect.logWarning(`Bridger: plugin ${event.plugin.id} is active, and has not added what its manifest says that it contributes: ${event.contributions.map(({ id, registry }) => `${id} to ${registry}`).join(", ")}`))
         case "build-finished": Metric.withAttributes(builds, { outcome: event.outcome }).updateUnsafe(Duration.millis(event.durationMs), context); return Effect.void
         case "drain-timeout": Metric.withAttributes(drains, { outcome: event.stop.state }).updateUnsafe(1, context); return Effect.void
         case "lease-revoked": Metric.withAttributes(drains, { outcome: "revoked" }).updateUnsafe(1, context); return Effect.void

@@ -3,17 +3,21 @@ import { expect, it } from "vitest"
 import { compile } from "../../../scripts/compile.js"
 
 const PRELUDE = `
-import { Plugin } from "@bridger/core"
+import { Bridger, Contract, Plugin } from "@bridger/core"
 import { Context, Effect, Schema, Stream } from "effect"
 class Db extends Context.Service<Db, { readonly url: string }>()("app/Db") {}
 class Cache extends Context.Service<Cache, { readonly get: (key: string) => Effect.Effect<string> }>()("app/Cache") {}
 class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<void>; readonly sent: Effect.Effect<number> }>()("app/Mailer") {}
 class Gone extends Schema.TaggedError<Gone>()("Gone", {}) {}
 class Reader extends Context.Service<Reader, { readonly read: (id: string) => Effect.Effect<string, Gone>; readonly all: Stream.Stream<string>; readonly hint?: string }>()("app/Reader") {}
+class Shop extends Context.Service<Shop, { readonly users: { readonly drop: () => Effect.Effect<void> } }>()("app/Shop") {}
 const read = (id: string) => Effect.succeed(id), all = Stream.empty
 const Settings = Schema.Struct({ host: Schema.String, retries: Schema.Number })
 const sent = Effect.succeed(1), send = (to: string) => Effect.log(to)
-export { Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all }
+class PayKey extends Context.Service<PayKey, { readonly pay: (n: number) => Effect.Effect<void>; readonly fast: (n: number) => Effect.Effect<void> }>()("app/Pay@1") {}
+const one = Contract.method({ payload: Schema.Number, success: Schema.Void }), Pay = Contract.make(PayKey, { version: "1.1.0", methods: { pay: one, fast: one } })
+declare const untypedValue: any
+export { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all }
 `
 const says = (type: string) => new RegExp(`^Argument of type '[^\n]*' is not assignable to parameter of type '${type.replace(/[()|.]/g, "\\$&")}'\\.$`)
 
@@ -21,6 +25,36 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   "a service that requires does not list": [
     `{ id: "mail", requires: [Db], provides: { mailer: Mailer } }, () => Effect.gen(function* () { yield* Db; yield* Cache; return { mailer: { send, sent } } })`,
     says(`"mail: make uses app/Cache, which requires does not list"`)
+  ],
+  "the host, which requires does not list": [
+    `{ id: "mail" }, () => Effect.asVoid(Bridger.Host)`,
+    says(`"mail: make uses Bridger.Host, which requires does not list"`)
+  ],
+  "a service whose range says that members may be missing, by its plain key": [
+    `{ id: "mail", requires: [Pay.range("^1.0", { sometimes: ["fast"] })] }, () => Effect.asVoid(PayKey)`,
+    says(`"mail: make uses app/Pay@1, of which members may be missing: get it with the key that range gives"`)
+  ],
+  "work for a caller, without a word on what happens when it fails": [
+    `{ id: "mail" }, () => Effect.flatMap(Plugin.Runtime, ({ start }) => start("send", Effect.fail(new Gone())))`,
+    /Type 'Effect<never, Gone, never>' is not assignable to type '"say in the options, with onFailure, what happens to the plugin when this fails or crashes"'\.$/
+  ],
+  "none: the same with that word": [
+    `{ id: "mail" }, () => Effect.flatMap(Plugin.Runtime, ({ start }) => Effect.andThen(start("log", Effect.log(""), { onFailure: "ignore" }), start("send", Effect.fail(new Gone()), { onFailure: "ignore" })))`
+  ],
+  "an optional member whose name is misspelt": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all, hnit: "x" } })`,
+    says(`"mail: make returns reader with hnit, which app/Reader does not have, and without hint: correct the name, or give the value the type of the service"`)
+  ],
+  "none: more than the service, when nothing of it is left out, or when that is said": [
+    `{ id: "mail", provides: { reader: Reader, db: Db } }, () => { const more: (typeof Reader)["Service"] = Object.assign({ read, all }, { other: 1 }); return Effect.succeed({ reader: more, db: { url: "x", pool: 3 } }) }`
+  ],
+  "an Effect that nobody runs, in a group of members": [
+    `{ id: "mail", provides: { shop: Shop } }, () => Effect.succeed({ shop: { users: { drop: () => Effect.sync(() => send("x")) } } })`,
+    says(`"mail: make does not return app/Shop as shop: users succeeds with an Effect that nobody runs"`)
+  ],
+  "a service of a type that nobody knows": [
+    `{ id: "mail", provides: { db: Db } }, () => Effect.succeed({ db: untypedValue })`,
+    says(`"mail: make returns db with a type that is not known: say its type, or correct the other errors first"`)
   ],
   "two of them": [
     `{ id: "mail", provides: { mailer: Mailer }, config: Settings }, ({ config }) => Effect.gen(function* () { yield* Db; yield* Cache; yield* Effect.log(config.host); return { mailer: { send, sent } } })`,
@@ -56,11 +90,15 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "an Effect of something else": [
     `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send, sent: Effect.succeed("1") } })`,
-    says(`"mail: make does not return app/Mailer as mailer: sent succeeds with another type"`)
+    /The types of 'mailer\.sent' are incompatible[^]*Type 'string' is not assignable to type 'number'/
+  ],
+  "a method whose work nobody runs": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to: string) => Effect.sync(() => send(to)), sent } })`,
+    says(`"mail: make does not return app/Mailer as mailer: send succeeds with an Effect that nobody runs"`)
   ],
   "a method that returns something else": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: (id) => id, all } })`,
-    says(`"mail: make does not return app/Reader as reader: read returns another type"`)
+    /The types returned by 'reader\.read\(\.\.\.\)' are incompatible[^]*Type 'string' is not assignable to type 'Effect</
   ],
   "a method that takes other parameters and needs a service": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: (id: number) => Effect.as(Db, String(id)), all } })`,
@@ -68,7 +106,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "an optional member that does not fit": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all, hint: 1 } })`,
-    says(`"mail: make does not return app/Reader as reader: hint has another type"`)
+    /The types of 'reader\.hint' are incompatible[^]*Type 'number' is not assignable to type 'string'/
   ],
   "a method that gets a service itself, though requires lists it": [
     `{ id: "mail", requires: [Db], provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: () => Effect.map(Db, ({ url }) => url), all } })`,
@@ -76,7 +114,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a method that opens a scope for its caller": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: () => Effect.as(Effect.addFinalizer(() => Effect.void), ""), all } })`,
-    says(`"mail: make does not return app/Reader as reader: read uses Scope.Scope, which a method does not have: work that outlives the call is for Plugin.Runtime.start"`)
+    says(`"mail: make does not return app/Reader as reader: read uses Scope.Scope, which a method does not have: acquire it in make, or for this call alone with Effect.scoped; work that goes on after the call is for Plugin.Runtime.start"`)
   ],
   "a stream that needs a service": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all: Stream.fromEffect(Effect.map(Db, ({ url }) => url)) } })`,
@@ -101,7 +139,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a service of another shape": [
     `{ id: "mail", provides: { mailer: Mailer, db: Db } }, () => Effect.succeed({ mailer: { send, sent }, db: { url: 1 } })`,
-    says(`"mail: make does not return app/Db as db: url has another type"`)
+    /The types of 'db\.url' are incompatible[^]*Type 'number' is not assignable to type 'string'/
   ],
   "a service that provides does not name": [
     `{ id: "mail", provides: { db: Db } }, () => Effect.succeed({ mailer: { send, sent }, db: { url: "" } })`,
@@ -133,7 +171,19 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a key that is not under a name": [
     `{ id: "mail", provides: Db }, () => Effect.succeed({ url: "" })`,
-    /^Type 'typeof Db' is not assignable to type 'Readonly<Record<string, Key<unknown, unknown>>>'/
+    /^Type 'typeof Db' is not assignable to type 'ServicesByName'/
+  ],
+  "a list of keys": [
+    `{ id: "mail", provides: [Db] }, () => Effect.succeed({ db: { url: "" } })`,
+    /^Type '\(typeof Db\)\[\]' is not assignable to type 'ServicesByName'/
+  ],
+  "a field of a service that is not there": [
+    `{ id: "mail", requires: [Db] }, Effect.fn(function* () { const db = yield* Db; yield* db.typo })`,
+    says(`"mail: make has a type that is not known: correct the other errors first"`), /^Property 'typo' does not exist/
+  ],
+  "declares without a version": [
+    `{ id: "mail", declares: {} }, () => Effect.void`,
+    /Property 'meta' is missing in type .* but required in type '\{ readonly declares: OwnDetails; readonly meta: Meta & \{ readonly version: string; \}; \}'/
   ],
   "a misspelt volatile field": [
     `{ id: "mail", config: Settings, volatile: ["retrys"] }, () => Effect.void`,
@@ -141,7 +191,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a volatile field read from config": [
     `{ id: "mail", config: Settings, volatile: ["retries"] }, ({ config }) => Effect.log(config.retries)`,
-    /^Property 'retries' does not exist on type 'Omit<.*, "retries">'\.$/
+    /^Property 'retries' does not exist on type 'WithoutVolatile<.*, "retries">'\.$/
   ],
   "a Layer in place of the function": [
     `{ id: "mail", provides: { db: Db } }, Layer.succeed(Db, { url: "" })`,
@@ -195,7 +245,7 @@ const ALL = [
 const found = compile({
   [`${DIR}/prelude.ts`]: PRELUDE,
   ...Object.fromEntries(ALL.map(({ code }, index) => [fileOf(index),
-    `import { Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all } from "./prelude.js"\nimport { Effect, Layer, Stream } from "effect"\nexport const used = { Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all, Effect, Layer, Stream }\n${code}\n`]))
+    `import { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all } from "./prelude.js"\nimport { Effect, Layer, Stream } from "effect"\nexport const used = { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all, Effect, Layer, Stream }\n${code}\n`]))
 })
 
 it("nothing else is wrong with the examples", () => {

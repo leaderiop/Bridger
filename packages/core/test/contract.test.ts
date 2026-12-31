@@ -50,7 +50,7 @@ it("BEH-BR-225, 227, 234: what is wrong with a contract, or with where it stands
   for (const range of ["^3", "~3.0", "3.0.0", "^1.9"]) for (const list of ["requires", "optional"] as const) expect(said({ [list]: [sound.range(range)] })).toContain("not of the major")
   for (const range of ["", "2", "2.3", "~2", "^2.x", ">=2", "^2 || ^3", "^02", "2.3.0 "]) expect(said({ requires: [sound.range(range)] })).toContain("is not a range")
   expect(said({ provides: [sound.range("^2")] })).toContain("a range stands in provides")
-  const at = (version: string, methods: ReadonlyArray<string> = ["append"]) => Contract.at(sound, version, { methods })
+  const at = (version: string, methods: ReadonlyArray<string> = ["append"]) => Contract.at(sound, version, { methods: untyped<never>(methods) })
   for (const list of ["requires", "optional"] as const) expect(said({ [list]: [at("2.1.0")] })).toContain(`stands in ${list}`)
   for (const [version, reason] of [["1.9.0", "not a version of its major"], ["3.0.0", "not a version of its major"], ["2.1", "not a version of its major"], ["2.3.1", "is above 2.3.0"], ["2.10.0", "is above 2.3.0"]] as const) expect(said({ provides: [at(version)] })).toContain(reason)
   for (const methods of [[], ["append", "write"]]) expect(said({ provides: [at("2.1.0", methods)] })).toContain("the methods at 2.1.0")
@@ -101,12 +101,14 @@ it("BEH-BR-228: a provider fits when its version is in range, no method is missi
   expect(fit(mine, audit("2.2.0", ["read", "find"]))).toEqual(["2.2.0", [], []])
   expect(fit(mine, audit("2.4.0"))).toEqual(["2.4.0", ["find", "read"], []])
   expect(fit(mine, Contract.at(mine, "2.3.0", { methods: ["append"] }))).toEqual(["2.3.0", ["find", "read"], []])
-  // My copy is newer than the provider, which need not have what came later.
-  expect(fit(mine.range("^2.1"), audit("2.1.0"))).toBeUndefined()
-  expect(fit(mine.range("^2.1"), audit("2.1.0", ["read"], other))).toEqual(["2.1.0", [], ["read"]])
+  // My copy is newer than the provider, which need not have what I say that I can do without.
+  expect(fit(mine.range("^2.1"), audit("2.1.0"))).toEqual(["2.1.0", ["find", "read"], []])
+  const sometimes = untyped<never>(["read", "find"])
+  expect(fit(mine.range("^2.1", { sometimes }), audit("2.1.0"))).toBeUndefined()
+  expect(fit(mine.range("^2.1", { sometimes }), audit("2.1.0", ["read"], other))).toEqual(["2.1.0", [], ["read"]])
   expect(fit(mine, audit("2.3.0", ["read", "find"], other))).toEqual(["2.3.0", [], ["find", "read"]])
   expect(fit(mine, Audit)).toEqual([undefined, [], []])
-  expect([requiredBy(Audit), requiredBy(Contract.at(mine, "2.0.0", { methods: ["read"] })), providedBy(mine.range("^2"))]).toEqual([undefined, undefined, undefined])
+  expect([requiredBy(Audit), requiredBy(Contract.at(mine, "2.0.0", { methods: untyped<never>(["read"]) })), providedBy(mine.range("^2"))]).toEqual([undefined, undefined, undefined])
 })
 
 // The table of BEH-BR-230. Each says what 2.3 has and what 2.4 has instead.
@@ -154,7 +156,7 @@ it("BEH-BR-228, 230: a later version may add an optional field to a payload and 
     if (fit) expect([name, fits(at("2.4.0", was), at("2.3.0", is)), fits(at("2.3.0", was), at("2.3.0", is)), fits(at("2.3.0", is), at("2.3.0", was))]).toEqual([name, false, false, false])
   }
   // What speaks an earlier version has the schemas of its own, later copy.
-  const later = Contract.at(at("2.4.0", { payload: more }), "2.1.0", { methods: ["append", "x"] })
+  const later = Contract.at(at("2.4.0", { payload: more }), "2.1.0", { methods: untyped<never>(["append", "x"]) })
   expect([fits(at("2.3.0", { payload: a }), later), fits(at("2.3.0", { payload: most }), later)]).toEqual([true, false])
 })
 
@@ -166,7 +168,7 @@ it.effect("BEH-BR-230: a provider can move to a minor version with a new optiona
   yield* host.replace(provider(added))
   yield* host.awaitIdle()
   expect((yield* entry(host, "consumer"))?.state).toBe("active")
-  expect(yield* refused(host.replace(provider(asks(Schema.Struct({ line: Schema.String, level: Schema.String }), "2.4.0"))))).toMatchObject({ cause: { _tag: "IncompatibleContract", provided: "2.4.0", mismatchedMethods: ["append"] } })
+  expect(yield* refused(host.replace(provider(asks(Schema.Struct({ line: Schema.String, level: Schema.String }), "2.4.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.4.0", mismatchedMethods: ["append"] })
   // It is plain data all the way, as a companion sends it.
   expect(JSON.parse(JSON.stringify((yield* host.inspect("provider")).contracts))).toEqual({ requires: [], provides: [added.descriptor] })
 }))
@@ -184,9 +186,9 @@ it.effect("INV-BR-031, BEH-BR-228: whoever comes second is refused, by install, 
   yield* host.enable("consumer")
   yield* host.awaitIdle()
   expect((yield* entry(host, "consumer"))?.state).toBe("active")
-  expect(yield* refused(host.replace(provider(audit("2.2.0"))))).toMatchObject({ _tag: "ReplaceError", cause: { ...mismatch, provided: "2.2.0" } })
-  expect(yield* refused(host.replace(provider(Audit)))).toMatchObject({ cause: { _tag: "IncompatibleContract", missingMethods: [] } })
-  expect(yield* refused(host.replace(consumer(audit("2.4.0"))))).toMatchObject({ cause: { required: "^2.4.0", provided: "2.3.0" } })
+  expect(yield* refused(host.replace(provider(audit("2.2.0"))))).toMatchObject({ ...mismatch, provided: "2.2.0" })
+  expect(yield* refused(host.replace(provider(Audit)))).toMatchObject({ _tag: "IncompatibleContract", missingMethods: [] })
+  expect(yield* refused(host.replace(consumer(audit("2.4.0"))))).toMatchObject({ required: "^2.4.0", provided: "2.3.0" })
   // Off, it binds nobody, and is checked when it comes back.
   yield* host.disable("consumer")
   yield* host.replace(provider(audit("2.2.0")))
@@ -217,7 +219,7 @@ it.effect("BEH-BR-228: a definition that a replace may still go back to counts t
   const { host } = yield* closable(), never = Plugin.fromLayer({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
-  yield* Effect.forkChild(Effect.exit(host.replace(never, NextConfig.source, { rollback: provider(audit("2.1.0")) })))
+  yield* Effect.forkChild(Effect.exit(host.replace(never, { config: NextConfig.source, rollback: provider(audit("2.1.0")) })))
   yield* settle
   expect(yield* refused(host.install(consumer(audit("2.3.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.1.0" })
   expect((yield* refused(host.install(consumer(audit("2.6.0").range("^2.6")))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.5.0" })
@@ -243,7 +245,7 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   yield* host.install(provider(audit("2.1.0")))
   yield* host.install(Plugin.fromLayer({ id: "consumer", requires: [], optional: [wants], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     service = yield* Plugin.Optional(wants)
-    yield* (yield* Plugin.Runtime).whenAvailable({ service }, () => Effect.sync(() => { seen.push("there") }))
+    yield* (yield* Plugin.Runtime).whenAvailable({ service: wants }, () => Effect.sync(() => { seen.push("there") }))
   })) }))
   yield* host.awaitIdle()
   expect([yield* service.isThere, yield* service.use(({ append }) => append("four")), seen]).toEqual([false, Option.none(), []])
@@ -253,7 +255,7 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   expect([yield* service.isThere, yield* service.use(({ append }) => append("four")), seen]).toEqual([true, Option.some(4), ["there"]])
   // From outside a contract asks the same.
   expect(yield* host.use(wants, ({ append }) => append("four"))).toBe(4)
-  expect(yield* refused(host.use(audit("2.4.0"), () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
+  expect(yield* refused(host.use(audit("2.4.0"), () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable", provider: { state: "other-version", required: "^2.4.0" } })
   expect(yield* refused(host.useAll({ a: wants, b: wants.range("~2.4") }, () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
 }))
 
@@ -274,7 +276,7 @@ it.effect("BEH-BR-227: the base declares its versions where it lists its service
 
 it.effect("BEH-BR-232: inspect tells of the versions of a plugin, and of no plain key", () => Effect.gen(function* () {
   const { host } = yield* closable(), full = audit("2.3.0", ["read"], { ...text, timeout: "1 second" })
-  yield* host.install(consumer(full.range("^2.1")))
+  yield* host.install(consumer(full.range("^2.1", { sometimes: untyped<never>(["read"]) })))
   yield* host.awaitIdle()
   expect((yield* host.inspect("consumer")).contracts).toEqual({ requires: [{ serviceId: "test/Audit@2", range: "^2.1" }], provides: [] })
   yield* host.install(provider(Contract.at(full, "2.1.0", { methods: ["append"] })))
@@ -304,7 +306,7 @@ it("BEH-BR-225, 231: a local contract lists its members, and has nothing that go
 
 it("BEH-BR-235: a proposal contract has schemas and no stream", () => {
   const made = (spec: Partial<Record<keyof Contract.MethodSpec, unknown>>) => Contract.proposal(Audit, { version: "2.0.0", methods: { append: untyped<typeof text>({ ...text, ...spec }) } })
-  expect(made({}).descriptor.proposal).toBe(true)
+  expect(made({}).descriptor.proposal).toBe("closed")
   expect(audit("2.0.0").descriptor).not.toHaveProperty("proposal")
   expect(made({ stream: true }).invalid).toContain("a stream")
   for (const name of ["payload", "success"]) expect(made({ [name]: undefined }).invalid).toContain("no schema")

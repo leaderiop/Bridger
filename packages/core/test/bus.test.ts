@@ -97,7 +97,7 @@ it.effect("BEH-BR-138: a listener with another key is in nobody's way in a realm
   const globex = yield* host.defineRealm("globex", { isolate: [] })
   yield* host.defineRealm("acme", { isolate: [] })
   yield* globex.install(listening("rules", (events) => events.on(Copy, () => Effect.fail("no"))))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* events.check(Rule, { tenant: "acme" })
   // It is never left out of a decision that it is part of.
   expect(defect(yield* Effect.exit(events.check(Rule, { tenant: "globex" })))).toContain("event test/tenant-rule has two keys")
@@ -110,7 +110,7 @@ it.effect("BEH-BR-138: a plugin can be replaced by one that brings its own copy 
   }
   const { host } = yield* bus({}, [version(1)])
   yield* settle
-  yield* host.replace(version(2), NextConfig.source)
+  yield* host.replace(version(2), { config: NextConfig.source })
   yield* host.awaitIdle()
   yield* settle
   expect(heard).toEqual(["v1: 1", "v2: 2"])
@@ -175,18 +175,18 @@ it.effect("BEH-BR-140: among equals the application goes first, then plugins by 
   const { events, host } = yield* bus({}, [plugin("c"), parent, plugin("a")])
   yield* (yield* host.defineRealm("acme", { isolate: [] })).install(listening("a", (events) => add(events, "a of acme")))
   yield* add(events, "app")
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   const order = ["a4", "a3", "x4", "x3", "y4", "y3", "c4", "c3", "app", "a of acme", "a1", "a2", "x1", "x2", "y1", "y2", "c1", "c2"]
   expect(yield* events.parallel(Asked, 1)).toEqual(order)
   for (const name of ["a", "b", "c"]) {
     yield* host.restart(name)
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect(yield* events.parallel(Asked, 1), `after a restart of ${name}`).toEqual(order)
   }
-  yield* host.replace(plugin("a"), NextConfig.source)
+  yield* host.replace(plugin("a"), { config: NextConfig.source })
   yield* host.remove("c")
   yield* host.install(plugin("c"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(yield* events.parallel(Asked, 1)).toEqual(order)
 }))
 
@@ -239,7 +239,7 @@ it.effect("BEH-BR-140: a listener whose own scope closes is waited for, up to th
   const { layer, lines } = logged()
   for (const [drainTimeout, wait, end] of [["5 seconds", "2 seconds", "done"], ["5 seconds", "6 seconds", "interrupted"], ["forever", "1 hour", "done"]] as const) {
     const ends: Array<string> = []
-    const { events } = yield* bus({ drainTimeout }), scope = yield* Scope.make()
+    const { events } = yield* bus({ timeouts: { drain: drainTimeout } }), scope = yield* Scope.make()
     yield* Scope.provide(events.on(Told, () => Effect.onExit(Effect.sleep(wait), (exit) => Effect.sync(() => { ends.push(Exit.isSuccess(exit) ? "done" : "interrupted") }))), scope)
     yield* events.emit(Told, 1)
     yield* settle
@@ -252,7 +252,7 @@ it.effect("BEH-BR-140: a listener whose own scope closes is waited for, up to th
     yield* Fiber.join(closing)
     expect(ends).toEqual([end])
   }
-  expect(lines).toEqual(["Warn Bridger: a listener of test/told is interrupted: it was removed, and still runs at the host's drainTimeout"])
+  expect(lines).toEqual(["Warn Bridger: a listener of test/told is interrupted: it was removed, and still runs once the host's drain time has passed"])
 }))
 
 it.effect("BEH-BR-140: a listener may end itself, and a build that fails does not wait for one", () => Effect.gen(function* () {
@@ -345,8 +345,8 @@ it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it i
       asked = runtime.background("asked", Effect.andThen(events.on(Later("asked"), () => Effect.void), Effect.never))
       // One that the plugin leaves behind falls silent with it.
       yield* Scope.provide(events.on(Found, () => Effect.sync(() => { heard.push(`run ${n}`); return Option.none() })), outside)
-    })),
-    health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: Effect.flatMap(Bridger.Events, (events) => Scope.provide(events.on(Later("health"), () => Effect.void), outside)) }
+      yield* runtime.checkHealth(Scope.provide(events.on(Later("health"), () => Effect.void), outside), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
+    }))
   }))
   yield* host.awaitIdle()
   yield* events.emit(Told, 1)
@@ -405,11 +405,11 @@ it.effect("BEH-BR-141: emit starts every listener, waits for none and hears of n
     expect(yield* Schema.decodeUnknownEffect(Schema.Array(HostEvent))(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   }).pipe(Effect.provide(Logger.layer([Logger.make(({ fiber, logLevel }) => { if (logLevel === "Warn") of.push(fiber.getRef(References.CurrentLogAnnotations).plugin) })], { mergeWithExisting: true })), Effect.provide(layer))
   expect(of).toEqual([undefined, undefined, "p"])
-  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => line.split(",")[0])).toEqual(["it was interrupted", "thrown", "bad"].map((m) => `Warn Bridger: a listener of test/told failed: ${m}`))
+  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => /^(.* failed: [^,]*)/.exec(line)?.[1])).toEqual(["test/told failed: it was interrupted", "test/told failed: thrown", "test/told, from plugin p, failed: bad"].map((m) => `Warn Bridger: a listener of ${m}`))
 }))
 
 it.effect("BEH-BR-141: calls beyond the bound are dropped, and told once when that begins and once when it ends", () => Effect.gen(function* () {
-  const { events, host } = yield* bus({ listenerConcurrency: 3 }, [listening("p", (events) => events.on(Told, (n) => Effect.sleep(n * 1000), { maxInFlight: 2 }))])
+  const { events, host } = yield* bus({ limits: { listenerConcurrency: 3 } }, [listening("p", (events) => events.on(Told, (n) => Effect.sleep(n * 1000), { maxInFlight: 2 }))])
   const seen = yield* recorder(host), others: Array<number> = []
   yield* Effect.scoped(Effect.gen(function* () {
     yield* events.on(Told, (n) => Effect.andThen(Effect.sync(() => { others.push(n) }), Effect.sleep("1 hour")))
@@ -463,7 +463,7 @@ it.effect("BEH-BR-141: the end of the host interrupts what emit started, and tel
 
 it.effect("BEH-BR-141: a listener that cannot be interrupted does not hold up the end of the host for ever", () => Effect.gen(function* () {
   yield* plants("fibers")
-  const { host, close } = yield* closable({ closeTimeout: "3 seconds" })
+  const { host, close } = yield* closable({ timeouts: { close: "3 seconds" } })
   const events = yield* host.use(Bridger.Events, Effect.succeed), scope = yield* Scope.make()
   yield* Scope.provide(events.on(Told, () => Effect.uninterruptible(Effect.never)), scope)
   yield* events.emit(Told, 1)
@@ -477,7 +477,7 @@ it.effect("BEH-BR-141: a listener that cannot be interrupted does not hold up th
 // ---- parallel, check and ask
 it.effect("BEH-BR-142: parallel gives every result in the order of the listeners, at most so many at once", () => Effect.gen(function* () {
   for (const [key, bound] of [[Asked, 3], [Hasty, 2]] as const) {
-    const { events } = yield* bus({ listenerConcurrency: 3 })
+    const { events } = yield* bus({ limits: { listenerConcurrency: 3 } })
     yield* Effect.scoped(Effect.gen(function* () {
       let now = 0, most = 0
       for (const n of [5, 1, 3, 2, 4]) yield* events.on(key, (x) => Effect.gen(function* () {
@@ -703,7 +703,7 @@ it.effect("BEH-BR-140: an event that says which realm it concerns is heard there
   const { events, host } = yield* bus()
   for (const realm of ["acme", "globex"]) yield* (yield* host.defineRealm(realm, { isolate: [] })).install(ear(realm))
   yield* host.install(ear("default"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* Effect.scoped(Effect.gen(function* () {
     yield* events.on(Every, () => Effect.succeed("application"))
     for (const [tenant, others] of [["acme", ["acme"]], ["globex", ["globex"]], ["default", []]] as const) {
@@ -724,7 +724,7 @@ it.effect("BEH-BR-140: whoever dispatches, from wherever, the payload alone deci
   const ask = (from: string, by: EventBus, tenant: string) => Effect.map(Effect.exit(by.parallel(Ruled, { tenant })), (exit) => { asked.push(`${from} for ${tenant}: ${Exit.isSuccess(exit) ? "passed" : String(failureOf(exit))}`) })
   const acme = yield* host.defineRealm("acme", { isolate: [] }), globex = yield* host.defineRealm("globex", { isolate: [] })
   yield* acme.install(listening("rule", (events) => events.on(Ruled, () => Effect.fail("refused"))))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   const all = (from: string, by: EventBus) => Effect.andThen(ask(from, by, "acme"), ask(from, by, "globex"))
   yield* all("application", events)
   yield* globex.use(Bridger.Events, (events) => all("globex.use", events))
@@ -732,7 +732,7 @@ it.effect("BEH-BR-140: whoever dispatches, from wherever, the payload alone deci
     yield* events.on(Told, () => all("listener in globex", events))
     yield* (yield* Plugin.Runtime).background("work", Effect.andThen(all("background in globex", events), Effect.never))
   })))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* events.emit(Told, 1)
   yield* settle
   expect(asked.sort()).toEqual(["application", "background in globex", "globex.use", "listener in globex"].flatMap((from) => [`${from} for acme: refused`, `${from} for globex: passed`]))
@@ -796,7 +796,7 @@ it.effect("BEH-BR-144, 088: a listener cannot wait for its own plugin to stop, n
 }))
 
 it.effect("BEH-BR-144: events that set each other off end at the cap, with the chain in the message", () => Effect.gen(function* () {
-  const { events, host } = yield* bus({ emitDepthCap: 3 })
+  const { events, host } = yield* bus({ limits: { emitDepthCap: 3 } })
   const seen = yield* recorder(host)
   let told = 0
   yield* Effect.scoped(Effect.gen(function* () {
@@ -816,11 +816,12 @@ it.effect("BEH-BR-144: events that set each other off end at the cap, with the c
     yield* settle
   }))
   expect(told).toBe(16)
-  expect(seen).toMatchObject([{ type: "listener-failed", message: "events nest deeper than emitDepthCap, 3: test/told -> test/told -> test/told -> test/told" }])
+  // The one that went too far is told, and none of those around it.
+  expect(seen).toMatchObject([{ type: "listener-failed", event: "test/found", message: "events nest deeper than emitDepthCap, 3: test/found -> test/asked -> test/found -> test/asked" }, { type: "listener-failed", message: "events nest deeper than emitDepthCap, 3: test/told -> test/told -> test/told -> test/told" }])
 }))
 
 it.effect("BEH-BR-008: the bounds of the bus must be positive integers", () => Effect.gen(function* () {
-  for (const options of [{ listenerConcurrency: 0 }, { listenerConcurrency: 1.5 }, { emitDepthCap: 0 }]) expect(defect(yield* Effect.exit(closable(options)))).toContain(`BridgerOptions.${Object.keys(options)[0]} must be a positive integer`)
+  for (const options of [{ limits: { listenerConcurrency: 0 } }, { limits: { listenerConcurrency: 1.5 } }, { limits: { emitDepthCap: 0 } }]) expect(defect(yield* Effect.exit(closable(options)))).toContain("must be a positive integer")
 }))
 
 describe("BEH-BR-142: a rule with requiredFrom", () => {
@@ -854,21 +855,20 @@ describe("BEH-BR-142: a rule with requiredFrom", () => {
     const { events, host } = yield* bus({}, [ruling("period")]), acme = yield* host.defineRealm("acme", { isolate: [] })
     yield* host.defineRealm("globex", { isolate: [] })
     yield* acme.install(ruling("limits"))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* events.check(Rule, { realm: "acme" })
     expect(yield* Effect.flip(events.check(Rule, { realm: "globex" }))).toMatchObject({ plugins: [{ id: "limits", realm: "globex", state: "uninstalled" }] })
     expect(yield* Effect.flip(events.check(Rule, main))).toMatchObject({ plugins: [{ ...id("limits"), state: "uninstalled" }] })
   }))
-  it.effect("refuses while one of them is dormant, and wakes it", () => Effect.gen(function* () {
+  it.effect("starts one of them that is dormant, and asks it", () => Effect.gen(function* () {
     const { build, ...rest } = ruling("limits"), limits = Plugin.lazy({
       manifest: { manifestVersion: 1, id: "limits", version: "1.0.0", provides: [], requires: [{ serviceId: Bridger.Events.key }], activation: [{ _tag: "OnEvent", eventId: Rule.id }] },
       load: Effect.succeed({ ...rest, build, meta: { version: "1.0.0" } })
     })
     const { events, host } = yield* bus({}, [ruling("period")])
     yield* host.install(limits)
-    expect(yield* Effect.flip(events.check(Rule, main))).toMatchObject({ plugins: [{ ...id("limits"), state: "starting" }] })
-    yield* host.awaitIdle()
     yield* events.check(Rule, main)
+    expect(states(yield* host.snapshot)).toMatchObject({ limits: "active" })
   }))
   it.effect("is one key: it names a plugin, and another key of its id does not drop that", () => Effect.gen(function* () {
     const { events } = yield* bus()

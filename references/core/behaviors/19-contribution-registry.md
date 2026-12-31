@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.25                                                        |
+> | Revision       | 0.33                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)<br>0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)<br>0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)<br>0.17 (2026-12-29): `acquire`; contract registries and `Broker` exist; a stream is held until it has ended (CCR-BR-105)<br>0.16 (2026-12-29): The registry exists, without contracts, `Broker` and policy; `owner` is a `PluginId`; what ends with its scope; errors name a contribution by `id` (CCR-BR-103)<br>0.15 (2026-12-28): The event bus does not use registries, so `Options.report` is gone (CCR-BR-061)<br>0.14 (2026-12-27): `Options` of a contract registry gains `withheld`, for proposal contracts (26, BEH-BR-235) (CCR-BR-042)<br>0.13 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.12 (2026-11-22): BEH-BR-164 a contribution's removal is ordered with the scope's other finalizers by acquisition; BEH-BR-166 plain references are not holds, no freeze option (improvement report 03, T8, T9, R7)<br>0.11 (2026-11-22): BEH-BR-161 core never verifies a finalizer is the inverse of its acquisition (improvement report 03, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -68,6 +68,11 @@ and no amount of ordering fixes it. A plugin's acquired resource needs a
 correct finalizer; an operation on shared state needs an independence
 contract. `ContributionRegistry` *is* such a contract for one common shape —
 keyed, independent additions — and the rest of this file specifies it.
+
+```
+REQUIREMENT: Making a registry whose name another live one of the same host and realm has MUST be a
+             defect: arrangements and manifests go by the name (CCR-BR-160).
+```
 
 ## BEH-BR-162: A registry is a stable base service, independent of plugin state
 
@@ -126,22 +131,24 @@ namespace ContributionRegistry {
     readonly version: ContractVersion               // what `implements` claimed (26, BEH-BR-233)
     readonly methods: readonly string[]
   }
-  interface AddOptions { readonly priority?: number }
+  interface AddOptions { readonly priority?: number; readonly before?: readonly string[]; readonly after?: readonly string[] }   // BEH-BR-165
   interface ImplementationOptions<A> extends AddOptions {
     readonly implements: ContractClaim<unknown, A>  // the contract, or `Contract.at(contract, version, { methods })`
   }
   interface RegistryOptions {
     readonly drainTimeout?: Duration.Input | "forever"   // default 30 seconds
     readonly revokeTimeout?: Duration.Input | "forever"  // wait for revoked holders' finalizers; default 30 seconds (BEH-BR-167)
-    readonly name?: string                               // shown by inspect; default "registry"
+    readonly name?: string                               // shown by inspect; required without a contract, whose default is that of `pointOf`
   }
   interface ContractOptions<Self, Shape> extends RegistryOptions {
     readonly contract: Contract<Self, Shape>             // 26, BEH-BR-225
-    readonly range?: ContractRange                       // default "^" + contract.version
+    readonly range?: ContractRange                       // default: all of the major, or of the minor below 1.0.0 (BEH-BR-239)
     readonly withheld?: readonly Context.Key<unknown, unknown>[]  // proposal contracts only (26, BEH-BR-235)
   }
-  function make<A>(options?: RegistryOptions): Effect.Effect<Registry<A>, never, Scope.Scope>
+  // schema: what a value has to be; arrange: BEH-BR-163
+  function make<A>(options?: RegistryOptions & { readonly schema?: Schema.Codec<A, unknown>; readonly arrange?: Arrange<A> }): Effect.Effect<Registry<A>, never, Scope.Scope>
   function make<Self, Shape>(options: ContractOptions<Self, Shape>): Effect.Effect<ContractRegistry<Shape>, never, Scope.Scope>
+  function arrangement<A>(registry: string, arrange: Arrange<A>): Arrangement<A>   // for BridgerOptions.arrange
 }
 
 // Application setup: one registry, provided as a stable base service.
@@ -255,6 +262,57 @@ exists to remove.
 Either would make the ordering of BEH-BR-165 undefined (every comparison with
 `NaN` is false), so it is refused at the boundary.
 
+```
+REQUIREMENT: `ContributionRegistry.make` MUST accept `arrange`, a function of an
+             entry that gives the value and priority with which the registry
+             shows it, or `Option.none()`. It MUST be called once for each
+             entry, when that is added. An entry for which it gives none MUST
+             be in no view, and MUST NOT be found by `get`, `use` or
+             `acquire`; its id MUST stay taken until its scope closes. A
+             priority that is not finite MUST be a defect of `add`
+             (CCR-BR-155).
+```
+
+An application so renames, moves or hides what a plugin adds, without a change of
+that plugin. Only whoever makes the registry can, and the application: a plugin that could change the
+entries of another would make the list depend on who came first.
+
+```
+REQUIREMENT: The host MUST apply each `Arrangement` of `BridgerOptions.arrange` to
+             what plugins add to a registry of that name, whoever has made it, after the `arrange` of the
+             registry and in the order given (CCR-BR-156).
+```
+
+```
+REQUIREMENT: With `schema`, `add` MUST check that the value is one of the schema, as
+             it is and without decoding it, and one that does not fit MUST be a
+             defect that names the registry, the id and why. The id of an entry and
+             the name of a registry MUST be a non-empty string without surrounding
+             whitespace (CCR-BR-156).
+```
+
+```
+REQUIREMENT: What an arrangement makes of a value MUST fit the `schema` of the
+             registry, and the error MUST name the arrangement when it does not fit
+             or when the arrangement throws. An arrangement MAY have `declared`, for
+             the entries that manifests declare. After `stallWarning` the host MUST
+             log one warning for an arrangement, and for a dormant plugin that declares
+             a contribution, whose registry nobody has made (CCR-BR-157).
+```
+
+```
+REQUIREMENT: The `arrange` of a realm MUST apply to what whoever asks for that realm sees,
+             gets, uses and lists, after that of the registry and of the host, and MUST
+             change nothing for another realm. It MUST be asked once for each value of an
+             entry. An entry that it hides MUST be unavailable to that realm.
+```
+
+```
+REQUIREMENT: `add` without `priority`, `before` or `after` MUST take what the manifest of the
+             plugin declares for that entry, so that it does not move when its plugin wakes
+             (CCR-BR-159).
+```
+
 ## BEH-BR-164: Removal on scope close is last-in-first-out and leaves others intact
 
 > **See:** [ADR-BR-024](../decisions/024-shared-state-helpers.md)
@@ -344,7 +402,11 @@ instead would let a tenant's plugin replace it without a word.
 
 ```
 REQUIREMENT: `view` and `useAll` MUST present entries ordered by `priority`
-             ascending, ties broken by `id` (code-unit order). The order of
+             ascending, ties broken by `id` (code-unit order). An entry with
+             `before` or `after` MUST then move to where these are met, and
+             the others MUST stay where they are. A name of no entry counts
+             for nothing. Entries on a circle do not wait for each other, and
+             one warning MUST name them (CCR-BR-156, CCR-BR-157). While no entry has either, the order of
              two entries MUST NOT change between revisions while both remain.
 ```
 
@@ -557,20 +619,23 @@ type Select<A> = (view: RegistryView<A, ImplementationEntry<A>>, call: { method:
 interface Broker<Shape> {
   readonly registry: ContractRegistry<Shape>       // `add(id, impl, { implements })`, BEH-BR-233
   readonly service: Shape                          // the stable facade, provided as one base service
+  readonly coverage: Stream.Stream<readonly { method: string; ids: readonly string[] }[]>   // which implementations have each method
 }
 declare const Broker: {
-  make<Self, Shape>(contract: Contract<Self, Shape>, options?: {
-    name?: string; range?: ContractRange; select?: Select<Shape>; drainTimeout?: Duration.Input | "forever"
+  make<Self, Shape>(point: ImplementationPoint<Self, Shape>, options: {   // ContributionRegistry.pointOf(contract), BEH-BR-238
+    select?: Select<Shape>; drainTimeout?: Duration.Input | "forever"
+    // what a call does that nobody answers: an error that every method declares, or a defect
+    unavailable: (why: ContributionUnavailable | LeaseRevoked, call: Call) => Effect.Effect<never, ErrorOfAll<Shape>>   // Call = { method, args, realm }, the realm that of the caller
   }): Effect.Effect<Broker<Shape>, never, Scope.Scope>
   readonly first: Select<unknown>                  // the default
-  byKey<A>(keyOf: (call: { method: string; args: readonly unknown[] }) => string | undefined): Select<A>
+  byKey<A>(keyOf: (call: Call) => string | undefined): Select<A>
+  // type Select<A> = (view, call: Call) => Effect.Effect<Option.Option<string>>, so that it can read a setting of the tenant (CCR-BR-159)
 }
 ```
 
 ```
-REQUIREMENT: `Broker.make(contract, options)` MUST make a contract registry
-             (BEH-BR-233, `options.range` its range, `options.name` its
-             name, the contract's `ServiceId` by default) and a facade
+REQUIREMENT: `Broker.make(point, options)` MUST make the contract registry
+             of that point (BEH-BR-233, BEH-BR-238) and a facade
              object with one function member per method name of the
              contract. A plugin or the application provides the facade
              under the contract's key like any service; implementations
@@ -587,8 +652,11 @@ REQUIREMENT: Each call to a facade member MUST choose one contribution when
              the id it returns for the view and the call (`Broker.byKey`
              builds one from the call's arguments); `undefined` or an id
              not in the view: none — then run the member of that
-             contribution under a lease (BEH-BR-166). The call MUST fail
-             with `ContributionUnavailable` when no contribution is chosen.
+             contribution under a lease (BEH-BR-166). The call MUST end
+             as `unavailable` says, given `ContributionUnavailable`, when no
+             contribution is chosen, and given `LeaseRevoked`, when the
+             contribution had to go. It MUST NOT fail with either error of
+             its own accord (CCR-BR-155).
              When the chosen contribution is withdrawn between the choice
              and the lease, the call MUST choose again once. A call on a
              withdrawing contribution completes on it (BEH-BR-167); a later
@@ -614,9 +682,12 @@ REQUIREMENT: A member of a contribution that is not a function MUST be a
 
 **Settled here (CCR-BR-105).** (1) A stream is held until it has ended, with
 `acquire`: without that, the implementation could close under a stream that is
-still read. When it has to go, the fiber that reads is interrupted. (2) What a
-call can fail with because of the broker, `ContributionUnavailable` and
-`LeaseRevoked`, is not in the type of `service`, which is that of the contract.
+still read. When it has to go, the fiber that reads is interrupted. (2) A
+call fails only with what the contract declares. The errors of the broker once
+came through although no type said so, and nobody could handle them. The owner now
+turns them into an error of the contract, or into a defect (CCR-BR-155). An
+extended service has no such option: that an extension goes in the middle of a call is
+rare, and is a defect.
 (3) An implementation that itself fails with `ContributionUnavailable` has
 answered, and no other is asked.
 
@@ -639,15 +710,16 @@ interface Extensible<S> {
   readonly service: S                              // for the owner to provide in place of the plain one
 }
 declare const Extensible: {
-  make<I, S>(key: Context.Key<I, S>, service: S, options?: Options): Effect.Effect<Extensible<S>, never, Scope.Scope>
+  // type Own<S> = (extended: () => S) => S: a method that calls `extended().priceOf(x)` gets it as it is extended (CCR-BR-159)
+  make<I, S>(key: Context.Key<I, S>, own: Own<S>, options?: Options): Effect.Effect<Extensible<S>, never, Scope.Scope>
   // `add(id, extension, { extends })`, where `extends` is the extender's own copy of the contract
-  make<Self, S>(contract: Contract<Self, S>, service: S, options?: Options): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
+  make<Self, S>(contract: Contract<Self, S>, own: Own<S>, options?: Options): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
 }
 ```
 
 ```
-REQUIREMENT: `Extensible.make` MUST give a registry, named by the `ServiceId`
-             of the key by default, and a view of the service. A call of a
+REQUIREMENT: `Extensible.make` MUST give a registry, named as
+             `Extensible.pointOf(key)` is by default (BEH-BR-238), and a view of the service. A call of a
              method that returns an `Effect` or a `Stream`, and a run of a
              member that is an `Effect`, MUST go through each extension of
              that member which the registry shows for the realm of the call
@@ -672,6 +744,14 @@ REQUIREMENT: `add` of that registry MUST be a defect for an extension of no
              work, or that is no function. An answer that is no `Effect`, or
              no `Stream` where the member gives one, MUST be a defect naming
              the member and the extension.
+```
+
+```
+REQUIREMENT: A defect of an extension MUST reach the caller as it is, and MUST
+             be logged as a warning that names the registry, the extension,
+             its plugin when it has one, and the member. One that came to the
+             extension out of `next` is not its own and MUST NOT be laid to
+             it (CCR-BR-154).
 ```
 
 ```
@@ -717,6 +797,67 @@ contributions is `Proposals.decide`
 implementations behind a registry are versions of one contract, the registry
 declares the contract and a selector can be limited to a range
 ([26 — Versioned Contracts](./26-versioned-contracts.md), BEH-BR-233).
+
+```
+REQUIREMENT: Before a `Broker` chooses, an extensible service looks for extensions,
+             or `Proposals` asks, the plugins that sleep and declare a contribution
+             to that registry for the realm of the call MUST be started and awaited,
+             unless they wait for the caller itself (27, BEH-BR-250). A `Broker` MUST choose only among
+             implementations that have the method (CCR-BR-156).
+```
+
+```
+REQUIREMENT: `Extensible.opening(key, options)` MUST give the registry of
+             `Extensible.make` and, in place of the service, a mandatory interception
+             that puts the extensions around whatever service the host gives under
+             that key. An extension of a member that the service turns out not to
+             have MUST be logged as a warning, once, and passed over
+             (CCR-BR-156).
+```
+
+The owner of a service decides whether plugins may extend it. The application, which
+installs them all, may decide it in the owner's place.
+
+```
+REQUIREMENT: `ContributionRegistry.open(reader, id, run, options)` MUST start the plugin
+             that declares the contribution when it sleeps, wait for it, and then do
+             what `use` of the registry does (CCR-BR-157).
+```
+
+```
+REQUIREMENT: When a call of a `Broker` finds implementations and none that has the
+             method, one warning for each method MUST name them with their
+             versions. `coverage` MUST give, for the realm of whoever asks, which
+             implementations have each method (CCR-BR-158).
+```
+
+```
+REQUIREMENT: With `stepTimeout`, an extension that has taken longer than that in one call,
+             for itself and not inside `next`, MUST be interrupted, and the call MUST
+             end with a defect of that extension. An extension, or an implementation of a
+             `Broker`, that comes back to itself without an end MUST end with a defect
+             that names it (CCR-BR-158).
+```
+
+```
+REQUIREMENT: `Extensible.make` MUST hand the owner's function a way to the service as it is
+             extended. One that is called before the service is there MUST be a defect. With
+             `opening`, the calls of the owner's own methods to each other stay as they were:
+             the application wraps the service, and has no place inside it (CCR-BR-159).
+```
+
+```
+REQUIREMENT: While an extension that `required` of `Extensible.make` or `opening` names is not there for the
+             realm of a call, the call MUST end with a defect that names it. A
+             `ContributionUnavailable` of a `Broker` MUST name the implementation that
+             `select` chose, when it chose one (CCR-BR-160).
+```
+
+```
+REQUIREMENT: The type of `Broker.make` MUST refuse a service that has a member which is no method that
+             returns an `Effect` or a `Stream`: such a member would have to be there before an
+             implementation is chosen (CCR-BR-162).
+```
 
 ---
 

@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.3 (2026-12-31): refers to the TLA+ model of the stop protocol (CCR-BR-154)<br>0.2 (2026-12-28): a service means the same slot for its providers as for its users (CCR-BR-067)<br>0.1 (2026-11-22): The reference model and the properties it states (improvement report 07, R1) |
+> | Change History | 0.3 (2026-12-31): refers to the TLA+ model of the stop protocol (CCR-BR-163)<br>0.2 (2026-12-28): a service means the same slot for its providers as for its users (CCR-BR-067)<br>0.1 (2026-11-22): The reference model and the properties it states (improvement report 07, R1) |
 
 ---
 

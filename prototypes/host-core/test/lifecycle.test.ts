@@ -142,7 +142,7 @@ describe("replacement and reactivation", () => {
       // Invalid replacement: provides Report, already provided by example/report → rejected, nothing stops.
       const bad = yield* Effect.exit(drive(host, host.replace(define({ id: "example/audit", requires: [Logger] as const, provides: [Audit, Report] as const,
         build: Layer.mergeAll(Layer.succeed(Audit, { record: () => Effect.void }), Layer.succeed(Report, { run: Effect.succeed("x") })) }))))
-      expect(Exit.isFailure(bad) && JSON.stringify(bad.cause)).toContain("ReplaceError")
+      expect(Exit.isFailure(bad) && JSON.stringify(bad.cause)).toContain("DuplicateProvider")
       expect(yield* stateOf(host, "example/audit")).toBe("active")
       expect(yield* stateOf(host, "example/report")).toBe("active")
       // Valid replacement that no longer provides Audit: report is stranded in waiting.

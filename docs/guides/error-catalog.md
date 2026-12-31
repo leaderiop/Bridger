@@ -9,6 +9,14 @@ Kinds: **error** — a typed error a caller can catch with `Effect.catchTag`; **
 
 Origin `event-delivery` is the companion package `@bridger/durable-bus` (its name is intent, not a claim).
 
+**If you use `@bridger/core`, these are all the errors that you can meet:**
+[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`NotOwned`](#notowned), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RemoveAllFailed`](#removeallfailed), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
+
+An entry that is not in this list, and everything from [Companions](#companions) on, is specified and not released.
+
+To treat errors as a group, use `Effect.catchIf(isRefusal, …)` for a change that was not allowed, and `isDefinitionError` for a
+definition that was not taken.
+
 ## Core
 
 ### DuplicatePlugin
@@ -18,6 +26,14 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Cause.** A plugin with this id is already registered in the realm.
 - **Example.** `host.install(logger)` twice in the default realm.
 - **Fix.** `replace` it, `remove` it first, or install into another realm.
+
+### NotOwned
+
+*error* · origin: core/18 · raised by: in `rejected` of the report of `reconcile`, and in `failed` of `ApplyRolledBack`
+
+- **Cause.** The list names a plugin that no list of its `scope` has installed: `owner` says whether `install`, a list of another scope or a parent brought it.
+- **Example.** `host.install(db)`, then `host.reconcile([{ plugin: db }])`: "plugin db is not for a list of scope default to change: a call of `install` brought it, so remove it first, or leave it out of the list".
+- **Fix.** Let one of them own the plugin: remove it and give it to the list, or leave it out of the list.
 
 ### DuplicateProvider
 
@@ -55,16 +71,16 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core · raised by: `replace` with `rollback` (BEH-BR-049)
 
-- **Cause.** The new build failed and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
-- **Example.** `host.replace(broken, NextConfig.source, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
-- **Fix.** Fix the new definition's build; read `rollback.state` to know whether the old one is serving.
+- **Cause.** The new build failed, or the new version waits for a service that nobody is about to bring, and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
+- **Example.** `host.replace(broken, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
+- **Fix.** Fix the new definition's build, or install what it waits for; read `rollback.state` to know whether the old one is serving.
 
 ### SettleTimeout
 
-*error* · origin: core · raised by: `awaitSettled` (BEH-BR-040)
+*error* · origin: core · raised by: `awaitIdle` (BEH-BR-040)
 
-- **Cause.** The named plugins were not settled within the timeout; `ids` lists them.
-- **Example.** `host.awaitSettled(["example/db"], { timeout: "1 second" })` while the build of that plugin still runs.
+- **Cause.** The plugins in `ids` still started or stopped when the timeout ended.
+- **Example.** `host.awaitIdle({ plugins: ["example/db"], timeout: "1 second" })` while the build of that plugin still runs.
 - **Fix.** Inspect the plugins in `ids` (`inspect`), provide what they wait for, or raise the timeout.
 
 ### RuleMissing
@@ -81,7 +97,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 - **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
-- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first.
+- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first. With `timedOut` one was still on its way when the `timeout` of the call had passed: wait longer.
 
 ### EntriesRejected
 
@@ -90,14 +106,6 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Cause.** The report of `reconcile` has rejected entries. `rejected` holds each with its reason. Such a plugin may still run, as it was before the list.
 - **Example.** An upgrade whose new definition is not valid: "the list was not applied as a whole: plugin mail: …", while the old mail plugin serves on.
 - **Fix.** Correct the entries and reconcile again. With `atomic: true` the call itself fails, and takes back what it changed.
-
-### ReplaceError
-
-*error* · origin: core · raised by: `replace`
-
-- **Cause.** The new definition failed a definition check (`cause`); the running plugin is untouched.
-- **Example.** `host.replace(newGreeter)` where the new definition provides a key another plugin holds.
-- **Fix.** Fix the cause shown; nothing was stopped.
 
 ### UnknownPlugin
 
@@ -128,15 +136,15 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 *error* · origin: core · raised by: every operation once shutdown begins (`Realm.ephemeral` creation included); a `reconcile` without `atomic` cut by shutdown; `ChildHandle.unmount` once the host has closed
 
 - **Cause.** The host is shutting down or closed. A `reconcile` without `atomic` that shutdown cuts issues no further action and fails with it; the entry actions already completed stay applied and recorded (BEH-BR-157). `ChildHandle.unmount` fails with it only once the host has closed; called during shutdown, it waits for the child's removal under shutdown's limits (BEH-BR-126).
-- **Example.** A background fiber calls `host.install(...)` after the scope closed. (`host.use` fails with `ServiceUnavailable` then.)
+- **Example.** A background fiber calls `host.install(...)` after the scope closed. `host.use` fails with it too.
 - **Fix.** Do not call the host after `shutdown`; in tests, check scope boundaries. After a cut `reconcile`, run it again on the next host.
 
 ### ConfigInvalid
 
 *error* · origin: core · raised by: `install` with config, also of a child; `reconfigure`; `replace` with config; activation failure cause
 
-- **Cause.** The configuration did not decode, or the definition of `rollback` does not take the one that the plugin has; `message` names paths and expected forms.
-- **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `retries: expected number`.
+- **Cause.** The configuration did not decode, or the definition of `rollback` does not take the one that the plugin has; `reason` names paths and expected forms.
+- **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `the configuration of plugin example/mailer is refused: retries: Expected number`.
 - **Fix.** Correct the paths named; values are never shown. When no configuration was given at all, give one with `install` or `NextConfig.value`, or in the host's `config` source.
 
 ### CleanupError
@@ -171,21 +179,29 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 - **Example.** Inside `host.use(Logger, …)`, the callback calls `host.remove("example/logger")`.
 - **Fix.** Do not stop your own provider from inside a call to it; a fiber forked from the call carries its lease too (BEH-BR-088). Run the operation from a fiber that holds no lease on that plugin — the application's, or `Plugin.Runtime.background` of another plugin. Call `shutdown` from the application, never from a plugin's build, `load` or finalizer.
 
-### IdleTimeout
-
-*error* · origin: core · raised by: `awaitIdle`
-
-- **Cause.** The host did not become idle in time.
-- **Example.** `awaitIdle({ timeout: "1 second" })` while a build sleeps for ten.
-- **Fix.** Look at `pending` work in the attached snapshot; raise the timeout.
-
 ### ServiceUnavailable
 
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
 
-- **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end.
-- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
-- **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last.
+- **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end. With `state: "other-version"` one is active, in a version (`provided`) that the key does not accept (`required`).
+- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides". For a tenant it says "in realm acme".
+- **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last. One that "is starting" is on its way: give the call `waitFor`, or call `requireActive` first.
+
+### ServiceEnded
+
+*defect* · origin: core · raised by: a call of a service whose plugin has stopped (BEH-BR-081)
+
+- **Cause.** The service was kept, in a variable or in an effect that ran later, and the plugin that provided it (`provider`) has stopped or was replaced.
+- **Example.** `const { send } = yield* host.use(Mailer, Effect.succeed)`, and `send("ada")` after `host.restart("example/mailer")`.
+- **Fix.** Call the service inside the callback of `use`, each time, or hold it with `lease`. A `Stream` that you read elsewhere holds the lease itself: `Stream.unwrap(Effect.map(host.lease({ orders: Orders }), ({ orders }) => orders.changes))`.
+
+### RemoveAllFailed
+
+*error* · origin: core · raised by: `removeAll` (BEH-BR-335)
+
+- **Cause.** Some plugins could not be removed. `failed` has each with its `reason`; all others are gone.
+- **Example.** A call that holds `example/db` for longer than the `drain` of the removal.
+- **Fix.** Do what each `reason` asks for, and call `removeAll` again: it goes on with those that are left.
 
 ### LeaseRevoked
 
@@ -376,9 +392,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: core/28 · raised by: `Plugin.Runtime.install`
 
-- **Cause.** `allowChildren: false`, the parent's manifest does not name the child in `mounts` ("undeclared child"), the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
+- **Cause.** `allowChildren: false`, the parent's manifest has a list `mounts` without the child ("undeclared child"), the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
 - **Example.** A plugin calls `Plugin.Runtime.install(child)` though the integrator set `allowChildren: false`.
-- **Fix.** Ask the integrator to allow children for this plugin; for "refused-digest", mount a child whose digest is not revoked.
+- **Fix.** Add the child to `mounts`, or ask the integrator to allow children for this plugin; for "refused-digest", mount a child whose digest is not revoked.
 
 ### PrincipalForged, PrincipalRetired
 
@@ -555,7 +571,7 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 - **Cause.** An entry failed, or its plugin waits for a service that nobody provides (`failed`), and every applied entry was undone (`undone`); also when the apply stopped — for any cause, the latch, an unwritten `requested` record or shutdown included — before any action completed, with `undone` empty (BEH-BR-324).
 - **Example.** The third of four entries fails to activate; the first two are undone in reverse.
-- **Fix.** Fix the failed entry's cause and run again; nothing stayed applied.
+- **Fix.** Fix the failed entry's cause and run again; nothing stayed applied, and what ran before runs again when the call fails.
 
 ### PartialApply
 
@@ -2070,9 +2086,9 @@ Origin `event-delivery` is the companion package `@bridger/durable-bus` (its nam
 
 *error* · origin: gxp/12 (BEH-GX-089, BEH-GX-094) · raised by: `ApprovalGateLink.attach`
 
-- **Cause.** The approval gate could not attach to the host (`reason`): "already-attached" to another `hostId`; "deadline-required" — the host's `gateTimeout` is "forever" and no `deadline` was given; "deadline-too-long" — the deadline leaves less than 1 second of the gate's budget; "ticket-store-unavailable". Until attached, the gate refuses every request.
-- **Example.** `ApprovalGateLink.attach(host)` on a host built with `gateTimeout: "forever"` and an `approvalGate` with no `deadline`: `GateAttachFailed { reason: "deadline-required" }`; the gate stays unattached and refuses every request (BEH-GX-089, BEH-GX-094).
-- **Fix.** Attach once per host; give a `deadline`, or a finite `gateTimeout` that leaves room for it.
+- **Cause.** The approval gate could not attach to the host (`reason`): "already-attached" to another `hostId`; "deadline-required" — the host's `timeouts.gate` is "forever" and no `deadline` was given; "deadline-too-long" — the deadline leaves less than 1 second of the gate's budget; "ticket-store-unavailable". Until attached, the gate refuses every request.
+- **Example.** `ApprovalGateLink.attach(host)` on a host built with `timeouts: { gate: "forever" }` and an `approvalGate` with no `deadline`: `GateAttachFailed { reason: "deadline-required" }`; the gate stays unattached and refuses every request (BEH-GX-089, BEH-GX-094).
+- **Fix.** Attach once per host; give a `deadline`, or a finite `timeouts.gate` that leaves room for it.
 
 ### FingerprintProposalFailed
 

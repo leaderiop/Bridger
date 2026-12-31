@@ -1,10 +1,12 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
-import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
+import type { EventMode } from "./internal/eventMode.js"
+import { Context, Deferred, type Duration, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Annotations } from "./Annotations.js"
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { CleanupError, Conflict, type Leased, type OperationError } from "./Errors.js"
 import type { OnDrainTimeout } from "./Handle.js"
+import type { EventIdentity } from "./Contract.js"
 import type { HostLink } from "./HostLink.js"
 import type { Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
@@ -125,8 +127,16 @@ export interface Background {
   restarts: number
   /** Once over it does not run again. */
   state: "running" | "between restarts" | "over"
+  /** Begun with `start`, for somebody who called: until it is over the plugin is in use. */
+  readonly isAsked: boolean
 }
 
+export interface HealthCheck {
+  readonly check: Effect.Effect<unknown, unknown, Scope.Scope>
+  readonly every: Duration.Input
+  readonly timeout: Duration.Input
+  readonly failureThreshold: number
+}
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation extends Held {
   readonly number: number
@@ -140,11 +150,15 @@ export interface Activation extends Held {
   /** Done once the scope has closed. */
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
-  readonly listeners: Set<{ readonly key: { readonly id: string }; readonly id: string; readonly priority: number; readonly dropped: number }>
+  readonly listeners: Set<{ readonly key: { readonly id: string; readonly mode: EventMode }; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** What it has added to registries, until that is removed. A registry shows it while the run lasts, and is told by `refresh` when that begins or ends. */
   readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
+  /** The registries that it has made, by name, while they last. */
+  readonly registries: Set<string>
   background: ReadonlyArray<Background>
   health: Health
+  /** What the build has given to `Plugin.Runtime.checkHealth`. */
+  healthCheck?: HealthCheck
   /** In a row. */
   failedChecks: number
   /** What it does while other services are there. `running`: from the start of a run until what that acquired is released. */
@@ -216,6 +230,8 @@ export interface Building extends Placed {
   config: RunConfig | undefined
   /** The operation that stops the plugin once the build has ended. */
   readonly awaitedBy?: Flight | undefined
+  /** Done when a call with "revoke" does not wait for the build any longer. */
+  readonly unwanted: Deferred.Deferred<void>
 }
 /** The build has failed. Its children stop under `drive`, then its scope closes. */
 export interface Clearing {
@@ -272,7 +288,7 @@ export type Bond =
 /** The event that woke a plugin, until its listeners are there. Its content is for them alone: nothing that the host tells may show it. */
 export interface HeldEvent {
   /** The key it was dispatched with: a listener under another one of the same id may expect another payload. */
-  readonly key: { readonly id: string }
+  readonly key: EventIdentity
   readonly args: ReadonlyArray<unknown>
   /** The one that it concerns, if it says so. */
   readonly realm: string | undefined
@@ -299,6 +315,8 @@ export interface Registration {
   /** Of one that a `reconcile` installed: the scope of that. */
   readonly scope?: string
   override?: Override
+  /** The events for whose answer somebody waits, and that a run of it has listened to: they wait for the next one. */
+  asked?: Set<string>
   /** Held for a `replace` that still waits to see whether `def` starts. */
   fallback?: { readonly asked: NonNullable<Replacing["fallback"]>; readonly override: Override | undefined }
   /** Written by `become` alone. */

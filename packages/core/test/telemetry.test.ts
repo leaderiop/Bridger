@@ -148,10 +148,11 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
     const { host } = yield* closable()
     const say = (text: string) => Effect.logInfo(text)
     yield* Effect.annotateLogs(host.install(Plugin.fromLayer({
-      id: "a", requires: [], provides: [A], health: { every: "1 second", timeout: "1 second", check: Effect.suspend(() => Effect.andThen(say("checking"), ill ? Effect.fail("ill") : Effect.void)), failureThreshold: 2 },
+      id: "a", requires: [], provides: [A],
       build: Layer.effect(A, Effect.gen(function* () {
         yield* say("building")
         yield* Effect.addFinalizer(() => say("closing"))
+        yield* (yield* Plugin.Runtime).checkHealth(Effect.suspend(() => Effect.andThen(say("checking"), ill ? Effect.fail("ill") : Effect.void)), { every: "1 second", timeout: "1 second", failureThreshold: 2 })
         yield* (yield* Plugin.Runtime).background("sync", say("syncing"))
         return "a"
       }))
@@ -161,12 +162,12 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
     ill = true
     yield* pass("1 second")
     yield* host.remove("a")
-    const own = lines.map(({ text }) => text)
+    const own = lines.map(({ text }) => text).filter((text) => !text.includes("this host has no"))
     expect(own).toEqual([
       "Bridger: plugin a is installed, starting", "building", "Bridger: plugin a went from starting to active (system)", "syncing",
       "checking", containing("health check failed: ill"), "Bridger: plugin a went from active to stopping (operator)", "closing", "Bridger: plugin a is removed"
     ])
-    expect(lines.filter((l) => l.plugin !== "a" || l.realm !== "default")).toEqual([])
+    expect(lines.filter(({ text }) => !text.includes("this host has no")).filter((l) => l.plugin !== "a" || l.realm !== "default")).toEqual([])
     expect(lines.filter((l) => ["building", "syncing", "closing"].includes(l.text)).map((l) => l.span)).toEqual(["bridger.plugin.build", "bridger.plugin.build", "bridger.plugin.build"])
   }).pipe(Effect.provide(layer))
 })

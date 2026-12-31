@@ -4,7 +4,7 @@ import { Arbitrary, Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope 
 import { TestClock } from "effect/testing"
 import * as core from "../src/index.js"
 import { NextConfig, AuditSink, Bridger, Plugin, type AuditRecord, type BridgerOptions } from "../src/index.js"
-import { Fault, TestHost, type PendingStep } from "../src/testing/TestHost.js"
+import { Fault, SteppedHost, TestHost, type PendingStep } from "../src/testing/TestHost.js"
 import { A, B, C, D, because, broken, by, chain, containing, diamond, entry, errorOf, failureOf, fork, holding, id, pass, service, settle, states, the } from "./support.js"
 import { closeAfter, it } from "./watched.js"
 
@@ -12,7 +12,7 @@ import { closeAfter, it } from "./watched.js"
 const stepped = (options?: BridgerOptions) => Effect.gen(function* () {
   const scope = yield* Scope.make()
   yield* closeAfter(Scope.close(scope, Exit.void))
-  return yield* Scope.provide(TestHost.make(options), scope)
+  return yield* Scope.provide(SteppedHost.make(options), scope)
 })
 const running = (plugins: ReadonlyArray<Plugin.Any>, options?: BridgerOptions) => Effect.gen(function* () {
   const host = yield* stepped(options)
@@ -21,9 +21,9 @@ const running = (plugins: ReadonlyArray<Plugin.Any>, options?: BridgerOptions) =
   return host
 })
 const named = ({ kind, parked, plugin, waiter }: PendingStep) => `${parked ? "parked " : ""}${waiter ? `${waiter.id} waits for ` : `${kind} `}${plugin.id}`
-const names = (host: TestHost) => Effect.map(host.pending, (steps) => steps.map(named))
+const names = (host: SteppedHost) => Effect.map(host.pending, (steps) => steps.map(named))
 /** Steps all there is, and tells what that was. */
-const all = (host: TestHost) => Effect.gen(function* () {
+const all = (host: SteppedHost) => Effect.gen(function* () {
   const stepped: Array<string> = []
   for (;;) {
     const before = yield* host.pending
@@ -32,7 +32,7 @@ const all = (host: TestHost) => Effect.gen(function* () {
     stepped.push(named(the(before.find((x) => !after.includes(x)))))
   }
 })
-const message = (host: TestHost, name: string) => Effect.map(entry(host, name), (x) => x?.state === "failed" ? `${x.failure.phase}: ${x.failure.message}` : x?.state)
+const message = (host: SteppedHost, name: string) => Effect.map(entry(host, name), (x) => x?.state === "failed" ? `${x.failure.phase}: ${x.failure.message}` : x?.state)
 
 it.effect("BEH-BR-178: a test that waits for what it has to step itself is told so, once, and one that steps is not", () => Effect.gen(function* () {
   const lines: Array<string> = [], logger = Logger.make(({ logLevel, message }) => { if (logLevel === "Warn") lines.push(String(message)) })
@@ -41,7 +41,7 @@ it.effect("BEH-BR-178: a test that waits for what it has to step itself is told 
     const waiting = yield* fork(handle.requireActive())
     yield* TestClock.withLive(Effect.sleep("4.5 seconds"))
     expect(waiting.pollUnsafe()).toBeUndefined()
-    expect(lines).toEqual([containing("the test has stepped nothing for 2000 ms, and this is held until it does: build:a. Call runUntilIdle or step")])
+    expect(lines).toEqual([containing("the test has stepped nothing for 1000 ms, and this is held until it does: build:a. Call runUntilIdle or step")])
     yield* host.runUntilIdle
     expect(Exit.isSuccess(yield* Fiber.join(waiting))).toBe(true)
     // Nothing is held any more, so there is nothing to say.
@@ -72,7 +72,7 @@ it.effect("BEH-BR-178: nothing goes on by itself; a step is one item, and yields
 }))
 
 it.effect("BEH-BR-034, 178: builds are held in the order in which they became ready, no more of them than have a place", () => Effect.gen(function* () {
-  const host = yield* stepped({ concurrency: 2 })
+  const host = yield* stepped({ limits: { concurrency: 2 } })
   for (const x of [service("a", A, []), service("b", B, [A]), service("c", C, []), service("d", D, [])]) yield* host.install(x)
   expect(yield* names(host)).toEqual(["build a", "build c"])
   expect(yield* host.stepPlugin("d")).toBe(false)
@@ -201,7 +201,7 @@ it.effect("BEH-BR-072, 178: a call that meets a stop of the host decides again o
 
 it.effect("BEH-BR-049, 178: the fallback of a replace waits as an item for what becomes of the new definition", () => Effect.gen(function* () {
   const host = yield* running([service("a", A, [])])
-  const replacing = yield* fork(host.replace(broken("a"), NextConfig.source, { rollback: service("a", A, []), ...by("swap") }))
+  const replacing = yield* fork(host.replace(broken("a"), { config: NextConfig.source, rollback: service("a", A, []), ...by("swap") }))
   yield* host.step
   expect((yield* host.pending).map((x) => [named(x), x.owner, x.correlationId])).toEqual([["a waits for a", "replace", "swap"], ["build a", "replace", "swap"]])
   yield* host.step
@@ -231,7 +231,7 @@ it.effect("BEH-BR-125, 178: a parent that stops waits, as an item, for a child w
 }))
 
 it.effect("BEH-BR-178: a build that waits for the clock is no item, and keeps its place", () => Effect.gen(function* () {
-  const host = yield* stepped({ concurrency: 1 })
+  const host = yield* stepped({ limits: { concurrency: 1 } })
   yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("5 seconds")) }))
   yield* host.install(service("a", A, []))
   expect(states(yield* host.runUntilIdle)).toEqual({ slow: "starting", a: "starting" })
@@ -260,7 +260,7 @@ it.effect("BEH-BR-178: runUntilIdle is bounded, and says what is left", () => Ef
 }))
 
 it.effect("BEH-BR-108, 178: a host whose scope ends goes on without steps, and holds nothing any more", () => Effect.gen(function* () {
-  const log: Array<string> = [], scope = yield* Scope.make(), host = yield* Scope.provide(TestHost.make(), scope)
+  const log: Array<string> = [], scope = yield* Scope.make(), host = yield* Scope.provide(SteppedHost.make(), scope)
   for (const x of diamond(log)) yield* host.install(x)
   yield* host.step
   expect(yield* names(host)).toEqual(["build b", "build c"])
@@ -272,7 +272,7 @@ it.effect("BEH-BR-108, 178: a host whose scope ends goes on without steps, and h
 /** A child whose restart gave up on a lease, and whose sub-scope has just been closed. */
 const leaving = (log: Array<string>) => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const scope = yield* Scope.make(), host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })) })], { drainTimeout: "5 seconds" })
+  const scope = yield* Scope.make(), host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })) })], { timeouts: { drain: "5 seconds" } })
   yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)
   yield* host.runUntilIdle
   yield* holding(host, A, yield* Deferred.make<void>(), log)
@@ -283,7 +283,7 @@ const leaving = (log: Array<string>) => Effect.gen(function* () {
   expect(failureOf(yield* Fiber.join(restarting))).toMatchObject({ _tag: "DrainTimeout" })
   return { host, closing: yield* fork(Scope.close(scope, Exit.void)) }
 })
-const over = (host: TestHost, closing: Fiber.Fiber<unknown>, log: Array<string>) => Effect.gen(function* () {
+const over = (host: SteppedHost, closing: Fiber.Fiber<unknown>, log: Array<string>) => Effect.gen(function* () {
   yield* host.runUntilIdle
   yield* pass("5 seconds")
   yield* host.runUntilIdle
@@ -310,7 +310,7 @@ const plugins = { a: service("a", A, []), b: service("b", B, [A]), c: service("c
 const Name = Schema.Literals(["a", "b", "c", "d"])
 const Script = Arbitrary.array(Arbitrary.schema(Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Name, steps: Schema.Array(Name).check(Schema.isMaxLength(3)) })), { maxLength: 16 })
 const play = (script: ReadonlyArray<{ readonly op: "install" | "remove" | "disable" | "enable" | "restart"; readonly at: keyof typeof plugins; readonly steps: ReadonlyArray<string> }>) => Effect.gen(function* () {
-  const scope = yield* Scope.make(), { layer, records } = yield* TestHost.memoryAuditSink(), host = yield* TestHost.make().pipe(Effect.provide(layer), Scope.provide(scope)), seen: Array<unknown> = []
+  const scope = yield* Scope.make(), { layer, records } = yield* TestHost.memoryAuditSink(), host = yield* SteppedHost.make().pipe(Effect.provide(layer), Scope.provide(scope)), seen: Array<unknown> = []
   const on = new Map<string, boolean>(), calls: Array<Effect.Effect<void>> = []
   for (const { at, op, steps } of script) {
     const call = yield* fork<unknown, unknown, never>(op === "install" ? host.install(plugins[at]) : host[op](at))
@@ -334,15 +334,19 @@ it.effect.prop("BEH-BR-160, 178, 179: whatever the order of the steps, one scrip
 }), { timeout: 60_000, arbitrary: { runs: 40, size: 16 } })
 
 it.effect("BEH-BR-179: identifiers come from a counter of its own, from which the host draws first, or from the generator of the test", () => Effect.gen(function* () {
-  const hostId = (host: TestHost) => Effect.map(host.snapshot, (x) => x.hostId)
+  const hostId = (host: SteppedHost) => Effect.map(host.snapshot, (x) => x.hostId)
   expect([yield* hostId(yield* stepped()), yield* hostId(yield* stepped())]).toEqual(["test-1", "test-1"])
   expect(yield* hostId(yield* Effect.provide(stepped(), TestHost.counterIdGenerator("other-")))).toBe("other-1")
   expect(failureOf(yield* Effect.exit(Effect.provide(stepped(), TestHost.counterIdGenerator(""))))).toMatchObject({ message: containing("prefix is empty") })
 }))
 
-it.effect("BEH-BR-177: as a layer it is the host", () => Effect.gen(function* () {
-  expect((yield* (yield* Bridger.Host).snapshot).hostId).toBe("test-1")
-}).pipe(Effect.provide(TestHost.layer())))
+it.effect("BEH-BR-177: as a layer it is the host, and the test can step it", () => Effect.gen(function* () {
+  const host = yield* SteppedHost
+  yield* (yield* Bridger.Host).install(service("a", A, []))
+  expect(yield* names(host)).toHaveLength(1)
+  yield* host.runUntilIdle
+  expect((yield* host.snapshot).plugins).toMatchObject([{ id: "a", state: "active" }])
+}).pipe(Effect.provide(SteppedHost.layer())))
 
 // ---- faults
 it.effect("BEH-BR-180: a build fails for as long as the fault lasts, also after a replace and a reconcile", () => Effect.gen(function* () {
@@ -352,7 +356,7 @@ it.effect("BEH-BR-180: a build fails for as long as the fault lasts, also after 
     yield* host.install(a)
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
-    yield* host.replace(service("a", A, []), NextConfig.source)
+    yield* host.replace(service("a", A, []), { config: NextConfig.source })
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
     yield* host.reconcile([{ plugin: service("b", B, []) }])
@@ -380,7 +384,7 @@ it.effect("BEH-BR-180: one definition stays one to a reconcile and to a rollback
   const configured = Plugin.fromLayer({ id: "b", requires: [], provides: [], config: Schema.Struct({ n: Schema.Finite }), build: Layer.empty })
   yield* host.install(configured, { config: { n: 1 } })
   yield* host.runUntilIdle
-  yield* fork(host.replace(broken("b"), NextConfig.source, { rollback: configured }))
+  yield* fork(host.replace(broken("b"), { config: NextConfig.source, rollback: configured }))
   expect(states(yield* host.runUntilIdle)).toEqual({ a: "active", b: "active" })
 }))
 
@@ -422,13 +426,13 @@ it.effect("BEH-BR-180: it reaches what is installed through a realm, and only th
   yield* tenant.install(a)
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins.map(({ realm, state }) => `${realm} ${state}`)).toEqual(["default active", "tenant failed"])
-  yield* (yield* host.realm("tenant")).replace(service("a", A, []), NextConfig.source, { rollback: a }).pipe(fork)
+  yield* (yield* host.realm("tenant")).replace(service("a", A, []), { config: NextConfig.source, rollback: a }).pipe(fork)
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins[1]?.state).toBe("failed")
 }))
 
 it.effect("BEH-BR-180: it reaches what a plugin installs, as its child or through the host, and each fault is its own", () => Effect.gen(function* () {
-  const host = yield* stepped({ drainTimeout: "1 second" }), mounting = Layer.effectDiscard(Effect.gen(function* () {
+  const host = yield* stepped({ timeouts: { drain: "1 second" } }), mounting = Layer.effectDiscard(Effect.gen(function* () {
     const { install } = yield* Plugin.Runtime
     yield* install(service("a", A, []))
     yield* install(service("a", A, []), { realm: "tenant" })
@@ -466,7 +470,7 @@ it.effect("BEH-BR-180: the next load of a lazy plugin fails, and only that one; 
   expect(yield* entry(host, "a")).toMatchObject({ state: "dormant", meta: { version: "1.0.0", digest: "sha" } })
   yield* host.wake({ _tag: "OnService", serviceId: "test/A" })
   yield* host.runUntilIdle
-  expect([yield* message(host, "a"), loads]).toEqual(["load: the load failed", 0])
+  expect([yield* message(host, "a"), loads]).toEqual(["load: the load failed: the log has the reason", 0])
   yield* fork(host.retry("a"))
   yield* host.runUntilIdle
   expect([yield* message(host, "a"), loads]).toEqual(["active", 1])
@@ -483,7 +487,7 @@ it.effect("BEH-BR-003, 177: what is no definition is refused as any host refuses
 
 // ---- fixtures
 const one: AuditRecord = { schemaVersion: 1, recordId: "r", hostId: "h", auditSeq: 1, timestamp: "", actor: { id: "x", kind: "user" }, correlationId: "c", operation: "install", phase: "requested", auditDropped: 0 }
-const record = (host: TestHost) => host.install(service("a", A, []), by("one"))
+const record = (host: SteppedHost) => host.install(service("a", A, []), by("one"))
 it.effect("BEH-BR-181: the sink does with each attempt what it is told, and stores a record once", () => Effect.gen(function* () {
   const how = ["fail", "die", "hang", "store-and-hang"] as const, { attempts, layer, records } = yield* TestHost.memoryAuditSink({ behave: (attempt) => how[attempt - 1] ?? "store" })
   const { record } = yield* Effect.provide(AuditSink, layer), seen: Array<unknown> = []
@@ -502,13 +506,13 @@ it.effect("BEH-BR-181, 193: another record under a known id is kept beside the f
   expect((yield* records).map(({ auditSeq }) => auditSeq)).toEqual([1, 2])
 }))
 it.effect("BEH-BR-181: a sink that never answers has the call refused", () => Effect.gen(function* () {
-  const { layer } = yield* TestHost.memoryAuditSink({ behave: () => "hang" }), host = yield* Effect.provide(stepped({ auditTimeout: "1 second" }), layer), installing = yield* fork(record(host))
+  const { layer } = yield* TestHost.memoryAuditSink({ behave: () => "hang" }), host = yield* Effect.provide(stepped({ timeouts: { audit: "1 second" } }), layer), installing = yield* fork(record(host))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(installing))).toMatchObject({ _tag: "AuditUnavailable" })
 }))
 it.effect("BEH-BR-182: the gate answers as it is told, and keeps what it was asked", () => Effect.gen(function* () {
   const answers = ["allow", { refuse: "not now" }, "die", "hang"] as const
-  const { layer, requests } = yield* TestHost.scriptedGate((_, index) => the(answers[index])), host = yield* Effect.provide(stepped({ gateTimeout: "1 second" }), layer), seen: Array<unknown> = []
+  const { layer, requests } = yield* TestHost.scriptedGate((_, index) => the(answers[index])), host = yield* Effect.provide(stepped({ timeouts: { gate: "1 second" } }), layer), seen: Array<unknown> = []
   for (const x of [service("a", A, []), service("b", B, []), service("c", C, []), service("d", D, [])]) {
     const call = yield* fork(host.install(x))
     yield* pass("1 second")

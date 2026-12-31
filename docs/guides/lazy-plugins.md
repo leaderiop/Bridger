@@ -104,6 +104,11 @@ export const lazyReceipts = Plugin.lazy({
 - **The manifest repeats the definition:** the same `id`, `version` and
   services. The host compares them when the code comes. The manifest may also be
   a JSON file that you import.
+- **You need not write it by hand.** `Manifest.of(reports, { activation })`
+  gives the manifest of a definition, with its contracts, as plain JSON. What only you know, such as
+  `activation` and `contributions`, can also stand in the definition itself, under `declares`. Run it
+  when you build the package and write the result to a file, or compare it with
+  that file in a test. Do not call it where `load` is: it needs the code.
 - **A `serviceId` is the `key` of the service,** the text in its class:
   `Reports.key`, or `Bridger.Events.key` for the events of the host. A wrong one
   in `requires` is no error: the plugin waits for a service that never comes.
@@ -134,7 +139,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* Console.log(yield* monthly.pipe(Effect.catchTag("ServiceUnavailable", () => Effect.succeed("no reports yet"))))
 
   yield* host.wake({ _tag: "OnService", serviceId: Reports.key })
-  yield* host.awaitSettled(["example/reports"])
+  yield* host.requireActive(["example/reports"])
   yield* Console.log(yield* monthly)
 
   // The event wakes receipts, which then gets this same event
@@ -165,7 +170,7 @@ The last line comes from the end of the program, when the host closes.
 | What happens | Wakes it? |
 | ------------ | --------- |
 | A plugin that is not dormant or disabled lists its service in `requires` | Yes, at once |
-| An event of its `activation` is sent | Yes |
+| An event of its `activation` is sent | Yes. With `emit` the sender goes on; with `check`, `ask`, `parallel` and `waterfall` it waits, and the plugin is asked too |
 | `host.wake` names its service, its event or one of its `contributions` | Yes |
 | `host.use`, `host.useAll` or `host.lease` asks for its service | No: `ServiceUnavailable` |
 | A plugin lists its service in `optional` | No |
@@ -175,8 +180,8 @@ The last line comes from the end of the program, when the host closes.
   lazy plugin that requires it does so only once it is woken itself. A chain of
   lazy plugins loads as far as something needs it.
 - **`host.wake` does not wait.** It returns the plugins that it woke. Wait with
-  `awaitSettled`, as above, and look at the state it returns: the plugin may
-  have failed.
+  `requireActive`, as above, which fails with the reason when the plugin has
+  failed.
 - **`host.wake` looks in one realm.** That is "default" for the application, and
   the plugin's own for a plugin that requires `Bridger.Host`. For another tenant,
   use its handle: `acme.wake(trigger)`.
@@ -186,7 +191,7 @@ The last line comes from the end of the program, when the host closes.
 
 ### The event that woke it
 
-The host keeps the one event that woke a plugin, and hands it to the plugin's
+For `emit`, the host keeps the one event that woke a plugin, and hands it to the plugin's
 `on` listeners once the plugin is `active`. The sender does not wait for that.
 From then on the plugin does not stop before those listeners have ended, which
 is why `remove` above comes after the receipt.
@@ -203,7 +208,8 @@ There are limits:
 
 With `idle`, an active plugin that nothing has used for that time stops, runs
 its finalizers and is `dormant` again. Calls, running listeners, children and
-plugins that require it all count as use. Without `idle` it stays.
+plugins that require it all count as use, and so does work that a method began with `start`, until it
+ends. Work of `background` does not. Without `idle` it stays.
 
 The next need gets the code with `load` again. JavaScript keeps a module that
 was imported once, so `idle` gives back what the plugin acquired, such as
@@ -246,19 +252,32 @@ code came and then failed has the phase "build" or "activation", like any other.
 | `failure.message` | What to do |
 | ----------------- | ---------- |
 | `the load failed`, or `died` | Run `load` by itself to see why. The host does not repeat the error, which may hold a secret. |
-| `the load took longer than … ms` | It shares the `buildTimeout` of the host with the build. Give it more time, or load less. |
+| `the load took longer than … ms` | It shares `timeouts.build` of the host with the build. Give it more time, or load less. |
 | `the loaded definition is not what its manifest says: version` | The last word names the field that differs. Correct the manifest, or the code. |
 
 `host.retry(id)` runs `load` again. `host.wake` does not, as the plugin is no
 longer dormant.
 
-**Configuration is checked late.** `host.install(lazyReports, { config })`
-accepts any value, because the schema is in the code. A wrong one makes the
-plugin `failed` when it wakes.
+**Configuration is checked late.** The compiler compares `host.install(lazyReports, { config })` with
+what `load` gives. The host cannot, because the schema is in the code: a value that is wrong all the same, as one
+from a file, makes the plugin `failed` when it wakes.
+
+**Say in the manifest what the code takes part in.** A rule or an entry that it leaves out is passed over while the
+plugin sleeps. The log names each such event and entry when the plugin has started.
 
 **The host does not check where code comes from.** Loaded code runs with all the
 rights of the process. If it is not your own, check it in `load` before you
 evaluate it, and give `Plugin.lazy` its `digest`.
+
+## When it adds to something
+
+Say in `contributions` of the manifest what the plugin adds, to which registry and
+under which id. Then a call that depends on it does not miss it: before an
+extended service, a broker or `Proposals` asks what is in its registry, it starts the
+sleeping plugins that declare something for it, and waits for them. A plugin that
+does not declare it is not there for such a call, and nothing says so. An ordinary
+registry, such as a menu, does not start anybody; there,
+[`ContributionRegistry.listing`](./cookbook/04-registry-page.md) shows what is declared.
 
 ## In a list
 
@@ -272,4 +291,4 @@ be the child of another plugin or a member of a `Plugin.group`.
 - All rules: [core 27](../../references/core/behaviors/27-manifest-and-lazy-activation.md)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-12-29 — new. 2026-12-30 — the example waits for its plugin and not for a fixed time.
+Change log: 2026-12-29 — new. 2026-12-30 — the example waits for its plugin and not for a fixed time. A section on what a lazy plugin adds.

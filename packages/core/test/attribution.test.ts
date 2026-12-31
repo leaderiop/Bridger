@@ -13,7 +13,7 @@ type Call = (host: Bridger.Host, options?: OperationOptions) => Effect.Effect<un
 const calls = {
   install: (host: Bridger.Host, options?: OperationOptions) => host.install(service("new", B, []), options),
   remove: (host: Bridger.Host, options?: OperationOptions) => host.remove("a", options),
-  replace: (host: Bridger.Host, options?: OperationOptions) => host.replace(service("a", A, []), NextConfig.source, options),
+  replace: (host: Bridger.Host, options?: OperationOptions) => host.replace(service("a", A, []), { config: NextConfig.source, ...options }),
   reconfigure: (host: Bridger.Host, options?: OperationOptions) => host.reconfigure("a", NextConfig.source, options),
   restart: (host: Bridger.Host, options?: OperationOptions) => host.restart("a", options),
   disable: (host: Bridger.Host, options?: OperationOptions) => host.disable("a", options),
@@ -106,9 +106,10 @@ it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup 
     yield* Effect.addFinalizer(() => probe(seen, `${name} closes`))
     return name
   })) })
-  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe(seen, "a is checked") }, build: Layer.effect(A, Effect.gen(function* () {
+  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
     yield* probe(seen, "a builds")
     yield* Effect.addFinalizer(() => probe(seen, "a closes"))
+    yield* (yield* Plugin.Runtime).checkHealth(probe(seen, "a is checked"), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
     yield* (yield* Plugin.Runtime).background("sync", probe(seen, "a works"))
     yield* Effect.forkScoped(Effect.andThen(Deferred.await(late), probe(seen, "a goes on")))
     return "a"
@@ -155,7 +156,7 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
   const { host } = yield* closable()
   yield* host.install(plugin(Effect.fail("no")), correlate("one"))
   yield* host.awaitIdle()
-  yield* host.replace(plugin(Deferred.await(gate)), NextConfig.source, correlate("two"))
+  yield* host.replace(plugin(Deferred.await(gate)), { config: NextConfig.source, ...correlate("two") })
   yield* settle
   const removing = yield* Effect.forkChild(Effect.exit(host.disable("a", correlate("three"))))
   yield* settle
@@ -173,7 +174,7 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
 
 it.effect("BEH-BR-187: also what still runs of a build that took too long, and is told to end", () => Effect.gen(function* () {
   const seen: Array<string> = []
-  const { host } = yield* closable({ buildTimeout: "1 second" })
+  const { host } = yield* closable({ timeouts: { build: "1 second" } })
   // Part of the change that wants it gone, if there is one.
   for (const [ask, expected] of [[Effect.void, "early"], [host.disable("a", correlate("late")), "late"]] as const) {
     yield* host.install(loaded({ id: "a", build: Layer.effectDiscard(Effect.never.pipe(Effect.onInterrupt(() => probe(seen, "ends")))) }), correlate("early"))
@@ -214,7 +215,7 @@ it.effect("BEH-BR-187: what follows a build whose plugin has to go is part of th
 it.effect("BEH-BR-187: a build that had to wait for its turn belongs to its own request, not to the one that made room", () => {
   const spans: Array<Tracer.Span> = []
   return Effect.gen(function* () {
-    const seen: Array<string> = [], gate = yield* Deferred.make<void>(), { host } = yield* closable({ concurrency: 1 })
+    const seen: Array<string> = [], gate = yield* Deferred.make<void>(), { host } = yield* closable({ limits: { concurrency: 1 } })
     const slow = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(probe(seen, name), Deferred.await(gate))) })
     yield* Effect.withSpan(host.install(slow("a"), correlate("first")), "first")
     yield* Effect.withSpan(host.install(slow("b"), correlate("second")), "second")

@@ -43,32 +43,52 @@ export interface CollectOptions extends AskOptions {
 const ASK: Names<AskOptions> = { timeout: true, deadline: true, required: true, concurrency: true }
 const COLLECT: Names<CollectOptions> = { ...ASK, onFailure: true }
 
-/** What a rule says. */
-export type Answer<Code extends string = string> = { readonly _tag: "Allow" } | { readonly _tag: "Refuse"; readonly code: Code }
-/** The schema of what a rule says, for the `success` of the method that `decide` asks. A rule can refuse with these codes alone, so whoever shows them has the words for each. */
-export const Answer = <const Code extends string>(codes: readonly [Code, ...others: ReadonlyArray<Code>]): Schema.Codec<Answer<Code>> =>
-  Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.Literals(codes) })])
-export const allow: Answer<never> = { _tag: "Allow" }
-export const refuse = <const Code extends string>(code: Code): Answer<Code> => ({ _tag: "Refuse", code })
+/** By code, what a refusal with it says besides, such as the limit that was passed. */
+type Codes = Readonly<Record<string, object>>
+interface Allows { readonly _tag: "Allow" }
+type Refuses<C extends Codes> = { [K in keyof C & string]: { readonly _tag: "Refuse"; readonly code: K; readonly details: C[K] } }[keyof C & string]
+/** What a rule says. `typeof MyAnswer.Type` gives it for a schema. */
+export type Answer<C extends Codes = Codes> = Allows | Refuses<C>
+/** The details of a code are data: a schema for each field. */
+type CodeFields = Readonly<Record<string, Readonly<Record<string, Schema.Codec<unknown, unknown>>>>>
+type DetailsOf<F extends CodeFields> = { readonly [K in keyof F]: { readonly [N in keyof F[K]]: F[K][N]["Type"] } }
+/**
+ * The schema of what a rule says, for the `success` of the method that `decide` asks: each code with the fields of its details, `{}` for none.
+ * A rule can refuse with these alone, so whoever shows a refusal has the words for each: `Answer({ closed: {}, "over-limit": { limit: Schema.Number } })`.
+ */
+export const Answer = <const F extends CodeFields>(codes: F): Schema.Codec<Answer<DetailsOf<F>>, unknown> => {
+  const refusals = Object.entries(codes).map(([code, details]) => Schema.TaggedStruct("Refuse", { code: Schema.Literal(code), details: Schema.Struct(details) }))
+  if (refusals.length === 0) throw new Error("Proposals.Answer: a rule that has no code can never refuse")
+  const schema = Schema.Union([Schema.TaggedStruct("Allow", {}), ...refusals])
+  if (!answers<DetailsOf<F>>(schema)) throw new Error("Proposals.Answer: this is no schema")
+  return schema
+}
+/** The compiler loses which details belong to which code when they are made in a loop. */
+const answers = <C extends Codes>(schema: Schema.Top): schema is Schema.Codec<Answer<C>, unknown> => Schema.isSchema(schema)
+export const allow: Allows = { _tag: "Allow" }
+/** `details` are those that `Answer` lists for the code; leave them out where it lists none. */
+export function refuse<const Code extends string>(code: Code): { readonly _tag: "Refuse"; readonly code: Code; readonly details: {} }
+export function refuse<const Code extends string, Details extends object>(code: Code, details: Details): { readonly _tag: "Refuse"; readonly code: Code; readonly details: Details }
+export function refuse(code: string, details: object = {}): Refuses<Codes> { return { _tag: "Refuse", code, details } }
 
 /** Who is against it: a rule that says so, or one that has not answered, which allows nothing. */
-export type Refusal<Code extends string = string> =
-  | { readonly _tag: "Refused"; readonly by: string; readonly code: Code }
+export type Refusal<C extends Codes = Codes> =
+  | { [K in keyof C & string]: { readonly _tag: "Refused"; readonly by: string; readonly code: K; readonly details: C[K] } }[keyof C & string]
   | ({ readonly _tag: "NoAnswer"; readonly by: string } & Omit<ProposalFailure, "id">)
-export type Verdict<Code extends string = string> =
+export type Verdict<C extends Codes = Codes> =
   | { readonly _tag: "Allowed" }
   /** First those that said so, in the order of the registry's view, then those that have not answered. */
-  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<Code>, ...others: ReadonlyArray<Refusal<Code>>] }
+  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<C>, ...others: ReadonlyArray<Refusal<C>>] }
 /** The methods of `A` that give an `Answer`. */
 type Judging<A> = { [K in keyof A & string]: [SuccessOf<A[K]>] extends [Answer] ? K : never }[keyof A & string]
-type CodeOf<V> = V extends { readonly _tag: "Refuse"; readonly code: infer Code extends string } ? Code : never
+type CodesOf<V> = { readonly [R in Extract<V, Refuses<Codes>> as R["code"]]: R["details"] }
 
 /** `make` has checked a contract against the type of its service, so the schema of a method gives what the method does. */
 const gives = <V>(spec: MethodSpec | LocalMember | undefined): spec is MethodSpec & { readonly success: Schema.Codec<V, unknown> } => spec !== undefined && "success" in spec
 /** It needs nothing: a contract for proposals has no method that does, and one that asks for a service all the same finds none. */
 const isAnswer = (answer: unknown): answer is Effect.Effect<unknown, unknown> => Effect.isEffect(answer)
 
-const isAnswerOfRule = Schema.is(Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.String })]))
+const isAnswerOfRule = Schema.is(Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.String, details: Schema.ObjectKeyword })]))
 
 /** The registries that the fiber is an answer to: one who asked its own again would do so for ever. */
 const Collecting = Context.Reference<ReadonlySet<unknown>>("@bridger/core/Collecting", { defaultValue: () => new Set() })
@@ -102,17 +122,17 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
 
 /**
  * The vetoes that manifests declare for that realm. One that the registry lacks counts as absent, whether its plugin does not run or has
- * not added it: to take one out of the decision, remove its plugin. Those that sleep are woken, so that the next call finds them.
+ * not added it: to take one out of the decision, remove its plugin.
  */
 const declaredVetoes = (registry: string, realm: string): Effect.Effect<ReadonlyArray<string>> => Effect.flatMap(HostLink.reference, Option.match({
   onNone: () => Effect.succeed([]),
-  onSome: (link) => Effect.gen(function* () {
-    // A closing host cannot say, and then nobody can decide.
-    const vetoes = (yield* Effect.orDie(link.declaredContributions(registry))).filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm))
-    // One whose plugin runs has nothing to wake.
-    yield* Effect.forEach(vetoes.filter(({ status }) => status !== "active"), ({ id, owner }) => Effect.ignore(link.wake({ _tag: "OnContribution", registry, id }, { realm: owner.realm })), { discard: true })
-    return vetoes.map(({ id }) => id)
-  })
+  // A closing host cannot say, and then nobody can decide.
+  onSome: (link) => Effect.map(Effect.orDie(link.declaredContributions(registry)), (all) => all.filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm)).map(({ id }) => id))
+}))
+/** Starts those whose plugin sleeps, whatever their role. One that takes longer than that is not there. */
+const awake = (registry: string, realm: string, limit: Duration.Duration): Effect.Effect<void> => Effect.flatMap(HostLink.reference, Option.match({
+  onNone: () => Effect.void,
+  onSome: (link) => Effect.asVoid(Effect.timeoutOption(Effect.orDie(link.awaitContributors(registry, { realm })), limit))
 }))
 
 type Asked<A> = ContractReader<A> | ContractRegistry<A>
@@ -165,6 +185,8 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
     return failed((yield* isStill(entry)) ? "defect" : "withdrawn")
   }))
 
+  const waits = yield* withinDeadline(yield* Annotation.current, timeout)
+  if (waits !== "past") yield* awake(name, realm, Duration.millis(waits))
   const vetoes = yield* declaredVetoes(name, realm), { entries } = yield* registry.view
   const answers = yield* Effect.forEach(entries, (entry) => Effect.map(ask(entry), (answer) => ({ entry, answer })), { concurrency })
   const absent = [...new Set([...required, ...vetoes])].filter((id) => !entries.some((entry) => entry.id === id))
@@ -195,14 +217,14 @@ export const collect = <A, K extends keyof A & string>(from: Asked<A>, method: K
  * name in `required` those that must be there. All are asked, so the verdict names each that is against it, and one that fails, takes too long or
  * does not run is against it. What else plugins have to add, such as a discount, goes into the payload: `collect` it before.
  */
-export function decide<A, K extends Judging<A>>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions): Effect.Effect<Verdict<CodeOf<SuccessOf<A[K]>>>>
+export function decide<A, K extends Judging<A>>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions): Effect.Effect<Verdict<CodesOf<SuccessOf<A[K]>>>>
 // That the method gives an `Answer` is lost here, so it is looked at: this overload is not visible to callers.
 export function decide<A, K extends keyof A & string>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions): Effect.Effect<Verdict> {
   return withNames("decide", ASK, options)(Effect.map(gather(from, method, payload, options), ({ failures, proposals }): Verdict => {
     const [first, ...others]: ReadonlyArray<Refusal> = [
       ...proposals.flatMap(({ id, value }) => {
         if (!isAnswerOfRule(value)) throw new Error(`proposals: ${method} of registry ${from.name} does not give an Answer`)
-        return value._tag === "Refuse" ? [{ _tag: "Refused" as const, by: id, code: value.code }] : []
+        return value._tag === "Refuse" ? [{ _tag: "Refused" as const, by: id, code: value.code, details: value.details }] : []
       }),
       ...failures.map(({ id, ...why }) => ({ _tag: "NoAnswer" as const, by: id, ...why }))
     ]

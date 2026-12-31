@@ -2,7 +2,7 @@
 import { Context, Schema, type Effect } from "effect"
 import { AnnotationEntry } from "./Annotations.js"
 import { LazyTrigger } from "./internal/manifest.js"
-import { Mutation, PluginId, PluginState, PrincipalRef } from "./Snapshot.js"
+import { ConfigOrigin, Mutation, PluginId, PluginState, PrincipalRef } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
 const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
@@ -21,8 +21,6 @@ export const ConfigChange = Schema.Struct({
   fingerprints: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String })))
 })
 export type ConfigChange = typeof ConfigChange.Type
-/** Where the configuration of a plugin comes from: a call gave it, the source has it, or its definition takes none. "unknown": it takes one only if its code says so, which is not loaded, and its manifest names none. */
-const ConfigOrigin = Schema.Literals(["caller", "source", "none", "unknown"])
 /**
  * Where it came from before a `replace` or a `reconfigure`, and where it comes from with it. What a call had given is dropped
  * either way: "caller" twice is another value, unless `configChange` names no field.

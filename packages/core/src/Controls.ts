@@ -2,6 +2,7 @@
 import { Schema, type Effect } from "effect"
 import { Mutation } from "./Snapshot.js"
 
+const Limit = Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")])
 /** `HostControls` without `closed`. Its encoded form is plain JSON, durations in milliseconds: what a report embeds. */
 export const HostControlsData = Schema.Struct({
   hostId: Schema.String,
@@ -18,12 +19,20 @@ export const HostControlsData = Schema.Struct({
    */
   callLog: Schema.Struct({ failed: Schema.Natural, dropped: Schema.Natural, refused: Schema.Natural, onFailure: Schema.Literals(["drop", "refuse"]), queue: Schema.Natural }),
   attribution: Schema.Struct({ require: Schema.Boolean, requireReason: Schema.Array(Mutation) }),
-  auditTimeout: Schema.DurationFromMillis,
-  fingerprintTimeout: Schema.DurationFromMillis,
-  gateTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
-  /** The effective limit of one build, defaults applied. */
-  buildTimeout: Schema.DurationFromMillis,
-  staleFailureLimit: Schema.Natural,
+  /** `BridgerOptions.timeouts` as they are, defaults applied. A plugin, a call and `shutdown` can have limits of their own. */
+  timeouts: Schema.Struct({
+    build: Schema.DurationFromMillis, close: Limit, drain: Limit, shutdown: Schema.DurationFromMillis, gate: Limit, audit: Schema.DurationFromMillis,
+    fingerprint: Schema.DurationFromMillis, capability: Schema.DurationFromMillis, callLog: Schema.DurationFromMillis
+  }),
+  /** `BridgerOptions.limits`, the same. */
+  limits: Schema.Struct({
+    concurrency: Schema.Union([Schema.Natural, Schema.Literal("unbounded")]), listenerConcurrency: Schema.Natural, emitDepthCap: Schema.Natural, eventBuffer: Schema.Natural, staleFailureLimit: Schema.Natural,
+    stallWarning: Schema.Union([Schema.DurationFromMillis, Schema.Literal("never")])
+  }),
+  /** Whether a definition without a `meta.digest` is refused. */
+  requireDigest: Schema.Boolean,
+  /** The services that every realm shares unless it isolates them: all, or only those that `BridgerOptions.shared` lists. */
+  shared: Schema.Union([Schema.Literal("anything"), Schema.Array(Schema.String)]),
   /** Whether the application supplied an `IdGenerator`. */
   idGenerator: Schema.Literals(["default", "provided"]),
   /**

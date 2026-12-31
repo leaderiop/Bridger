@@ -37,8 +37,10 @@ passes whatever the model does would say nothing.
 ## What it takes for granted
 
 - **The finalizers of leased work end.** After it has taken a lease back, `Stops.ts` waits for it without a limit. Work
-  whose finalizer never ends keeps its plugin from closing, and `CallsEnd` does not hold.
-- A build and a close end: `buildTimeout` and `closeTimeout` see to that.
+  whose finalizer never ends keeps its plugin from closing, and `CallsEnd` does not hold. Only a closing host gives up on
+  such work after a time, and then closes the plugin under it: the model leaves that out, so `NoCloseUnderLease` says
+  nothing of it.
+- A build and a close end: `timeouts.build` and `timeouts.close` see to that.
 - Every limit passes at some time. It may pass at any moment, so no duration is part of the model. `"forever"` is not covered.
 - Nobody has to release a lease.
 - Whoever makes a call holds no plugin: that one gets `WouldDeadlock` (INV-BR-016).

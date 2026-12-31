@@ -1,19 +1,20 @@
 // Keeping a provider open while something calls it (references/core behaviour 09).
-import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, Option, Scope } from "effect"
+import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, Option, Scope, Stream } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
 import type { Route } from "./Capability.js"
 import type { Delivery } from "./Captures.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
-import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
+import { isWork, toldIfKept } from "./internal/work.js"
+import { HostClosed, KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
 import { CalledIn } from "./internal/calledIn.js"
 import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
-import { absenteeOf, accepts, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
+import { absenteeOf, accepts, isClosing, resolve, resolveKey, versionsOf, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
-import type { PluginId } from "./Snapshot.js"
+import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 /** Something that keeps a plugin from stopping, such as a lease. A fiber may outlive it: then it holds the plugin no longer. */
 export interface Hold { readonly plugin: PluginId; readonly isOver: () => boolean }
@@ -61,6 +62,17 @@ export interface UseOptions {
   readonly timeout?: Duration.Input
 }
 
+export interface LeaseOptions {
+  /**
+   * How long to wait for a service that is not there now, as while its plugin is being replaced. The call fails with
+   * `ServiceUnavailable` when the time is up, and at once when nobody brings the service by itself: its plugin has failed, is
+   * turned off or sleeps, or waits for one that is, or for the caller. Default: it does not wait. An earlier `Annotation.Deadline` counts instead.
+   */
+  readonly waitFor?: Duration.Input
+}
+/** `timeout` begins when `waitFor` has ended. */
+export interface ServiceOptions extends UseOptions, LeaseOptions {}
+
 /** For whoever asks from one realm. */
 export interface Leases {
   /** `run` takes the services once, when it wants them: they are delivered then, and it decides what becomes of a refusal. */
@@ -70,6 +82,8 @@ export interface Leases {
   readonly lease: (keys: Plugin.Keys) => Effect.Effect<Get, LeaseError, Scope.Scope>
   /** Whether all of `keys` have a provider now. Not whether a lease would be granted: under another key object one is there, and `lease` says what is wrong with it. */
   readonly available: (keys: Plugin.Keys) => boolean
+  /** Why the one who provides that service now is no provider of it for this key. */
+  readonly misfit: (key: Context.Key<unknown, unknown>) => Option.Option<ServiceUnavailable>
   /** Whether an optional service is available, and would be given. */
   readonly isThere: (key: Context.Key<unknown, unknown>) => Effect.Effect<boolean>
   /** Done as soon as one of the plugins that provide `keys` now begins to stop, whatever comes back later. */
@@ -211,7 +225,10 @@ export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>,
   const { end, watched: inTime } = yield* run(work, (child) =>
     limit === undefined ? Effect.as(Fiber.await(child), true) : Effect.map(Effect.timeoutOption(Fiber.await(child), limit), Option.isSome))
   if (limit !== undefined && !inTime) return yield* expired(limit, end.state === "ended" ? ownFailure(end.exit) : undefined)
-  return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ of: end.of }))
+  if (end.state === "taken back") return yield* new LeaseRevoked({ of: end.of })
+  // The types cannot refuse it without refusing the wrappers that others write around `use`.
+  if (Exit.isSuccess(end.exit) && (isWork(end.exit.value) || Stream.isStream(end.exit.value))) yield* Effect.logWarning(`Bridger: a use of ${first ? `${first.kind} ${first.id}` : "no service"} succeeds with ${Stream.isStream(end.exit.value) ? "a Stream" : "an Effect"} that it did not run: whoever gets that has to run it, and by then what it uses may be gone`)
+  return yield* end.exit
 })
 
 /** What a call for services was granted. */
@@ -226,20 +243,22 @@ interface Admitted extends Pick<Lease, "on"> {
 export const makeLeases = (
   registry: Registry, link: HostLink, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): ((realm: Realm, delivery: Delivery) => Leases) => (realm, delivery) => {
+  const ofRealm = realm.id === DEFAULT ? {} : { realm: realm.id }
   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
   const admit = (keys: Plugin.Keys): Admitted | Effect.Effect<never, LeaseError> => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
     const found = new Map<string, Provider>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly of: Leased }>()
+    // No provider is to blame: a closing host grants no lease.
+    if (isClosing(registry)) return Effect.fail(new HostClosed())
     for (const serviceId of ids) {
-      // No provider is to blame: a closing host grants no lease.
-      if (isClosing(registry)) return Effect.fail(new ServiceUnavailable({ serviceId }))
       const provider = resolve(registry, realm, serviceId)
-      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
+      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
       // A service may be asked for with several keys, each with a range of its own.
       const asked = keys.filter(({ key }) => key === serviceId).flatMap(delivery.keysFor)
       if (asked.some((key) => isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))
-      if (asked.some((key) => !accepts(key, provider))) return Effect.fail(new ServiceUnavailable({ serviceId }))
+      const unfit = asked.find((key) => !accepts(key, provider))
+      if (unfit) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, provider: versionsOf(unfit, provider) }))
       found.set(serviceId, provider)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner
@@ -256,6 +275,10 @@ export const makeLeases = (
   const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.flatMap(delivery.keysFor).every((key) => resolveKey(registry, realm, key) !== undefined)
   return {
     available,
+    misfit: (key) => {
+      const provider = resolve(registry, realm, key.key), unfit = provider && delivery.keysFor(key).find((asked) => !accepts(asked, provider))
+      return provider && unfit ? Option.some(new ServiceUnavailable({ serviceId: key.key, provider: versionsOf(unfit, provider) })) : Option.none()
+    },
     isThere: (key) => Effect.suspend(() => {
       const provider = resolve(registry, realm, key.key)
       return provider && available([key]) ? delivery.wouldDeliver(key, provider) : Effect.succeed(false)
@@ -269,8 +292,11 @@ export const makeLeases = (
       leasing((): Leasing<A, E | UseError, R> | Effect.Effect<never, LeaseError> => {
         const admitted = admit(keys)
         if (Effect.isEffect(admitted)) return admitted
-        const { first, on, span, taking } = admitted, scope = Scope.makeUnsafe()
-        const work = Effect.ensuring(Effect.suspend(() => run(taking(route, scope))), Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)), Effect.provideService(CalledIn, realm.id))
+        const { first, on, span, taking } = admitted, scope = Scope.makeUnsafe(), lent: Array<unknown> = []
+        const given = Effect.map(taking(route, scope), (get): Get => (key) => { const service = get(key); lent.push(service); return service })
+        // What the application or the host itself provides does not go away.
+        const ran = Effect.suspend(() => on.size === 0 ? run(given) : Effect.tap(run(given), toldIfKept(`a use of ${first ?? "a service"}`, lent)))
+        const work = Effect.ensuring(ran, Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)), Effect.provideService(CalledIn, realm.id))
         return { on, over: begin(), use: (runLeased) => runWithin(runLeased, work, {
           timeout, first: first === undefined ? undefined : { kind: "service", id: first },
           tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ of }) => of.id === first)?.plugin))

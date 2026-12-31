@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { Bridger, Event, Interception, type Manifest, NextConfig, Plugin } from "../src/index.js"
-import { A, audit, B, closable, containing, entry, errorOf, fork, holding, id, installed, pass, service, states } from "./support.js"
+import { A, audit, B, closable, containing, entry, errorOf, fork, holding, id, installed, pass, service, states, settledIn } from "./support.js"
 import { it } from "./watched.js"
 
 /** `def` by its manifest alone. */
@@ -31,7 +31,7 @@ it.effect("BEH-BR-140, 249: an event of one realm wakes the dormant plugins that
   for (const tenant of ["acme", "globex"]) yield* (yield* host.defineRealm(tenant, { isolate: [] })).install(ear(tenant))
   yield* host.install(ear("default"))
   yield* host.use(Bridger.Events, (events) => events.emit(Posted, { tenant: "acme" }))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* pass("1 second")
   expect((yield* host.snapshot).plugins.map(({ realm, state }) => `${realm} ${state}`).sort()).toEqual(["acme active", "default active", "globex dormant"])
   expect(heard.sort()).toEqual(["acme hears acme", "default hears acme"])
@@ -40,9 +40,9 @@ it.effect("BEH-BR-140, 249: an event of one realm wakes the dormant plugins that
 it.effect("BEH-BR-040, 244: a dormant plugin has settled; one that needs it has not until it is up", () => Effect.gen(function* () {
   const { host } = yield* installed([]), until = yield* Deferred.make<void>(), { build, ...a } = service("a", A, [])
   yield* host.install(lazy({ ...a, build: Layer.merge(build, Layer.effectDiscard(Deferred.await(until))) }))
-  expect(yield* host.awaitSettled(["a"])).toMatchObject([{ state: "dormant" }])
+  expect(yield* settledIn(host, ["a"])).toMatchObject([{ state: "dormant" }])
   yield* host.install(service("b", B, [A]))
-  const waiting = yield* fork(host.awaitSettled(["a", "b"]))
+  const waiting = yield* fork(settledIn(host, ["a", "b"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(until, undefined)
   expect(yield* yield* Fiber.join(waiting)).toMatchObject([{ state: "active" }, { state: "active" }])
@@ -50,13 +50,13 @@ it.effect("BEH-BR-040, 244: a dormant plugin has settled; one that needs it has 
 
 it.effect("BEH-BR-190, 246: a lazy plugin takes the next configuration like any other, and the trail says when its origin is not known yet", () => Effect.gen(function* () {
   const { records, wired } = audit(), { host } = yield* installed([]).pipe(wired)
-  const sized = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ size: Schema.Number }), build: Layer.effect(A, Effect.map(Plugin.Config<{ readonly size: number }>(), ({ value }) => `a${value.size}`)) })
+  const sized = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ size: Schema.Number }), build: Layer.effect(A, Effect.map(Plugin.Config<{ readonly size: number }>(), ({ config: value }) => `a${value.size}`)) })
   yield* host.install(sized, { config: { size: 1 } })
   yield* host.awaitIdle()
   const moved = (operation: string) => records.filter((r) => r.operation === operation && r.phase === "requested").map((r) => r.configFrom)
-  yield* host.replace(lazy(sized), NextConfig.source)
+  yield* host.replace(lazy(sized), { config: NextConfig.source })
   expect(moved("replace")).toEqual([{ before: "caller", after: "unknown" }])
-  yield* host.replace(lazy(sized, { config: { schema: {} } }), NextConfig.value({ size: 2 }))
+  yield* host.replace(lazy(sized, { config: { schema: {} } }), { config: NextConfig.value({ size: 2 }) })
   expect(moved("replace").at(-1)).toEqual({ before: "unknown", after: "caller" })
   expect(yield* entry(host, "a")).toMatchObject({ state: "dormant" })
   yield* host.wake({ _tag: "OnService", serviceId: "test/A" })
