@@ -11,13 +11,14 @@ import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
 import { isStop, letsStart, verdictOn, verdictOnAbort, type Asked, type AtRest, type Given, type Verdict } from "./Legality.js"
 import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
-import { awaitBuild, become, canReturn, configOf, conflict, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request } from "./Registration.js"
+import { awaitBuild, become, canReturn, configOf, conflict, isOver, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request } from "./Registration.js"
 import type { Startable } from "./RefusalList.js"
 import { present } from "./internal/present.js"
-import { checkAgain, inactiveOf, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
+import { checkAgain, inactiveOf, isClosing, isInstalled, relyingOn, stopEndsAfter, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { PluginId } from "./Snapshot.js"
+import type { Settling } from "./Settling.js"
 import { stepOf, type Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
 import { brokenAmong, isHeldUp, isUnsettled, runningWith } from "./Observation.js"
@@ -32,7 +33,7 @@ export interface Operations {
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, restAfter, revisions, scheduler, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, letGo, move, redefine }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, revisions, scheduler, settling, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, letGo, move, redefine }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -43,8 +44,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   readonly drainTimeout: Duration.Duration
   readonly land: Builds["land"]
   readonly enter: Builds["enter"]
-  /** Until nothing that comes up after this run is on its way any more, or the run is over. */
-  readonly restAfter: (owner: Owner) => Effect.Effect<void, HostClosed>
+  readonly settling: Pick<Settling, "rest">
   /** Runs a wait without the place of the build that the calling fiber is part of, if it is. */
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Operations => {
@@ -291,10 +291,10 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   /** Follows a `replace` that names a fallback: should `def` fail to start, or break one of those that ran `before`, that takes its place, once (BEH-BR-049). */
   const guard = Effect.fnUntraced(function* (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: StopOptions, before: ReadonlyArray<Registration>): Effect.fn.Return<void, OperationError> {
     const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, held = yield* heldHere
-    /** The plugin has its outcome; this waits for what comes up after it (BEH-BR-049). Without a run nothing does. */
+    /** The plugin has its outcome; this waits for what comes up after it (BEH-BR-049), unless the run is over. Without a run nothing does. One that waits for a plugin that the caller holds comes up only after the call. */
     const followed = Effect.suspend(() => {
       const running = runOf(r)
-      return running ? restAfter({ registration: r, running }) : Effect.void
+      return running ? settling.rest(() => isOver({ registration: r, running }) ? [] : relyingOn(registry, r), Effect.void) : Effect.void
     })
     /** Without those that still move: they wait for the caller, and what becomes of them shows only after the call. */
     const broken = () => brokenAmong(registry, before).filter((x) => !isUnsettled(registry)(x))

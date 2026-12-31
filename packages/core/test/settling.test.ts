@@ -1,0 +1,124 @@
+// How a wait for plugins to come to rest ends (BEH-BR-040, 062, 088), with registrations as plain data: no host.
+import { expect } from "@effect/vitest"
+import { Deferred, Effect, Exit, Fiber, Option, Stream, SubscriptionRef } from "effect"
+import { CurrentTransition, HeldPlugins, HostClosed, WouldDeadlock } from "../src/index.js"
+import type { PluginId } from "../src/index.js"
+import { become, type Registration, type Status } from "../src/Registration.js"
+import { makeSettling } from "../src/Settling.js"
+import { A, B, C, id, pass, settle } from "./support.js"
+import { it } from "./watched.js"
+import { wired } from "./wired.js"
+import { origin, PUT, unlimited, unlocked, type Standing } from "./world.js"
+
+const made = Effect.gen(function* () {
+  const { add, registry, revisions } = yield* wired(), log: Array<string> = []
+  const settling = makeSettling({ registry, revisions, lending: (wait) => Effect.andThen(Effect.sync(() => { log.push("lent") }), Effect.ensuring(wait, Effect.sync(() => { log.push("back") }))) })
+  const change = (step: () => void) => Effect.andThen(revisions.commit(() => Effect.sync(step)), settle)
+  const put = (r: Registration, to: Standing) => change(() => { const next: Status = PUT[to](r); become(unlocked, r, next) })
+  return { add, change, log, put, registry, settling }
+})
+const holding = (name: string) => Effect.provideService(HeldPlugins, [{ plugin: id(name), isOver: () => false }])
+const states = (...all: ReadonlyArray<Registration>) => Effect.sync(() => all.map(({ def, status }) => `${def.id} ${status.state}`))
+
+it.effect("it tells of them in the revision in which none moves any more, and lends the place of a build until then", () => Effect.gen(function* () {
+  const { add, log, put, settling } = yield* made, a = add("a", A), b = add("b", B, [A])
+  yield* put(b, "waiting")
+  yield* put(a, "building")
+  let told = 0
+  const waiting = yield* Effect.forkScoped(settling.rest(() => [b], Effect.tap(states(a, b), () => Effect.sync(() => { told++ }))))
+  yield* settle
+  // It waits for a, which is on its way.
+  expect([waiting.pollUnsafe(), log, told]).toEqual([undefined, ["lent"], 0])
+  yield* put(a, "broken")
+  expect(yield* Fiber.join(waiting)).toEqual({ waited: "settled", told: ["a failed", "b waiting"] })
+  expect([log, told]).toEqual([["lent", "back"], 1])
+}).pipe(Effect.scoped))
+
+it.effect("a parked stop is at rest, and so is what waits for it", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B, [A])
+  yield* put(b, "waiting")
+  yield* put(a, "parked")
+  expect(yield* settling.rest(() => [a, b], Effect.void)).toMatchObject({ waited: "settled" })
+}))
+
+it.effect("ADR-BR-016: one that waits for the caller ends the wait at the call, and also when it comes to that during the wait", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B)
+  yield* put(b, "building")
+  const inBuild = Effect.provideService(settling.rest(() => [b], states(b)), CurrentTransition, Option.some(id("b")))
+  expect(yield* inBuild).toEqual({ waited: "deadlock", stuck: id("b"), told: ["b starting"] })
+  const waiting = yield* Effect.forkScoped(settling.rest(() => [a, b], Effect.void).pipe(holding("a")))
+  yield* settle
+  expect(waiting.pollUnsafe()).toBeUndefined()
+  yield* put(a, "draining")
+  expect(yield* Fiber.join(waiting)).toMatchObject({ waited: "deadlock", stuck: id("a") })
+  // Nobody waits for it who does not hold it.
+  const other = yield* Effect.forkScoped(settling.rest(() => [a], Effect.void))
+  yield* settle
+  expect(other.pollUnsafe()).toBeUndefined()
+}).pipe(Effect.scoped))
+
+it.effect("one that waits for the caller is passed over by `restOfFree`, which still waits for the others", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B)
+  yield* put(a, "draining")
+  yield* put(b, "building")
+  const waiting = yield* Effect.forkScoped(settling.restOfFree(() => [a, b]).pipe(holding("a")))
+  yield* settle
+  expect(waiting.pollUnsafe()).toBeUndefined()
+  yield* put(b, "broken")
+  expect(Exit.isSuccess(yield* Fiber.await(waiting))).toBe(true)
+}).pipe(Effect.scoped))
+
+it.effect("`restOfFree` asks again after each change who waits for the caller", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B)
+  yield* put(b, "building")
+  const waiting = yield* Effect.forkScoped(settling.restOfFree(() => [a, b]).pipe(holding("a")))
+  yield* settle
+  // From here on a is one of those that it passes over.
+  yield* put(a, "draining")
+  expect(waiting.pollUnsafe()).toBeUndefined()
+  yield* put(b, "broken")
+  expect(Exit.isSuccess(yield* Fiber.await(waiting))).toBe(true)
+}).pipe(Effect.scoped))
+
+it.effect("one that stays where it is waits for nobody, whatever the caller holds", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B, [A])
+  yield* put(b, "waiting")
+  yield* put(a, "parked")
+  expect(yield* settling.rest(() => [a, b], Effect.void).pipe(holding("a"))).toMatchObject({ waited: "settled" })
+}))
+
+it.effect("when the time is up it names those that still move", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B)
+  yield* put(b, "building")
+  const waiting = yield* Effect.forkScoped(settling.rest(() => [a, b], states(b), "1 minute"))
+  yield* pass("59 seconds")
+  expect(waiting.pollUnsafe()).toBeUndefined()
+  yield* pass("1 second")
+  expect(yield* Fiber.join(waiting)).toEqual({ waited: "timeout", moving: [id("b")], told: ["b starting"] })
+}).pipe(Effect.scoped))
+
+it.effect("the close of the host ends every wait, also when no change tells of it", () => Effect.gen(function* () {
+  const { add, put, registry, settling } = yield* made, b = add("b", B)
+  yield* put(b, "building")
+  const over = yield* Effect.forEach([settling.rest(() => [b], Effect.void), settling.restOfFree(() => [b])], (wait) => Effect.forkScoped(wait))
+  yield* settle
+  const { life } = registry
+  registry.life = { state: "closing", origin, limits: unlimited }
+  if (life.state === "open") yield* Deferred.succeed(life.over, undefined)
+  yield* settle
+  expect(over.map((x) => x.pollUnsafe())).toEqual([Exit.fail(new HostClosed()), Exit.fail(new HostClosed())])
+  expect(yield* Effect.flip(settling.rest(() => [], Effect.void))).toEqual(new HostClosed())
+}).pipe(Effect.scoped))
+
+it.effect("`stuckOn` fails once one of them waits for the caller, whether the plugin or the list changes", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), c = add("c", C), ids = yield* SubscriptionRef.make<ReadonlyArray<PluginId>>([id("c"), id("gone")])
+  const wait = settling.stuckOn(SubscriptionRef.changes(ids)).pipe(holding("a"))
+  const waiting = yield* Effect.forkScoped(wait), never = yield* Effect.forkScoped(settling.stuckOn(Stream.make([id("c")])).pipe(holding("a")))
+  yield* put(a, "draining")
+  yield* put(c, "building")
+  expect(waiting.pollUnsafe()).toBeUndefined()
+  yield* SubscriptionRef.set(ids, [id("a")])
+  yield* settle
+  expect(waiting.pollUnsafe()).toEqual(Exit.fail(new WouldDeadlock(id("a"))))
+  expect(never.pollUnsafe()).toBeUndefined()
+}).pipe(Effect.scoped))

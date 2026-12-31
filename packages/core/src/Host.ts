@@ -44,18 +44,19 @@ import type { Given } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { brokenAmong, inactiveIn, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, isAwaited, isUnsettled, listensTo, owesRule, runningWith, snapshotOf, withMembers } from "./Observation.js"
+import { brokenAmong, inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, isUnsettled, listensTo, owesRule, runningWith, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, differingIn, hears, HOST_SERVICE, REALM, realmOf, type Realm, type RealmOptions } from "./Realm.js"
 import { dependentsFirst, failingFor, isOfList, makeReconcile, RECONCILE, wrongWith, type OnListFailure, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
 import { callingRealm, callingOwner } from "./Principal.js"
-import { ActivePlugin, isOver, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
+import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { absentProvider, available, checkInstall, closesAfter, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, resolve, standing, untilClosing, untilLimit, relyingOn, whenOpen, withService } from "./Resolver.js"
+import { absentProvider, available, checkInstall, closesAfter, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, resolve, standing, untilLimit, whenOpen, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
+import { makeSettling } from "./Settling.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { identified, makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
@@ -342,9 +343,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const own = (): NotActive["plugins"] => { const r = mine(); return r ? withMembers(registry, r).flatMap((x) => isThere(x) ? [] : inactiveOf(registry, x) ?? []) : [{ ...plugin, state: "uninstalled" }] }
       /** What needs it is down because it is, unless it runs. */
       const amiss = () => { const down = own(); return down.length > 0 ? down : brokenAmong(registry, before).flatMap((x) => inactiveOf(registry, x) ?? []) }
-      const settled = Effect.map(settledOf(withThoseAfter([{ id: plugin, find: mine }]), amiss, undefined, () => Effect.succeed([])), (plugins) => ({ plugins, waited: "settled" as const }))
-      const told = Effect.catchTag(settled, "WouldDeadlock", () => Effect.map(revisions.between(() => Effect.sync(amiss)), (plugins) => ({ plugins, waited: "deadlock" as const })))
-      return Effect.tap(call, () => Effect.flatMap(told, ({ plugins, waited }) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins, waited }))))
+      const rest = settling.rest(() => withThoseAfter(registry, [{ id: plugin, find: mine }]), Effect.sync(amiss))
+      return Effect.tap(call, () => Effect.flatMap(rest, ({ told: plugins, waited }) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins, waited }))))
     })
   }
   const handleOf = (r: Registration): PluginHandle => handleFor(nameOf(r), () => isInstalled(registry, r) ? r : undefined)
@@ -381,27 +381,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return handle
   }
 
-  /** What `tell` says of these plugins, and their members, in the revision in which none of them changes by itself any more. `late` answers when the time is up before that. */
-  const settledOf = <A, E>(present: () => ReadonlyArray<Registration>, tell: () => A, timeout: Duration.Input | undefined, late: (moving: ReadonlyArray<PluginId>) => Effect.Effect<A, E>) => lendingHere(Effect.flatMap(heldHere, (held) => {
-    const now = revisions.between((): Effect.Effect<{ readonly moving: ReadonlyArray<PluginId>; /** Nothing while one of them moves. */ readonly told: Option.Option<A> }, HostClosed | WouldDeadlock> => {
-      if (isClosing(registry)) return Effect.fail(new HostClosed())
-      const isMoving = isUnsettled(registry), moving = present().filter(isMoving), stuck = moving.find(isHeldUp(registry, held))
-      if (stuck) return Effect.fail(new WouldDeadlock(nameOf(stuck)))
-      return Effect.succeed({ moving: moving.map(nameOf), told: moving.length > 0 ? Option.none() : Option.some(tell()) })
-    })
-    // The close ends every wait, also of a host that is too broken to tell anything more.
-    const settled = Effect.raceFirst(Effect.andThen(untilClosing(registry), Effect.fail(new HostClosed())), changes.pipe(Stream.mapEffect(() => now), Stream.map(({ told }) => told), Stream.filter(Option.isSome), Stream.runHead, Effect.map((end) => Option.getOrThrow(end).value)))
-    return timeout === undefined ? settled : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => Effect.flatMap(now, ({ moving, told }): Effect.Effect<A, E> => Option.isSome(told) ? Effect.succeed(told.value) : late(moving)) })
-  }))
-
-  /** Waits for those that can come to rest during the call: one that waits for the caller does so only after it. */
-  const restOfFree = (present: () => ReadonlyArray<Registration>) => Effect.flatMap(heldHere, (held) =>
-    Effect.catchTag(settledOf(() => present().filter((r) => !isHeldUp(registry, held)(r)), () => undefined, undefined, () => Effect.void), "WouldDeadlock", () => Effect.void))
   /** Starts those that sleep, each by the first of its triggers here, and waits until all of them run or cannot. A closing host starts nobody. */
   const broughtUp = (toCome: ReadonlyArray<Registration>, triggers: (r: Registration) => ReadonlyArray<LazyTrigger>) => {
     const wakes = Effect.flatMap(CurrentCorrelation.get, (correlationId) => Effect.forEach(toCome, (r) => Effect.forEach(triggers(r), (trigger) =>
       Effect.catchTag(lazies.wake(trigger, { realm: r.realm.id, context: only("correlationId", Option.getOrUndefined(correlationId)) }), "UnknownRealm", () => Effect.void)), { discard: true }))
-    return Effect.andThen(wakes, restOfFree(() => toCome.filter((r) => isInstalled(registry, r))))
+    return Effect.andThen(wakes, settling.restOfFree(() => toCome.filter((r) => isInstalled(registry, r))))
   }
   const listenersUp = (eventId: string, realm: string | undefined) => Effect.suspend(() => {
     const isBack = isComingBack(registry), sleeping = listenersToCome(registry, eventId, realm)
@@ -412,22 +396,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
   })
 
-  /** What a call names, by its name or by its installation. */
-  interface Named { readonly id: PluginId; readonly find: () => Registration | undefined }
-  /** Those that stopped with it come back after it: also a caller that does not ask for them finds them as they will stay. */
-  const withThoseAfter = (named: ReadonlyArray<Named>) => () => named.flatMap(({ find }) => { const r = find(); return r ? [r, ...relyingOn(registry, r).filter(isAwaited)].flatMap((x) => withMembers(registry, x)) : [] })
-  const activityOf = (named: ReadonlyArray<Named>, dependents: boolean) => {
-    const meant = (r: Registration): ReadonlyArray<Registration> => dependents ? relyingOn(registry, r).filter(isAwaited) : [r]
-    const missing = (): NotActive["plugins"] => {
-      const all = named.flatMap(({ find, id }): NotActive["plugins"] => { const r = find(); return r ? [r, ...meant(r)].flatMap((x) => inactiveIn(registry, x)) : [{ ...id, state: "uninstalled" }] })
-      // Several of the named may lead to one, and a group to its members.
-      return all.filter((x, i) => all.findIndex(({ id, realm }) => id === x.id && realm === x.realm) === i)
-    }
-    return { missing: revisions.between(() => Effect.sync(missing)), atRest: (timeout: Duration.Input | undefined) => settledOf(withThoseAfter(named), (): Rest => ({ inactive: missing(), waited: "settled" }), timeout, () => revisions.between(() => Effect.sync((): Rest => ({ inactive: missing(), waited: "timeout" })))) }
-  }
-  interface Rest { readonly inactive: NotActive["plugins"]; readonly waited: "settled" | "timeout" }
-  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => Effect.flatMap(activityOf(named, dependents).atRest(timeout), ({ inactive, waited }) =>
-    inactive.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins: inactive, waited })))
+  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) =>
+    Effect.flatMap(settling.rest(() => withThoseAfter(registry, named), Effect.sync(() => inactiveAmong(registry, named, dependents)), timeout), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
+      switch (rest.waited) {
+        case "deadlock": return Effect.fail(new WouldDeadlock(rest.stuck))
+        case "settled": case "timeout": return rest.told.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins: rest.told, waited: rest.waited }))
+      }
+    })
 
   const realmNamed = (id: string): Effect.Effect<Realm, UnknownRealm> => Effect.suspend(() => {
     const realm = realms.get(id)
@@ -442,13 +417,14 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Held leases do not count: the close takes them back in the end. */
   const mayClose = Effect.flatMap(CurrentTransition, (step) => Option.isSome(step) ? Effect.fail(new WouldDeadlock(step.value)) : Effect.void)
 
-  /** What is there of these plugins, each with its members, or its name. */
-  const presentOf = (ids: ReadonlyArray<PluginId>) => ids.flatMap((id): ReadonlyArray<Registration | PluginId> => {
-    const r = find(registry, id)
-    return r ? withMembers(registry, r) : [id]
-  })
-  const onceSettled = (ids: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) => Effect.andThen(
-    settledOf(() => presentOf(ids).filter((x) => "def" in x), () => undefined, timeout, (moving) => Effect.fail(new SettleTimeout({ ids: moving }))), revisions.snapshot)
+  const onceSettled = (ids: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) =>
+    Effect.flatMap(settling.rest(() => standingOf(registry, ids), revisions.snapshot, timeout), (rest): Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock> => {
+      switch (rest.waited) {
+        case "settled": return Effect.succeed(rest.told)
+        case "timeout": return Effect.fail(new SettleTimeout({ ids: rest.moving }))
+        case "deadlock": return Effect.fail(new WouldDeadlock(rest.stuck))
+      }
+    })
   /** For a call that would wait for any plugin. */
   const notHolding = Effect.gen(function* () {
     // Any of them would do; the one whose code runs says most.
@@ -700,6 +676,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
+  const settling = makeSettling({ registry, revisions, lending: lendingHere })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { injection.isHere(nameOf(r)); builds.follows(w, r, status); lazies.follows(w, r, status) } }), { installedAs }: Transitions = transitions
   const cleanup = { each: options.closeTimeout, share: untilLimit(registry, "share") }
   const stops: Stops = makeStops({
@@ -721,22 +698,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
   const children: Children = makeChildren({ access: options.access, refusalList: options.refusalList, link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf, configurations })
-  // One that waits for a plugin that the caller holds comes up only after the call.
-  const restAfter = (owner: Owner) => Effect.catchTag(settledOf(() => isOver(owner) ? [] : relyingOn(registry, owner.registration), () => undefined, undefined, () => Effect.void), "WouldDeadlock", () => Effect.void)
-  const operations: Operations = makeOperations({ registry, restAfter, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
+  const operations: Operations = makeOperations({ registry, settling, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
   const reconcile = makeReconcile({
-    registry, between: revisions.between, byList: oversight.byList, operate: operations.operate, revive: operations.revive,
+    registry, settling, between: revisions.between, byList: oversight.byList, operate: operations.operate, revive: operations.revive,
     install: (ask, { realm, scope }, def, config, options) => installs(ask, { id: realm.id, realm: standing(registry, realm) }, def, config, options, scope),
-    settled: (ids) => settledOf(() => presentOf(ids).filter((x) => "def" in x), () => undefined, undefined, () => Effect.void),
-    // Whoever asks also waits for something else, which ends when the host closes.
-    stuckOn: (ids) => Effect.flatMap(heldHere, (held) => Stream.zipLatestWith(changes, ids, (_, now) => now).pipe(
-      Stream.mapEffect((now) => revisions.between(() => Effect.sync(() => presentOf(now).filter((x) => "def" in x).filter(isUnsettled(registry)).find(isHeldUp(registry, held))))),
-      Stream.filter((r) => r !== undefined), Stream.runHead, Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: (r) => Effect.fail(new WouldDeadlock(nameOf(r))) })))),
-    settledButHeld: (ids) => restOfFree(() => presentOf(ids).filter((x) => "def" in x)),
-    atRest: (ids, timeout) => {
-      const { atRest, missing } = activityOf(ids.map((id) => ({ id, find: () => find(registry, id) })), false)
-      return Effect.catchTag(atRest(timeout), "WouldDeadlock", () => Effect.map(missing, (inactive) => ({ inactive, waited: "deadlock" as const })))
-    },
     fits: (def, realm, config) => configurations.fits({ def, realm, link }, config),
     refusal: (def, { id }) => refusalOf(options.refusalList, { def, realm: id }), tell: (event) => revisions.report((w) => { w.event(event) })
   })

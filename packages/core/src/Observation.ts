@@ -1,12 +1,13 @@
 // What snapshots, `inspect` and handles tell of the plugins (references/core behaviours 04, 13 and 14). Reads the registry; changes nothing.
 import { HashSet } from "effect"
 import { providedBy, requiredBy } from "./Contract.js"
+import type { NotActive } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
-import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, relyingOn, resolve, successorOf, stopEndsAfter, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, find, holderOf, inactiveOf, isRequiredBy, missing, relyingOn, resolve, successorOf, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
@@ -128,6 +129,19 @@ export const isAwaited = ({ status }: Registration): boolean => {
 /** With the members of a group: it is up only when they are. */
 export const withMembers = (registry: Registry, r: Registration): ReadonlyArray<Registration> =>
   codeOf(r)?.group ? [r, ...childrenOf(registry, r).flatMap((member) => withMembers(registry, member))] : [r]
+/** What is there of these plugins, each with its members. */
+export const standingOf = (registry: Registry, ids: ReadonlyArray<PluginId>): ReadonlyArray<Registration> => ids.flatMap((id) => { const r = find(registry, id); return r ? withMembers(registry, r) : [] })
+/** What a call names, by its name or by its installation. */
+export interface Named { readonly id: PluginId; readonly find: () => Registration | undefined }
+/** Those that stopped with it come back after it: also a caller that does not ask for them finds them as they will stay. */
+export const withThoseAfter = (registry: Registry, named: ReadonlyArray<Named>): ReadonlyArray<Registration> =>
+  named.flatMap(({ find }) => { const r = find(); return r ? [r, ...relyingOn(registry, r).filter(isAwaited)].flatMap((x) => withMembers(registry, x)) : [] })
+/** Why these are not all up. `dependents`: what needs them has to be as well. */
+export const inactiveAmong = (registry: Registry, named: ReadonlyArray<Named>, dependents: boolean): NotActive["plugins"] => {
+  const all = named.flatMap(({ find, id }): NotActive["plugins"] => { const r = find(); return r ? [r, ...dependents ? relyingOn(registry, r).filter(isAwaited) : []].flatMap((x) => inactiveIn(registry, x)) : [{ ...id, state: "uninstalled" }] })
+  // Several of the named may lead to one, and a group to its members.
+  return all.filter((x, i) => all.findIndex(({ id, realm }) => id === x.id && realm === x.realm) === i)
+}
 /**
  * Whether `r` still comes to another state without anybody asking for it: it builds or stops, or waits for services that are all
  * on their way. That ends, as a build and a stop have their limits, and no plugins wait for each other in a circle.
