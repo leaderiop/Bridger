@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Checks the models with TLC, and that each guard that is left out of one breaks the property that needs it.
-#   bash formal/check.sh        Needs Java 11 or later. The first run downloads TLC.
+#   bash formal/check.sh [stop-protocol | smaller]        Needs Java 11 or later. The first run downloads TLC.
+# With no part it checks both. CI gives each a machine of its own.
 set -u
+part="${1:-all}"
+case "$part" in all | stop-protocol | smaller) ;; *) echo "formal: there is no part '$part': stop-protocol or smaller"; exit 2 ;; esac
+has() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 cd "$(dirname "$0")" || exit 1
 version=1.7.4 sum=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 cache=../node_modules/.cache/tla jar=$cache/tla2tools-$version.jar
@@ -36,77 +40,90 @@ breaks() { # <mutant> <what TLC has to say>
 }
 mutant() { sed "s/Mutant = \"none\"/Mutant = \"$1\"/" "$2" >"$out/$1.cfg"; }
 
-( tlc chain chain.cfg "$workers"; tlc nested nested.cfg "$workers" ) &
-( tlc diamond diamond.cfg "$workers"; tlc family-deaths family-deaths.cfg "$workers" -coverage 1; tlc used used.cfg "$workers" -coverage 1 ) &
-( tlc liveness liveness.cfg "$workers"; tlc family family.cfg "$workers"; tlc family-liveness family-liveness.cfg "$workers"; tlc deaths deaths.cfg "$workers"; tlc deaths-liveness deaths-liveness.cfg "$workers" ) &
-tlc pair pair.cfg 1 &
-# Small, so they take one core.
-(
-  for m in no-leases no-dependents early-release blind-give-up; do mutant "$m" pair.cfg; tlc "$m" "$out/$m.cfg" 1; done
-  for m in no-clear no-drop no-fate no-building-parent; do mutant "$m" family.cfg; tlc "$m" "$out/$m.cfg" 1; done
-  mutant alone-at-once deaths.cfg; tlc alone-at-once "$out/alone-at-once.cfg" 1
-  mutant orphans family-deaths.cfg; tlc orphans "$out/orphans.cfg" 1
-  # TLC does not name the temporal property that fails, so these two are asked alone.
-  mutant no-take-along liveness.cfg
-  sed -i.bak -e 's/MaxRuns = 2/MaxRuns = 1/' -e 's/^PROPERTIES.*/PROPERTIES EndingEnds/' "$out/no-take-along.cfg"
-  tlc no-take-along "$out/no-take-along.cfg" 1
-  mutant unattended deaths-liveness.cfg
-  sed -i.bak 's/^PROPERTIES.*/PROPERTIES RemovalsEnd/' "$out/unattended.cfg"
-  tlc unattended "$out/unattended.cfg" 1
-  tlc endless endless.cfg 1; mutant patient-revoke endless.cfg; tlc patient-revoke "$out/patient-revoke.cfg" 1
-) &
-(
-  module=ListTurns; tlc turns turns.cfg 1; tlc turns-two turns-two.cfg 1 -coverage 1
-  # Two callers and one plugin are enough for these.
-  for m in blind-queue no-refusal no-look-ahead waits-for-own; do mutant "$m" turns.cfg; sed -i.bak 's/c1, c2, c3/c1, c2/' "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1; done
-  mutant first-stuck turns-two.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES ToldAtRest/' "$out/first-stuck.cfg"; tlc first-stuck "$out/first-stuck.cfg" 1
-  # No mutant: the code does this.
-  sed -e 's/^INVARIANTS.*/INVARIANTS NoListInCircle/' -e '/^PROPERTIES/d' turns-two.cfg >"$out/circle.cfg"; tlc circle "$out/circle.cfg" 1
-  module=BuildWork; tlc build-work build-work.cfg 1 -coverage 1
-  for m in unknown-jobs forgets-inner; do mutant "$m" build-work.cfg; tlc "$m" "$out/$m.cfg" 1; done
-  module=RealmRetire; tlc retire retire.cfg 1 -coverage 1
-  for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
-) &
-( module=ListTurns; tlc turns-limited turns-limited.cfg 1 -coverage 1 ) &
+if has stop-protocol; then
+  ( tlc chain chain.cfg "$workers"; tlc nested nested.cfg "$workers" ) &
+  ( tlc diamond diamond.cfg "$workers"; tlc family-deaths family-deaths.cfg "$workers" -coverage 1; tlc used used.cfg "$workers" -coverage 1 ) &
+  ( tlc liveness liveness.cfg "$workers"; tlc family family.cfg "$workers"; tlc family-liveness family-liveness.cfg "$workers"; tlc deaths deaths.cfg "$workers"; tlc deaths-liveness deaths-liveness.cfg "$workers" ) &
+  tlc pair pair.cfg 1 &
+  # Small, so they take one core.
+  (
+    for m in no-leases no-dependents early-release blind-give-up; do mutant "$m" pair.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    for m in no-clear no-drop no-fate no-building-parent; do mutant "$m" family.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    mutant alone-at-once deaths.cfg; tlc alone-at-once "$out/alone-at-once.cfg" 1
+    mutant orphans family-deaths.cfg; tlc orphans "$out/orphans.cfg" 1
+    # TLC does not name the temporal property that fails, so these two are asked alone.
+    mutant no-take-along liveness.cfg
+    sed -i.bak -e 's/MaxRuns = 2/MaxRuns = 1/' -e 's/^PROPERTIES.*/PROPERTIES EndingEnds/' "$out/no-take-along.cfg"
+    tlc no-take-along "$out/no-take-along.cfg" 1
+    mutant unattended deaths-liveness.cfg
+    sed -i.bak 's/^PROPERTIES.*/PROPERTIES RemovalsEnd/' "$out/unattended.cfg"
+    tlc unattended "$out/unattended.cfg" 1
+    tlc endless endless.cfg 1; mutant patient-revoke endless.cfg; tlc patient-revoke "$out/patient-revoke.cfg" 1
+  ) &
+fi
+if has smaller; then
+  (
+    module=ListTurns; tlc turns-two turns-two.cfg 1 -coverage 1
+    # Two callers and one plugin are enough for these.
+    for m in blind-queue no-refusal no-look-ahead waits-for-own; do mutant "$m" turns.cfg; sed -i.bak 's/c1, c2, c3/c1, c2/' "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1; done
+    mutant first-stuck turns-two.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES ToldAtRest/' "$out/first-stuck.cfg"; tlc first-stuck "$out/first-stuck.cfg" 1
+    # No mutant: the code does this.
+    sed -e 's/^INVARIANTS.*/INVARIANTS NoListInCircle/' -e '/^PROPERTIES/d' turns-two.cfg >"$out/circle.cfg"; tlc circle "$out/circle.cfg" 1
+  ) &
+  ( module=ListTurns; tlc turns turns.cfg 1 ) &
+  ( module=ListTurns; tlc turns-limited turns-limited.cfg 1 -coverage 1 ) &
+  (
+    module=BuildWork; tlc build-work build-work.cfg 1 -coverage 1
+    for m in unknown-jobs forgets-inner; do mutant "$m" build-work.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    module=RealmRetire; tlc retire retire.cfg 1 -coverage 1
+    for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
+  ) &
+fi
 wait
 
-for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless turns turns-two turns-limited build-work retire; do passes "$case"; done
-# In neither of the two that count them. TLC also tells while it runs, when much has not happened yet: only what it says last counts.
+# The actions that a case never takes. TLC also tells while it runs, when much has not happened yet: only what it says last counts.
 idle() { awk '/^<[A-Za-z]+ line .*>: [0-9]+:[0-9]+$/ { last[$1] = $NF } END { for (name in last) if (last[name] == "0:0") print name }' "$out/$1.log" | sort; }
-never="$(comm -12 <(idle used) <(idle family-deaths))"
-for case in used family-deaths; do grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/$case.log" || bad "$case" "TLC did not say which actions were taken"; done
-[ -z "$never" ] || bad used "actions that never happen: $never"
-never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
-[ -z "$never" ] || bad turns-two "actions that never happen: $never"
-for case in build-work retire; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
-breaks no-leases "Invariant NoCloseUnderLease is violated"
-breaks early-release "Invariant NoCloseUnderLease is violated"
-breaks no-dependents "Invariant DependentsCloseFirst is violated"
-breaks blind-give-up "Action property FinalStaysFinal is violated"
-breaks no-clear "Invariant DependentsCloseFirst is violated"
-breaks no-drop "Invariant ChildrenGoFirst is violated"
-breaks no-fate "Invariant ChildrenGoFirst is violated"
-breaks no-building-parent "Invariant ParkedHasCause is violated"
-breaks alone-at-once "Invariant DependentsCloseFirst is violated"
-breaks orphans "Invariant ChildrenGoFirst is violated"
-breaks unattended "Temporal properties were violated"
-breaks no-take-along "Temporal properties were violated"
-breaks patient-revoke "Temporal properties were violated"
-breaks blind-queue "Temporal properties were violated"
-breaks no-refusal "Temporal properties were violated"
-breaks no-look-ahead "Invariant WholeSeesItself is violated"
-breaks waits-for-own "Temporal properties were violated"
-breaks first-stuck "Action property ToldAtRest is violated"
-if grep -q "Invariant NoListInCircle is violated" "$out/circle.log"; then echo "ok   circle: callers can wait for each other when a drain has no limit"; else bad circle "TLC should have found one: README.md says so"; fi
-breaks unknown-jobs "Invariant JobsHaveWhatTheyUse is violated"
-breaks forgets-inner "Invariant JobsHaveWhatTheyUse is violated"
-breaks one-look "Action property NothingNew is violated"
-breaks from-outside "Action property NothingNew is violated"
-breaks early-find "Action property NothingMissed is violated"
-breaks unseen-caller "Invariant CallerSeenFirst is violated"
-breaks blind-end "Invariant GoneIsEmpty is violated"
-breaks by-name "Action property OwnRealmOnly is violated"
-breaks reopens "Action property NeverOpensAgain is violated"
-breaks still-lent "Temporal properties were violated"
+if has stop-protocol; then
+  for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless; do passes "$case"; done
+  # An action has to happen in one of the two that count them.
+  never="$(comm -12 <(idle used) <(idle family-deaths))"
+  for case in used family-deaths; do grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/$case.log" || bad "$case" "TLC did not say which actions were taken"; done
+  [ -z "$never" ] || bad used "actions that never happen: $never"
+  breaks no-leases "Invariant NoCloseUnderLease is violated"
+  breaks early-release "Invariant NoCloseUnderLease is violated"
+  breaks no-dependents "Invariant DependentsCloseFirst is violated"
+  breaks blind-give-up "Action property FinalStaysFinal is violated"
+  breaks no-clear "Invariant DependentsCloseFirst is violated"
+  breaks no-drop "Invariant ChildrenGoFirst is violated"
+  breaks no-fate "Invariant ChildrenGoFirst is violated"
+  breaks no-building-parent "Invariant ParkedHasCause is violated"
+  breaks alone-at-once "Invariant DependentsCloseFirst is violated"
+  breaks orphans "Invariant ChildrenGoFirst is violated"
+  breaks unattended "Temporal properties were violated"
+  breaks no-take-along "Temporal properties were violated"
+  breaks patient-revoke "Temporal properties were violated"
+fi
+if has smaller; then
+  for case in turns turns-two turns-limited build-work retire; do passes "$case"; done
+  never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
+  [ -z "$never" ] || bad turns-two "actions that never happen: $never"
+  for case in build-work retire; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  breaks blind-queue "Temporal properties were violated"
+  breaks no-refusal "Temporal properties were violated"
+  breaks no-look-ahead "Invariant WholeSeesItself is violated"
+  breaks waits-for-own "Temporal properties were violated"
+  breaks first-stuck "Action property ToldAtRest is violated"
+  if grep -q "Invariant NoListInCircle is violated" "$out/circle.log"; then echo "ok   circle: callers can wait for each other when a drain has no limit"; else bad circle "TLC should have found one: README.md says so"; fi
+  breaks unknown-jobs "Invariant JobsHaveWhatTheyUse is violated"
+  breaks forgets-inner "Invariant JobsHaveWhatTheyUse is violated"
+  breaks one-look "Action property NothingNew is violated"
+  breaks from-outside "Action property NothingNew is violated"
+  breaks early-find "Action property NothingMissed is violated"
+  breaks unseen-caller "Invariant CallerSeenFirst is violated"
+  breaks blind-end "Invariant GoneIsEmpty is violated"
+  breaks by-name "Action property OwnRealmOnly is violated"
+  breaks reopens "Action property NeverOpensAgain is violated"
+  breaks still-lent "Temporal properties were violated"
+fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))
