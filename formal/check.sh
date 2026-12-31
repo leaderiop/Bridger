@@ -101,7 +101,7 @@ if has smaller; then
     for m in by-state by-id left-behind no-second-look each-stay stopping-too first-only outlives; do mutant "$m" late-plugins.cfg; tlc "$m" "$out/$m.cfg" 1; done
     for m in no-realm-check realm-by-name while-closing host-only; do mutant "$m" late-realms.cfg; tlc "$m" "$out/$m.cfg" 1; done
     module=Aftermath; tlc aftermath aftermath.cfg 1 -coverage 1; tlc aftermath-held aftermath-held.cfg 1
-    for m in early-read one-step-lost any-stop-returns unseen-install early-revival no-revival; do mutant "$m" aftermath.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    for m in early-read one-step-lost any-stop-returns unseen-install early-revival no-revival late-look; do mutant "$m" aftermath.cfg; tlc "$m" "$out/$m.cfg" 1; done
     for m in stops-at-stuck waits-for-caller; do mutant "$m" aftermath-held.cfg; tlc "$m" "$out/$m.cfg" 1; done
     module=WaitFor; tlc wait-for wait-for.cfg 1 -coverage 1; tlc wait-for-time wait-for-time.cfg 1
     for m in begins-again old-answer asks-anyhow; do mutant "$m" wait-for.cfg; tlc "$m" "$out/$m.cfg" 1; done
@@ -114,6 +114,12 @@ if has smaller; then
     # It breaks two of them, and TLC names the first that it finds.
     mutant names-apart aftermath.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES NobodyMissed/' "$out/names-apart.cfg"
     tlc names-apart "$out/names-apart.cfg" 1
+  ) &
+  (
+    module=Wanted; tlc wanted wanted.cfg 1 -coverage 1
+    for m in names-only unawaited-dependents judges-all held-dependents refused-is-off no-lazy no-off no-removed; do mutant "$m" wanted.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    # Other models have mutants of these names.
+    for m in late-look stops-at-stuck waits-for-caller; do sed "s/Mutant = \"none\"/Mutant = \"$m\"/" wanted.cfg >"$out/wanted-$m.cfg"; tlc "wanted-$m" "$out/wanted-$m.cfg" 1; done
   ) &
 fi
 wait
@@ -141,10 +147,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   breaks blind-queue "Temporal properties were violated"
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -206,6 +212,13 @@ if has smaller; then
   breaks waits-for-caller "Temporal properties were violated"
   for m in stop-asks-closes stop-asks-removal stop-asks-rest removal-asks-closes removal-asks-stop removal-asks-rest rest-asks-closes rest-asks-stop rest-asks-removal steps-only no-cleanup no-clearing no-end; do breaks "$m" "Invariant Sound is violated"; done
   for m in stale drain-as-close; do breaks "$m" "Invariant Precise is violated"; done
+  breaks late-look "Action property ToldAtRest is violated"
+  for m in names-only unawaited-dependents; do breaks "$m" "Invariant JudgedWasAwaited is violated"; done
+  breaks judges-all "Invariant OthersAside is violated"
+  breaks held-dependents "Action property OwnFault is violated"
+  for m in refused-is-off no-lazy no-off no-removed; do breaks "$m" "Invariant Agree is violated"; done
+  for m in wanted-late-look wanted-stops-at-stuck; do breaks "$m" "Action property ToldAtRest is violated"; done
+  breaks wanted-waits-for-caller "Temporal properties were violated"
 fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

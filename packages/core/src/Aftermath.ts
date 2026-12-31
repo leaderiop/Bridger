@@ -7,7 +7,7 @@ import { keyOf } from "./Realm.js"
 import { nameOf, type Registration } from "./Registration.js"
 import { familyOf, inactiveOf, missing, relyingOn, successorOf, type Registry } from "./Resolver.js"
 import type { Rest, Settling } from "./Settling.js"
-import type { Mutation } from "./Snapshot.js"
+import type { InactivePlugin, Mutation } from "./Snapshot.js"
 
 /** What a change of one plugin can break, as it was when that was decided. */
 export interface Change {
@@ -22,6 +22,8 @@ export interface Broken {
   /** Still on their way. After a wait these are the ones that can come up only after the caller, or for which the time was too short. */
   readonly moving: ReadonlyArray<Registration>
 }
+/** One that does not run, and why, as of the moment in which somebody looked. */
+export interface Down { readonly r: Registration; readonly why: InactivePlugin }
 /** Of what a call says of the plugins that are not up: `own` are those that it asked for, `others` those that it has broken besides. */
 export interface Told { readonly own: NotActive["plugins"]; readonly others: NotActive["plugins"] }
 /** The aftermath of one call, of however many changes. */
@@ -56,6 +58,7 @@ export const brokenBy = (registry: Registry, changes: ReadonlyArray<Change>): Br
   const isMoving = isUnsettled(registry)
   return { forGood: [...down].filter((r) => !isMoving(r)), moving: [...down].filter(isMoving) }
 }
+export const downAmong = (registry: Registry, all: ReadonlyArray<Registration>): ReadonlyArray<Down> => all.flatMap((r) => { const why = inactiveOf(registry, r); return why ? [{ r, why }] : [] })
 export const makeAftermaths = ({ registry, settling }: { readonly registry: Registry; readonly settling: Pick<Settling, "rest"> }) => (): Aftermath => {
   /** By the call that makes it: one that has to wait, and is decided again, counts as it is then. */
   const changes = new Map<object, Change>(), ran = () => [...new Set(Array.from(changes.values()).flatMap(({ ran }) => ran))], broken = () => brokenBy(registry, [...changes.values()])
